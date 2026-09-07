@@ -370,8 +370,8 @@ proptest! {
             .iter()
             .filter(|(_, tags, folder, fav)| {
                 let tags_ok = q_tag_set.is_subset(tags);
-                let folder_ok = q_folder.map_or(true, |qf| *folder == Some(qf));
-                let fav_ok = q_fav.map_or(true, |qv| *fav == qv);
+                let folder_ok = q_folder.is_none_or(|qf| *folder == Some(qf));
+                let fav_ok = q_fav.is_none_or(|qv| *fav == qv);
                 tags_ok && folder_ok && fav_ok
             })
             .map(|(id, ..)| id.clone())

@@ -9,7 +9,7 @@ Rewritten on Tauri 2 + React 18 + Rust
 [简体中文](./README.md) · English
 
 ![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB?style=flat-square&logo=tauri&logoColor=white)
-![Rust](https://img.shields.io/badge/Rust-1.77+-000000?style=flat-square&logo=rust&logoColor=white)
+![Rust](https://img.shields.io/badge/Rust-1.88+-000000?style=flat-square&logo=rust&logoColor=white)
 ![React](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white)
 ![SQLite](https://img.shields.io/badge/SQLite-FTS5-003B57?style=flat-square&logo=sqlite&logoColor=white)
@@ -35,8 +35,10 @@ Your data stays on your own machine by default.
 - [Prerequisites](#prerequisites)
 - [Getting Started](#getting-started)
 - [Common Commands](#common-commands)
+- [Continuous Integration](#continuous-integration)
 - [Project Structure](#project-structure)
 - [Architecture](#architecture)
+- [Agent Workflows](#agent-workflows)
 - [License](#license)
 
 ## Features
@@ -93,8 +95,8 @@ Your data stays on your own machine by default.
 
 ## Prerequisites
 
-- **Node.js** ≥ 18 (LTS recommended)
-- **Rust** ≥ 1.77.2 (with Cargo)
+- **Node.js** 22 (supported line in `package.json` `engines` and CI)
+- **Rust** ≥ 1.88 (with Cargo; required by the locked dependency graph)
 - **Tauri system dependencies**: install the platform-specific dependencies per the official docs (WebView2 + MSVC build tools on Windows, Xcode Command Line Tools on macOS, webkit2gtk and friends on Linux). See [Tauri Prerequisites](https://tauri.app/start/prerequisites/).
 
 ## Getting Started
@@ -130,11 +132,26 @@ Artifacts are written to `src-tauri/target/release/bundle/`, producing installer
 | `npm run preview` | Preview the frontend production build |
 | `npm run test` | Run frontend Vitest tests |
 | `cargo test` | Run Rust backend tests (from `src-tauri/`) |
+| `just ci` | Full gate: frontend build and tests, Rust fmt, Clippy, Rust tests |
+
+## Continuous Integration
+
+The workflow in `.github/workflows/ci.yml` runs on pull requests into `main` or `dev`. Direct pushes do not start that job.
+
+The job installs Node.js 22 and Rust 1.88, then runs `npm ci` and `just ci`.
+
+The ignored live provider smoke test (`live_openai_compatible_smoke`) stays skipped unless `PROMPTHUB_LIVE_OPENAI_*` is set. The job does not build native installers, drive the desktop UI, or sign updater artifacts. The updater `pubkey` in `src-tauri/tauri.conf.json` is a placeholder.
 
 ## Project Structure
 
 ```text
 PromptHub/
+├── AGENTS.md               # Canonical application rules
+├── code_map.md             # Search and navigation anchors
+├── docs/
+│   └── harness-workflows.md  # Five-harness discovery, recovery, and evidence limits
+├── .trellis/               # Trellis workflow, specs, and tasks
+├── .github/workflows/ci.yml
 ├── src/                    # React frontend
 │   ├── components/         # Layout and view components
 │   ├── features/           # Domain modules (prompts / settings / system)
@@ -161,6 +178,15 @@ PromptHub/
 - **Storage Engine**: a Rust-native persistence layer using bundled SQLite (with FTS5) and an r2d2 connection pool, with timestamps normalized to UTC milliseconds / ISO 8601.
 
 > Note: this rewrite is **not** data-compatible with the old Electron build and provides no migration; the storage layer was redesigned for performance. The CLI and web variants are out of scope for this repository.
+
+## Agent Workflows
+
+- Application rules: [AGENTS.md](./AGENTS.md)
+- Search routing: [code_map.md](./code_map.md)
+- Trellis workflow: [.trellis/workflow.md](./.trellis/workflow.md)
+- Five-harness startup, ignored-adapter reconstruction, and native evidence limits: [docs/harness-workflows.md](./docs/harness-workflows.md)
+
+`.claude/`, `.codex/`, `.grok/`, `.kimi-code/`, `.omp/`, and `.agents/` are gitignored generated local adapters. They are not the source of truth. Reconstruct them from `docs/harness-workflows.md`. Do not hand-edit those directories.
 
 ## License
 

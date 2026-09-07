@@ -92,7 +92,7 @@ fn master_password() -> impl Strategy<Value = String> {
     ];
     (lens, any::<bool>()).prop_map(|(len, unicode)| {
         let ch = if unicode { '世' } else { 'a' };
-        std::iter::repeat(ch).take(len).collect::<String>()
+        std::iter::repeat_n(ch, len).collect::<String>()
     })
 }
 

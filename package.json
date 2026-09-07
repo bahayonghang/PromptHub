@@ -4,6 +4,9 @@
   "version": "1.0.0",
   "type": "module",
   "description": "PromptHub Desktop - Tauri application for AI prompt management",
+  "engines": {
+    "node": "^22"
+  },
   "allowScripts": {
     "esbuild@0.25.12": true
   },

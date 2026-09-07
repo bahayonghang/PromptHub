@@ -9,7 +9,7 @@
 简体中文 · [English](./README.en.md)
 
 ![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB?style=flat-square&logo=tauri&logoColor=white)
-![Rust](https://img.shields.io/badge/Rust-1.77+-000000?style=flat-square&logo=rust&logoColor=white)
+![Rust](https://img.shields.io/badge/Rust-1.88+-000000?style=flat-square&logo=rust&logoColor=white)
 ![React](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white)
 ![SQLite](https://img.shields.io/badge/SQLite-FTS5-003B57?style=flat-square&logo=sqlite&logoColor=white)
@@ -35,8 +35,10 @@ PromptHub 把你的 Prompt、Prompt 版本和平台规则集中放进一个本�
 - [环境要求](#环境要求)
 - [快速开始](#快速开始)
 - [常用命令](#常用命令)
+- [持续集成](#持续集成)
 - [项目结构](#项目结构)
 - [架构概览](#架构概览)
+- [开发与 harness 指引](#开发与-harness-指引)
 - [许可证](#许可证)
 
 ## 核心能力
@@ -93,8 +95,8 @@ PromptHub 把你的 Prompt、Prompt 版本和平台规则集中放进一个本�
 
 ## 环境要求
 
-- **Node.js** ≥ 18（建议 LTS）
-- **Rust** ≥ 1.77.2（含 Cargo）
+- **Node.js** 22（`package.json` `engines` 与 CI 使用的支持版本）
+- **Rust** ≥ 1.88（含 Cargo；当前锁定依赖图要求该下限）
 - **Tauri 系统依赖**：请按官方文档安装对应平台的依赖（Windows 需 WebView2 与 MSVC 构建工具，macOS 需 Xcode Command Line Tools，Linux 需 webkit2gtk 等）。详见 [Tauri Prerequisites](https://tauri.app/start/prerequisites/)。
 
 ## 快速开始
@@ -130,11 +132,26 @@ npm run tauri build
 | `npm run preview` | 预览前端生产构建 |
 | `npm run test` | 运行前端 Vitest 测试 |
 | `cargo test` | 运行 Rust 后端测试（在 `src-tauri/` 目录） |
+| `just ci` | 完整门禁：前端构建与测试、Rust fmt、Clippy、Rust 测试 |
+
+## 持续集成
+
+`.github/workflows/ci.yml` 仅在指向 `main` 或 `dev` 的 pull request 上运行。直接 push 不触发该工作流。
+
+该作业安装 Node.js 22 与 Rust 1.88，然后执行 `npm ci` 与 `just ci`。
+
+忽略的 live provider smoke 测试（`live_openai_compatible_smoke`）在未设置 `PROMPTHUB_LIVE_OPENAI_*` 时保持跳过。该作业不构建原生安装包，不驱动桌面 UI，不签署 updater 产物。`src-tauri/tauri.conf.json` 中的 updater `pubkey` 为占位符。
 
 ## 项目结构
 
 ```text
 PromptHub/
+├── AGENTS.md               # 应用规则（单一真源）
+├── code_map.md             # 搜索与导航锚点
+├── docs/
+│   └── harness-workflows.md  # 五套 harness 发现、恢复与证据边界
+├── .trellis/               # Trellis 工作流、规范与任务
+├── .github/workflows/ci.yml
 ├── src/                    # React 前端
 │   ├── components/         # 布局与视图组件
 │   ├── features/           # 业务模块（prompts / settings / system）
@@ -161,6 +178,15 @@ PromptHub/
 - **存储引擎（Storage Engine）**：Rust 原生持久化层，使用 bundled SQLite（含 FTS5）与 r2d2 连接池，时间戳统一以 UTC 毫秒 / ISO 8601 表示。
 
 > 说明：本次重写**不**兼容旧 Electron 版本的数据，也不提供迁移；存储层为性能重新设计。CLI 与 Web 变体不在本仓库范围内。
+
+## 开发与 harness 指引
+
+- 应用规则：[AGENTS.md](./AGENTS.md)
+- 搜索路由：[code_map.md](./code_map.md)
+- Trellis 工作流：[.trellis/workflow.md](./.trellis/workflow.md)
+- 五套 harness 的启动、忽略适配器重建与原生证据边界：[docs/harness-workflows.md](./docs/harness-workflows.md)
+
+`.claude/`、`.codex/`、`.grok/`、`.kimi-code/`、`.omp/`、`.agents/` 为 gitignore 的生成本地适配器。按 `docs/harness-workflows.md` 重建。不要手改这些目录。
 
 ## 许可证
 

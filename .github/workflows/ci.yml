@@ -21,13 +21,21 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - uses: extractions/setup-just@v2
 
-      - name: Add Rust components
-        run: rustup component add clippy rustfmt
+      - name: Select Rust 1.88
+        run: |
+          rustup toolchain install 1.88 --profile minimal --component clippy --component rustfmt --no-self-update
+          rustup default 1.88
+
+      - name: Show selected toolchains
+        run: |
+          node --version
+          rustc --version
+          cargo --version
 
       - uses: Swatinem/rust-cache@v2
         with:

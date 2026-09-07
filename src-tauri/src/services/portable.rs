@@ -493,7 +493,7 @@ fn validate_manifest(manifest: &PromptBundleManifest) -> Result<(), AppError> {
                 ))
             })?;
             if definition.base_kind != revision.prompt_type
-                || revision.type_definition.as_ref().map_or(true, |snapshot| {
+                || revision.type_definition.as_ref().is_none_or(|snapshot| {
                     snapshot.id != definition.id
                         || snapshot.name != definition.name
                         || snapshot.base_kind != definition.base_kind
