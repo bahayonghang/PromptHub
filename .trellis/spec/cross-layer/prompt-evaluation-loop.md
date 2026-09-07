@@ -85,7 +85,12 @@ evaluation tables `execution_profile_revisions`, `prompt_runs`, `test_sets`,
 - Every started request writes a `prompt_runs` row and ends as `success`,
   `error`, or `cancelled`, including duration and optional provider usage.
 - Matrix ordering is revision, then profile, then test-case order. Cancellation
-  persists remaining cells as cancelled. Retry creates a new attributable run.
+  persists remaining pending and running cells as cancelled. A persisted
+  cancelled child is incompatible with parent success: a matrix cancelled while
+  its only or last cell is executing remains cancelled at the parent. That
+  terminal state is reconciled at the final completion boundary, not only on
+  the next cell's pre-check. `completed_cells` and `failed_cells` keep their
+  existing meaning for processed cells. Retry creates a new attributable run.
 - A cell-level preflight failure, such as a missing render variable, is persisted
   as terminal `error` evidence without a `promptRunId`; it must not leave the
   cell or parent evaluation run in `running` or abort later cells.
@@ -110,7 +115,7 @@ evaluation tables `execution_profile_revisions`, `prompt_runs`, `test_sets`,
 | Provider redirects to a blocked host | `SSRF_BLOCKED` before that hop |
 | Provider redirect leaves HTTP origin (host, scheme, or effective port) | drop Authorization; do not restore it on later hops |
 | Provider timeout/network/malformed response | terminal `error` run record |
-| Request is cancelled | terminal `cancelled` run/cells; no failed score |
+| Request is cancelled | terminal `cancelled` run/cells; no failed score; parent matrix is `cancelled` even when the only or last cell is the cancelled one |
 | Regex config is invalid | `VALIDATION`; evaluator is not created |
 | Numeric output/config is invalid | failed result with retained evidence |
 | Matrix input omits revisions/profiles/evaluators/cases | `VALIDATION` |
@@ -143,9 +148,10 @@ evaluation tables `execution_profile_revisions`, `prompt_runs`, `test_sets`,
 - Run/matrix: success/error/cancel persistence, restart reads, deterministic
   ordering, 20-case progress, preflight-error terminalization, partial failure,
   retry, cache hit and invalidation. A cancelled matrix must not persist
-  remaining cells as `error` or `running`. Private runs that overlap password
-  rotation must stay decryptable under the current key; locked private
-  completion discards output and records `LOCKED`.
+  remaining cells as `error` or `running`, and must not report parent
+  `success` when the only or last cell was cancelled during execution.
+  Private runs that overlap password rotation must stay decryptable under the
+  current key; locked private completion discards output and records `LOCKED`.
 - Provider streaming: split SSE input across transport chunks and assert each
   completed content line emits immediately while usage metadata is retained.
 - Evaluators/labels: exact/contains/regex/numeric/manual evidence, manual update,

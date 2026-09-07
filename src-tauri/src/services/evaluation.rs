@@ -1261,6 +1261,25 @@ pub fn list_evaluation_runs(conn: &Connection) -> Result<Vec<EvaluationRun>, App
     Ok(runs)
 }
 
+fn persist_cancelled_evaluation(
+    conn: &Connection,
+    evaluation_run_id: &str,
+    completed: i64,
+    failed: i64,
+) -> Result<EvaluationRunDetail, AppError> {
+    conn.execute(
+        "UPDATE evaluation_cells SET status='cancelled' WHERE evaluation_run_id=?1 AND status IN ('pending','running')",
+        [evaluation_run_id],
+    )
+    .map_err(|error| db_err("failed to cancel evaluation cells", error))?;
+    conn.execute(
+        "UPDATE evaluation_runs SET status='cancelled',completed_at=?1,completed_cells=?2,failed_cells=?3 WHERE id=?4",
+        params![now_millis(), completed, failed, evaluation_run_id],
+    )
+    .map_err(|error| db_err("failed to cancel evaluation run", error))?;
+    get_evaluation_run(conn, evaluation_run_id)
+}
+
 pub async fn run_matrix(
     pool: &DbPool,
     encryption: &Mutex<EncryptionState>,
@@ -1367,22 +1386,13 @@ pub async fn run_matrix(
     };
     let mut completed = 0_i64;
     let mut failed = 0_i64;
+    let mut cancelled_child = false;
     for cell_id in cell_ids {
         if cancel.is_cancelled() {
             let conn = pool.get().map_err(|error| {
                 AppError::io(format!("failed to acquire database connection: {error}"))
             })?;
-            conn.execute(
-                "UPDATE evaluation_cells SET status='cancelled' WHERE evaluation_run_id=?1 AND status IN ('pending','running')",
-                [&evaluation_run_id],
-            )
-            .map_err(|error| db_err("failed to cancel evaluation cells", error))?;
-            conn.execute(
-                "UPDATE evaluation_runs SET status='cancelled',completed_at=?1,completed_cells=?2,failed_cells=?3 WHERE id=?4",
-                params![now_millis(), completed, failed, evaluation_run_id],
-            )
-            .map_err(|error| db_err("failed to cancel evaluation run", error))?;
-            return get_evaluation_run(&conn, &evaluation_run_id);
+            return persist_cancelled_evaluation(&conn, &evaluation_run_id, completed, failed);
         }
         let (revision_id, profile_id, case_id, key) = {
             let conn = pool.get().map_err(|error| {
@@ -1488,6 +1498,7 @@ pub async fn run_matrix(
                     )
                 }
             };
+            cancelled_child |= status == "cancelled";
             let conn = pool.get().map_err(|error| {
                 AppError::io(format!("failed to acquire database connection: {error}"))
             })?;
@@ -1511,12 +1522,18 @@ pub async fn run_matrix(
     let conn = pool
         .get()
         .map_err(|error| AppError::io(format!("failed to acquire database connection: {error}")))?;
-    conn.execute(
-        "UPDATE evaluation_runs SET status='success',completed_at=?1,completed_cells=?2,failed_cells=?3 WHERE id=?4",
-        params![now_millis(), completed, failed, evaluation_run_id],
-    )
-    .map_err(|error| db_err("failed to complete evaluation run", error))?;
-    get_evaluation_run(&conn, &evaluation_run_id)
+    // The per-cell pre-check does not run after the last cell. A persisted
+    // cancelled child is incompatible with parent success.
+    if cancelled_child {
+        persist_cancelled_evaluation(&conn, &evaluation_run_id, completed, failed)
+    } else {
+        conn.execute(
+            "UPDATE evaluation_runs SET status='success',completed_at=?1,completed_cells=?2,failed_cells=?3 WHERE id=?4",
+            params![now_millis(), completed, failed, evaluation_run_id],
+        )
+        .map_err(|error| db_err("failed to complete evaluation run", error))?;
+        get_evaluation_run(&conn, &evaluation_run_id)
+    }
 }
 
 pub async fn retry_evaluation_run(
@@ -1714,7 +1731,7 @@ mod tests {
     use super::*;
     use crate::services::prompt::{self, PromptCreate, PromptUpdate};
     use crate::storage::{create_memory_pool, create_pool, init_schema};
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::Arc;
 
     struct Sink;
@@ -1753,6 +1770,108 @@ mod tests {
         fn emit_matrix_progress(&self, _id: &str, _completed: i64, _total: i64, _cell: &str) {
             self.token.cancel();
         }
+    }
+
+    struct NthPauseAdapter {
+        entered: Arc<tokio::sync::Barrier>,
+        release: Arc<tokio::sync::Barrier>,
+        pause_on: usize,
+        calls: AtomicUsize,
+        output: String,
+    }
+
+    impl ProviderAdapter for NthPauseAdapter {
+        fn execute<'a>(
+            &'a self,
+            _request: ProviderRequest,
+            cancel: &'a CancellationToken,
+            run_id: &'a str,
+            sink: &'a dyn EvaluationEventSink,
+        ) -> Pin<Box<dyn Future<Output = Result<ProviderOutput, AppError>> + Send + 'a>> {
+            Box::pin(async move {
+                let call = self.calls.fetch_add(1, Ordering::SeqCst);
+                if call == self.pause_on {
+                    self.entered.wait().await;
+                    self.release.wait().await;
+                }
+                if cancel.is_cancelled() {
+                    return Ok(cancelled_provider_output());
+                }
+                sink.emit_run_chunk(run_id, &self.output);
+                Ok(ProviderOutput {
+                    content: self.output.clone(),
+                    usage: None,
+                })
+            })
+        }
+    }
+
+    #[derive(Default)]
+    struct MatrixProgressSink(Mutex<Vec<(i64, i64, String)>>);
+    impl EvaluationEventSink for MatrixProgressSink {
+        fn emit_run_chunk(&self, _run_id: &str, _chunk: &str) {}
+        fn emit_run_terminal(&self, _run_id: &str, _status: &str) {}
+        fn emit_matrix_progress(&self, _id: &str, completed: i64, total: i64, cell: &str) {
+            self.0
+                .lock()
+                .unwrap()
+                .push((completed, total, cell.to_string()));
+        }
+    }
+
+    fn distinct_case_set(conn: &Connection, name: &str, case_count: usize) -> TestSet {
+        save_test_set(
+            conn,
+            TestSetInput {
+                id: None,
+                name: name.into(),
+                cases: (0..case_count)
+                    .map(|index| TestCaseInput {
+                        id: None,
+                        name: format!("Case {index}"),
+                        inputs: BTreeMap::from([("name".into(), format!("Ada-{index}"))]),
+                        expected_output: Some("yes".into()),
+                        annotations: json!({}),
+                    })
+                    .collect(),
+            },
+        )
+        .unwrap()
+    }
+
+    async fn run_matrix_pausing_nth(
+        pool: Arc<DbPool>,
+        encryption: Arc<Mutex<EncryptionState>>,
+        input: EvaluationMatrixInput,
+        pause_on: usize,
+        cancel_while_paused: bool,
+    ) -> (EvaluationRunDetail, Vec<(i64, i64, String)>) {
+        let entered = Arc::new(tokio::sync::Barrier::new(2));
+        let release = Arc::new(tokio::sync::Barrier::new(2));
+        let adapter = NthPauseAdapter {
+            entered: Arc::clone(&entered),
+            release: Arc::clone(&release),
+            pause_on,
+            calls: AtomicUsize::new(0),
+            output: "yes".into(),
+        };
+        let token = CancellationToken::new();
+        let sink = Arc::new(MatrixProgressSink::default());
+        let task = {
+            let token = token.clone();
+            let sink = Arc::clone(&sink);
+            tokio::spawn(async move {
+                run_matrix(&pool, &encryption, &adapter, input, &token, sink.as_ref()).await
+            })
+        };
+        entered.wait().await;
+        if cancel_while_paused {
+            token.cancel();
+        }
+        release.wait().await;
+        let detail = task.await.unwrap().unwrap();
+        let events = sink.0.lock().unwrap().clone();
+        (detail, events)
     }
 
     struct FlakyAdapter(AtomicBool);
@@ -2812,6 +2931,165 @@ mod tests {
             .cells
             .iter()
             .all(|cell| cell.status != "error" && cell.status != "running"));
+    }
+
+    fn assert_progress_matches_terminal(
+        persisted: &EvaluationRunDetail,
+        events: &[(i64, i64, String)],
+    ) {
+        let last = events.last().expect("matrix progress was emitted");
+        assert_eq!(last.0, persisted.run.completed_cells);
+        assert_eq!(last.1, persisted.run.total_cells);
+        for (completed, total, cell_id) in events {
+            assert_eq!(*total, persisted.run.total_cells);
+            assert!(*completed <= persisted.run.completed_cells);
+            let cell = persisted
+                .cells
+                .iter()
+                .find(|cell| cell.id == *cell_id)
+                .unwrap();
+            assert_ne!(cell.status, "running");
+            assert_ne!(cell.status, "pending");
+        }
+    }
+
+    #[tokio::test]
+    async fn cancelled_only_cell_matrix_keeps_parent_cancelled() {
+        let (pool, encryption, revision) = setup();
+        let (profile, test_set, evaluator) = {
+            let conn = pool.get().unwrap();
+            (
+                mock_profile(&conn, &encryption),
+                distinct_case_set(&conn, "Only cell cancel", 1),
+                evaluator(&conn, "Exact", "exact", json!({})),
+            )
+        };
+        let pool = Arc::new(pool);
+        let encryption = Arc::new(encryption);
+        let (detail, events) = run_matrix_pausing_nth(
+            Arc::clone(&pool),
+            Arc::clone(&encryption),
+            EvaluationMatrixInput {
+                test_set_id: test_set.id,
+                prompt_revision_ids: vec![revision.id],
+                profile_revision_ids: vec![profile.id],
+                evaluator_ids: vec![evaluator.id],
+            },
+            0,
+            true,
+        )
+        .await;
+        let persisted = {
+            let conn = pool.get().unwrap();
+            get_evaluation_run(&conn, &detail.run.id).unwrap()
+        };
+        assert_eq!(persisted.run.status, "cancelled");
+        assert_eq!(persisted.cells.len(), 1);
+        assert_eq!(persisted.cells[0].status, "cancelled");
+        assert_eq!(persisted.run.completed_cells, 1);
+        assert_eq!(persisted.run.failed_cells, 1);
+        assert_eq!(persisted.run.total_cells, 1);
+        let prompt_run_id = persisted.cells[0].prompt_run_id.as_ref().unwrap();
+        let stored_run = {
+            let conn = pool.get().unwrap();
+            get_run(&conn, &encryption, prompt_run_id).unwrap()
+        };
+        assert_eq!(stored_run.status, "cancelled");
+        assert_progress_matches_terminal(&persisted, &events);
+        assert_eq!(events.last().unwrap().2, persisted.cells[0].id);
+    }
+
+    #[tokio::test]
+    async fn cancelled_final_cell_matrix_keeps_parent_cancelled() {
+        let (pool, encryption, revision) = setup();
+        let (profile, test_set, evaluator) = {
+            let conn = pool.get().unwrap();
+            (
+                mock_profile(&conn, &encryption),
+                distinct_case_set(&conn, "Final cell cancel", 2),
+                evaluator(&conn, "Exact", "exact", json!({})),
+            )
+        };
+        let pool = Arc::new(pool);
+        let encryption = Arc::new(encryption);
+        let (detail, events) = run_matrix_pausing_nth(
+            Arc::clone(&pool),
+            Arc::clone(&encryption),
+            EvaluationMatrixInput {
+                test_set_id: test_set.id,
+                prompt_revision_ids: vec![revision.id],
+                profile_revision_ids: vec![profile.id],
+                evaluator_ids: vec![evaluator.id],
+            },
+            1,
+            true,
+        )
+        .await;
+        let persisted = {
+            let conn = pool.get().unwrap();
+            get_evaluation_run(&conn, &detail.run.id).unwrap()
+        };
+        assert_eq!(persisted.run.status, "cancelled");
+        assert_eq!(persisted.cells.len(), 2);
+        assert_eq!(persisted.cells[0].status, "success");
+        assert_eq!(persisted.cells[1].status, "cancelled");
+        assert_eq!(persisted.run.completed_cells, 2);
+        assert_eq!(persisted.run.failed_cells, 1);
+        let first_run = persisted.cells[0].prompt_run_id.as_ref().unwrap();
+        let last_run = persisted.cells[1].prompt_run_id.as_ref().unwrap();
+        {
+            let conn = pool.get().unwrap();
+            assert_eq!(
+                get_run(&conn, &encryption, first_run).unwrap().status,
+                "success"
+            );
+            assert_eq!(
+                get_run(&conn, &encryption, last_run).unwrap().status,
+                "cancelled"
+            );
+        }
+        assert_progress_matches_terminal(&persisted, &events);
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0].2, persisted.cells[0].id);
+        assert_eq!(events[1].2, persisted.cells[1].id);
+    }
+
+    #[tokio::test]
+    async fn uncancelled_paused_matrix_completes_success() {
+        let (pool, encryption, revision) = setup();
+        let (profile, test_set, evaluator) = {
+            let conn = pool.get().unwrap();
+            (
+                mock_profile(&conn, &encryption),
+                distinct_case_set(&conn, "Paused success", 2),
+                evaluator(&conn, "Exact", "exact", json!({})),
+            )
+        };
+        let pool = Arc::new(pool);
+        let encryption = Arc::new(encryption);
+        let (detail, events) = run_matrix_pausing_nth(
+            Arc::clone(&pool),
+            Arc::clone(&encryption),
+            EvaluationMatrixInput {
+                test_set_id: test_set.id,
+                prompt_revision_ids: vec![revision.id],
+                profile_revision_ids: vec![profile.id],
+                evaluator_ids: vec![evaluator.id],
+            },
+            1,
+            false,
+        )
+        .await;
+        let persisted = {
+            let conn = pool.get().unwrap();
+            get_evaluation_run(&conn, &detail.run.id).unwrap()
+        };
+        assert_eq!(persisted.run.status, "success");
+        assert_eq!(persisted.cells.len(), 2);
+        assert!(persisted.cells.iter().all(|cell| cell.status == "success"));
+        assert_eq!(persisted.run.completed_cells, 2);
+        assert_eq!(persisted.run.failed_cells, 0);
+        assert_progress_matches_terminal(&persisted, &events);
     }
 
     #[test]
