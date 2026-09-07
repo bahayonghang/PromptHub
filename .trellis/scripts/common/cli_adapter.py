@@ -374,6 +374,17 @@ class CLIAdapter:
     ) -> list[str]:
         """Build CLI command for running an agent.
 
+        Grok and Kimi append ``--yolo`` only when ``skip_permissions`` is True
+        (the default, preserving prior opt-in construction). False omits
+        ``--yolo``. This argv contract is Grok/Kimi adapter construction only;
+        other platforms keep their existing argument arrays.
+        Installed ``kimi --help`` lists ``-y, --yolo``. Installed
+        ``grok --help`` does not list ``--yolo`` (it lists
+        ``--always-approve`` and ``--permission-mode``). Keep the existing
+        ``--yolo`` token as the local skip_permissions opt-in. Do not
+        substitute another flag. Live Grok acceptance of ``--yolo`` is
+        UNVERIFIED.
+
         Args:
             agent: Agent name (will be mapped if needed)
             prompt: Prompt to send to the agent
@@ -451,11 +462,15 @@ class CLIAdapter:
             )
         elif self.platform == "grok":
             # Headless single-prompt; sub-agents use in-process spawn_subagent.
-            cmd = ["grok", "-p", prompt, "--yolo"]
+            cmd = ["grok", "-p", prompt]
+            if skip_permissions:
+                cmd.append("--yolo")
         elif self.platform == "kimi":
-            # Headless single-prompt with auto-approval; sub-agents are the
-            # built-in coder/explore/plan agents dispatched in-session.
-            cmd = ["kimi", "-p", prompt, "--yolo"]
+            # Headless single-prompt; sub-agents are the built-in
+            # coder/explore/plan agents dispatched in-session.
+            cmd = ["kimi", "-p", prompt]
+            if skip_permissions:
+                cmd.append("--yolo")
 
         else:  # claude
             cmd = ["claude", "-p"]
@@ -479,6 +494,12 @@ class CLIAdapter:
 
     def build_resume_command(self, session_id: str) -> list[str]:
         """Build CLI command for resuming a session.
+
+        Grok named resume is ``grok --resume <session_id>``. ``-c`` /
+        ``--continue`` selects the most recent session and is not used here.
+        Installed grok help lists ``--resume [<SESSION_ID_OR_TITLE>]`` and
+        ``-c, --continue`` for the most recent session. Live resume is not
+        executed. Other platforms keep their existing resume arrays.
 
         Args:
             session_id: Session ID to resume (ignored for iFlow)
@@ -531,7 +552,7 @@ class CLIAdapter:
                 "OMP uses native task tool for agent runs; CLI resume is not supported."
             )
         elif self.platform == "grok":
-            return ["grok", "-c"]
+            return ["grok", "--resume", session_id]
         elif self.platform == "kimi":
             return ["kimi", "--session", session_id]
         else:
