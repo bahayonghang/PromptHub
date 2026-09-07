@@ -36,6 +36,10 @@ Managed by Trellis. Edits outside this block are preserved; edits inside may be 
   when it reads a file in that directory.
 - Read the nested file yourself when you work in `src/` or `src-tauri/` and the
   file is not in context.
+- Grok Build, Kimi Code, and Oh My Pi (OMP) also load this repository. Discovery
+  routes, ignored-adapter reconstruction, model and permission controls, and
+  native evidence boundaries for all five harnesses live in
+  `docs/harness-workflows.md`. Do not duplicate those adapter details here.
 
 ## What this repo is
 
@@ -48,7 +52,8 @@ Electron app as a read-only reference.
 ## Navigation
 
 Read `./code_map.md` and use its search anchors before a repository-wide search.
-`src/` and `src-tauri/` each have their own `code_map.md`.
+`src/` and `src-tauri/` each have their own `code_map.md`. Five-harness
+startup, recovery, and native limits: `docs/harness-workflows.md`.
 
 ## Verification gates
 

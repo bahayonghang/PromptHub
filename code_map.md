@@ -9,6 +9,9 @@ commands, and safety constraints live in `AGENTS.md`.
   Runtime Bridge. See `src/code_map.md`.
 - `src-tauri/` — Rust/Tauri backend; start here for commands, services, storage,
   and the SQLite schema. See `src-tauri/code_map.md`.
+- `docs/harness-workflows.md` — five-harness discovery, Trellis reconstruction,
+  native capability limits, and verification evidence. Application rules stay
+  in `AGENTS.md`.
 - `.trellis/workflow.md` — task lifecycle, planning, implementation, and finish
   rules for Trellis-managed sessions.
 - `.trellis/spec/` — project coding guidelines loaded for Trellis tasks; start
@@ -59,7 +62,9 @@ be edited live in `AGENTS.md`.
 - `src-tauri/gen/schemas/` — Tauri-generated ACL/capability schemas; regenerated on build.
 - `node_modules/` — installed dependencies.
 - `ref/` — read-only Electron reference tree; gitignored, excluded from the build.
-- `.agents/`, `.codex/`, `.claude/` — local agent/platform tooling; inspect only
-  for agent workflow changes and do not treat as application source.
+- `.agents/`, `.claude/`, `.codex/`, `.grok/`, `.kimi-code/`, `.omp/` — local
+  generated Trellis adapters (gitignored). Reconstruct from
+  `docs/harness-workflows.md`. Inspect only for agent workflow changes; do not
+  treat as application source.
 - `.trellis/workspace/` — per-developer journals/session traces.
 - `.kiro/`, `.vscode/` — local editor state.
