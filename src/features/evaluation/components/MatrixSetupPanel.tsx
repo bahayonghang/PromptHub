@@ -6,7 +6,6 @@ import type {
   EvaluatorConfig,
   EvaluatorInput,
   ExecutionProfileRevision,
-  TestCaseInput,
   TestSet,
 } from "../types";
 import type { PromptVersion } from "../../prompts/types";
@@ -34,6 +33,12 @@ function CheckRow({
   );
 }
 
+export interface MatrixCaseDraftView {
+  name: string;
+  inputsJson: string;
+  inputsValid: boolean;
+}
+
 export interface MatrixSetupPanelProps {
   versions: PromptVersion[];
   profiles: ExecutionProfileRevision[];
@@ -42,9 +47,9 @@ export interface MatrixSetupPanelProps {
 
   testSetName: string;
   onTestSetNameChange: (value: string) => void;
-  testCases: TestCaseInput[];
+  testCases: MatrixCaseDraftView[];
   onAddCase: () => void;
-  onUpdateCase: (index: number, next: TestCaseInput) => void;
+  onUpdateCase: (index: number, next: { name: string; inputsJson: string }) => void;
   onRemoveCase: (index: number) => void;
   onSaveTestSet: () => void;
   testSetId: string;
@@ -120,6 +125,7 @@ export function MatrixSetupPanel(props: MatrixSetupPanelProps) {
     selectedRevisions.length === 0 ||
     selectedProfiles.length === 0 ||
     selectedEvaluators.length === 0;
+  const casesInvalid = testCases.some((testCase) => !testCase.inputsValid);
 
   return (
     <div className="grid max-h-80 shrink-0 grid-cols-1 overflow-y-auto border-b border-border lg:max-h-none lg:grid-cols-3 lg:overflow-visible">
@@ -145,43 +151,49 @@ export function MatrixSetupPanel(props: MatrixSetupPanelProps) {
         />
         <div className="max-h-32 space-y-1.5 overflow-y-auto">
           {testCases.map((testCase, index) => (
-            <div key={index} className="grid grid-cols-[1fr_1.4fr_auto] gap-1">
-              <Input
-                value={testCase.name}
-                onChange={(event) =>
-                  onUpdateCase(index, { ...testCase, name: event.target.value })
-                }
-                aria-label={t("evaluation.caseName")}
-              />
-              <Input
-                value={JSON.stringify(testCase.inputs)}
-                onChange={(event) => {
-                  try {
-                    const parsed: unknown = JSON.parse(event.target.value);
-                    if (parsed == null || typeof parsed !== "object" || Array.isArray(parsed)) {
-                      return;
-                    }
+            <div key={index} className="space-y-1">
+              <div className="grid grid-cols-[1fr_1.4fr_auto] gap-1">
+                <Input
+                  value={testCase.name}
+                  onChange={(event) =>
                     onUpdateCase(index, {
-                      ...testCase,
-                      inputs: Object.fromEntries(
-                        Object.entries(parsed as Record<string, unknown>).map(
-                          ([key, value]) => [key, String(value)],
-                        ),
-                      ),
-                    });
-                  } catch {
-                    // Keep the previous value while the JSON is mid-edit.
+                      name: event.target.value,
+                      inputsJson: testCase.inputsJson,
+                    })
                   }
-                }}
-                aria-label={t("evaluation.caseInputs")}
-                className="font-mono"
-              />
-              <IconButton
-                label={t("evaluation.removeCase")}
-                icon={<XIcon className="h-3.5 w-3.5" />}
-                size="sm"
-                onClick={() => onRemoveCase(index)}
-              />
+                  aria-label={t("evaluation.caseName")}
+                />
+                <Input
+                  value={testCase.inputsJson}
+                  onChange={(event) =>
+                    onUpdateCase(index, {
+                      name: testCase.name,
+                      inputsJson: event.target.value,
+                    })
+                  }
+                  aria-label={t("evaluation.caseInputs")}
+                  aria-describedby={
+                    testCase.inputsValid ? undefined : `evaluation-case-inputs-error-${index}`
+                  }
+                  className="font-mono"
+                  invalid={!testCase.inputsValid}
+                />
+                <IconButton
+                  label={t("evaluation.removeCase")}
+                  icon={<XIcon className="h-3.5 w-3.5" />}
+                  size="sm"
+                  onClick={() => onRemoveCase(index)}
+                />
+              </div>
+              {!testCase.inputsValid && (
+                <p
+                  id={`evaluation-case-inputs-error-${index}`}
+                  role="alert"
+                  className="text-label text-destructive"
+                >
+                  {t("evaluation.caseInputsInvalid")}
+                </p>
+              )}
             </div>
           ))}
         </div>
@@ -189,7 +201,7 @@ export function MatrixSetupPanel(props: MatrixSetupPanelProps) {
           <Button
             variant="primary"
             size="sm"
-            disabled={!testSetName.trim() || testCases.length === 0}
+            disabled={!testSetName.trim() || testCases.length === 0 || casesInvalid}
             onClick={onSaveTestSet}
           >
             {t("common.save")}

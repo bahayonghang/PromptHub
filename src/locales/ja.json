@@ -1865,6 +1865,7 @@
     "case": "Case",
     "caseName": "Case name",
     "caseInputs": "Case inputs JSON",
+    "caseInputsInvalid": "入力は JSON オブジェクトである必要があります。",
     "removeCase": "Remove test case",
     "selectTestSet": "Select a test set",
     "testSetJson": "Test set JSON",

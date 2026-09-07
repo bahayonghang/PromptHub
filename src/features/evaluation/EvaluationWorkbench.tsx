@@ -29,13 +29,60 @@ function parseObject(raw: string): Record<string, unknown> | null {
   }
 }
 
+/** One editable matrix case. Raw `inputsJson` stays on this draft with the row. */
+export interface EditableTestCaseDraft {
+  id?: string | null;
+  name: string;
+  inputsJson: string;
+  expectedOutput?: string | null;
+  annotations: Record<string, unknown>;
+}
+
+/** Parse a case-input draft and stringify every value. Null if the JSON is not an object. */
+export function parseCaseInputs(raw: string): Record<string, string> | null {
+  const parsed = parseObject(raw);
+  if (parsed == null) return null;
+  return Object.fromEntries(
+    Object.entries(parsed).map(([key, value]) => [key, String(value)]),
+  );
+}
+
+export function draftsFromTestCases(cases: TestCaseInput[]): EditableTestCaseDraft[] {
+  return cases.map((item) => ({
+    id: item.id,
+    name: item.name,
+    inputsJson: JSON.stringify(item.inputs),
+    expectedOutput: item.expectedOutput,
+    annotations: item.annotations,
+  }));
+}
+
+export function testCasesFromDrafts(
+  drafts: EditableTestCaseDraft[],
+): TestCaseInput[] | null {
+  const cases: TestCaseInput[] = [];
+  for (const draft of drafts) {
+    const inputs = parseCaseInputs(draft.inputsJson);
+    if (inputs == null) return null;
+    const next: TestCaseInput = {
+      name: draft.name,
+      inputs,
+      annotations: draft.annotations,
+    };
+    if (draft.id !== undefined) next.id = draft.id;
+    if (draft.expectedOutput !== undefined) next.expectedOutput = draft.expectedOutput;
+    cases.push(next);
+  }
+  return cases;
+}
+
 /**
  * Container for the evaluation workbench.
  *
  * Owns the draft/filter state and the store wiring; every pixel of the three
- * tabs lives in `./components`. Keeping the split at the state boundary means
- * the presentational panels take plain props and stay readable, which the
- * previous single 500-line file did not.
+ * tabs lives in `./components`. Matrix case rows keep raw `inputsJson` on this
+ * draft list so add/remove stay aligned. The setup panel only displays that
+ * text and derived validity. Parse/normalize runs at save.
  */
 export function EvaluationWorkbench({ prompt, versions }: EvaluationWorkbenchProps) {
   const { t } = useTranslation();
@@ -52,7 +99,7 @@ export function EvaluationWorkbench({ prompt, versions }: EvaluationWorkbenchPro
   });
   const [parametersJson, setParametersJson] = useState('{"response":""}');
   const [testSetName, setTestSetName] = useState("");
-  const [testCases, setTestCases] = useState<TestCaseInput[]>([]);
+  const [caseDrafts, setCaseDrafts] = useState<EditableTestCaseDraft[]>([]);
   const [testSetId, setTestSetId] = useState("");
   const [testSetJson, setTestSetJson] = useState("");
   const [evaluatorDraft, setEvaluatorDraft] = useState<EvaluatorInput>({
@@ -142,9 +189,11 @@ export function EvaluationWorkbench({ prompt, versions }: EvaluationWorkbenchPro
   };
 
   const addCase = () =>
-    setTestCases((cases) => [
+    setCaseDrafts((cases) => [
       ...cases,
-      { name: `${t("evaluation.case")} ${cases.length + 1}`, inputs: {}, annotations: {} },
+      ...draftsFromTestCases([
+        { name: `${t("evaluation.case")} ${cases.length + 1}`, inputs: {}, annotations: {} },
+      ]),
     ]);
 
   const tabs: Array<[WorkbenchTab, typeof PlayIcon, string]> = [
@@ -253,18 +302,26 @@ export function EvaluationWorkbench({ prompt, versions }: EvaluationWorkbenchPro
             evaluators={evaluators}
             testSetName={testSetName}
             onTestSetNameChange={setTestSetName}
-            testCases={testCases}
+            testCases={caseDrafts.map((draft) => ({
+              name: draft.name,
+              inputsJson: draft.inputsJson,
+              inputsValid: parseObject(draft.inputsJson) != null,
+            }))}
             onAddCase={addCase}
             onUpdateCase={(index, next) =>
-              setTestCases((cases) =>
-                cases.map((item, position) => (position === index ? next : item)),
+              setCaseDrafts((cases) =>
+                cases.map((item, position) =>
+                  position === index ? { ...item, name: next.name, inputsJson: next.inputsJson } : item,
+                ),
               )
             }
             onRemoveCase={(index) =>
-              setTestCases((cases) => cases.filter((_, position) => position !== index))
+              setCaseDrafts((cases) => cases.filter((_, position) => position !== index))
             }
             onSaveTestSet={() => {
-              void saveTestSet({ name: testSetName, cases: testCases }).then((saved) => {
+              const cases = testCasesFromDrafts(caseDrafts);
+              if (cases == null) return;
+              void saveTestSet({ name: testSetName, cases }).then((saved) => {
                 if (saved) setTestSetId(saved.id);
               });
             }}

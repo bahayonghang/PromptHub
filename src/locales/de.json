@@ -1859,6 +1859,7 @@
     "case": "Case",
     "caseName": "Case name",
     "caseInputs": "Case inputs JSON",
+    "caseInputsInvalid": "Fall-Eingaben müssen ein JSON-Objekt sein.",
     "removeCase": "Remove test case",
     "selectTestSet": "Select a test set",
     "testSetJson": "Test set JSON",

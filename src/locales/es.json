@@ -1860,6 +1860,7 @@
     "case": "Case",
     "caseName": "Case name",
     "caseInputs": "Case inputs JSON",
+    "caseInputsInvalid": "Las entradas del caso deben ser un objeto JSON.",
     "removeCase": "Remove test case",
     "selectTestSet": "Select a test set",
     "testSetJson": "Test set JSON",

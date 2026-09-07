@@ -10,6 +10,7 @@ import zhTW from "../../locales/zh-TW.json";
 describe("evaluation i18n keys", () => {
   it("keeps the complete evaluation namespace in every supported locale", () => {
     const expected = Object.keys(en.evaluation).sort();
+    expect(expected).toContain("caseInputsInvalid");
     for (const [locale, bundle] of Object.entries({
       en,
       de,

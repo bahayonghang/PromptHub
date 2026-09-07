@@ -1983,6 +1983,7 @@
     "case": "Case",
     "caseName": "Case name",
     "caseInputs": "Case inputs JSON",
+    "caseInputsInvalid": "Case inputs must be a JSON object.",
     "removeCase": "Remove test case",
     "selectTestSet": "Select a test set",
     "testSetJson": "Test set JSON",

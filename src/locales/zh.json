@@ -1898,6 +1898,7 @@
     "case": "用例",
     "caseName": "用例名称",
     "caseInputs": "用例输入 JSON",
+    "caseInputsInvalid": "用例输入必须是 JSON 对象。",
     "removeCase": "删除测试用例",
     "selectTestSet": "选择测试集",
     "testSetJson": "测试集 JSON",

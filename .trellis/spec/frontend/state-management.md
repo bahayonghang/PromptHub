@@ -158,6 +158,33 @@ the new row highlighted and the overlay stays closed until
 
 ---
 
+## Evaluation matrix input drafts
+
+`EvaluationWorkbench` owns each matrix test-case draft, including the raw
+`inputsJson` string. Add and remove update that same list so a row cannot keep a
+second parsed copy of its inputs.
+
+`MatrixSetupPanel` is presentational. It receives display text, derived
+validity, and update callbacks. It does not parse JSON on each keystroke and
+does not store a parsed object of its own.
+
+`EvaluationWorkbench` derives display validity from the raw `inputsJson` string.
+It does not write a parsed object back into the draft. `testCasesFromDrafts`
+(via `parseCaseInputs`) runs only at the save boundary. Object values are
+converted with `String(value)`, matching the previous save behavior. Invalid
+JSON, arrays, `null`, and non-objects keep the typed text, mark the field
+invalid, show `evaluation.caseInputsInvalid`, and disable Save.
+
+Replacing the draft list (load, import, or reset) must assign a new draft array
+whose `inputsJson` comes from `JSON.stringify(case.inputs)`. Do not merge by
+index onto stale text.
+
+This application invariant applies to all five tools. Native adapter details
+apply only to the named tools. Project docs remain the source of truth. Native
+WebView typing in the Tauri shell is a separate acceptance surface.
+
+---
+
 ## Error and Capability Patterns
 
 Bridge failures are turned into strings through local `errorMessage(err)`
@@ -188,3 +215,7 @@ backup failure as non-fatal.
 - Deriving the Prompt detail overlay from `selectedPrompt != null`.
   `createPrompt` selects the new row (Req 6.1); that derivation keeps the
   overlay open as an editor after **Create**. Use `detailOpen` instead.
+- Parsing JSON test-case inputs on each keystroke and writing the parsed object
+  back into the controlled value. Incomplete JSON then resets the field. Keep
+  raw `inputsJson` on the workbench draft and convert to `TestCaseInput` only at
+  save.

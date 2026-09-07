@@ -1864,6 +1864,7 @@
     "case": "案例",
     "caseName": "案例名稱",
     "caseInputs": "案例输入 JSON",
+    "caseInputsInvalid": "案例输入必須是 JSON 物件。",
     "removeCase": "刪除測試案例",
     "selectTestSet": "選擇測試集",
     "testSetJson": "測試集 JSON",
