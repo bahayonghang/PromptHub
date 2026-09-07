@@ -1,0 +1,56 @@
+[
+  {
+    "task": "09-07-evergreen-harness-audit",
+    "status": "planning",
+    "exit_code": 0,
+    "output": "\u001b[0;34m=== Validating Context Files ===\u001b[0m\nTarget dir: D:\\Documents\\Code\\Rust\\Exp\\PromptHub\\.trellis\\tasks\\09-07-evergreen-harness-audit\n\n  \u001b[0;32mimplement.jsonl: ✓ (3 entries)\u001b[0m\n  \u001b[0;32mcheck.jsonl: ✓ (3 entries)\u001b[0m\n\n\u001b[0;32m✓ All validations passed\u001b[0m\n"
+  },
+  {
+    "task": "09-07-redirect-credential-boundary",
+    "status": "planning",
+    "exit_code": 0,
+    "output": "\u001b[0;34m=== Validating Context Files ===\u001b[0m\nTarget dir: D:\\Documents\\Code\\Rust\\Exp\\PromptHub\\.trellis\\tasks\\09-07-redirect-credential-boundary\n\n  \u001b[0;32mimplement.jsonl: ✓ (2 entries)\u001b[0m\n  \u001b[0;32mcheck.jsonl: ✓ (2 entries)\u001b[0m\n\n\u001b[0;32m✓ All validations passed\u001b[0m\n"
+  },
+  {
+    "task": "09-07-evaluation-rekey-consistency",
+    "status": "planning",
+    "exit_code": 0,
+    "output": "\u001b[0;34m=== Validating Context Files ===\u001b[0m\nTarget dir: D:\\Documents\\Code\\Rust\\Exp\\PromptHub\\.trellis\\tasks\\09-07-evaluation-rekey-consistency\n\n  \u001b[0;32mimplement.jsonl: ✓ (2 entries)\u001b[0m\n  \u001b[0;32mcheck.jsonl: ✓ (2 entries)\u001b[0m\n\n\u001b[0;32m✓ All validations passed\u001b[0m\n"
+  },
+  {
+    "task": "09-07-five-harness-guidance",
+    "status": "planning",
+    "exit_code": 0,
+    "output": "\u001b[0;34m=== Validating Context Files ===\u001b[0m\nTarget dir: D:\\Documents\\Code\\Rust\\Exp\\PromptHub\\.trellis\\tasks\\09-07-five-harness-guidance\n\n  \u001b[0;32mimplement.jsonl: ✓ (2 entries)\u001b[0m\n  \u001b[0;32mcheck.jsonl: ✓ (2 entries)\u001b[0m\n\n\u001b[0;32m✓ All validations passed\u001b[0m\n"
+  },
+  {
+    "task": "09-07-evaluation-input-drafts",
+    "status": "planning",
+    "exit_code": 0,
+    "output": "\u001b[0;34m=== Validating Context Files ===\u001b[0m\nTarget dir: D:\\Documents\\Code\\Rust\\Exp\\PromptHub\\.trellis\\tasks\\09-07-evaluation-input-drafts\n\n  \u001b[0;32mimplement.jsonl: ✓ (2 entries)\u001b[0m\n  \u001b[0;32mcheck.jsonl: ✓ (2 entries)\u001b[0m\n\n\u001b[0;32m✓ All validations passed\u001b[0m\n"
+  },
+  {
+    "task": "09-07-matrix-cancel-terminal",
+    "status": "planning",
+    "exit_code": 0,
+    "output": "\u001b[0;34m=== Validating Context Files ===\u001b[0m\nTarget dir: D:\\Documents\\Code\\Rust\\Exp\\PromptHub\\.trellis\\tasks\\09-07-matrix-cancel-terminal\n\n  \u001b[0;32mimplement.jsonl: ✓ (2 entries)\u001b[0m\n  \u001b[0;32mcheck.jsonl: ✓ (2 entries)\u001b[0m\n\n\u001b[0;32m✓ All validations passed\u001b[0m\n"
+  },
+  {
+    "task": "09-07-toolchain-ci-contract",
+    "status": "planning",
+    "exit_code": 0,
+    "output": "\u001b[0;34m=== Validating Context Files ===\u001b[0m\nTarget dir: D:\\Documents\\Code\\Rust\\Exp\\PromptHub\\.trellis\\tasks\\09-07-toolchain-ci-contract\n\n  \u001b[0;32mimplement.jsonl: ✓ (2 entries)\u001b[0m\n  \u001b[0;32mcheck.jsonl: ✓ (2 entries)\u001b[0m\n\n\u001b[0;32m✓ All validations passed\u001b[0m\n"
+  },
+  {
+    "task": "09-07-harness-phase-context",
+    "status": "planning",
+    "exit_code": 0,
+    "output": "\u001b[0;34m=== Validating Context Files ===\u001b[0m\nTarget dir: D:\\Documents\\Code\\Rust\\Exp\\PromptHub\\.trellis\\tasks\\09-07-harness-phase-context\n\n  \u001b[0;32mimplement.jsonl: ✓ (2 entries)\u001b[0m\n  \u001b[0;32mcheck.jsonl: ✓ (2 entries)\u001b[0m\n\n\u001b[0;32m✓ All validations passed\u001b[0m\n"
+  },
+  {
+    "task": "09-07-harness-adapter-arguments",
+    "status": "planning",
+    "exit_code": 0,
+    "output": "\u001b[0;34m=== Validating Context Files ===\u001b[0m\nTarget dir: D:\\Documents\\Code\\Rust\\Exp\\PromptHub\\.trellis\\tasks\\09-07-harness-adapter-arguments\n\n  \u001b[0;32mimplement.jsonl: ✓ (2 entries)\u001b[0m\n  \u001b[0;32mcheck.jsonl: ✓ (2 entries)\u001b[0m\n\n\u001b[0;32m✓ All validations passed\u001b[0m\n"
+  }
+]

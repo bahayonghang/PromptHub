@@ -1,0 +1,18 @@
+{
+  "grok": [
+    "grok",
+    "-p",
+    "audit-only-construction",
+    "--yolo"
+  ],
+  "kimi": [
+    "kimi",
+    "-p",
+    "audit-only-construction",
+    "--yolo"
+  ],
+  "grok_named_resume": [
+    "grok",
+    "-c"
+  ]
+}

@@ -1,0 +1,1071 @@
+{
+  "repo_root": "D:/Documents/Code/Rust/Exp/PromptHub",
+  "review_scope": {
+    "mode": "task-tree",
+    "root": "09-07-evergreen-harness-audit",
+    "task_count": 9,
+    "members": [
+      {
+        "name": "09-07-evergreen-harness-audit",
+        "path": "D:/Documents/Code/Rust/Exp/PromptHub/.trellis/tasks/09-07-evergreen-harness-audit",
+        "location": "active",
+        "status": "planning"
+      },
+      {
+        "name": "09-07-redirect-credential-boundary",
+        "path": "D:/Documents/Code/Rust/Exp/PromptHub/.trellis/tasks/09-07-redirect-credential-boundary",
+        "location": "active",
+        "status": "planning"
+      },
+      {
+        "name": "09-07-evaluation-rekey-consistency",
+        "path": "D:/Documents/Code/Rust/Exp/PromptHub/.trellis/tasks/09-07-evaluation-rekey-consistency",
+        "location": "active",
+        "status": "planning"
+      },
+      {
+        "name": "09-07-five-harness-guidance",
+        "path": "D:/Documents/Code/Rust/Exp/PromptHub/.trellis/tasks/09-07-five-harness-guidance",
+        "location": "active",
+        "status": "planning"
+      },
+      {
+        "name": "09-07-evaluation-input-drafts",
+        "path": "D:/Documents/Code/Rust/Exp/PromptHub/.trellis/tasks/09-07-evaluation-input-drafts",
+        "location": "active",
+        "status": "planning"
+      },
+      {
+        "name": "09-07-matrix-cancel-terminal",
+        "path": "D:/Documents/Code/Rust/Exp/PromptHub/.trellis/tasks/09-07-matrix-cancel-terminal",
+        "location": "active",
+        "status": "planning"
+      },
+      {
+        "name": "09-07-toolchain-ci-contract",
+        "path": "D:/Documents/Code/Rust/Exp/PromptHub/.trellis/tasks/09-07-toolchain-ci-contract",
+        "location": "active",
+        "status": "planning"
+      },
+      {
+        "name": "09-07-harness-phase-context",
+        "path": "D:/Documents/Code/Rust/Exp/PromptHub/.trellis/tasks/09-07-harness-phase-context",
+        "location": "active",
+        "status": "planning"
+      },
+      {
+        "name": "09-07-harness-adapter-arguments",
+        "path": "D:/Documents/Code/Rust/Exp/PromptHub/.trellis/tasks/09-07-harness-adapter-arguments",
+        "location": "active",
+        "status": "planning"
+      }
+    ],
+    "edges": [
+      {
+        "parent": "09-07-evergreen-harness-audit",
+        "child": "09-07-redirect-credential-boundary"
+      },
+      {
+        "parent": "09-07-evergreen-harness-audit",
+        "child": "09-07-evaluation-rekey-consistency"
+      },
+      {
+        "parent": "09-07-evergreen-harness-audit",
+        "child": "09-07-five-harness-guidance"
+      },
+      {
+        "parent": "09-07-evergreen-harness-audit",
+        "child": "09-07-evaluation-input-drafts"
+      },
+      {
+        "parent": "09-07-evergreen-harness-audit",
+        "child": "09-07-matrix-cancel-terminal"
+      },
+      {
+        "parent": "09-07-evergreen-harness-audit",
+        "child": "09-07-toolchain-ci-contract"
+      },
+      {
+        "parent": "09-07-evergreen-harness-audit",
+        "child": "09-07-harness-phase-context"
+      },
+      {
+        "parent": "09-07-evergreen-harness-audit",
+        "child": "09-07-harness-adapter-arguments"
+      }
+    ],
+    "legacy_fallback_tasks": []
+  },
+  "tasks": [
+    {
+      "task_dir": "D:/Documents/Code/Rust/Exp/PromptHub/.trellis/tasks/09-07-evergreen-harness-audit",
+      "task_status": "planning",
+      "artifacts": {
+        "present": {
+          "prd.md": true,
+          "design.md": true,
+          "implement.md": true,
+          "implement.jsonl": true,
+          "check.jsonl": true,
+          "task.json": true
+        },
+        "shape": "complex",
+        "note": ""
+      },
+      "placeholders": [],
+      "citations": {
+        "total": 0,
+        "by_status": {},
+        "entries": []
+      },
+      "identifiers": {
+        "requirements": [
+          "R1",
+          "R2",
+          "R3",
+          "R4",
+          "R5",
+          "R6"
+        ],
+        "criteria": [
+          {
+            "id": "AC1",
+            "requirements": [
+              "R1",
+              "R2"
+            ],
+            "clause_hint": 2
+          },
+          {
+            "id": "AC2",
+            "requirements": [
+              "R3"
+            ],
+            "clause_hint": 2
+          },
+          {
+            "id": "AC3",
+            "requirements": [
+              "R4"
+            ],
+            "clause_hint": 4
+          },
+          {
+            "id": "AC4",
+            "requirements": [
+              "R5"
+            ],
+            "clause_hint": 2
+          },
+          {
+            "id": "AC5",
+            "requirements": [
+              "R6"
+            ],
+            "clause_hint": 2
+          },
+          {
+            "id": "AC6",
+            "requirements": [
+              "R4",
+              "R5"
+            ],
+            "clause_hint": 3
+          }
+        ],
+        "criteria_without_requirement": [],
+        "requirements_without_criterion": [],
+        "referenced_but_undefined": []
+      },
+      "blocking": [],
+      "drift_pass_required": false,
+      "task_name": "09-07-evergreen-harness-audit",
+      "location": "active"
+    },
+    {
+      "task_dir": "D:/Documents/Code/Rust/Exp/PromptHub/.trellis/tasks/09-07-redirect-credential-boundary",
+      "task_status": "planning",
+      "artifacts": {
+        "present": {
+          "prd.md": true,
+          "design.md": true,
+          "implement.md": true,
+          "implement.jsonl": true,
+          "check.jsonl": true,
+          "task.json": true
+        },
+        "shape": "complex",
+        "note": ""
+      },
+      "placeholders": [],
+      "citations": {
+        "total": 3,
+        "by_status": {
+          "resolved": 3
+        },
+        "entries": [
+          {
+            "artifact": "prd.md",
+            "artifact_line": 9,
+            "citation": "src-tauri/src/services/network_safety.rs:115",
+            "status": "resolved",
+            "resolved_path": "src-tauri/src/services/network_safety.rs",
+            "file_lines": 402
+          },
+          {
+            "artifact": "prd.md",
+            "artifact_line": 9,
+            "citation": "src-tauri/src/services/ai.rs:229",
+            "status": "resolved",
+            "resolved_path": "src-tauri/src/services/ai.rs",
+            "file_lines": 958
+          },
+          {
+            "artifact": "prd.md",
+            "artifact_line": 9,
+            "citation": "src-tauri/src/services/evaluation.rs:790",
+            "status": "resolved",
+            "resolved_path": "src-tauri/src/services/evaluation.rs",
+            "file_lines": 3320
+          }
+        ]
+      },
+      "identifiers": {
+        "requirements": [
+          "R1",
+          "R2",
+          "R3"
+        ],
+        "criteria": [
+          {
+            "id": "AC1",
+            "requirements": [
+              "R1",
+              "R2"
+            ],
+            "clause_hint": 3
+          },
+          {
+            "id": "AC2",
+            "requirements": [
+              "R1",
+              "R2"
+            ],
+            "clause_hint": 4
+          },
+          {
+            "id": "AC3",
+            "requirements": [
+              "R2"
+            ],
+            "clause_hint": 2
+          },
+          {
+            "id": "AC4",
+            "requirements": [
+              "R3"
+            ],
+            "clause_hint": 2
+          }
+        ],
+        "criteria_without_requirement": [],
+        "requirements_without_criterion": [],
+        "referenced_but_undefined": []
+      },
+      "blocking": [],
+      "drift_pass_required": false,
+      "task_name": "09-07-redirect-credential-boundary",
+      "location": "active"
+    },
+    {
+      "task_dir": "D:/Documents/Code/Rust/Exp/PromptHub/.trellis/tasks/09-07-evaluation-rekey-consistency",
+      "task_status": "planning",
+      "artifacts": {
+        "present": {
+          "prd.md": true,
+          "design.md": true,
+          "implement.md": true,
+          "implement.jsonl": true,
+          "check.jsonl": true,
+          "task.json": true
+        },
+        "shape": "complex",
+        "note": ""
+      },
+      "placeholders": [],
+      "citations": {
+        "total": 4,
+        "by_status": {
+          "resolved": 4
+        },
+        "entries": [
+          {
+            "artifact": "prd.md",
+            "artifact_line": 9,
+            "citation": "src-tauri/src/services/evaluation.rs:1001",
+            "status": "resolved",
+            "resolved_path": "src-tauri/src/services/evaluation.rs",
+            "file_lines": 3320
+          },
+          {
+            "artifact": "prd.md",
+            "artifact_line": 9,
+            "citation": "src-tauri/src/services/evaluation.rs:1041",
+            "status": "resolved",
+            "resolved_path": "src-tauri/src/services/evaluation.rs",
+            "file_lines": 3320
+          },
+          {
+            "artifact": "prd.md",
+            "artifact_line": 9,
+            "citation": "src-tauri/src/services/evaluation.rs:1056",
+            "status": "resolved",
+            "resolved_path": "src-tauri/src/services/evaluation.rs",
+            "file_lines": 3320
+          },
+          {
+            "artifact": "prd.md",
+            "artifact_line": 9,
+            "citation": "src-tauri/src/services/security.rs:426",
+            "status": "resolved",
+            "resolved_path": "src-tauri/src/services/security.rs",
+            "file_lines": 1468
+          }
+        ]
+      },
+      "identifiers": {
+        "requirements": [
+          "R1",
+          "R2",
+          "R3"
+        ],
+        "criteria": [
+          {
+            "id": "AC1",
+            "requirements": [
+              "R1",
+              "R2"
+            ],
+            "clause_hint": 3
+          },
+          {
+            "id": "AC2",
+            "requirements": [
+              "R1",
+              "R2"
+            ],
+            "clause_hint": 4
+          },
+          {
+            "id": "AC3",
+            "requirements": [
+              "R1",
+              "R2"
+            ],
+            "clause_hint": 3
+          },
+          {
+            "id": "AC4",
+            "requirements": [
+              "R2"
+            ],
+            "clause_hint": 2
+          },
+          {
+            "id": "AC5",
+            "requirements": [
+              "R3"
+            ],
+            "clause_hint": 2
+          },
+          {
+            "id": "AC6",
+            "requirements": [
+              "R1",
+              "R2"
+            ],
+            "clause_hint": 3
+          }
+        ],
+        "criteria_without_requirement": [],
+        "requirements_without_criterion": [],
+        "referenced_but_undefined": []
+      },
+      "blocking": [],
+      "drift_pass_required": false,
+      "task_name": "09-07-evaluation-rekey-consistency",
+      "location": "active"
+    },
+    {
+      "task_dir": "D:/Documents/Code/Rust/Exp/PromptHub/.trellis/tasks/09-07-five-harness-guidance",
+      "task_status": "planning",
+      "artifacts": {
+        "present": {
+          "prd.md": true,
+          "design.md": true,
+          "implement.md": true,
+          "implement.jsonl": true,
+          "check.jsonl": true,
+          "task.json": true
+        },
+        "shape": "complex",
+        "note": ""
+      },
+      "placeholders": [],
+      "citations": {
+        "total": 3,
+        "by_status": {
+          "resolved": 3
+        },
+        "entries": [
+          {
+            "artifact": "prd.md",
+            "artifact_line": 9,
+            "citation": "AGENTS.md:30",
+            "status": "resolved",
+            "resolved_path": "AGENTS.md",
+            "file_lines": 106
+          },
+          {
+            "artifact": "prd.md",
+            "artifact_line": 9,
+            "citation": "kimi-code/skills/trellis-implement/SKILL.md:49",
+            "status": "resolved",
+            "resolved_path": ".kimi-code/skills/trellis-implement/SKILL.md",
+            "file_lines": 140
+          },
+          {
+            "artifact": "prd.md",
+            "artifact_line": 9,
+            "citation": "trellis/workflow.md:535",
+            "status": "resolved",
+            "resolved_path": ".trellis/workflow.md",
+            "file_lines": 709
+          }
+        ]
+      },
+      "identifiers": {
+        "requirements": [
+          "R1",
+          "R2",
+          "R3"
+        ],
+        "criteria": [
+          {
+            "id": "AC1",
+            "requirements": [
+              "R1",
+              "R2"
+            ],
+            "clause_hint": 2
+          },
+          {
+            "id": "AC2",
+            "requirements": [
+              "R1",
+              "R2"
+            ],
+            "clause_hint": 3
+          },
+          {
+            "id": "AC3",
+            "requirements": [
+              "R1",
+              "R2"
+            ],
+            "clause_hint": 3
+          },
+          {
+            "id": "AC4",
+            "requirements": [
+              "R1",
+              "R2"
+            ],
+            "clause_hint": 3
+          },
+          {
+            "id": "AC5",
+            "requirements": [
+              "R2"
+            ],
+            "clause_hint": 2
+          },
+          {
+            "id": "AC6",
+            "requirements": [
+              "R3"
+            ],
+            "clause_hint": 2
+          }
+        ],
+        "criteria_without_requirement": [],
+        "requirements_without_criterion": [],
+        "referenced_but_undefined": []
+      },
+      "blocking": [],
+      "drift_pass_required": false,
+      "task_name": "09-07-five-harness-guidance",
+      "location": "active"
+    },
+    {
+      "task_dir": "D:/Documents/Code/Rust/Exp/PromptHub/.trellis/tasks/09-07-evaluation-input-drafts",
+      "task_status": "planning",
+      "artifacts": {
+        "present": {
+          "prd.md": true,
+          "design.md": true,
+          "implement.md": true,
+          "implement.jsonl": true,
+          "check.jsonl": true,
+          "task.json": true
+        },
+        "shape": "complex",
+        "note": ""
+      },
+      "placeholders": [],
+      "citations": {
+        "total": 3,
+        "by_status": {
+          "resolved": 3
+        },
+        "entries": [
+          {
+            "artifact": "prd.md",
+            "artifact_line": 9,
+            "citation": "src/features/evaluation/components/MatrixSetupPanel.tsx:157",
+            "status": "resolved",
+            "resolved_path": "src/features/evaluation/components/MatrixSetupPanel.tsx",
+            "file_lines": 347
+          },
+          {
+            "artifact": "prd.md",
+            "artifact_line": 9,
+            "citation": "src/features/evaluation/components/MatrixSetupPanel.tsx:160",
+            "status": "resolved",
+            "resolved_path": "src/features/evaluation/components/MatrixSetupPanel.tsx",
+            "file_lines": 347
+          },
+          {
+            "artifact": "prd.md",
+            "artifact_line": 9,
+            "citation": "src/features/evaluation/EvaluationWorkbench.tsx:266",
+            "status": "resolved",
+            "resolved_path": "src/features/evaluation/EvaluationWorkbench.tsx",
+            "file_lines": 372
+          }
+        ]
+      },
+      "identifiers": {
+        "requirements": [
+          "R1",
+          "R2",
+          "R3"
+        ],
+        "criteria": [
+          {
+            "id": "AC1",
+            "requirements": [
+              "R1",
+              "R2"
+            ],
+            "clause_hint": 1
+          },
+          {
+            "id": "AC2",
+            "requirements": [
+              "R1",
+              "R2"
+            ],
+            "clause_hint": 3
+          },
+          {
+            "id": "AC3",
+            "requirements": [
+              "R1",
+              "R2"
+            ],
+            "clause_hint": 3
+          },
+          {
+            "id": "AC4",
+            "requirements": [
+              "R2"
+            ],
+            "clause_hint": 2
+          },
+          {
+            "id": "AC5",
+            "requirements": [
+              "R3"
+            ],
+            "clause_hint": 2
+          }
+        ],
+        "criteria_without_requirement": [],
+        "requirements_without_criterion": [],
+        "referenced_but_undefined": []
+      },
+      "blocking": [],
+      "drift_pass_required": false,
+      "task_name": "09-07-evaluation-input-drafts",
+      "location": "active"
+    },
+    {
+      "task_dir": "D:/Documents/Code/Rust/Exp/PromptHub/.trellis/tasks/09-07-matrix-cancel-terminal",
+      "task_status": "planning",
+      "artifacts": {
+        "present": {
+          "prd.md": true,
+          "design.md": true,
+          "implement.md": true,
+          "implement.jsonl": true,
+          "check.jsonl": true,
+          "task.json": true
+        },
+        "shape": "complex",
+        "note": ""
+      },
+      "placeholders": [],
+      "citations": {
+        "total": 4,
+        "by_status": {
+          "resolved": 4
+        },
+        "entries": [
+          {
+            "artifact": "prd.md",
+            "artifact_line": 9,
+            "citation": "src-tauri/src/services/evaluation.rs:1319",
+            "status": "resolved",
+            "resolved_path": "src-tauri/src/services/evaluation.rs",
+            "file_lines": 3320
+          },
+          {
+            "artifact": "prd.md",
+            "artifact_line": 9,
+            "citation": "src-tauri/src/services/evaluation.rs:1425",
+            "status": "resolved",
+            "resolved_path": "src-tauri/src/services/evaluation.rs",
+            "file_lines": 3320
+          },
+          {
+            "artifact": "prd.md",
+            "artifact_line": 9,
+            "citation": "src-tauri/src/services/evaluation.rs:1463",
+            "status": "resolved",
+            "resolved_path": "src-tauri/src/services/evaluation.rs",
+            "file_lines": 3320
+          },
+          {
+            "artifact": "prd.md",
+            "artifact_line": 9,
+            "citation": "src-tauri/src/services/evaluation.rs:2682",
+            "status": "resolved",
+            "resolved_path": "src-tauri/src/services/evaluation.rs",
+            "file_lines": 3320
+          }
+        ]
+      },
+      "identifiers": {
+        "requirements": [
+          "R1",
+          "R2",
+          "R3"
+        ],
+        "criteria": [
+          {
+            "id": "AC1",
+            "requirements": [
+              "R1",
+              "R2"
+            ],
+            "clause_hint": 3
+          },
+          {
+            "id": "AC2",
+            "requirements": [
+              "R1",
+              "R2"
+            ],
+            "clause_hint": 3
+          },
+          {
+            "id": "AC3",
+            "requirements": [
+              "R1",
+              "R2"
+            ],
+            "clause_hint": 2
+          },
+          {
+            "id": "AC4",
+            "requirements": [
+              "R2"
+            ],
+            "clause_hint": 2
+          },
+          {
+            "id": "AC5",
+            "requirements": [
+              "R3"
+            ],
+            "clause_hint": 2
+          }
+        ],
+        "criteria_without_requirement": [],
+        "requirements_without_criterion": [],
+        "referenced_but_undefined": []
+      },
+      "blocking": [],
+      "drift_pass_required": false,
+      "task_name": "09-07-matrix-cancel-terminal",
+      "location": "active"
+    },
+    {
+      "task_dir": "D:/Documents/Code/Rust/Exp/PromptHub/.trellis/tasks/09-07-toolchain-ci-contract",
+      "task_status": "planning",
+      "artifacts": {
+        "present": {
+          "prd.md": true,
+          "design.md": true,
+          "implement.md": true,
+          "implement.jsonl": true,
+          "check.jsonl": true,
+          "task.json": true
+        },
+        "shape": "complex",
+        "note": ""
+      },
+      "placeholders": [],
+      "citations": {
+        "total": 6,
+        "by_status": {
+          "resolved": 6
+        },
+        "entries": [
+          {
+            "artifact": "prd.md",
+            "artifact_line": 9,
+            "citation": "README.md:96",
+            "status": "resolved",
+            "resolved_path": "README.md",
+            "file_lines": 167
+          },
+          {
+            "artifact": "prd.md",
+            "artifact_line": 9,
+            "citation": "README.en.md:96",
+            "status": "resolved",
+            "resolved_path": "README.en.md",
+            "file_lines": 167
+          },
+          {
+            "artifact": "prd.md",
+            "artifact_line": 9,
+            "citation": "src-tauri/Cargo.toml:7",
+            "status": "resolved",
+            "resolved_path": "src-tauri/Cargo.toml",
+            "file_lines": 128
+          },
+          {
+            "artifact": "prd.md",
+            "artifact_line": 9,
+            "citation": "src-tauri/AGENTS.md:8",
+            "status": "resolved",
+            "resolved_path": "src-tauri/AGENTS.md",
+            "file_lines": 49
+          },
+          {
+            "artifact": "prd.md",
+            "artifact_line": 9,
+            "citation": "package-lock.json:4346",
+            "status": "resolved",
+            "resolved_path": "package-lock.json",
+            "file_lines": 4580
+          },
+          {
+            "artifact": "prd.md",
+            "artifact_line": 9,
+            "citation": "github/workflows/ci.yml:3",
+            "status": "resolved",
+            "resolved_path": ".github/workflows/ci.yml",
+            "file_lines": 39
+          }
+        ]
+      },
+      "identifiers": {
+        "requirements": [
+          "R1",
+          "R2",
+          "R3"
+        ],
+        "criteria": [
+          {
+            "id": "AC1",
+            "requirements": [
+              "R1",
+              "R2"
+            ],
+            "clause_hint": 4
+          },
+          {
+            "id": "AC2",
+            "requirements": [
+              "R1",
+              "R2"
+            ],
+            "clause_hint": 2
+          },
+          {
+            "id": "AC3",
+            "requirements": [
+              "R1",
+              "R2"
+            ],
+            "clause_hint": 4
+          },
+          {
+            "id": "AC4",
+            "requirements": [
+              "R2"
+            ],
+            "clause_hint": 2
+          },
+          {
+            "id": "AC5",
+            "requirements": [
+              "R3"
+            ],
+            "clause_hint": 2
+          }
+        ],
+        "criteria_without_requirement": [],
+        "requirements_without_criterion": [],
+        "referenced_but_undefined": []
+      },
+      "blocking": [],
+      "drift_pass_required": false,
+      "task_name": "09-07-toolchain-ci-contract",
+      "location": "active"
+    },
+    {
+      "task_dir": "D:/Documents/Code/Rust/Exp/PromptHub/.trellis/tasks/09-07-harness-phase-context",
+      "task_status": "planning",
+      "artifacts": {
+        "present": {
+          "prd.md": true,
+          "design.md": true,
+          "implement.md": true,
+          "implement.jsonl": true,
+          "check.jsonl": true,
+          "task.json": true
+        },
+        "shape": "complex",
+        "note": ""
+      },
+      "placeholders": [],
+      "citations": {
+        "total": 4,
+        "by_status": {
+          "resolved": 4
+        },
+        "entries": [
+          {
+            "artifact": "prd.md",
+            "artifact_line": 9,
+            "citation": "trellis/scripts/common/workflow_phase.py:136",
+            "status": "resolved",
+            "resolved_path": ".trellis/scripts/common/workflow_phase.py",
+            "file_lines": 220
+          },
+          {
+            "artifact": "prd.md",
+            "artifact_line": 9,
+            "citation": "trellis/workflow.md:383",
+            "status": "resolved",
+            "resolved_path": ".trellis/workflow.md",
+            "file_lines": 709
+          },
+          {
+            "artifact": "prd.md",
+            "artifact_line": 9,
+            "citation": "trellis/workflow.md:475",
+            "status": "resolved",
+            "resolved_path": ".trellis/workflow.md",
+            "file_lines": 709
+          },
+          {
+            "artifact": "prd.md",
+            "artifact_line": 9,
+            "citation": "trellis/workflow.md:530",
+            "status": "resolved",
+            "resolved_path": ".trellis/workflow.md",
+            "file_lines": 709
+          }
+        ]
+      },
+      "identifiers": {
+        "requirements": [
+          "R1",
+          "R2",
+          "R3"
+        ],
+        "criteria": [
+          {
+            "id": "AC1",
+            "requirements": [
+              "R1",
+              "R2"
+            ],
+            "clause_hint": 4
+          },
+          {
+            "id": "AC2",
+            "requirements": [
+              "R1",
+              "R2"
+            ],
+            "clause_hint": 5
+          },
+          {
+            "id": "AC3",
+            "requirements": [
+              "R1",
+              "R2"
+            ],
+            "clause_hint": 2
+          },
+          {
+            "id": "AC4",
+            "requirements": [
+              "R2"
+            ],
+            "clause_hint": 2
+          },
+          {
+            "id": "AC5",
+            "requirements": [
+              "R3"
+            ],
+            "clause_hint": 2
+          }
+        ],
+        "criteria_without_requirement": [],
+        "requirements_without_criterion": [],
+        "referenced_but_undefined": []
+      },
+      "blocking": [],
+      "drift_pass_required": false,
+      "task_name": "09-07-harness-phase-context",
+      "location": "active"
+    },
+    {
+      "task_dir": "D:/Documents/Code/Rust/Exp/PromptHub/.trellis/tasks/09-07-harness-adapter-arguments",
+      "task_status": "planning",
+      "artifacts": {
+        "present": {
+          "prd.md": true,
+          "design.md": true,
+          "implement.md": true,
+          "implement.jsonl": true,
+          "check.jsonl": true,
+          "task.json": true
+        },
+        "shape": "complex",
+        "note": ""
+      },
+      "placeholders": [],
+      "citations": {
+        "total": 3,
+        "by_status": {
+          "resolved": 3
+        },
+        "entries": [
+          {
+            "artifact": "prd.md",
+            "artifact_line": 9,
+            "citation": "trellis/scripts/common/cli_adapter.py:454",
+            "status": "resolved",
+            "resolved_path": ".trellis/scripts/common/cli_adapter.py",
+            "file_lines": 950
+          },
+          {
+            "artifact": "prd.md",
+            "artifact_line": 9,
+            "citation": "trellis/scripts/common/cli_adapter.py:458",
+            "status": "resolved",
+            "resolved_path": ".trellis/scripts/common/cli_adapter.py",
+            "file_lines": 950
+          },
+          {
+            "artifact": "prd.md",
+            "artifact_line": 9,
+            "citation": "trellis/scripts/common/cli_adapter.py:534",
+            "status": "resolved",
+            "resolved_path": ".trellis/scripts/common/cli_adapter.py",
+            "file_lines": 950
+          }
+        ]
+      },
+      "identifiers": {
+        "requirements": [
+          "R1",
+          "R2",
+          "R3"
+        ],
+        "criteria": [
+          {
+            "id": "AC1",
+            "requirements": [
+              "R1",
+              "R2"
+            ],
+            "clause_hint": 2
+          },
+          {
+            "id": "AC2",
+            "requirements": [
+              "R1",
+              "R2"
+            ],
+            "clause_hint": 1
+          },
+          {
+            "id": "AC3",
+            "requirements": [
+              "R1",
+              "R2"
+            ],
+            "clause_hint": 2
+          },
+          {
+            "id": "AC4",
+            "requirements": [
+              "R2"
+            ],
+            "clause_hint": 2
+          },
+          {
+            "id": "AC5",
+            "requirements": [
+              "R3"
+            ],
+            "clause_hint": 2
+          }
+        ],
+        "criteria_without_requirement": [],
+        "requirements_without_criterion": [],
+        "referenced_but_undefined": []
+      },
+      "blocking": [],
+      "drift_pass_required": false,
+      "task_name": "09-07-harness-adapter-arguments",
+      "location": "active"
+    }
+  ],
+  "reviews_git": {
+    "path": ".trellis/reviews/09-07-evergreen-harness-audit.md",
+    "state": "untracked"
+  },
+  "blocking": []
+}
