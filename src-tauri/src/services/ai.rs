@@ -38,8 +38,9 @@
 //! Every hop uses [`crate::services::network_safety::prepare_public_url`]. The
 //! client disables automatic redirects and re-checks each Location. Loopback,
 //! RFC1918, link-local, and metadata addresses return `SSRF_BLOCKED` with no
-//! TCP connect unless `allow_private_network` is true. Cross-host redirects
-//! drop `Authorization`.
+//! TCP connect unless `allow_private_network` is true. Cross-origin redirects
+//! drop `Authorization`; later hops cannot restore it. Origin includes scheme,
+//! host, and effective port.
 #![allow(dead_code)]
 
 use std::collections::HashMap;
@@ -195,6 +196,34 @@ fn build_request(
     builder
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    /// When true, every hop calls [`prepare_public_url`] with the initial
+    /// `allow_private_network` flag. Production still tightens `allow` per hop
+    /// via same-origin; this seam only lets localhost tests observe later
+    /// Authorization headers the way a public redirect target would.
+    static PREPARE_REDIRECT_HOPS_WITH_INITIAL_PRIVATE_ALLOW: bool;
+}
+
+fn hop_private_network_allow(allow: bool, initial_private: bool) -> bool {
+    #[cfg(test)]
+    {
+        if PREPARE_REDIRECT_HOPS_WITH_INITIAL_PRIVATE_ALLOW
+            .try_with(|flag| *flag)
+            .unwrap_or(false)
+        {
+            initial_private
+        } else {
+            allow
+        }
+    }
+    #[cfg(not(test))]
+    {
+        let _ = initial_private;
+        allow
+    }
+}
+
 async fn send_following_redirects(
     req: &AiRequest,
     method: reqwest::Method,
@@ -205,7 +234,8 @@ async fn send_following_redirects(
     let mut forward_authorization = true;
 
     for _ in 0..=MAX_REDIRECTS {
-        let (url, client) = prepare_public_url(&current, REQUEST_TIMEOUT, allow).await?;
+        let hop_allow = hop_private_network_allow(allow, allow_private_network);
+        let (url, client) = prepare_public_url(&current, REQUEST_TIMEOUT, hop_allow).await?;
         let response = build_request(
             &client,
             method.clone(),
@@ -226,8 +256,9 @@ async fn send_following_redirects(
             let next = url
                 .join(location)
                 .map_err(|e| AppError::network(format!("invalid AI provider redirect: {e}")))?;
-            forward_authorization = same_http_origin(&url, &next);
-            allow = allow_private_network && forward_authorization;
+            let same_origin = same_http_origin(&url, &next);
+            forward_authorization = forward_authorization && same_origin;
+            allow = allow_private_network && same_origin;
             current = next.to_string();
             continue;
         }
@@ -758,6 +789,106 @@ mod tests {
         (format!("http://127.0.0.1:{}", addr.port()), handle)
     }
 
+    fn dummy_ai_token() -> &'static str {
+        "dummy-ai-token"
+    }
+
+    fn auth_request(url: &str) -> AiRequest {
+        let mut headers = HashMap::new();
+        headers.insert(
+            "Authorization".to_string(),
+            format!("Bearer {}", dummy_ai_token()),
+        );
+        AiRequest {
+            request_id: "redirect-auth".to_string(),
+            method: "POST".to_string(),
+            url: url.to_string(),
+            headers,
+            body: Some("{}".to_string()),
+        }
+    }
+
+    fn http_redirect(location: &str) -> Vec<u8> {
+        format!("HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\n\r\n")
+            .into_bytes()
+    }
+
+    fn http_ok(body: &str) -> Vec<u8> {
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .into_bytes()
+    }
+
+    fn header_has_authorization(headers: &[u8]) -> bool {
+        let text = String::from_utf8_lossy(headers).to_ascii_lowercase();
+        text.contains("authorization:")
+    }
+
+    fn header_has_dummy_token(headers: &[u8]) -> bool {
+        String::from_utf8_lossy(headers).contains(dummy_ai_token())
+    }
+
+    async fn read_http_headers(socket: &mut tokio::net::TcpStream) -> Vec<u8> {
+        let mut buf = Vec::new();
+        let mut tmp = [0u8; 1024];
+        loop {
+            match tokio::io::AsyncReadExt::read(socket, &mut tmp).await {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    buf.extend_from_slice(&tmp[..n]);
+                    if buf.windows(4).any(|window| window == b"\r\n\r\n") {
+                        break;
+                    }
+                }
+            }
+        }
+        buf
+    }
+
+    fn spawn_recorded_http_hops(
+        listener: tokio::net::TcpListener,
+        responses: Vec<Vec<u8>>,
+    ) -> (
+        tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>,
+        tokio::task::JoinHandle<()>,
+    ) {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let handle = tokio::spawn(async move {
+            for response in responses {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    return;
+                };
+                let headers = read_http_headers(&mut socket).await;
+                let _ = tokio::io::AsyncWriteExt::write_all(&mut socket, &response).await;
+                let _ = tx.send(headers);
+            }
+        });
+        (rx, handle)
+    }
+
+    async fn serve_recorded_http_hops(
+        responses: Vec<Vec<u8>>,
+    ) -> (
+        std::net::SocketAddr,
+        tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>,
+        tokio::task::JoinHandle<()>,
+    ) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (rx, handle) = spawn_recorded_http_hops(listener, responses);
+        (addr, rx, handle)
+    }
+
+    async fn request_observing_private_redirect_hops(
+        req: AiRequest,
+    ) -> Result<AiResponse, AppError> {
+        super::PREPARE_REDIRECT_HOPS_WITH_INITIAL_PRIVATE_ALLOW
+            .scope(true, request(&req, true))
+            .await
+    }
+
     #[tokio::test]
     async fn request_blocks_loopback_and_link_local_without_connect() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -827,6 +958,169 @@ mod tests {
         );
         origin_handle.abort();
         server.abort();
+    }
+
+    #[tokio::test]
+    async fn request_omits_authorization_on_cross_host_redirect() {
+        let (second_addr, mut second_rx, second_handle) =
+            serve_recorded_http_hops(vec![http_ok("hello")]).await;
+        let location = format!("http://localhost:{}/", second_addr.port());
+        let (first_addr, mut first_rx, first_handle) =
+            serve_recorded_http_hops(vec![http_redirect(&location)]).await;
+        let origin = format!("http://127.0.0.1:{}/", first_addr.port());
+        let response = request_observing_private_redirect_hops(auth_request(&origin))
+            .await
+            .unwrap();
+        assert_eq!(response.content, "hello");
+        let first = first_rx.recv().await.unwrap();
+        let second = second_rx.recv().await.unwrap();
+        assert!(
+            header_has_authorization(&first) && header_has_dummy_token(&first),
+            "first hop must send Authorization, got {}",
+            String::from_utf8_lossy(&first)
+        );
+        assert!(
+            !header_has_authorization(&second) && !header_has_dummy_token(&second),
+            "cross-host hop must omit Authorization, got {}",
+            String::from_utf8_lossy(&second)
+        );
+        first_handle.abort();
+        second_handle.abort();
+    }
+
+    #[tokio::test]
+    async fn request_keeps_authorization_on_same_origin_redirect() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let location = format!("http://127.0.0.1:{}/b", addr.port());
+        let (mut rx, handle) =
+            spawn_recorded_http_hops(listener, vec![http_redirect(&location), http_ok("hello")]);
+        let origin = format!("http://127.0.0.1:{}/a", addr.port());
+        let response = request(&auth_request(&origin), true).await.unwrap();
+        assert_eq!(response.content, "hello");
+        let first = rx.recv().await.unwrap();
+        let second = rx.recv().await.unwrap();
+        assert!(
+            header_has_authorization(&first) && header_has_dummy_token(&first),
+            "same-origin first hop must send Authorization, got {}",
+            String::from_utf8_lossy(&first)
+        );
+        assert!(
+            header_has_authorization(&second) && header_has_dummy_token(&second),
+            "same-origin explicit-port hop must keep Authorization, got {}",
+            String::from_utf8_lossy(&second)
+        );
+        handle.abort();
+    }
+
+    #[tokio::test]
+    async fn request_blocks_redirect_to_different_loopback_port() {
+        let target = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let target_addr = target.local_addr().unwrap();
+        let accepted = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = accepted.clone();
+        let server = tokio::spawn(async move {
+            if target.accept().await.is_ok() {
+                flag.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+        });
+        let location = format!("http://127.0.0.1:{}/", target_addr.port());
+        let (origin_addr, mut origin_rx, origin_handle) =
+            serve_recorded_http_hops(vec![http_redirect(&location)]).await;
+        let origin = format!("http://127.0.0.1:{}/", origin_addr.port());
+        let err = request(&auth_request(&origin), true).await.unwrap_err();
+        assert_eq!(err.code_str(), "SSRF_BLOCKED");
+        let first = origin_rx.recv().await.unwrap();
+        assert!(
+            header_has_authorization(&first),
+            "first hop must send Authorization, got {}",
+            String::from_utf8_lossy(&first)
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(
+            !accepted.load(std::sync::atomic::Ordering::SeqCst),
+            "different-port loopback redirect must not be contacted"
+        );
+        origin_handle.abort();
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn request_does_not_restore_authorization_on_a_b_b_redirect() {
+        let listener_a = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let listener_b = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr_a = listener_a.local_addr().unwrap();
+        let addr_b = listener_b.local_addr().unwrap();
+        let to_b = format!("http://127.0.0.1:{}/first", addr_b.port());
+        let to_b_path = format!("http://127.0.0.1:{}/second", addr_b.port());
+        let (mut rx_a, handle_a) = spawn_recorded_http_hops(listener_a, vec![http_redirect(&to_b)]);
+        let (mut rx_b, handle_b) = spawn_recorded_http_hops(
+            listener_b,
+            vec![http_redirect(&to_b_path), http_ok("hello")],
+        );
+        let origin = format!("http://127.0.0.1:{}/start", addr_a.port());
+        let response = request_observing_private_redirect_hops(auth_request(&origin))
+            .await
+            .unwrap();
+        assert_eq!(response.content, "hello");
+        let hop_a = rx_a.recv().await.unwrap();
+        let hop_b1 = rx_b.recv().await.unwrap();
+        let hop_b2 = rx_b.recv().await.unwrap();
+        assert!(
+            header_has_authorization(&hop_a) && header_has_dummy_token(&hop_a),
+            "first hop must send Authorization, got {}",
+            String::from_utf8_lossy(&hop_a)
+        );
+        assert!(
+            !header_has_authorization(&hop_b1) && !header_has_dummy_token(&hop_b1),
+            "cross-port hop must omit Authorization, got {}",
+            String::from_utf8_lossy(&hop_b1)
+        );
+        assert!(
+            !header_has_authorization(&hop_b2) && !header_has_dummy_token(&hop_b2),
+            "A-to-B-to-B must not restore Authorization, got {}",
+            String::from_utf8_lossy(&hop_b2)
+        );
+        handle_a.abort();
+        handle_b.abort();
+    }
+
+    #[tokio::test]
+    async fn request_does_not_restore_authorization_on_a_b_a_redirect() {
+        let listener_a = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let listener_b = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr_a = listener_a.local_addr().unwrap();
+        let addr_b = listener_b.local_addr().unwrap();
+        let to_b = format!("http://127.0.0.1:{}/b", addr_b.port());
+        let to_a = format!("http://127.0.0.1:{}/final", addr_a.port());
+        let (mut rx_a, handle_a) =
+            spawn_recorded_http_hops(listener_a, vec![http_redirect(&to_b), http_ok("hello")]);
+        let (mut rx_b, handle_b) = spawn_recorded_http_hops(listener_b, vec![http_redirect(&to_a)]);
+        let origin = format!("http://127.0.0.1:{}/start", addr_a.port());
+        let response = request_observing_private_redirect_hops(auth_request(&origin))
+            .await
+            .unwrap();
+        assert_eq!(response.content, "hello");
+        let hop_a1 = rx_a.recv().await.unwrap();
+        let hop_b = rx_b.recv().await.unwrap();
+        let hop_a2 = rx_a.recv().await.unwrap();
+        assert!(
+            header_has_authorization(&hop_a1) && header_has_dummy_token(&hop_a1),
+            "first hop must send Authorization, got {}",
+            String::from_utf8_lossy(&hop_a1)
+        );
+        assert!(
+            !header_has_authorization(&hop_b) && !header_has_dummy_token(&hop_b),
+            "cross-port hop must omit Authorization, got {}",
+            String::from_utf8_lossy(&hop_b)
+        );
+        assert!(
+            !header_has_authorization(&hop_a2) && !header_has_dummy_token(&hop_a2),
+            "A-to-B-to-A must not restore Authorization, got {}",
+            String::from_utf8_lossy(&hop_a2)
+        );
+        handle_a.abort();
+        handle_b.abort();
     }
 
     // ---- Property 35: completion equals ordered chunk concatenation -------

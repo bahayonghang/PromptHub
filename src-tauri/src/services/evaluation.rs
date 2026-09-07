@@ -787,7 +787,8 @@ async fn execute_openai(
             let next = url.join(location).map_err(|error| {
                 AppError::network(format!("invalid provider redirect: {error}"))
             })?;
-            forward_authorization = crate::services::network_safety::same_http_origin(&url, &next);
+            forward_authorization = forward_authorization
+                && crate::services::network_safety::same_http_origin(&url, &next);
             current = next.to_string();
             continue;
         }
@@ -2890,37 +2891,99 @@ mod tests {
         }
     }
 
-    async fn serve_recorded_http(
-        response: Vec<u8>,
+    const DUMMY_EVAL_TOKEN: &str = "secret-token";
+    const OPENAI_SSE_OK: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\ndata: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n";
+
+    fn http_redirect(location: &str) -> Vec<u8> {
+        format!("HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\n\r\n")
+            .into_bytes()
+    }
+
+    fn credentialed_openai(endpoint: String) -> ProviderRequest {
+        ProviderRequest {
+            provider: "openai-compatible".into(),
+            endpoint: Some(endpoint),
+            model: "model".into(),
+            parameters: json!({}),
+            credential: Some(DUMMY_EVAL_TOKEN.into()),
+            messages: vec![PromptMessage {
+                role: "user".into(),
+                content: "Hi".into(),
+            }],
+        }
+    }
+
+    async fn execute_openai_redirect(endpoint: String) -> ProviderOutput {
+        execute_openai(
+            credentialed_openai(endpoint),
+            &CancellationToken::new(),
+            "redirect-auth",
+            &Sink,
+            true,
+        )
+        .await
+        .unwrap()
+    }
+
+    async fn read_http_headers(socket: &mut tokio::net::TcpStream) -> Vec<u8> {
+        let mut buf = Vec::new();
+        let mut tmp = [0u8; 1024];
+        loop {
+            match tokio::io::AsyncReadExt::read(socket, &mut tmp).await {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    buf.extend_from_slice(&tmp[..n]);
+                    if buf.windows(4).any(|window| window == b"\r\n\r\n") {
+                        break;
+                    }
+                }
+            }
+        }
+        buf
+    }
+
+    fn spawn_recorded_http_hops(
+        listener: tokio::net::TcpListener,
+        responses: Vec<Vec<u8>>,
+    ) -> (
+        tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>,
+        tokio::task::JoinHandle<()>,
+    ) {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let handle = tokio::spawn(async move {
+            for response in responses {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    return;
+                };
+                let headers = read_http_headers(&mut socket).await;
+                let _ = tokio::io::AsyncWriteExt::write_all(&mut socket, &response).await;
+                let _ = tx.send(headers);
+            }
+        });
+        (rx, handle)
+    }
+
+    async fn serve_recorded_http_hops(
+        responses: Vec<Vec<u8>>,
     ) -> (
         std::net::SocketAddr,
-        tokio::sync::oneshot::Receiver<Vec<u8>>,
+        tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>,
         tokio::task::JoinHandle<()>,
     ) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        let handle = tokio::spawn(async move {
-            let Ok((mut socket, _)) = listener.accept().await else {
-                return;
-            };
-            let mut buf = Vec::new();
-            let mut tmp = [0u8; 1024];
-            loop {
-                match tokio::io::AsyncReadExt::read(&mut socket, &mut tmp).await {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => {
-                        buf.extend_from_slice(&tmp[..n]);
-                        if buf.windows(4).any(|window| window == b"\r\n\r\n") {
-                            break;
-                        }
-                    }
-                }
-            }
-            let _ = tokio::io::AsyncWriteExt::write_all(&mut socket, &response).await;
-            let _ = tx.send(buf);
-        });
+        let (rx, handle) = spawn_recorded_http_hops(listener, responses);
         (addr, rx, handle)
+    }
+
+    async fn serve_recorded_http(
+        response: Vec<u8>,
+    ) -> (
+        std::net::SocketAddr,
+        tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>,
+        tokio::task::JoinHandle<()>,
+    ) {
+        serve_recorded_http_hops(vec![response]).await
     }
 
     fn header_has_authorization(headers: &[u8]) -> bool {
@@ -2928,56 +2991,180 @@ mod tests {
         text.contains("authorization:")
     }
 
+    fn header_has_dummy_token(headers: &[u8]) -> bool {
+        String::from_utf8_lossy(headers).contains(DUMMY_EVAL_TOKEN)
+    }
+
     #[tokio::test]
     async fn execute_openai_omits_authorization_on_cross_host_redirect() {
-        let sse = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\ndata: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n";
-        let (second_addr, second_rx, second_handle) = serve_recorded_http(sse.to_vec()).await;
+        let (second_addr, mut second_rx, second_handle) =
+            serve_recorded_http(OPENAI_SSE_OK.to_vec()).await;
         let location = format!(
             "http://localhost:{}/v1/chat/completions",
             second_addr.port()
         );
-        let redirect =
-            format!("HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\n\r\n");
-        let (first_addr, first_rx, first_handle) = serve_recorded_http(redirect.into_bytes()).await;
+        let (first_addr, mut first_rx, first_handle) =
+            serve_recorded_http(http_redirect(&location)).await;
 
-        let output = execute_openai(
-            ProviderRequest {
-                provider: "openai-compatible".into(),
-                endpoint: Some(format!(
-                    "http://127.0.0.1:{}/v1/chat/completions",
-                    first_addr.port()
-                )),
-                model: "model".into(),
-                parameters: json!({}),
-                credential: Some("secret-token".into()),
-                messages: vec![PromptMessage {
-                    role: "user".into(),
-                    content: "Hi".into(),
-                }],
-            },
-            &CancellationToken::new(),
-            "redirect-auth",
-            &Sink,
-            true,
-        )
-        .await
-        .unwrap();
+        let output = execute_openai_redirect(format!(
+            "http://127.0.0.1:{}/v1/chat/completions",
+            first_addr.port()
+        ))
+        .await;
         assert_eq!(output.content, "ok");
 
-        let first_headers = first_rx.await.unwrap();
-        let second_headers = second_rx.await.unwrap();
+        let first_headers = first_rx.recv().await.unwrap();
+        let second_headers = second_rx.recv().await.unwrap();
         assert!(
-            header_has_authorization(&first_headers),
+            header_has_authorization(&first_headers) && header_has_dummy_token(&first_headers),
             "first hop must send Authorization, got {}",
             String::from_utf8_lossy(&first_headers)
         );
         assert!(
-            !header_has_authorization(&second_headers),
+            !header_has_authorization(&second_headers) && !header_has_dummy_token(&second_headers),
             "cross-host hop must omit Authorization, got {}",
             String::from_utf8_lossy(&second_headers)
         );
         first_handle.abort();
         second_handle.abort();
+    }
+
+    #[tokio::test]
+    async fn execute_openai_keeps_authorization_on_same_origin_redirect() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let location = format!("http://127.0.0.1:{}/v1/chat/completions", addr.port());
+        let (mut rx, handle) = spawn_recorded_http_hops(
+            listener,
+            vec![http_redirect(&location), OPENAI_SSE_OK.to_vec()],
+        );
+        let output = execute_openai_redirect(format!(
+            "http://127.0.0.1:{}/v1/chat/completions",
+            addr.port()
+        ))
+        .await;
+        assert_eq!(output.content, "ok");
+        let first = rx.recv().await.unwrap();
+        let second = rx.recv().await.unwrap();
+        assert!(
+            header_has_authorization(&first) && header_has_dummy_token(&first),
+            "same-origin first hop must send Authorization, got {}",
+            String::from_utf8_lossy(&first)
+        );
+        assert!(
+            header_has_authorization(&second) && header_has_dummy_token(&second),
+            "same-origin explicit-port hop must keep Authorization, got {}",
+            String::from_utf8_lossy(&second)
+        );
+        handle.abort();
+    }
+
+    #[tokio::test]
+    async fn execute_openai_omits_authorization_on_cross_port_redirect() {
+        let (second_addr, mut second_rx, second_handle) =
+            serve_recorded_http(OPENAI_SSE_OK.to_vec()).await;
+        let location = format!(
+            "http://127.0.0.1:{}/v1/chat/completions",
+            second_addr.port()
+        );
+        let (first_addr, mut first_rx, first_handle) =
+            serve_recorded_http(http_redirect(&location)).await;
+        let output = execute_openai_redirect(format!(
+            "http://127.0.0.1:{}/v1/chat/completions",
+            first_addr.port()
+        ))
+        .await;
+        assert_eq!(output.content, "ok");
+        let first = first_rx.recv().await.unwrap();
+        let second = second_rx.recv().await.unwrap();
+        assert!(
+            header_has_authorization(&first) && header_has_dummy_token(&first),
+            "first hop must send Authorization, got {}",
+            String::from_utf8_lossy(&first)
+        );
+        assert!(
+            !header_has_authorization(&second) && !header_has_dummy_token(&second),
+            "cross-port hop must omit Authorization, got {}",
+            String::from_utf8_lossy(&second)
+        );
+        first_handle.abort();
+        second_handle.abort();
+    }
+
+    #[tokio::test]
+    async fn execute_openai_does_not_restore_authorization_on_a_b_b_redirect() {
+        let listener_a = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let listener_b = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr_a = listener_a.local_addr().unwrap();
+        let addr_b = listener_b.local_addr().unwrap();
+        let to_b = format!("http://127.0.0.1:{}/first", addr_b.port());
+        let to_b_path = format!("http://127.0.0.1:{}/second", addr_b.port());
+        let (mut rx_a, handle_a) = spawn_recorded_http_hops(listener_a, vec![http_redirect(&to_b)]);
+        let (mut rx_b, handle_b) = spawn_recorded_http_hops(
+            listener_b,
+            vec![http_redirect(&to_b_path), OPENAI_SSE_OK.to_vec()],
+        );
+        let output =
+            execute_openai_redirect(format!("http://127.0.0.1:{}/start", addr_a.port())).await;
+        assert_eq!(output.content, "ok");
+        let hop_a = rx_a.recv().await.unwrap();
+        let hop_b1 = rx_b.recv().await.unwrap();
+        let hop_b2 = rx_b.recv().await.unwrap();
+        assert!(
+            header_has_authorization(&hop_a) && header_has_dummy_token(&hop_a),
+            "first hop must send Authorization, got {}",
+            String::from_utf8_lossy(&hop_a)
+        );
+        assert!(
+            !header_has_authorization(&hop_b1) && !header_has_dummy_token(&hop_b1),
+            "cross-port hop must omit Authorization, got {}",
+            String::from_utf8_lossy(&hop_b1)
+        );
+        assert!(
+            !header_has_authorization(&hop_b2) && !header_has_dummy_token(&hop_b2),
+            "A-to-B-to-B must not restore Authorization, got {}",
+            String::from_utf8_lossy(&hop_b2)
+        );
+        handle_a.abort();
+        handle_b.abort();
+    }
+
+    #[tokio::test]
+    async fn execute_openai_does_not_restore_authorization_on_a_b_a_redirect() {
+        let listener_a = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let listener_b = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr_a = listener_a.local_addr().unwrap();
+        let addr_b = listener_b.local_addr().unwrap();
+        let to_b = format!("http://127.0.0.1:{}/b", addr_b.port());
+        let to_a = format!("http://127.0.0.1:{}/final", addr_a.port());
+        let (mut rx_a, handle_a) = spawn_recorded_http_hops(
+            listener_a,
+            vec![http_redirect(&to_b), OPENAI_SSE_OK.to_vec()],
+        );
+        let (mut rx_b, handle_b) = spawn_recorded_http_hops(listener_b, vec![http_redirect(&to_a)]);
+        let output =
+            execute_openai_redirect(format!("http://127.0.0.1:{}/start", addr_a.port())).await;
+        assert_eq!(output.content, "ok");
+        let hop_a1 = rx_a.recv().await.unwrap();
+        let hop_b = rx_b.recv().await.unwrap();
+        let hop_a2 = rx_a.recv().await.unwrap();
+        assert!(
+            header_has_authorization(&hop_a1) && header_has_dummy_token(&hop_a1),
+            "first hop must send Authorization, got {}",
+            String::from_utf8_lossy(&hop_a1)
+        );
+        assert!(
+            !header_has_authorization(&hop_b) && !header_has_dummy_token(&hop_b),
+            "cross-port hop must omit Authorization, got {}",
+            String::from_utf8_lossy(&hop_b)
+        );
+        assert!(
+            !header_has_authorization(&hop_a2) && !header_has_dummy_token(&hop_a2),
+            "A-to-B-to-A must not restore Authorization, got {}",
+            String::from_utf8_lossy(&hop_a2)
+        );
+        handle_a.abort();
+        handle_b.abort();
     }
 
     #[tokio::test]

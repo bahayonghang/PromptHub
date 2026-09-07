@@ -111,9 +111,12 @@ fn ipv4_from_tail(segments: [u16; 8]) -> Ipv4Addr {
     )
 }
 
-/// Returns `true` when `left` and `right` share scheme and host (not port).
+/// Returns `true` when `left` and `right` share scheme, host, and effective port.
+/// Explicit default ports (80 for http, 443 for https) match the omitted-port form.
 pub fn same_http_origin(left: &reqwest::Url, right: &reqwest::Url) -> bool {
-    left.scheme() == right.scheme() && left.host() == right.host()
+    left.scheme() == right.scheme()
+        && left.host() == right.host()
+        && left.port_or_known_default() == right.port_or_known_default()
 }
 
 /// Returns `true` for hostnames that explicitly identify the local machine.
@@ -311,14 +314,26 @@ mod tests {
     }
 
     #[test]
-    fn same_http_origin_compares_scheme_and_host_only() {
-        let left = reqwest::Url::parse("https://api.example.com:8443/v1").unwrap();
-        let same_host = reqwest::Url::parse("https://api.example.com/v2").unwrap();
+    fn same_http_origin_compares_scheme_host_and_effective_port() {
+        let omitted_https = reqwest::Url::parse("https://api.example.com/v1").unwrap();
+        let default_https = reqwest::Url::parse("https://api.example.com:443/v2").unwrap();
+        let other_https_port = reqwest::Url::parse("https://api.example.com:8443/v1").unwrap();
+        let same_https_port = reqwest::Url::parse("https://api.example.com:8443/v2").unwrap();
+        let omitted_http = reqwest::Url::parse("http://api.example.com/v1").unwrap();
+        let default_http = reqwest::Url::parse("http://api.example.com:80/v2").unwrap();
+        let other_http_port = reqwest::Url::parse("http://api.example.com:8080/v1").unwrap();
         let other_host = reqwest::Url::parse("https://evil.example/v1").unwrap();
         let other_scheme = reqwest::Url::parse("http://api.example.com/v1").unwrap();
-        assert!(same_http_origin(&left, &same_host));
-        assert!(!same_http_origin(&left, &other_host));
-        assert!(!same_http_origin(&left, &other_scheme));
+        let https_vs_http_same_port = reqwest::Url::parse("http://api.example.com:443/v1").unwrap();
+        assert!(same_http_origin(&omitted_https, &default_https));
+        assert!(same_http_origin(&omitted_http, &default_http));
+        assert!(same_http_origin(&other_https_port, &same_https_port));
+        assert!(!same_http_origin(&omitted_https, &other_https_port));
+        assert!(!same_http_origin(&other_https_port, &omitted_https));
+        assert!(!same_http_origin(&omitted_http, &other_http_port));
+        assert!(!same_http_origin(&omitted_https, &other_host));
+        assert!(!same_http_origin(&omitted_https, &other_scheme));
+        assert!(!same_http_origin(&default_https, &https_vs_http_same_port));
     }
 
     #[test]

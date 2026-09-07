@@ -7,6 +7,11 @@ provider requests, prompt runs, test sets, evaluators, evaluation matrices,
 cache behavior, or baseline/candidate labels. The flow crosses SQLite, Rust
 services, Tauri commands/events, the Runtime Bridge, Zustand, and React.
 
+Application invariants in this file apply to all five tools. Native adapter
+details (`openai-compatible` SSRF, Authorization forwarding, DNS pinning) apply
+only to those native request paths, including the AI client that uses the same
+origin helper.
+
 ## 2. Signatures
 
 Core wire commands:
@@ -57,7 +62,12 @@ evaluation tables `execution_profile_revisions`, `prompt_runs`, `test_sets`,
   profile revision atomically with private Prompt content.
 - Native provider traffic is constructed in Rust. `openai-compatible` endpoints
   pass shared DNS-pinned SSRF validation on the initial URL and every redirect.
-  Frontend code never sends arbitrary credential-bearing headers or bodies.
+  HTTP origin is scheme, host, and effective port; explicit default ports 80/443
+  match the omitted-port form. Authorization is forwarded only while every hop
+  remains on that origin. After a hop leaves the origin, later hops never
+  restore Authorization. AI private-network follow is a per-hop same-origin
+  check and is not coupled to that monotonic Authorization flag. Frontend code
+  never sends arbitrary credential-bearing headers or bodies.
 - OpenAI-compatible SSE is decoded one complete line at a time while bytes
   arrive. Each content delta emits `evaluation:run-chunk` immediately; buffering
   the complete response before emitting chunks does not satisfy streaming.
@@ -86,6 +96,7 @@ evaluation tables `execution_profile_revisions`, `prompt_runs`, `test_sets`,
 | Credential is saved or used while locked | `UNAUTHORIZED`; no plaintext; no `prompt_runs` row |
 | Provider endpoint is local/private or resolves privately | `SSRF_BLOCKED` before the initial `prompt_runs` insert and again on every redirect hop |
 | Provider redirects to a blocked host | `SSRF_BLOCKED` before that hop |
+| Provider redirect leaves HTTP origin (host, scheme, or effective port) | drop Authorization; do not restore it on later hops |
 | Provider timeout/network/malformed response | terminal `error` run record |
 | Request is cancelled | terminal `cancelled` run/cells; no failed score |
 | Regex config is invalid | `VALIDATION`; evaluator is not created |
@@ -100,10 +111,11 @@ evaluation tables `execution_profile_revisions`, `prompt_runs`, `test_sets`,
   then move `candidate` with an audit entry.
 - Base: run a public text revision with a credential-free deterministic mock;
   import/export an empty or simple test set; manual results remain skipped.
-- Bad: save a plaintext key, call localhost, buffer an SSE response before
-  emitting chunks, abort a matrix on one preflight error, reuse cache after an
-  evaluator change, lose message order, treat cancellation as failure, or show
-  an aggregate without failed/skipped cell evidence.
+- Bad: save a plaintext key, call localhost, restore Authorization after a
+  cross-origin redirect, buffer an SSE response before emitting chunks, abort a
+  matrix on one preflight error, reuse cache after an evaluator change, lose
+  message order, treat cancellation as failure, or show an aggregate without
+  failed/skipped cell evidence.
 
 ## 6. Tests Required
 
@@ -112,8 +124,10 @@ evaluation tables `execution_profile_revisions`, `prompt_runs`, `test_sets`,
   round-trip.
 - Profile/provider: DTO redaction, encrypted storage, re-key, SSRF local/private
   rejection with no `prompt_runs` row, redirect re-check, timeout/cancel,
-  malformed response, and optional usage provenance. Live-provider smoke is
-  opt-in only.
+  malformed response, and optional usage provenance. Observe constructed
+  requests: same-origin and default-port redirects keep Authorization; host,
+  scheme, or effective-port changes drop it; A-to-B-to-B and A-to-B-to-A never
+  restore it on the AI and evaluation paths. Live-provider smoke is opt-in only.
 - Run/matrix: success/error/cancel persistence, restart reads, deterministic
   ordering, 20-case progress, preflight-error terminalization, partial failure,
   retry, cache hit and invalidation. A cancelled matrix must not persist
