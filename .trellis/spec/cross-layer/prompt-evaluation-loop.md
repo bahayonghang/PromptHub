@@ -60,6 +60,17 @@ evaluation tables `execution_profile_revisions`, `prompt_runs`, `test_sets`,
 - Credentials are AES-GCM `ENC::` values. Creating or using a credential
   requires the library to be unlocked, and master-password changes re-key every
   profile revision atomically with private Prompt content.
+- Private `prompt_runs` inputs, rendered messages, and output are sealed with
+  the current DEK at insert and at result commit. Those steps share the
+  encryption mutex with password rotation and unlock key publication: obtain a
+  database connection first, then the mutex, then any write transaction. The
+  mutex is not held across the provider await. A password change that finishes
+  while a private run is in flight leaves the completed row decryptable under
+  the new key, including after lock/unlock with the new password. If the
+  library is locked at private result commit, discard the result, persist
+  terminal `error` without plaintext output, emit the matching terminal event,
+  and return `LOCKED`. Failed verification or a rolled-back rotation publishes
+  no replacement key.
 - Native provider traffic is constructed in Rust. `openai-compatible` endpoints
   pass shared DNS-pinned SSRF validation on the initial URL and every redirect.
   HTTP origin is scheme, host, and effective port; explicit default ports 80/443
@@ -94,6 +105,7 @@ evaluation tables `execution_profile_revisions`, `prompt_runs`, `test_sets`,
 | Message role is outside the three-role catalog | `VALIDATION`; no revision |
 | Required render variable is missing | `VALIDATION`; no provider call/run; a matrix records a terminal error cell and continues |
 | Credential is saved or used while locked | `UNAUTHORIZED`; no plaintext; no `prompt_runs` row |
+| Library is locked when a private run result is committed | `LOCKED`; persist terminal `error` without plaintext output |
 | Provider endpoint is local/private or resolves privately | `SSRF_BLOCKED` before the initial `prompt_runs` insert and again on every redirect hop |
 | Provider redirects to a blocked host | `SSRF_BLOCKED` before that hop |
 | Provider redirect leaves HTTP origin (host, scheme, or effective port) | drop Authorization; do not restore it on later hops |
@@ -131,7 +143,9 @@ evaluation tables `execution_profile_revisions`, `prompt_runs`, `test_sets`,
 - Run/matrix: success/error/cancel persistence, restart reads, deterministic
   ordering, 20-case progress, preflight-error terminalization, partial failure,
   retry, cache hit and invalidation. A cancelled matrix must not persist
-  remaining cells as `error` or `running`.
+  remaining cells as `error` or `running`. Private runs that overlap password
+  rotation must stay decryptable under the current key; locked private
+  completion discards output and records `LOCKED`.
 - Provider streaming: split SSE input across transport chunks and assert each
   completed content line emits immediately while usage metadata is retained.
 - Evaluators/labels: exact/contains/regex/numeric/manual evidence, manual update,

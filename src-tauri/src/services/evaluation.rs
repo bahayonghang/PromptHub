@@ -936,6 +936,13 @@ fn maybe_seal(value: String, key: Option<&[u8]>) -> Result<String, AppError> {
     }
 }
 
+fn pool_conn(
+    pool: &DbPool,
+) -> Result<r2d2::PooledConnection<r2d2_sqlite::SqliteConnectionManager>, AppError> {
+    pool.get()
+        .map_err(|error| AppError::io(format!("failed to acquire database connection: {error}")))
+}
+
 fn revision_is_private(conn: &Connection, id: &str) -> Result<bool, AppError> {
     conn.query_row(
         "SELECT is_private FROM prompt_versions WHERE id = ?1",
@@ -995,15 +1002,12 @@ pub async fn execute_run(
 ) -> Result<PromptRun, AppError> {
     let run_id = uuid::Uuid::new_v4().to_string();
     let started = now_millis();
-    let (rendered, request, seal_key) = {
-        let conn = pool.get().map_err(|error| {
-            AppError::io(format!("failed to acquire database connection: {error}"))
-        })?;
-        let seal_key = if revision_is_private(&conn, &input.prompt_revision_id)? {
-            Some(required_key(encryption)?)
-        } else {
-            None
-        };
+    let (rendered, request, is_private) = {
+        let conn = pool_conn(pool)?;
+        let is_private = revision_is_private(&conn, &input.prompt_revision_id)?;
+        if is_private {
+            required_key(encryption)?;
+        }
         let rendered = render_prompt(&conn, encryption, &input.prompt_revision_id, &input.inputs)?;
         let request = provider_request(
             &conn,
@@ -1011,7 +1015,7 @@ pub async fn execute_run(
             &input.profile_revision_id,
             rendered.messages.clone(),
         )?;
-        (rendered, request, seal_key)
+        (rendered, request, is_private)
     };
     if request.provider == "openai-compatible" {
         if let Some(endpoint) = request.endpoint.as_deref() {
@@ -1020,23 +1024,35 @@ pub async fn execute_run(
         }
     }
     {
-        let conn = pool.get().map_err(|error| {
-            AppError::io(format!("failed to acquire database connection: {error}"))
-        })?;
-        conn.execute(
-            "INSERT INTO prompt_runs (id,prompt_revision_id,profile_revision_id,test_case_id,inputs,rendered_messages,status,started_at,cache_key) VALUES (?1,?2,?3,?4,?5,?6,'running',?7,?8)",
-            params![
-                run_id,
-                input.prompt_revision_id,
-                input.profile_revision_id,
-                input.test_case_id,
-                maybe_seal(encode(&input.inputs)?, seal_key.as_deref())?,
-                maybe_seal(encode(&rendered.messages)?, seal_key.as_deref())?,
-                started,
-                cache_key,
-            ],
-        )
-        .map_err(|error| db_err("failed to create prompt run", error))?;
+        let conn = pool_conn(pool)?;
+        let write = |key: Option<&[u8]>| -> Result<(), AppError> {
+            conn.execute(
+                "INSERT INTO prompt_runs (id,prompt_revision_id,profile_revision_id,test_case_id,inputs,rendered_messages,status,started_at,cache_key) VALUES (?1,?2,?3,?4,?5,?6,'running',?7,?8)",
+                params![
+                    run_id,
+                    input.prompt_revision_id,
+                    input.profile_revision_id,
+                    input.test_case_id,
+                    maybe_seal(encode(&input.inputs)?, key)?,
+                    maybe_seal(encode(&rendered.messages)?, key)?,
+                    started,
+                    cache_key,
+                ],
+            )
+            .map_err(|error| db_err("failed to create prompt run", error))?;
+            Ok(())
+        };
+        if is_private {
+            crate::services::security::with_current_key(encryption, |key| {
+                write(Some(key.ok_or_else(|| {
+                    AppError::unauthorized(
+                        "unlock the library before storing or using provider credentials",
+                    )
+                })?))
+            })?;
+        } else {
+            write(None)?;
+        }
     }
     let result = adapter.execute(request, cancel, &run_id, sink).await;
     let completed = now_millis();
@@ -1051,20 +1067,55 @@ pub async fn execute_run(
         Err(error) => ("error", None, Some(error.message), None),
         Ok(_) => ("cancelled", None, None, None),
     };
-    let conn = pool
-        .get()
-        .map_err(|error| AppError::io(format!("failed to acquire database connection: {error}")))?;
-    let stored_output = match (output, seal_key.as_deref()) {
-        (Some(text), Some(key)) => Some(crate::services::security::encrypt(&text, key)?),
-        (text, _) => text,
-    };
+    let conn = pool_conn(pool)?;
+    if is_private {
+        let completed_run = crate::services::security::with_current_key(encryption, |key| {
+            let Some(key) = key else {
+                conn.execute(
+                    "UPDATE prompt_runs SET output=NULL,status='error',error=?1,completed_at=?2,duration_ms=?3,usage=NULL WHERE id=?4",
+                    params![
+                        "unlock the library before storing evaluation results",
+                        completed,
+                        completed - started,
+                        run_id,
+                    ],
+                )
+                .map_err(|error| db_err("failed to complete prompt run", error))?;
+                return Ok(None);
+            };
+            let stored_output = match output {
+                Some(text) => Some(crate::services::security::encrypt(&text, key)?),
+                None => None,
+            };
+            conn.execute(
+                "UPDATE prompt_runs SET output=?1,status=?2,error=?3,completed_at=?4,duration_ms=?5,usage=?6 WHERE id=?7",
+                params![stored_output, status, error, completed, completed - started, usage, run_id],
+            )
+            .map_err(|error| db_err("failed to complete prompt run", error))?;
+            let raw = conn
+                .query_row(
+                    "SELECT * FROM prompt_runs WHERE id = ?1",
+                    [&run_id],
+                    raw_run_from_row,
+                )
+                .map_err(|error| db_err("failed to read prompt run", error))?;
+            Ok(Some(present_run(raw, Some(key))?))
+        })?;
+        if let Some(run) = completed_run {
+            sink.emit_run_terminal(&run_id, status);
+            return Ok(run);
+        }
+        sink.emit_run_terminal(&run_id, "error");
+        return Err(AppError::locked(
+            "unlock the library before storing evaluation results",
+        ));
+    }
     conn.execute(
         "UPDATE prompt_runs SET output=?1,status=?2,error=?3,completed_at=?4,duration_ms=?5,usage=?6 WHERE id=?7",
-        params![stored_output, status, error, completed, completed - started, usage, run_id],
+        params![output, status, error, completed, completed - started, usage, run_id],
     )
     .map_err(|error| db_err("failed to complete prompt run", error))?;
     sink.emit_run_terminal(&run_id, status);
-    let _ = rendered;
     get_run(&conn, encryption, &run_id)
 }
 
@@ -1664,6 +1715,7 @@ mod tests {
     use crate::services::prompt::{self, PromptCreate, PromptUpdate};
     use crate::storage::{create_memory_pool, create_pool, init_schema};
     use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
 
     struct Sink;
     impl EvaluationEventSink for Sink {
@@ -3503,5 +3555,383 @@ mod tests {
         let opened = get_run(&conn, &encryption, &run.id).unwrap();
         assert_eq!(opened.output.as_deref(), Some("classified-output"));
         assert_eq!(opened.inputs.get("name").map(String::as_str), Some("Ada"));
+    }
+
+    struct PauseAdapter {
+        entered: Arc<tokio::sync::Barrier>,
+        release: Arc<tokio::sync::Barrier>,
+        output: String,
+        guard_free: Arc<AtomicBool>,
+        encryption: Arc<Mutex<EncryptionState>>,
+    }
+
+    impl ProviderAdapter for PauseAdapter {
+        fn execute<'a>(
+            &'a self,
+            _request: ProviderRequest,
+            _cancel: &'a CancellationToken,
+            run_id: &'a str,
+            sink: &'a dyn EvaluationEventSink,
+        ) -> Pin<Box<dyn Future<Output = Result<ProviderOutput, AppError>> + Send + 'a>> {
+            Box::pin(async move {
+                let free = match self.encryption.try_lock() {
+                    Ok(guard) => {
+                        drop(guard);
+                        true
+                    }
+                    Err(_) => false,
+                };
+                self.guard_free.store(free, Ordering::SeqCst);
+                self.entered.wait().await;
+                self.release.wait().await;
+                sink.emit_run_chunk(run_id, &self.output);
+                Ok(ProviderOutput {
+                    content: self.output.clone(),
+                    usage: None,
+                })
+            })
+        }
+    }
+
+    #[derive(Default)]
+    struct TerminalSink(Mutex<Vec<(String, String)>>);
+
+    impl EvaluationEventSink for TerminalSink {
+        fn emit_run_chunk(&self, _run_id: &str, _chunk: &str) {}
+        fn emit_run_terminal(&self, run_id: &str, status: &str) {
+            self.0
+                .lock()
+                .unwrap()
+                .push((run_id.to_string(), status.to_string()));
+        }
+        fn emit_matrix_progress(&self, _id: &str, _completed: i64, _total: i64, _cell: &str) {}
+    }
+
+    fn setup_private_chat(
+        password: &str,
+    ) -> (
+        DbPool,
+        Mutex<EncryptionState>,
+        PromptVersion,
+        ExecutionProfileRevision,
+    ) {
+        let pool = create_memory_pool().unwrap();
+        let encryption = Mutex::new(EncryptionState::default());
+        let conn = pool.get().unwrap();
+        init_schema(&conn).unwrap();
+        crate::services::security::set_master_password(&conn, &encryption, password).unwrap();
+        let prompt = prompt::create_secure(
+            &conn,
+            &encryption,
+            PromptCreate {
+                title: "Private chat".into(),
+                user_prompt: "classified body {{name}}".into(),
+                variables: Some(vec![Variable {
+                    name: "name".into(),
+                    r#type: "text".into(),
+                    label: None,
+                    default_value: None,
+                    options: None,
+                    required: true,
+                }]),
+                is_private: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let revision = crate::services::version::list(&conn, &prompt.id)
+            .unwrap()
+            .pop()
+            .unwrap();
+        let profile = create_profile(
+            &conn,
+            &encryption,
+            ExecutionProfileInput {
+                profile_id: None,
+                name: "Mock".into(),
+                provider: "mock".into(),
+                endpoint: None,
+                model: "deterministic".into(),
+                parameters: json!({ "response": "classified-output" }),
+                credential: None,
+            },
+        )
+        .unwrap();
+        drop(conn);
+        (pool, encryption, revision, profile)
+    }
+
+    fn raw_private_run_fields(
+        conn: &Connection,
+        id: &str,
+    ) -> (String, String, Option<String>, String, Option<String>) {
+        conn.query_row(
+            "SELECT inputs, rendered_messages, output, status, error FROM prompt_runs WHERE id = ?1",
+            [id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+        )
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn private_run_survives_password_rotation_during_provider_await() {
+        let (pool, encryption, revision, profile) = setup_private_chat("old-password");
+        let pool = Arc::new(pool);
+        let encryption = Arc::new(encryption);
+        let entered = Arc::new(tokio::sync::Barrier::new(2));
+        let release = Arc::new(tokio::sync::Barrier::new(2));
+        let guard_free = Arc::new(AtomicBool::new(false));
+        let adapter = PauseAdapter {
+            entered: Arc::clone(&entered),
+            release: Arc::clone(&release),
+            output: "classified-output".into(),
+            guard_free: Arc::clone(&guard_free),
+            encryption: Arc::clone(&encryption),
+        };
+        let task = {
+            let pool = Arc::clone(&pool);
+            let encryption = Arc::clone(&encryption);
+            tokio::spawn(async move {
+                execute_run(
+                    &pool,
+                    &encryption,
+                    &adapter,
+                    PromptRunInput {
+                        prompt_revision_id: revision.id,
+                        profile_revision_id: profile.id,
+                        inputs: BTreeMap::from([("name".into(), "Ada".into())]),
+                        test_case_id: None,
+                    },
+                    None,
+                    &CancellationToken::new(),
+                    &Sink,
+                )
+                .await
+            })
+        };
+        entered.wait().await;
+        {
+            let pool = Arc::clone(&pool);
+            let encryption = Arc::clone(&encryption);
+            tokio::task::spawn_blocking(move || {
+                let conn = pool.get().unwrap();
+                crate::services::security::change_master_password(
+                    &conn,
+                    &encryption,
+                    "old-password",
+                    "new-password",
+                )
+            })
+            .await
+            .unwrap()
+            .unwrap();
+        }
+        assert!(
+            guard_free.load(Ordering::SeqCst),
+            "encryption guard must not span provider await"
+        );
+        release.wait().await;
+        let run = task.await.unwrap().unwrap();
+        assert_eq!(run.output.as_deref(), Some("classified-output"));
+        assert_eq!(run.inputs.get("name").map(String::as_str), Some("Ada"));
+        assert!(run
+            .rendered_messages
+            .iter()
+            .any(|message| message.content.contains("classified body")));
+
+        let conn = pool.get().unwrap();
+        let (inputs, rendered, output, status, _error) = raw_private_run_fields(&conn, &run.id);
+        assert_eq!(status, "success");
+        let new_key = crate::services::security::unlocked_key(&encryption)
+            .unwrap()
+            .unwrap();
+        assert!(inputs.starts_with("ENC::"));
+        assert!(rendered.starts_with("ENC::"));
+        assert!(output.as_deref().unwrap().starts_with("ENC::"));
+        assert!(crate::services::security::decrypt(&inputs, &new_key)
+            .unwrap()
+            .contains("Ada"));
+        assert!(crate::services::security::decrypt(&rendered, &new_key)
+            .unwrap()
+            .contains("classified body"));
+        assert_eq!(
+            crate::services::security::decrypt(output.as_deref().unwrap(), &new_key).unwrap(),
+            "classified-output"
+        );
+
+        crate::services::security::lock(&encryption).unwrap();
+        crate::services::security::unlock(&conn, &encryption, "new-password").unwrap();
+        let opened = get_run(&conn, &encryption, &run.id).unwrap();
+        assert_eq!(opened.output.as_deref(), Some("classified-output"));
+        assert_eq!(opened.inputs.get("name").map(String::as_str), Some("Ada"));
+        assert!(opened
+            .rendered_messages
+            .iter()
+            .any(|message| message.content.contains("classified body")));
+    }
+
+    #[tokio::test]
+    async fn private_run_insert_and_commit_do_not_hold_encryption_guard_across_provider_await() {
+        let (pool, encryption, revision, profile) = setup_private_chat("old-password");
+        let pool = Arc::new(pool);
+        let encryption = Arc::new(encryption);
+        let entered = Arc::new(tokio::sync::Barrier::new(2));
+        let release = Arc::new(tokio::sync::Barrier::new(2));
+        let guard_free = Arc::new(AtomicBool::new(false));
+        let adapter = PauseAdapter {
+            entered: Arc::clone(&entered),
+            release: Arc::clone(&release),
+            output: "classified-output".into(),
+            guard_free: Arc::clone(&guard_free),
+            encryption: Arc::clone(&encryption),
+        };
+        let task = {
+            let pool = Arc::clone(&pool);
+            let encryption = Arc::clone(&encryption);
+            tokio::spawn(async move {
+                execute_run(
+                    &pool,
+                    &encryption,
+                    &adapter,
+                    PromptRunInput {
+                        prompt_revision_id: revision.id,
+                        profile_revision_id: profile.id,
+                        inputs: BTreeMap::from([("name".into(), "Ada".into())]),
+                        test_case_id: None,
+                    },
+                    None,
+                    &CancellationToken::new(),
+                    &Sink,
+                )
+                .await
+            })
+        };
+        entered.wait().await;
+        assert!(
+            guard_free.load(Ordering::SeqCst),
+            "private insert must release the encryption guard before provider await"
+        );
+        let rotated = {
+            let pool = Arc::clone(&pool);
+            let encryption = Arc::clone(&encryption);
+            tokio::task::spawn_blocking(move || {
+                let conn = pool.get().unwrap();
+                crate::services::security::change_master_password(
+                    &conn,
+                    &encryption,
+                    "old-password",
+                    "new-password",
+                )
+            })
+        };
+        rotated.await.unwrap().unwrap();
+        release.wait().await;
+        let run = task.await.unwrap().unwrap();
+        let conn = pool.get().unwrap();
+        let key = crate::services::security::unlocked_key(&encryption)
+            .unwrap()
+            .unwrap();
+        let (inputs, rendered, output, _, _) = raw_private_run_fields(&conn, &run.id);
+        assert!(crate::services::security::decrypt(&inputs, &key)
+            .unwrap()
+            .contains("Ada"));
+        assert!(crate::services::security::decrypt(&rendered, &key)
+            .unwrap()
+            .contains("classified body"));
+        assert_eq!(
+            crate::services::security::decrypt(output.as_deref().unwrap(), &key).unwrap(),
+            "classified-output"
+        );
+    }
+
+    #[tokio::test]
+    async fn private_run_locked_completion_discards_result_and_rotation_rollback_preserves_access()
+    {
+        let (pool, encryption, revision, profile) = setup_private_chat("old-password");
+        let pool = Arc::new(pool);
+        let encryption = Arc::new(encryption);
+        let entered = Arc::new(tokio::sync::Barrier::new(2));
+        let release = Arc::new(tokio::sync::Barrier::new(2));
+        let guard_free = Arc::new(AtomicBool::new(false));
+        let terminals = Arc::new(TerminalSink::default());
+        let adapter = PauseAdapter {
+            entered: Arc::clone(&entered),
+            release: Arc::clone(&release),
+            output: "classified-output".into(),
+            guard_free: Arc::clone(&guard_free),
+            encryption: Arc::clone(&encryption),
+        };
+        let task = {
+            let pool = Arc::clone(&pool);
+            let encryption = Arc::clone(&encryption);
+            let terminals = Arc::clone(&terminals);
+            tokio::spawn(async move {
+                execute_run(
+                    &pool,
+                    &encryption,
+                    &adapter,
+                    PromptRunInput {
+                        prompt_revision_id: revision.id,
+                        profile_revision_id: profile.id,
+                        inputs: BTreeMap::from([("name".into(), "Ada".into())]),
+                        test_case_id: None,
+                    },
+                    None,
+                    &CancellationToken::new(),
+                    terminals.as_ref(),
+                )
+                .await
+            })
+        };
+        entered.wait().await;
+        crate::services::security::lock(&encryption).unwrap();
+        release.wait().await;
+        let err = task.await.unwrap().unwrap_err();
+        assert_eq!(err.code_str(), "LOCKED");
+
+        let conn = pool.get().unwrap();
+        let run_id: String = conn
+            .query_row("SELECT id FROM prompt_runs", [], |row| row.get(0))
+            .unwrap();
+        let (inputs, rendered, output, status, error) = raw_private_run_fields(&conn, &run_id);
+        assert_eq!(status, "error");
+        assert!(output.is_none());
+        assert_eq!(
+            error.as_deref(),
+            Some("unlock the library before storing evaluation results")
+        );
+        assert!(!inputs.contains("Ada"));
+        assert!(!rendered.contains("classified body"));
+        assert!(!inputs.contains("classified-output"));
+        let recorded = terminals.0.lock().unwrap().clone();
+        assert_eq!(recorded, vec![(run_id.clone(), "error".to_string())]);
+
+        crate::services::security::unlock(&conn, &encryption, "old-password").unwrap();
+        let before = crate::services::security::unlocked_key(&encryption)
+            .unwrap()
+            .unwrap();
+        let rollback = crate::services::security::change_master_password(
+            &conn,
+            &encryption,
+            "wrong-password",
+            "new-password",
+        )
+        .unwrap_err();
+        assert_eq!(rollback.code_str(), "UNAUTHORIZED");
+        let after = crate::services::security::unlocked_key(&encryption)
+            .unwrap()
+            .unwrap();
+        assert_eq!(before, after);
+        let opened = get_run(&conn, &encryption, &run_id).unwrap();
+        assert_eq!(opened.status, "error");
+        assert!(opened.output.is_none());
+        assert_eq!(opened.inputs.get("name").map(String::as_str), Some("Ada"));
+        assert!(opened
+            .rendered_messages
+            .iter()
+            .any(|message| message.content.contains("classified body")));
+        assert!(!crate::services::security::decrypt(&inputs, &after)
+            .unwrap()
+            .contains("classified-output"));
     }
 }

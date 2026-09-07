@@ -38,6 +38,8 @@
 //! [`EncryptionState`].
 #![allow(dead_code)]
 
+#[cfg(test)]
+use std::sync::Arc;
 use std::sync::Mutex;
 
 use aes_gcm::aead::{Aead, KeyInit};
@@ -146,18 +148,34 @@ pub fn set_master_password(
     password: &str,
 ) -> Result<(), AppError> {
     validate_password_len(password)?;
-
-    let dek = random_key()?;
-    let stored = build_v2(password, &dek)?;
-    let tx = conn
-        .unchecked_transaction()
-        .map_err(|e| AppError::internal(format!("failed to begin transaction: {e}")))?;
-    seal_app_settings_secrets(&tx, &dek)?;
-    save_stored(&tx, &StoredVerifier::V2(stored))?;
-    tx.commit()
-        .map_err(|e| AppError::internal(format!("failed to persist verifier: {e}")))?;
-    cache_key(encryption, dek.to_vec())?;
-    Ok(())
+    invoke_key_publication_hook(
+        encryption,
+        KeyPublicationOp::SetMasterPassword,
+        KeyPublicationPhase::BeforeAcquire,
+    );
+    with_encryption_guard(encryption, |state| {
+        let dek = random_key()?;
+        let stored = build_v2(password, &dek)?;
+        invoke_key_publication_hook(
+            encryption,
+            KeyPublicationOp::SetMasterPassword,
+            KeyPublicationPhase::AfterObserve,
+        );
+        let tx = conn
+            .unchecked_transaction()
+            .map_err(|e| AppError::internal(format!("failed to begin transaction: {e}")))?;
+        seal_app_settings_secrets(&tx, &dek)?;
+        save_stored(&tx, &StoredVerifier::V2(stored))?;
+        tx.commit()
+            .map_err(|e| AppError::internal(format!("failed to persist verifier: {e}")))?;
+        invoke_key_publication_hook(
+            encryption,
+            KeyPublicationOp::SetMasterPassword,
+            KeyPublicationPhase::BeforePublish,
+        );
+        publish_key(state, dek.to_vec());
+        Ok(())
+    })
 }
 
 /// Re-keys encrypted data to a new master password (Requirements 15.4, 15.5).
@@ -179,11 +197,30 @@ pub fn change_master_password(
     current_password: &str,
     new_password: &str,
 ) -> Result<(), AppError> {
-    let stored =
-        get_stored(conn)?.ok_or_else(|| AppError::unauthorized("no master password is set"))?;
-    let old_dek = recover_dek(&stored, current_password, "current password is incorrect")?;
-    validate_password_len(new_password)?;
-    persist_new_dek(conn, encryption, new_password, &old_dek)
+    invoke_key_publication_hook(
+        encryption,
+        KeyPublicationOp::Rotate,
+        KeyPublicationPhase::BeforeAcquire,
+    );
+    with_encryption_guard(encryption, |state| {
+        let stored =
+            get_stored(conn)?.ok_or_else(|| AppError::unauthorized("no master password is set"))?;
+        let old_dek = recover_dek(&stored, current_password, "current password is incorrect")?;
+        invoke_key_publication_hook(
+            encryption,
+            KeyPublicationOp::Rotate,
+            KeyPublicationPhase::AfterObserve,
+        );
+        validate_password_len(new_password)?;
+        persist_new_dek(
+            conn,
+            encryption,
+            state,
+            new_password,
+            &old_dek,
+            KeyPublicationOp::Rotate,
+        )
+    })
 }
 
 /// Unlocks the application by verifying `password` against the stored verifier
@@ -199,35 +236,97 @@ pub fn unlock(
     encryption: &Mutex<EncryptionState>,
     password: &str,
 ) -> Result<(), AppError> {
-    let stored =
-        get_stored(conn)?.ok_or_else(|| AppError::unauthorized("no master password is set"))?;
-    let dek = recover_dek(&stored, password, "master password is incorrect")?;
-    match stored {
-        StoredVerifier::V2(_) => cache_key(encryption, dek.to_vec()),
-        StoredVerifier::V1(_) => persist_new_dek(conn, encryption, password, &dek),
-    }
+    invoke_key_publication_hook(
+        encryption,
+        KeyPublicationOp::UnlockV2,
+        KeyPublicationPhase::BeforeAcquire,
+    );
+    with_encryption_guard(encryption, |state| {
+        let stored =
+            get_stored(conn)?.ok_or_else(|| AppError::unauthorized("no master password is set"))?;
+        let dek = recover_dek(&stored, password, "master password is incorrect")?;
+        match stored {
+            StoredVerifier::V2(_) => {
+                invoke_key_publication_hook(
+                    encryption,
+                    KeyPublicationOp::UnlockV2,
+                    KeyPublicationPhase::AfterObserve,
+                );
+                invoke_key_publication_hook(
+                    encryption,
+                    KeyPublicationOp::UnlockV2,
+                    KeyPublicationPhase::BeforePublish,
+                );
+                publish_key(state, dek.to_vec());
+                Ok(())
+            }
+            StoredVerifier::V1(_) => {
+                invoke_key_publication_hook(
+                    encryption,
+                    KeyPublicationOp::UnlockV1Migrate,
+                    KeyPublicationPhase::AfterObserve,
+                );
+                persist_new_dek(
+                    conn,
+                    encryption,
+                    state,
+                    password,
+                    &dek,
+                    KeyPublicationOp::UnlockV1Migrate,
+                )
+            }
+        }
+    })
 }
 
 /// Locks the application by clearing and zeroizing the cached DEK (Requirement 15.8).
 pub fn lock(encryption: &Mutex<EncryptionState>) -> Result<(), AppError> {
-    let mut enc = lock_state(encryption)?;
-    if let Some(mut key) = enc.derived_key.take() {
-        key.zeroize();
-    }
-    enc.locked = true;
-    Ok(())
+    with_encryption_guard(encryption, |state| {
+        if let Some(mut key) = state.derived_key.take() {
+            key.zeroize();
+        }
+        state.locked = true;
+        Ok(())
+    })
 }
 
 /// Returns a copy of the cached key, or `None` while locked.
 pub(crate) fn unlocked_key(
     encryption: &Mutex<EncryptionState>,
 ) -> Result<Option<Vec<u8>>, AppError> {
-    let enc = lock_state(encryption)?;
-    if enc.is_unlocked() {
-        Ok(enc.derived_key.clone())
-    } else {
-        Ok(None)
-    }
+    with_current_key(encryption, |key| Ok(key.map(Vec::from)))
+}
+
+/// Runs `op` while the encryption mutex is held.
+///
+/// Obtain a database connection before this guard when the operation writes
+/// SQLite. Do not hold a SQLite write transaction while waiting for this guard.
+/// `op` must not await and must not call `unlocked_key`, `cache_key`,
+/// `with_current_key`, `lock`, or this helper recursively.
+pub(crate) fn with_encryption_guard<T>(
+    encryption: &Mutex<EncryptionState>,
+    op: impl FnOnce(&mut EncryptionState) -> Result<T, AppError>,
+) -> Result<T, AppError> {
+    let mut state = lock_state(encryption)?;
+    op(&mut state)
+}
+
+/// Provides the current DEK (if unlocked) inside [`with_encryption_guard`].
+///
+/// Private evaluation writes use this so key selection, ciphertext creation,
+/// and the matching database mutation share one boundary with rotation.
+pub(crate) fn with_current_key<T>(
+    encryption: &Mutex<EncryptionState>,
+    op: impl FnOnce(Option<&[u8]>) -> Result<T, AppError>,
+) -> Result<T, AppError> {
+    with_encryption_guard(encryption, |state| {
+        let key = if state.is_unlocked() {
+            state.derived_key.as_deref()
+        } else {
+            None
+        };
+        op(key)
+    })
 }
 
 /// Encrypts `plaintext` with `key` using AES-256-GCM, returning the
@@ -424,11 +523,17 @@ fn recover_dek_v2(
 }
 
 /// Generates a new DEK, re-keys owned ciphertext, writes v2, and caches the DEK.
+///
+/// The caller must already hold [`with_encryption_guard`]. Failed verification
+/// or a rolled-back transaction must not call this, so no replacement key is
+/// published.
 fn persist_new_dek(
     conn: &Connection,
     encryption: &Mutex<EncryptionState>,
+    state: &mut EncryptionState,
     password: &str,
     old_dek: &[u8],
+    publish_op: KeyPublicationOp,
 ) -> Result<(), AppError> {
     let new_dek = random_key()?;
     let stored = build_v2(password, &new_dek)?;
@@ -439,7 +544,9 @@ fn persist_new_dek(
     save_stored(&tx, &StoredVerifier::V2(stored))?;
     tx.commit()
         .map_err(|e| AppError::internal(format!("failed to commit re-key: {e}")))?;
-    cache_key(encryption, new_dek.to_vec())
+    invoke_key_publication_hook(encryption, publish_op, KeyPublicationPhase::BeforePublish);
+    publish_key(state, new_dek.to_vec());
+    Ok(())
 }
 
 fn rekey_all(conn: &Connection, old_key: &[u8], new_key: &[u8]) -> Result<(), AppError> {
@@ -787,13 +894,18 @@ fn rekey_column(
 
 /// Caches the DEK in the encryption state (unlocked), zeroizing any previous key.
 fn cache_key(encryption: &Mutex<EncryptionState>, key: Vec<u8>) -> Result<(), AppError> {
-    let mut enc = lock_state(encryption)?;
-    if let Some(mut previous) = enc.derived_key.take() {
+    with_encryption_guard(encryption, |state| {
+        publish_key(state, key);
+        Ok(())
+    })
+}
+
+fn publish_key(state: &mut EncryptionState, key: Vec<u8>) {
+    if let Some(mut previous) = state.derived_key.take() {
         previous.zeroize();
     }
-    enc.derived_key = Some(key);
-    enc.locked = false;
-    Ok(())
+    state.derived_key = Some(key);
+    state.locked = false;
 }
 
 /// Locks the encryption-state mutex, mapping poisoning to an internal error.
@@ -801,6 +913,85 @@ fn lock_state(
     encryption: &Mutex<EncryptionState>,
 ) -> Result<std::sync::MutexGuard<'_, EncryptionState>, AppError> {
     crate::logging::lock_mutex(encryption, "encryption state")
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum KeyPublicationOp {
+    SetMasterPassword,
+    UnlockV2,
+    UnlockV1Migrate,
+    Rotate,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum KeyPublicationPhase {
+    BeforeAcquire,
+    AfterObserve,
+    BeforePublish,
+}
+
+#[cfg(test)]
+struct KeyPublicationHook {
+    encryption_ptr: usize,
+    hook: Arc<dyn Fn(KeyPublicationOp, KeyPublicationPhase) + Send + Sync>,
+}
+
+#[cfg(test)]
+static KEY_PUBLICATION_HOOK: Mutex<Option<KeyPublicationHook>> = Mutex::new(None);
+
+fn invoke_key_publication_hook(
+    encryption: &Mutex<EncryptionState>,
+    op: KeyPublicationOp,
+    phase: KeyPublicationPhase,
+) {
+    #[cfg(not(test))]
+    {
+        let _ = (encryption, op, phase);
+    }
+    #[cfg(test)]
+    {
+        let hook = {
+            let slot = KEY_PUBLICATION_HOOK
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            slot.as_ref().and_then(|registered| {
+                if registered.encryption_ptr == encryption as *const _ as usize {
+                    Some(Arc::clone(&registered.hook))
+                } else {
+                    None
+                }
+            })
+        };
+        if let Some(hook) = hook {
+            hook(op, phase);
+        }
+    }
+}
+
+#[cfg(test)]
+fn set_key_publication_hook(
+    encryption: &Mutex<EncryptionState>,
+    hook: Option<Arc<dyn Fn(KeyPublicationOp, KeyPublicationPhase) + Send + Sync>>,
+) {
+    let mut slot = KEY_PUBLICATION_HOOK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    *slot = hook.map(|hook| KeyPublicationHook {
+        encryption_ptr: encryption as *const _ as usize,
+        hook,
+    });
+}
+
+#[cfg(test)]
+struct KeyPublicationHookGuard<'a> {
+    encryption: &'a Mutex<EncryptionState>,
+}
+
+#[cfg(test)]
+impl Drop for KeyPublicationHookGuard<'_> {
+    fn drop(&mut self) {
+        set_key_publication_hook(self.encryption, None);
+    }
 }
 
 /// Constant-time byte-slice equality (no early return on first mismatch).
@@ -831,6 +1022,13 @@ fn b64_decode(s: &str) -> Result<Vec<u8>, AppError> {
 mod tests {
     use super::*;
     use crate::storage::{create_memory_pool, init_schema, DbPool};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Barrier};
+    use std::thread;
+
+    use super::{
+        set_key_publication_hook, KeyPublicationHookGuard, KeyPublicationOp, KeyPublicationPhase,
+    };
 
     /// Builds an in-memory pool with the schema initialized.
     fn test_pool() -> DbPool {
@@ -1428,6 +1626,163 @@ mod tests {
         fn emit_run_chunk(&self, _run_id: &str, _chunk: &str) {}
         fn emit_run_terminal(&self, _run_id: &str, _status: &str) {}
         fn emit_matrix_progress(&self, _id: &str, _completed: i64, _total: i64, _cell: &str) {}
+    }
+
+    #[tokio::test]
+    async fn v2_unlock_versus_rekey_cannot_publish_recovered_key_after_rotation() {
+        let temp = tempfile::tempdir().unwrap();
+        let pool = crate::storage::create_pool(temp.path().join("prompthub.db")).unwrap();
+        let enc = Arc::new(Mutex::new(EncryptionState::default()));
+        let created;
+        let profile;
+        {
+            let conn = pool.get().unwrap();
+            init_schema(&conn).unwrap();
+            set_master_password(&conn, enc.as_ref(), "oldpassword").unwrap();
+            created = crate::services::prompt::create_secure(
+                &conn,
+                enc.as_ref(),
+                crate::services::prompt::PromptCreate {
+                    title: "Private metadata".into(),
+                    user_prompt: "classified body".into(),
+                    is_private: Some(true),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            profile = crate::services::evaluation::create_profile(
+                &conn,
+                enc.as_ref(),
+                crate::models::ExecutionProfileInput {
+                    profile_id: None,
+                    name: "Mock".into(),
+                    provider: "mock".into(),
+                    endpoint: None,
+                    model: "deterministic".into(),
+                    parameters: serde_json::json!({ "response": "classified-output" }),
+                    credential: None,
+                },
+            )
+            .unwrap();
+        }
+
+        let rotate_observed = Arc::new(Barrier::new(2));
+        let rotate_may_publish = Arc::new(Barrier::new(2));
+        let unlock_before_acquire = Arc::new(Barrier::new(2));
+        let unlock_observed = Arc::new(AtomicBool::new(false));
+        let unlock_published = Arc::new(AtomicBool::new(false));
+        let hook = {
+            let rotate_observed = Arc::clone(&rotate_observed);
+            let rotate_may_publish = Arc::clone(&rotate_may_publish);
+            let unlock_before_acquire = Arc::clone(&unlock_before_acquire);
+            let unlock_observed = Arc::clone(&unlock_observed);
+            let unlock_published = Arc::clone(&unlock_published);
+            Arc::new(move |op, phase| match (op, phase) {
+                (KeyPublicationOp::Rotate, KeyPublicationPhase::AfterObserve) => {
+                    rotate_observed.wait();
+                    rotate_may_publish.wait();
+                }
+                (KeyPublicationOp::UnlockV2, KeyPublicationPhase::BeforeAcquire) => {
+                    unlock_before_acquire.wait();
+                }
+                (KeyPublicationOp::UnlockV2, KeyPublicationPhase::AfterObserve) => {
+                    unlock_observed.store(true, Ordering::SeqCst);
+                }
+                (KeyPublicationOp::UnlockV2, KeyPublicationPhase::BeforePublish) => {
+                    unlock_published.store(true, Ordering::SeqCst);
+                }
+                _ => {}
+            })
+        };
+        set_key_publication_hook(enc.as_ref(), Some(hook));
+        let hook_guard = KeyPublicationHookGuard {
+            encryption: enc.as_ref(),
+        };
+
+        let rotate_thread = {
+            let pool = pool.clone();
+            let enc = Arc::clone(&enc);
+            thread::spawn(move || {
+                let conn = pool.get().unwrap();
+                change_master_password(&conn, enc.as_ref(), "oldpassword", "newpassword")
+            })
+        };
+        rotate_observed.wait();
+        let unlock_thread = {
+            let pool = pool.clone();
+            let enc = Arc::clone(&enc);
+            thread::spawn(move || {
+                let conn = pool.get().unwrap();
+                unlock(&conn, enc.as_ref(), "oldpassword")
+            })
+        };
+        unlock_before_acquire.wait();
+        rotate_may_publish.wait();
+        rotate_thread.join().unwrap().unwrap();
+        let unlock_err = unlock_thread.join().unwrap().unwrap_err();
+        assert_eq!(unlock_err.code_str(), "UNAUTHORIZED");
+        assert!(
+            !unlock_observed.load(Ordering::SeqCst),
+            "unlock must not observe a recovered pre-rotation key"
+        );
+        assert!(
+            !unlock_published.load(Ordering::SeqCst),
+            "unlock must not publish a recovered pre-rotation key"
+        );
+        drop(hook_guard);
+
+        let conn = pool.get().unwrap();
+        assert!(unlock(&conn, enc.as_ref(), "oldpassword").is_err());
+        unlock(&conn, enc.as_ref(), "newpassword").unwrap();
+        let opened = crate::services::prompt::get_secure(&conn, enc.as_ref(), &created.id).unwrap();
+        assert_eq!(opened.user_prompt, "classified body");
+
+        let key_before = enc.lock().unwrap().derived_key.clone().unwrap();
+        let failed_verify =
+            change_master_password(&conn, enc.as_ref(), "incorrect", "anotherpassword")
+                .unwrap_err();
+        assert_eq!(failed_verify.code_str(), "UNAUTHORIZED");
+        assert_eq!(
+            enc.lock().unwrap().derived_key.as_ref().unwrap(),
+            &key_before
+        );
+        let failed_rotate =
+            change_master_password(&conn, enc.as_ref(), "newpassword", "short").unwrap_err();
+        assert_eq!(failed_rotate.code_str(), "VALIDATION");
+        assert_eq!(
+            enc.lock().unwrap().derived_key.as_ref().unwrap(),
+            &key_before
+        );
+        drop(conn);
+
+        let revision_id = crate::services::version::list(&pool.get().unwrap(), &created.id)
+            .unwrap()
+            .pop()
+            .unwrap()
+            .id;
+        let run = crate::services::evaluation::execute_run(
+            &pool,
+            enc.as_ref(),
+            &crate::services::evaluation::DefaultProviderAdapter,
+            crate::models::PromptRunInput {
+                prompt_revision_id: revision_id,
+                profile_revision_id: profile.id,
+                inputs: std::collections::BTreeMap::from([("name".into(), "Ada".into())]),
+                test_case_id: None,
+            },
+            None,
+            &tokio_util::sync::CancellationToken::new(),
+            &NoopSink,
+        )
+        .await
+        .unwrap();
+        assert_eq!(run.output.as_deref(), Some("classified-output"));
+        lock(enc.as_ref()).unwrap();
+        unlock(&pool.get().unwrap(), enc.as_ref(), "newpassword").unwrap();
+        let opened =
+            crate::services::evaluation::get_run(&pool.get().unwrap(), enc.as_ref(), &run.id)
+                .unwrap();
+        assert_eq!(opened.output.as_deref(), Some("classified-output"));
     }
 
     fn dump_sensitive_text(conn: &Connection) -> String {
