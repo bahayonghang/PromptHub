@@ -1,4 +1,48 @@
 {
+  "dashboardView": {
+    "title": "ダッシュボード",
+    "refresh": "統計を更新",
+    "retry": "再試行",
+    "loading": "統計を読み込み中...",
+    "stats": {
+      "prompts": "Prompt",
+      "favorites": "お気に入り",
+      "versions": "バージョン",
+      "totalUsage": "累計使用"
+    },
+    "leaderboard": {
+      "title": "使用ランキング",
+      "rank": "#",
+      "prompt": "Prompt",
+      "type": "タイプ",
+      "week": "直近7日",
+      "weekAria": "{{title}}: 直近7日で {{count}} 回使用",
+      "usage": "使用回数",
+      "empty": "使用記録はまだありません"
+    },
+    "distribution": {
+      "types": "タイプ",
+      "folders": "フォルダー",
+      "tags": "タグ",
+      "other": "その他",
+      "empty": "データはまだありません"
+    },
+    "trend": {
+      "title": "使用トレンド",
+      "ariaLabel": "過去30日間の1日ごとの使用回数",
+      "peak": "ピーク {{count}}",
+      "coldStart": "使用回数はこのバージョンからカウントされます。Prompt をコピーするとトレンドに反映されていきます。"
+    },
+    "recentEdits": {
+      "title": "最近の編集",
+      "empty": "編集はまだありません"
+    },
+    "empty": {
+      "title": "Prompt がまだありません",
+      "description": "ライブラリに Prompt を追加すると、ここに統計が表示されます。",
+      "action": "ライブラリを開く"
+    }
+  },
   "settingsView": {
     "title": "設定",
     "restartRequired": "最近の変更を反映するには再起動が必要です。",
@@ -1420,6 +1464,7 @@
     "exitFullscreen": "全画面終了",
     "markdownSupported": "Markdown Supported",
     "prompts": "Prompts",
+    "dashboard": "ダッシュボード",
     "deselectAll": "すべて解除",
     "refresh": "更新",
     "refreshing": "更新中",

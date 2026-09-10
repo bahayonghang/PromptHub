@@ -1,4 +1,4 @@
-import { CommandIcon, SettingsIcon, type LucideIcon } from "lucide-react";
+import { ChartColumnIcon, CommandIcon, SettingsIcon, type LucideIcon } from "lucide-react";
 import { APP_VIEWS, type AppView } from "../../store/appStore";
 
 /**
@@ -21,6 +21,7 @@ export interface NavEntry {
  */
 export const NAV_ENTRIES: readonly NavEntry[] = [
   { view: "prompts", labelKey: "common.prompts", icon: CommandIcon },
+  { view: "dashboard", labelKey: "common.dashboard", icon: ChartColumnIcon },
   { view: "settings", labelKey: "settings.title", icon: SettingsIcon },
 ];
 

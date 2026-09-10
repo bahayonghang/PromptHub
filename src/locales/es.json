@@ -1,4 +1,48 @@
 {
+  "dashboardView": {
+    "title": "Panel",
+    "refresh": "Actualizar estadísticas",
+    "retry": "Reintentar",
+    "loading": "Cargando estadísticas...",
+    "stats": {
+      "prompts": "Prompts",
+      "favorites": "Favoritos",
+      "versions": "Versiones",
+      "totalUsage": "Usos totales"
+    },
+    "leaderboard": {
+      "title": "Más usados",
+      "rank": "#",
+      "prompt": "Prompt",
+      "type": "Tipo",
+      "week": "7 días",
+      "weekAria": "{{title}}: {{count}} usos en los últimos 7 días",
+      "usage": "Usos",
+      "empty": "Aún no hay usos registrados"
+    },
+    "distribution": {
+      "types": "Tipos",
+      "folders": "Carpetas",
+      "tags": "Etiquetas",
+      "other": "Otros",
+      "empty": "Nada por aquí todavía"
+    },
+    "trend": {
+      "title": "Tendencia de uso",
+      "ariaLabel": "Usos por día en los últimos 30 días",
+      "peak": "Pico {{count}}",
+      "coldStart": "Los usos se cuentan desde esta versión; la tendencia se irá llenando a medida que se copien prompts."
+    },
+    "recentEdits": {
+      "title": "Ediciones recientes",
+      "empty": "Aún no hay ediciones"
+    },
+    "empty": {
+      "title": "Aún no hay prompts",
+      "description": "Las estadísticas aparecerán aquí cuando tu biblioteca tenga prompts.",
+      "action": "Abrir la biblioteca"
+    }
+  },
   "settingsView": {
     "title": "Ajustes",
     "restartRequired": "Es necesario reiniciar para que tu cambio reciente surta efecto.",
@@ -1415,6 +1459,7 @@
     "exitFullscreen": "Salir de pantalla completa",
     "markdownSupported": "Markdown Supported",
     "prompts": "Prompts",
+    "dashboard": "Panel",
     "deselectAll": "Deseleccionar todo",
     "refresh": "Actualizar",
     "refreshing": "Actualizando",

@@ -1,4 +1,48 @@
 {
+  "dashboardView": {
+    "title": "Tableau de bord",
+    "refresh": "Actualiser les statistiques",
+    "retry": "Réessayer",
+    "loading": "Chargement des statistiques...",
+    "stats": {
+      "prompts": "Prompts",
+      "favorites": "Favoris",
+      "versions": "Versions",
+      "totalUsage": "Utilisations totales"
+    },
+    "leaderboard": {
+      "title": "Les plus utilisés",
+      "rank": "#",
+      "prompt": "Prompt",
+      "type": "Type",
+      "week": "7 jours",
+      "weekAria": "{{title}} : {{count}} utilisations sur les 7 derniers jours",
+      "usage": "Utilisations",
+      "empty": "Aucune utilisation enregistrée"
+    },
+    "distribution": {
+      "types": "Types",
+      "folders": "Dossiers",
+      "tags": "Étiquettes",
+      "other": "Autres",
+      "empty": "Rien ici pour le moment"
+    },
+    "trend": {
+      "title": "Tendance d'utilisation",
+      "ariaLabel": "Utilisations par jour sur les 30 derniers jours",
+      "peak": "Pic {{count}}",
+      "coldStart": "Les utilisations sont comptées depuis cette version ; la tendance se remplit à mesure que les prompts sont copiés."
+    },
+    "recentEdits": {
+      "title": "Modifications récentes",
+      "empty": "Aucune modification"
+    },
+    "empty": {
+      "title": "Aucun prompt",
+      "description": "Les statistiques apparaîtront ici dès que votre bibliothèque contiendra des prompts.",
+      "action": "Ouvrir la bibliothèque"
+    }
+  },
   "settingsView": {
     "title": "Paramètres",
     "restartRequired": "Un redémarrage est nécessaire pour que votre modification récente prenne effet.",
@@ -1417,6 +1461,7 @@
     "exitFullscreen": "Quitter le plein écran",
     "markdownSupported": "Markdown Supported",
     "prompts": "Prompts",
+    "dashboard": "Tableau de bord",
     "deselectAll": "Tout désélectionner",
     "refresh": "Actualiser",
     "refreshing": "Actualisation...",

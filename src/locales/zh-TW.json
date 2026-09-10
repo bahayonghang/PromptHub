@@ -1,4 +1,48 @@
 {
+  "dashboardView": {
+    "title": "儀表板",
+    "refresh": "重新整理統計",
+    "retry": "重試",
+    "loading": "正在載入統計...",
+    "stats": {
+      "prompts": "Prompt",
+      "favorites": "收藏",
+      "versions": "版本",
+      "totalUsage": "累計使用"
+    },
+    "leaderboard": {
+      "title": "使用排行",
+      "rank": "#",
+      "prompt": "Prompt",
+      "type": "類型",
+      "week": "近 7 天",
+      "weekAria": "{{title}}：近 7 天使用 {{count}} 次",
+      "usage": "使用次數",
+      "empty": "還沒有使用記錄"
+    },
+    "distribution": {
+      "types": "類型分佈",
+      "folders": "資料夾",
+      "tags": "標籤",
+      "other": "其他",
+      "empty": "暫無資料"
+    },
+    "trend": {
+      "title": "使用趨勢",
+      "ariaLabel": "近 30 天每天的使用次數",
+      "peak": "峰值 {{count}}",
+      "coldStart": "使用次數自本版本起開始統計，複製 Prompt 後趨勢會逐漸累積。"
+    },
+    "recentEdits": {
+      "title": "最近編輯",
+      "empty": "暫無編輯記錄"
+    },
+    "empty": {
+      "title": "還沒有 Prompt",
+      "description": "在資料庫中新增 Prompt 後，這裡會顯示統計資訊。",
+      "action": "開啟資料庫"
+    }
+  },
   "settingsView": {
     "title": "設定",
     "restartRequired": "最近的變更需要重新啟動應用程式才能生效。",
@@ -1419,6 +1463,7 @@
     "exitFullscreen": "退出全螢幕",
     "markdownSupported": "支持 Markdown",
     "prompts": "Prompts",
+    "dashboard": "儀表板",
     "deselectAll": "取消全選",
     "refresh": "重新整理",
     "refreshing": "重新整理中",

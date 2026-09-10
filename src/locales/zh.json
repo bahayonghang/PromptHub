@@ -1,4 +1,48 @@
 {
+  "dashboardView": {
+    "title": "仪表盘",
+    "refresh": "刷新统计",
+    "retry": "重试",
+    "loading": "正在加载统计...",
+    "stats": {
+      "prompts": "Prompt",
+      "favorites": "收藏",
+      "versions": "版本",
+      "totalUsage": "累计使用"
+    },
+    "leaderboard": {
+      "title": "使用排行",
+      "rank": "#",
+      "prompt": "Prompt",
+      "type": "类型",
+      "week": "近 7 天",
+      "weekAria": "{{title}}：近 7 天使用 {{count}} 次",
+      "usage": "使用次数",
+      "empty": "还没有使用记录"
+    },
+    "distribution": {
+      "types": "类型分布",
+      "folders": "文件夹",
+      "tags": "标签",
+      "other": "其他",
+      "empty": "暂无数据"
+    },
+    "trend": {
+      "title": "使用趋势",
+      "ariaLabel": "近 30 天每天的使用次数",
+      "peak": "峰值 {{count}}",
+      "coldStart": "使用次数自本版本起开始统计，复制 Prompt 后趋势会逐渐累积。"
+    },
+    "recentEdits": {
+      "title": "最近编辑",
+      "empty": "暂无编辑记录"
+    },
+    "empty": {
+      "title": "还没有 Prompt",
+      "description": "库中添加 Prompt 后，这里会显示统计信息。",
+      "action": "打开资料库"
+    }
+  },
   "settingsView": {
     "title": "设置",
     "restartRequired": "最近的更改需要重启应用才能生效。",
@@ -1424,6 +1468,7 @@
     "exitFullscreen": "退出全屏",
     "markdownSupported": "支持 Markdown",
     "prompts": "Prompts",
+    "dashboard": "仪表盘",
     "deselectAll": "取消全选",
     "refresh": "刷新",
     "refreshing": "刷新中",

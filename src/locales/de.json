@@ -1,4 +1,48 @@
 {
+  "dashboardView": {
+    "title": "Dashboard",
+    "refresh": "Statistiken aktualisieren",
+    "retry": "Erneut versuchen",
+    "loading": "Statistiken werden geladen...",
+    "stats": {
+      "prompts": "Prompts",
+      "favorites": "Favoriten",
+      "versions": "Versionen",
+      "totalUsage": "Nutzungen gesamt"
+    },
+    "leaderboard": {
+      "title": "Am häufigsten genutzt",
+      "rank": "#",
+      "prompt": "Prompt",
+      "type": "Typ",
+      "week": "7 Tage",
+      "weekAria": "{{title}}: {{count}} Nutzungen in den letzten 7 Tagen",
+      "usage": "Nutzungen",
+      "empty": "Noch keine Nutzung erfasst"
+    },
+    "distribution": {
+      "types": "Typen",
+      "folders": "Ordner",
+      "tags": "Tags",
+      "other": "Andere",
+      "empty": "Noch nichts hier"
+    },
+    "trend": {
+      "title": "Nutzungstrend",
+      "ariaLabel": "Nutzung pro Tag in den letzten 30 Tagen",
+      "peak": "Spitze {{count}}",
+      "coldStart": "Nutzungen werden ab dieser Version gezählt; der Trend füllt sich, sobald Prompts kopiert werden."
+    },
+    "recentEdits": {
+      "title": "Zuletzt bearbeitet",
+      "empty": "Noch keine Bearbeitungen"
+    },
+    "empty": {
+      "title": "Noch keine Prompts",
+      "description": "Statistiken erscheinen hier, sobald Ihre Bibliothek Prompts enthält.",
+      "action": "Bibliothek öffnen"
+    }
+  },
   "settingsView": {
     "title": "Einstellungen",
     "restartRequired": "Ein Neustart ist erforderlich, damit Ihre letzte Änderung wirksam wird.",
@@ -1414,6 +1458,7 @@
     "exitFullscreen": "Vollbild beenden",
     "markdownSupported": "Markdown Supported",
     "prompts": "Prompts",
+    "dashboard": "Dashboard",
     "deselectAll": "Auswahl aufheben",
     "refresh": "Aktualisieren",
     "refreshing": "Wird aktualisiert",

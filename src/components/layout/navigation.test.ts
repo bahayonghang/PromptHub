@@ -21,7 +21,7 @@ describe("navigation entries (Req 22.3)", () => {
   });
 
   it("splits into primary entries plus a settings footer", () => {
-    expect(PRIMARY_NAV.map((e) => e.view)).toEqual(["prompts"]);
+    expect(PRIMARY_NAV.map((e) => e.view)).toEqual(["prompts", "dashboard"]);
     expect(FOOTER_NAV.map((e) => e.view)).toEqual(["settings"]);
     expect(PRIMARY_NAV.length + FOOTER_NAV.length).toBe(NAV_ENTRIES.length);
   });

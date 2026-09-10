@@ -527,6 +527,22 @@
   min-height: 12rem;
 }
 
+/*
+ * Dashboard layout (task 09-10-dashboard-stats). The leaderboard/rail split
+ * responds to the content region, not the window, so the collapsible sidebar
+ * does not skew the breakpoint. Kept outside Tailwind's layers so the query
+ * wins over the grid-cols-1 utility, matching the prompt-editor precedent.
+ */
+.dashboard-workspace {
+  container: dashboard / inline-size;
+}
+
+@container dashboard (min-width: 52rem) {
+  .dashboard-workspace__grid {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  }
+}
+
 ::selection {
   background: hsl(var(--primary) / 0.2);
   color: hsl(var(--primary));

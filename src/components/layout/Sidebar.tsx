@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { useAppStore, type AppView } from "../../store/appStore";
 import { useSettingsStore } from "../../features/settings/settingsStore";
-import { FOOTER_NAV, type NavEntry } from "./navigation";
+import { FOOTER_NAV, PRIMARY_NAV, type NavEntry } from "./navigation";
 import { formatBinding, SHORTCUT_BINDINGS } from "../../shortcuts/bindings";
 import { platformModifier } from "../../shortcuts/platform";
 
@@ -143,6 +143,21 @@ export function Sidebar({
           )}
         </button>
       </div>
+
+      <nav
+        aria-label={t("shell.primaryNav")}
+        className={`flex shrink-0 flex-col gap-1 px-2 pb-2 ${collapsed ? "items-center" : ""}`}
+      >
+        {PRIMARY_NAV.map((entry) => (
+          <NavButton
+            key={entry.view}
+            entry={entry}
+            active={activeView === entry.view}
+            collapsed={collapsed}
+            onSelect={setActiveView}
+          />
+        ))}
+      </nav>
 
       {children}
 

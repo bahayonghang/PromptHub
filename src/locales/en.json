@@ -1181,6 +1181,7 @@
     "exitFullscreen": "Exit Fullscreen",
     "markdownSupported": "Markdown Supported",
     "prompts": "Prompts",
+    "dashboard": "Dashboard",
     "deselectAll": "Deselect All",
     "refresh": "Refresh",
     "refreshing": "Refreshing",
@@ -1608,6 +1609,50 @@
         "notes": "Notes",
         "aiResponse": "AI response"
       }
+    }
+  },
+  "dashboardView": {
+    "title": "Dashboard",
+    "refresh": "Refresh statistics",
+    "retry": "Retry",
+    "loading": "Loading statistics...",
+    "stats": {
+      "prompts": "Prompts",
+      "favorites": "Favorites",
+      "versions": "Versions",
+      "totalUsage": "Total uses"
+    },
+    "leaderboard": {
+      "title": "Most used",
+      "rank": "#",
+      "prompt": "Prompt",
+      "type": "Type",
+      "week": "7 days",
+      "weekAria": "{{title}}: {{count}} uses in the last 7 days",
+      "usage": "Uses",
+      "empty": "No usage recorded yet"
+    },
+    "distribution": {
+      "types": "Types",
+      "folders": "Folders",
+      "tags": "Tags",
+      "other": "Other",
+      "empty": "Nothing here yet"
+    },
+    "trend": {
+      "title": "Usage trend",
+      "ariaLabel": "Usage per day over the last 30 days",
+      "peak": "Peak {{count}}",
+      "coldStart": "Usage is counted starting with this version; the trend fills in as prompts are copied."
+    },
+    "recentEdits": {
+      "title": "Recent edits",
+      "empty": "No edits yet"
+    },
+    "empty": {
+      "title": "No prompts yet",
+      "description": "Statistics appear here once your library has prompts.",
+      "action": "Open the library"
     }
   },
   "settingsView": {

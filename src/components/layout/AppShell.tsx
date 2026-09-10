@@ -3,6 +3,7 @@ import { useAppStore, type AppView } from "../../store/appStore";
 import { Sidebar } from "./Sidebar";
 import { PromptLibraryNav } from "../../features/prompts/components/PromptLibraryNav";
 import { PromptsView } from "../views/PromptsView";
+import { DashboardView } from "../views/DashboardView";
 import { SettingsView } from "../views/SettingsView";
 import { TitleBar } from "../../features/system/components/TitleBar";
 import { CloseDialog } from "../../features/system/components/CloseDialog";
@@ -14,6 +15,7 @@ import { usePaletteStore } from "../../features/prompts/paletteStore";
 /** Maps each major view to the component rendered in the content region. */
 const VIEW_COMPONENTS: Record<AppView, () => ReactElement> = {
   prompts: PromptsView,
+  dashboard: DashboardView,
   settings: SettingsView,
 };
 
@@ -28,7 +30,11 @@ const VIEW_COMPONENTS: Record<AppView, () => ReactElement> = {
  * and an overflow-scrolled content region keeps every element visible and
  * operable without clipping or overlap across platforms (Req 23.6). The
  * close-confirmation dialog overlays the shell when an `ask`-action close is
- * requested (Req 20.4).
+ * requested (Req 20.4). The prompt-library rail (saved views, folders, tags) is
+ * scoped to the Prompts view: on Dashboard and Settings it would sit as dead
+ * weight with a stale saved-view highlight. Filter state lives in the prompt
+ * store, so the rail re-mounts with the selection intact (task
+ * 09-10-dashboard-stats).
  */
 export function AppShell() {
   const activeView = useAppStore((state) => state.activeView);
@@ -42,7 +48,7 @@ export function AppShell() {
         <Sidebar
           onOpenCommandPalette={() => usePaletteStore.getState().toggle()}
         >
-          <PromptLibraryNav />
+          {activeView === "prompts" ? <PromptLibraryNav /> : null}
         </Sidebar>
         <div className="flex min-w-0 flex-1 flex-col">
           <main className="min-h-0 flex-1 overflow-auto">
