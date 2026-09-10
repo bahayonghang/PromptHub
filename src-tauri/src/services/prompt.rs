@@ -1292,8 +1292,16 @@ pub fn copy_secure(
 ///
 /// Missing rows return `NOT_FOUND`. This is separate from [`copy`]: clipboard
 /// writes happen in the frontend, and a failed write must not count as a use.
+///
+/// The increment and one `prompt_usage_events` row (schema v8) commit in a
+/// single transaction, so the event history always agrees with the counter.
+/// The event's `used_at` shares the epoch-millisecond basis of
+/// `prompts.created_at`.
 pub fn increment_usage(conn: &Connection, id: &str) -> Result<PromptUsage, AppError> {
-    let usage_count: i64 = conn
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(|e| db_err("failed to begin increment-usage transaction", e))?;
+    let usage_count: i64 = tx
         .query_row(
             "UPDATE prompts SET usage_count = usage_count + 1 WHERE id = ?1 RETURNING usage_count",
             [id],
@@ -1302,6 +1310,13 @@ pub fn increment_usage(conn: &Connection, id: &str) -> Result<PromptUsage, AppEr
         .optional()
         .map_err(|e| db_err("failed to increment prompt usage", e))?
         .ok_or_else(|| AppError::not_found(format!("prompt `{id}` not found")))?;
+    tx.execute(
+        "INSERT INTO prompt_usage_events (id, prompt_id, used_at) VALUES (?1, ?2, ?3)",
+        params![uuid::Uuid::new_v4().to_string(), id, now_millis()],
+    )
+    .map_err(|e| db_err("failed to record prompt usage event", e))?;
+    tx.commit()
+        .map_err(|e| db_err("failed to commit increment-usage transaction", e))?;
     Ok(PromptUsage {
         id: id.to_string(),
         usage_count,
@@ -1312,8 +1327,8 @@ pub fn increment_usage(conn: &Connection, id: &str) -> Result<PromptUsage, AppEr
 ///
 /// Tag columns are written as JSON arrays by [`json_array`]; a value that fails
 /// to parse is treated as an empty tag list so a single malformed row cannot
-/// break tag aggregation.
-fn tag_rows(conn: &Connection) -> Result<Vec<(String, Vec<String>)>, AppError> {
+/// break tag aggregation. Shared with the Dashboard_Service's tag distribution.
+pub(crate) fn tag_rows(conn: &Connection) -> Result<Vec<(String, Vec<String>)>, AppError> {
     let mut stmt = conn
         .prepare("SELECT id, tags FROM prompts")
         .map_err(|e| db_err("failed to prepare tag query", e))?;
@@ -2053,6 +2068,61 @@ mod tests {
         let err = increment_usage(&conn, "missing").unwrap_err();
         assert_eq!(err.code, ErrorCode::NotFound);
         assert!(list(&conn).unwrap().is_empty());
+    }
+
+    #[test]
+    fn increment_usage_writes_a_usage_event_row() {
+        let pool = schema_pool();
+        let conn = pool.get().unwrap();
+        let created = create(
+            &conn,
+            PromptCreate {
+                title: "T".into(),
+                user_prompt: "body".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        let started = now_millis();
+        let first = increment_usage(&conn, &created.id).unwrap();
+        assert_eq!(first.usage_count, 1);
+        let second = increment_usage(&conn, &created.id).unwrap();
+        assert_eq!(second.usage_count, 2);
+
+        let events: Vec<(String, i64)> = {
+            let mut stmt = conn
+                .prepare("SELECT prompt_id, used_at FROM prompt_usage_events")
+                .unwrap();
+            stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect()
+        };
+        assert_eq!(events.len(), 2, "each increment records exactly one event");
+        for (prompt_id, used_at) in &events {
+            assert_eq!(prompt_id, &created.id);
+            assert!(
+                *used_at >= started && *used_at <= now_millis(),
+                "event timestamp should share the epoch-millisecond basis"
+            );
+        }
+        // The counter agrees with the recorded event history.
+        assert_eq!(get(&conn, &created.id).unwrap().usage_count, 2);
+    }
+
+    #[test]
+    fn increment_usage_missing_id_writes_no_event() {
+        let pool = schema_pool();
+        let conn = pool.get().unwrap();
+        let err = increment_usage(&conn, "missing").unwrap_err();
+        assert_eq!(err.code, ErrorCode::NotFound);
+        let events: i64 = conn
+            .query_row("SELECT COUNT(*) FROM prompt_usage_events", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(events, 0, "a rejected increment must not record an event");
     }
 
     #[test]

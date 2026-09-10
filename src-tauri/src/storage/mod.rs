@@ -48,7 +48,7 @@ pub type DbPool = Pool<SqliteConnectionManager>;
 const BUSY_TIMEOUT_MS: u64 = 5_000;
 
 /// Latest ordered schema migration understood by this binary.
-pub const CURRENT_SCHEMA_VERSION: u32 = 7;
+pub const CURRENT_SCHEMA_VERSION: u32 = 8;
 
 struct Migration {
     version: u32,
@@ -404,6 +404,21 @@ ALTER TABLE evaluation_cells_v7 RENAME TO evaluation_cells;
 CREATE INDEX IF NOT EXISTS idx_evaluation_runs_started ON evaluation_runs(started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_evaluation_cells_run ON evaluation_cells(evaluation_run_id, sort_order);
 CREATE INDEX IF NOT EXISTS idx_evaluation_cells_cache ON evaluation_cells(cache_key, status);
+"#,
+    },
+    Migration {
+        version: 8,
+        // Usage history for the Dashboard trend: one row per `increment_usage`
+        // call. Events cascade with their prompt; historical `usage_count`
+        // totals are intentionally not backfilled.
+        sql: r#"
+CREATE TABLE IF NOT EXISTS prompt_usage_events (
+  id TEXT PRIMARY KEY,
+  prompt_id TEXT NOT NULL REFERENCES prompts(id) ON DELETE CASCADE,
+  used_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_usage_events_used_at ON prompt_usage_events(used_at);
+CREATE INDEX IF NOT EXISTS idx_usage_events_prompt ON prompt_usage_events(prompt_id, used_at);
 "#,
     },
 ];
@@ -820,6 +835,12 @@ CREATE TABLE IF NOT EXISTS prompt_label_history (
   created_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS prompt_usage_events (
+  id TEXT PRIMARY KEY,
+  prompt_id TEXT NOT NULL REFERENCES prompts(id) ON DELETE CASCADE,
+  used_at INTEGER NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_prompts_folder   ON prompts(folder_id);
 CREATE INDEX IF NOT EXISTS idx_prompts_updated  ON prompts(updated_at);
 CREATE INDEX IF NOT EXISTS idx_prompts_favorite ON prompts(is_favorite);
@@ -845,6 +866,8 @@ CREATE INDEX IF NOT EXISTS idx_evaluation_cells_cache ON evaluation_cells(cache_
 CREATE INDEX IF NOT EXISTS idx_label_history_prompt ON prompt_label_history(prompt_id, label, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_prompt_refs_source ON prompt_references(source_prompt_id);
 CREATE INDEX IF NOT EXISTS idx_prompt_refs_target ON prompt_references(target_prompt_id);
+CREATE INDEX IF NOT EXISTS idx_usage_events_used_at ON prompt_usage_events(used_at);
+CREATE INDEX IF NOT EXISTS idx_usage_events_prompt ON prompt_usage_events(prompt_id, used_at);
 
 "#;
 
@@ -871,6 +894,7 @@ mod tests {
         "prompt_labels",
         "prompt_label_history",
         "prompt_references",
+        "prompt_usage_events",
     ];
 
     /// Expected indexes created by [`init_schema`].
@@ -900,6 +924,8 @@ mod tests {
         "idx_label_history_prompt",
         "idx_prompt_refs_source",
         "idx_prompt_refs_target",
+        "idx_usage_events_used_at",
+        "idx_usage_events_prompt",
     ];
 
     fn fk_on_delete(conn: &Connection, table: &str, from: &str) -> String {
@@ -1417,6 +1443,72 @@ mod tests {
             .unwrap();
         assert_eq!(eval_after, 0);
         assert_eq!(cells_after, 0);
+    }
+
+    #[test]
+    fn schema_v8_upgrade_adds_prompt_usage_events_and_preserves_data() {
+        let pool = create_memory_pool().unwrap();
+        let conn = pool.get().unwrap();
+        conn.execute_batch(
+            r#"
+            CREATE TABLE prompts (
+              id TEXT PRIMARY KEY,
+              title TEXT NOT NULL,
+              user_prompt TEXT NOT NULL,
+              usage_count INTEGER NOT NULL DEFAULT 0,
+              created_at INTEGER NOT NULL,
+              updated_at INTEGER NOT NULL
+            );
+            INSERT INTO prompts VALUES ('p1','Kept','body',7,1,2);
+            PRAGMA user_version = 7;
+            "#,
+        )
+        .unwrap();
+
+        run_migrations(&conn, MIGRATIONS).unwrap();
+        // A second run is a no-op once the database is current.
+        run_migrations(&conn, MIGRATIONS).unwrap();
+
+        assert_eq!(schema_version(&conn).unwrap(), CURRENT_SCHEMA_VERSION);
+        let tables = names_of_type(&conn, "table");
+        assert!(tables.iter().any(|name| name == "prompt_usage_events"));
+        let indexes = names_of_type(&conn, "index");
+        assert!(indexes
+            .iter()
+            .any(|name| name == "idx_usage_events_used_at"));
+        assert!(indexes.iter().any(|name| name == "idx_usage_events_prompt"));
+        assert_eq!(
+            fk_on_delete(&conn, "prompt_usage_events", "prompt_id"),
+            "prompts:CASCADE"
+        );
+
+        // Pre-existing data is preserved untouched by the upgrade.
+        let prompt: (String, i64) = conn
+            .query_row(
+                "SELECT title, usage_count FROM prompts WHERE id = 'p1'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(prompt, ("Kept".to_string(), 7));
+
+        // Usage events cascade with their prompt.
+        conn.execute(
+            "INSERT INTO prompt_usage_events (id, prompt_id, used_at) VALUES ('e1', 'p1', 1)",
+            [],
+        )
+        .unwrap();
+        conn.execute("DELETE FROM prompts WHERE id = 'p1'", [])
+            .unwrap();
+        let remaining: i64 = conn
+            .query_row("SELECT COUNT(*) FROM prompt_usage_events", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(
+            remaining, 0,
+            "deleting a prompt should cascade to its usage events"
+        );
     }
 
     #[test]

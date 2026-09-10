@@ -1,5 +1,6 @@
 //! Command_Layer: the thin Tauri adapter over the backend services.
 
+pub mod dashboard;
 pub mod data_path;
 pub mod evaluation;
 pub mod events;

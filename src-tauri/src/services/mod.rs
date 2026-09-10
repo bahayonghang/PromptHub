@@ -12,6 +12,7 @@
 //! Folder_Service (Req 8), and the Security_Service (Req 15).
 
 pub mod ai;
+pub mod dashboard;
 pub mod data_path;
 pub mod evaluation;
 pub mod folder;

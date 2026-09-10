@@ -151,6 +151,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_status,
+            commands::dashboard::dashboard_stats,
             commands::prompt::prompt_list,
             commands::prompt::prompt_get,
             commands::prompt::prompt_search,

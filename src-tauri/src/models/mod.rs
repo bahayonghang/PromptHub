@@ -9,6 +9,7 @@
 //! tasks), so the module is allowed to carry currently-unused definitions.
 #![allow(dead_code)]
 
+mod dashboard;
 mod enums;
 mod evaluation;
 mod folder;
@@ -17,6 +18,7 @@ mod rules;
 mod security;
 mod settings;
 
+pub use dashboard::*;
 pub use enums::{PromptRevisionSource, PromptType, SortField, SortOrder, SyncStatus};
 pub use evaluation::*;
 pub use folder::Folder;
