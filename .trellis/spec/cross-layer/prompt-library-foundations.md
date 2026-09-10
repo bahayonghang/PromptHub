@@ -29,7 +29,8 @@ prompt.bundleImport({ filePath, policy }) -> PortableImportResult
 
 `PromptCopy` is substituted system/user/messages plus `unexpanded` reference tokens.
 `PromptUsage` is `{ id, usageCount }`. `prompt.copy` is read-only. `prompt.incrementUsage`
-adds one to `usage_count` and does not write `updated_at`.
+adds one to `usage_count`, does not write `updated_at`, and appends one
+`prompt_usage_events` row in the same transaction (see Dashboard Stats).
 
 `PromptTypeDefinition` is `{ id, name, baseKind, createdAt }`, where `baseKind`
 is `text`, `image`, or `video`. Prompt create/update carries the existing
@@ -40,7 +41,9 @@ SQLite evolution is owned by `storage::CURRENT_SCHEMA_VERSION`, the ordered
 desktop schema, version 2 expands immutable prompt revisions, and version 3
 adds private flags to prompts and revisions. Version 4 adds chat/evaluation
 storage. Version 5 adds immutable prompt type definitions, nullable Prompt
-references, and definition snapshots on revisions.
+references, and definition snapshots on revisions. Version 6 adds prompt
+references, version 7 adds evaluation test sets, and version 8 adds
+`prompt_usage_events` for the Dashboard usage trend (see Dashboard Stats).
 
 ### 3. Contracts
 
@@ -205,11 +208,12 @@ prompt.copy({ id: string, values: Record<string, string> }) -> PromptCopy
 prompt.incrementUsage({ id: string }) -> { id: string, usageCount: number }
 ```
 
-SQL for increment:
+SQL for increment (one transaction: counter plus usage event):
 
 ```sql
 UPDATE prompts SET usage_count = usage_count + 1 WHERE id = ?1
-RETURNING usage_count
+RETURNING usage_count;
+INSERT INTO prompt_usage_events (id, prompt_id, used_at) VALUES (?2, ?1, ?3);
 ```
 
 ### 3. Contracts
@@ -218,7 +222,9 @@ RETURNING usage_count
 - Increment runs only after `writeText` succeeds, and only when a persisted
   `promptId` is present.
 - Increment does not write `updated_at`, does not append a revision, and does
-  not reload `prompt.search`. The store patches `prompts` and `selectedPrompt`.
+  not reload `prompt.search`. It appends one `prompt_usage_events` row in the
+  same transaction (the Dashboard trend source). The store patches `prompts`
+  and `selectedPrompt`.
 - Create-draft copy (no `promptId`) writes the clipboard and does not increment.
 - Keyboard copy (`Ctrl+Enter` / `Cmd+Enter`) and fill-and-copy of a persisted
   Prompt increment once per successful write.
@@ -248,7 +254,8 @@ RETURNING usage_count
 ### 6. Tests Required
 
 - Service: 0→1→2, `updated_at` unchanged, missing id → `NOT_FOUND`, `copy`
-  leaves `usage_count` unchanged.
+  leaves `usage_count` unchanged, each increment writes exactly one
+  `prompt_usage_events` row (none on `NOT_FOUND`).
 - Bridge: `prompt.incrementUsage` wire name and `{ id }` args.
 - Store: patches list + selected usage; failure returns `null` without a view error.
 - Control: increment after `writeText`; locked / no `promptId` / write failure
@@ -274,7 +281,8 @@ pub fn copy_secure(...) -> Result<PromptCopy, AppError> {
 
 ```rust
 pub fn increment_usage(conn: &Connection, id: &str) -> Result<PromptUsage, AppError> {
-    let usage_count: i64 = conn
+    let tx = conn.unchecked_transaction()?;
+    let usage_count: i64 = tx
         .query_row(
             "UPDATE prompts SET usage_count = usage_count + 1 WHERE id = ?1 RETURNING usage_count",
             [id],
@@ -282,8 +290,16 @@ pub fn increment_usage(conn: &Connection, id: &str) -> Result<PromptUsage, AppEr
         )
         .optional()?
         .ok_or_else(|| AppError::not_found(format!("prompt `{id}` not found")))?;
+    tx.execute(
+        "INSERT INTO prompt_usage_events (id, prompt_id, used_at) VALUES (?1, ?2, ?3)",
+        params![uuid::Uuid::new_v4().to_string(), id, now_millis()],
+    )?;
+    tx.commit()?;
     Ok(PromptUsage { id: id.to_string(), usage_count })
 }
 ```
+
+Counter and event row commit together, so the Dashboard trend always agrees
+with the usage column.
 
 Frontend order: `prompt.copy` → `writeText` → `prompt.incrementUsage`.

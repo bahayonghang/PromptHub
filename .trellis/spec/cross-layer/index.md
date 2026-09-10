@@ -11,5 +11,6 @@ Bridge, Tauri commands/services, and persistent storage.
 | [Prompt Library Foundations](./prompt-library-foundations.md) | Paging, migrations, immutable revisions, portable bundles, private prompts, and copy usage | Filled |
 | [Prompt Evaluation Loop](./prompt-evaluation-loop.md) | Chat definitions, encrypted profiles, runs, evaluators, matrices, cache, and labels | Filled |
 | [Window Close and Tray](./window-close-tray.md) | Persisted closeAction, shared hide/quit, tray restore, single-instance | Filled |
+| [Dashboard Stats](./dashboard-stats.md) | dashboard.stats aggregation, prompt_usage_events (schema v8), shared day basis, remainder-bucket discriminators | Filled |
 
 All documentation and comments in this repository are written in English.

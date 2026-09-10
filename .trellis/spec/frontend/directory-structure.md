@@ -136,6 +136,25 @@ Shared layout belongs outside features when it is truly app-wide:
 
 ---
 
+## Adding a Top-Level View
+
+A new top-level view (e.g. `dashboard`) touches all of these; the app throws at
+runtime (`navigation.ts` invariant) and `navigation.test.ts` fails if any is
+missed:
+
+1. `src/store/appStore.ts` — extend `AppView` and `APP_VIEWS`.
+2. `src/components/layout/navigation.ts` — add a `NAV_ENTRIES` entry with a
+   `labelKey`; `NAV_ENTRIES.length` must equal `APP_VIEWS.length`.
+3. `src/components/layout/AppShell.tsx` — map the view in `VIEW_COMPONENTS`;
+   keep `PromptLibraryNav` scoped to the prompts view (it is prompt-filter
+   state, dead weight on other views).
+4. `src/components/views/<Name>View.tsx` — thin re-export of the feature view.
+5. All 7 locale bundles in `src/locales/` — nav label plus feature keys; add
+   the feature's `i18nKeys.test.ts`.
+6. Update `src/components/layout/navigation.test.ts` expectations.
+
+---
+
 ## Common Mistakes
 
 - Do not put feature backend calls directly in components. Add or extend the
