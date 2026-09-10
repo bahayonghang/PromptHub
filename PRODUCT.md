@@ -1,12 +1,14 @@
 # Product
 
+<!-- impeccable:product-schema 1 -->
+
 ## Register
 
 product
 
 ## Platform
 
-desktop
+web
 
 ## Users
 

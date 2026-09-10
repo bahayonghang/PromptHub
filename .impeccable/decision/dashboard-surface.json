@@ -1,0 +1,78 @@
+{
+  "title": "选择 Dashboard 的结构",
+  "question": "视觉体系沿用 DESIGN.md（Mocha 深色、IBM Plex Mono 读数、hairline 分隔）。骰子发到三种结构方案，锁定一个，或换一手。",
+  "options": [
+    {
+      "id": "leaderboard-desk",
+      "label": "使用榜主导的工作台",
+      "kicker": "THE ROLL",
+      "thesis": "第一眼回答「哪些 prompt 真正在被用」——使用排行榜即主表格，分布与趋势退居侧栏与底条。",
+      "palette": ["#1e1e2e", "#181825", "#313244", "#cdd6f4", "#a6adc9", "#89b5fa"],
+      "materials": ["hairline 分隔", "IBM Plex Mono 读数", "行内 CSS 量条"],
+      "viewport": "顶部紧凑指标条（总数/收藏/版本/累计使用）；左侧 2/3 为使用次数 Top 榜，表格形态，每行内嵌量条与近 7 天 sparkline；右侧 1/3 纵列依次堆叠类型三段条、文件夹 Top、标签 Top；底部窄条为近 30 天使用趋势迷你柱图。",
+      "risk": "排行是使用量低时最显空的形态（当前库多数 prompt 使用 0-2 次），需要分布模块与趋势图补活力。",
+      "raised": [
+        { "from": "challenger-oscilloscope", "raise": "全部数字采用等宽字体并标注刻度值，读数像仪器而非装饰。" }
+      ],
+      "wireframe": {
+        "cols": 12, "rows": 10,
+        "regions": [
+          { "label": "指标条：总数/收藏/版本/累计使用", "x": 0, "y": 0, "w": 12, "h": 1, "accent": true },
+          { "label": "使用次数 Top 榜（表格 + 行内量条 + sparkline）", "x": 0, "y": 1, "w": 8, "h": 6 },
+          { "label": "类型分布（text/image/video 三段条）", "x": 8, "y": 1, "w": 4, "h": 2 },
+          { "label": "文件夹 Top（水平条）", "x": 8, "y": 3, "w": 4, "h": 2 },
+          { "label": "标签 Top（水平条）", "x": 8, "y": 5, "w": 4, "h": 2 },
+          { "label": "近 30 天使用趋势（迷你柱图）", "x": 0, "y": 7, "w": 12, "h": 3 }
+        ]
+      },
+      "comp": ".impeccable/mocks/decision/leaderboard-desk.webp"
+    },
+    {
+      "id": "timeline-board",
+      "label": "活动时间线主导",
+      "thesis": "第一眼回答「这个库最近活着吗」——使用趋势图是 hero，分布与排行是支撑栏。",
+      "palette": ["#1e1e2e", "#181825", "#313244", "#cdd6f4", "#a6adc9", "#89b5fa"],
+      "materials": ["手绘 SVG 趋势图", "刻度基线网格", "IBM Plex Mono 轴标"],
+      "viewport": "顶部紧凑指标条；其下全宽使用趋势图（近 30 天，带刻度标注）；再下左栏为三维分布（类型/文件夹/标签分段切换），右栏为使用 Top 5 紧凑榜与最近编辑活动列表。",
+      "risk": "使用事件表从零累计，上线初期趋势图近空白，需累计总量兜底与精心空态。",
+      "wireframe": {
+        "cols": 12, "rows": 10,
+        "regions": [
+          { "label": "指标条：总数/收藏/版本/累计使用", "x": 0, "y": 0, "w": 12, "h": 1, "accent": true },
+          { "label": "使用趋势 hero（近 30 天柱状图，带刻度）", "x": 0, "y": 1, "w": 12, "h": 4 },
+          { "label": "分类分布（类型/文件夹/标签分段切换）", "x": 0, "y": 5, "w": 7, "h": 5 },
+          { "label": "使用 Top 5（紧凑榜）", "x": 7, "y": 5, "w": 5, "h": 3 },
+          { "label": "最近编辑活动", "x": 7, "y": 8, "w": 5, "h": 2 }
+        ]
+      },
+      "comp": ".impeccable/mocks/decision/timeline-board.webp"
+    },
+    {
+      "id": "drawer-grid",
+      "label": "抽屉式仪表格",
+      "thesis": "Dashboard 是一块仪表板——每个统计模块是一个等规格的仪器抽屉，btop 式致密网格。",
+      "palette": ["#1e1e2e", "#181825", "#313244", "#cdd6f4", "#a6adc9", "#89b5fa"],
+      "materials": ["hairline 模块边框", "统一模块头部（label + mono 总计）", "CSS/SVG 微型图"],
+      "viewport": "顶部指标条；主体 12 列网格拼贴六个模块：类型分布、文件夹分布、标签分布、使用 Top 榜、使用趋势、库概况（版本数/近 7 天编辑数等 mono 读数）；底部最近编辑活动横条。",
+      "risk": "等规格模块最易滑向 SaaS 卡片墙，必须靠 hairline、无阴影、紧凑 padding 守住反参考约束。",
+      "wireframe": {
+        "cols": 12, "rows": 10,
+        "regions": [
+          { "label": "指标条：总数/收藏/版本/累计使用", "x": 0, "y": 0, "w": 12, "h": 1, "accent": true },
+          { "label": "类型分布", "x": 0, "y": 1, "w": 4, "h": 3 },
+          { "label": "文件夹分布", "x": 4, "y": 1, "w": 4, "h": 3 },
+          { "label": "标签分布", "x": 8, "y": 1, "w": 4, "h": 3 },
+          { "label": "使用次数 Top 榜", "x": 0, "y": 4, "w": 7, "h": 4 },
+          { "label": "使用趋势", "x": 7, "y": 4, "w": 5, "h": 2 },
+          { "label": "库概况（mono 读数）", "x": 7, "y": 6, "w": 5, "h": 2 },
+          { "label": "最近编辑活动", "x": 0, "y": 8, "w": 12, "h": 2 }
+        ]
+      },
+      "comp": ".impeccable/mocks/decision/drawer-grid.webp"
+    }
+  ],
+  "reroll": true,
+  "steer": true,
+  "buildPath": { "value": "code", "toggle": false },
+  "canon": false
+}
