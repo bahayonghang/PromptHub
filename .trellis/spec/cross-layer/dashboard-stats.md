@@ -57,6 +57,13 @@ renders day labels host-locally as well (`src/features/dashboard/dates.ts`
 `localDayLabel`); slicing an ISO string (`slice(0, 10)`) prints the UTC day
 and drifts near local midnight.
 
+`localDayLabel` preserves an exact ten-character `YYYY-MM-DD` calendar label.
+The label has no timezone conversion. ISO timestamp instants use host-local
+conversion. Unparseable input retains the existing fallback: return its first
+ten characters if they match the date-label shape; otherwise return the input.
+Shape recognition does not add calendar-validity checks. These rules apply to
+Claude Code, Codex, Grok Build, Kimi Code, and OMP.
+
 ### 4. Validation & Error Matrix
 
 | Condition | Behavior |
@@ -88,6 +95,13 @@ and drifts near local midnight.
 - Frontend: flat-baseline sparkline on a zero series, literal-`other` tag
   keeps its label and hue dot, host-local date rendering
   (`dates.test.ts`), 7-bundle i18n parity (`i18nKeys.test.ts`).
+
+Run `src/features/dashboard/dates.test.ts` in separate processes with `TZ=UTC`,
+`TZ=America/Chicago`, and `TZ=Asia/Shanghai`. Assert unchanged calendar labels,
+fixed expected dates around midnight and ISO offsets, Chicago DST transitions
+and subsequent midnight, and malformed-input fallback including a newline
+suffix. Set timezone only in the child process. Run `just build` and `just test`
+after the focused matrix.
 
 ### 7. Wrong vs Correct
 

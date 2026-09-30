@@ -1,26 +1,114 @@
 import { describe, expect, it } from "vitest";
 import { localDayLabel } from "./dates";
 
+const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const timeZoneIndex = ["UTC", "America/Chicago", "Asia/Shanghai"].indexOf(timeZone);
+
 describe("localDayLabel", () => {
-  it("formats an ISO instant on the host-local day, not the UTC day", () => {
-    const iso = "2026-09-09T23:30:00.000Z";
-    const date = new Date(iso);
-    const expected = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(
-      date.getDate(),
-    ).padStart(2, "0")}`;
-    expect(localDayLabel(iso)).toBe(expected);
+  it.each(["2026-09-09", "2026-01-01", "2024-02-29"])(
+    "preserves the calendar label %s",
+    (label) => {
+      expect(localDayLabel(label)).toBe(label);
+    },
+  );
+
+  it.each([
+    [2026, 1, 28, 23, 59, "2026-02-28"],
+    [2026, 2, 1, 0, 0, "2026-03-01"],
+    [2026, 11, 31, 23, 59, "2026-12-31"],
+    [2027, 0, 1, 0, 0, "2027-01-01"],
+  ] as const)(
+    "formats local components %i/%i/%i %i:%i as %s",
+    (year, month, day, hour, minute, expected) => {
+      const iso = new Date(year, month, day, hour, minute).toISOString();
+      expect(localDayLabel(iso)).toBe(expected);
+    },
+  );
+
+  // Run in separate processes with TZ=UTC, America/Chicago, and Asia/Shanghai.
+  // Expected labels are fixed calendar values in that order.
+  it.skipIf(timeZoneIndex < 0).each([
+    {
+      name: "before Chicago midnight",
+      iso: "2026-09-10T04:59:59Z",
+      expected: ["2026-09-10", "2026-09-09", "2026-09-10"],
+    },
+    {
+      name: "at Chicago midnight",
+      iso: "2026-09-10T05:00:00Z",
+      expected: ["2026-09-10", "2026-09-10", "2026-09-10"],
+    },
+    {
+      name: "before Shanghai midnight",
+      iso: "2026-09-09T15:59:59Z",
+      expected: ["2026-09-09", "2026-09-09", "2026-09-09"],
+    },
+    {
+      name: "at Shanghai midnight",
+      iso: "2026-09-09T16:00:00Z",
+      expected: ["2026-09-09", "2026-09-09", "2026-09-10"],
+    },
+    {
+      name: "with a positive ISO offset",
+      iso: "2026-09-10T00:30:00+09:00",
+      expected: ["2026-09-09", "2026-09-09", "2026-09-09"],
+    },
+    {
+      name: "with a negative ISO offset",
+      iso: "2026-09-09T23:30:00-07:00",
+      expected: ["2026-09-10", "2026-09-10", "2026-09-10"],
+    },
+    {
+      name: "before the Chicago DST gap",
+      iso: "2026-03-08T07:59:59Z",
+      expected: ["2026-03-08", "2026-03-08", "2026-03-08"],
+    },
+    {
+      name: "after the Chicago DST gap",
+      iso: "2026-03-08T08:00:00Z",
+      expected: ["2026-03-08", "2026-03-08", "2026-03-08"],
+    },
+    {
+      name: "before Chicago midnight after the DST gap",
+      iso: "2026-03-09T04:59:59Z",
+      expected: ["2026-03-09", "2026-03-08", "2026-03-09"],
+    },
+    {
+      name: "at Chicago midnight after the DST gap",
+      iso: "2026-03-09T05:00:00Z",
+      expected: ["2026-03-09", "2026-03-09", "2026-03-09"],
+    },
+    {
+      name: "before the repeated Chicago DST hour",
+      iso: "2026-11-01T06:59:59Z",
+      expected: ["2026-11-01", "2026-11-01", "2026-11-01"],
+    },
+    {
+      name: "after the repeated Chicago DST hour",
+      iso: "2026-11-01T07:00:00Z",
+      expected: ["2026-11-01", "2026-11-01", "2026-11-01"],
+    },
+    {
+      name: "before Chicago midnight after the repeated DST hour",
+      iso: "2026-11-02T05:59:59Z",
+      expected: ["2026-11-02", "2026-11-01", "2026-11-02"],
+    },
+    {
+      name: "at Chicago midnight after the repeated DST hour",
+      iso: "2026-11-02T06:00:00Z",
+      expected: ["2026-11-02", "2026-11-02", "2026-11-02"],
+    },
+  ])(`formats $name in ${timeZone}`, ({ iso, expected }) => {
+    expect(localDayLabel(iso)).toBe(expected[timeZoneIndex]);
   });
 
-  it("keeps the YYYY-MM-DD shape across the local day boundary", () => {
-    // One minute before and after UTC midnight: both labels must come from
-    // local getters, so both keep the zero-padded shape in any host timezone.
-    for (const iso of ["2026-03-01T23:59:00.000Z", "2026-03-02T00:01:00.000Z"]) {
-      expect(localDayLabel(iso)).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    }
-  });
-
-  it("falls back to the leading date slice for unparseable input", () => {
-    expect(localDayLabel("2026-09-09")).toBe("2026-09-09");
-    expect(localDayLabel("not a date")).toBe("not a date");
+  it.each([
+    ["2026-09-09Tinvalid", "2026-09-09"],
+    ["2026-13-40Tinvalid", "2026-13-40"],
+    ["2026-13-40\n", "2026-13-40"],
+    ["not a date", "not a date"],
+    ["", ""],
+  ])("preserves the malformed-input fallback for %j", (input, expected) => {
+    expect(localDayLabel(input)).toBe(expected);
   });
 });
