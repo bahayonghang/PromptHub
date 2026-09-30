@@ -5,11 +5,11 @@ use crate::models::Settings;
 use crate::services::settings;
 use crate::state::AppState;
 
-use super::{conn, into_command, CommandRuntimeState};
+use super::{conn, into_command, read_conn, CommandRuntimeState};
 
 #[tauri::command(rename = "settings.get")]
 pub fn settings_get(state: tauri::State<'_, AppState>) -> CommandResult<Settings> {
-    into_command(conn(&state).and_then(|conn| settings::get(&conn)))
+    into_command(read_conn(&state).and_then(|conn| settings::get(&conn)))
 }
 
 #[tauri::command(rename = "settings.update")]

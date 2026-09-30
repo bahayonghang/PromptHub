@@ -6,7 +6,7 @@ use crate::services::portable::{
 };
 use crate::state::AppState;
 
-use super::{conn, into_command};
+use super::{conn, into_command, read_conn};
 
 #[tauri::command(rename = "prompt.bundleExport")]
 pub fn prompt_bundle_export(
@@ -26,7 +26,7 @@ pub fn prompt_bundle_preview(
     state: tauri::State<'_, AppState>,
 ) -> CommandResult<BundlePreview> {
     into_command(
-        conn(&state)
+        read_conn(&state)
             .and_then(|conn| portable::preview_bundle(&conn, PathBuf::from(file_path).as_path())),
     )
 }

@@ -862,7 +862,7 @@ fn copy_non_database_entries(src: &Path, dest: &Path) -> Result<(), AppError> {
         let entry =
             entry.map_err(|e| AppError::io(format!("failed to read directory entry: {e}")))?;
         let name = entry.file_name();
-        if is_live_sqlite_artifact(&name) {
+        if is_live_sqlite_artifact(&name) || name == "data-path.json" {
             continue;
         }
         let file_type = entry
@@ -880,7 +880,7 @@ fn copy_non_database_entries(src: &Path, dest: &Path) -> Result<(), AppError> {
 }
 
 /// Snapshots `data_dir` into `dest`: consistent SQLite file plus other files.
-fn snapshot_data_directory(data_dir: &Path, dest: &Path) -> Result<(), AppError> {
+pub(crate) fn snapshot_data_directory(data_dir: &Path, dest: &Path) -> Result<(), AppError> {
     fs::create_dir_all(dest)
         .map_err(|e| AppError::io(format!("failed to create backup directory: {e}")))?;
     if !data_dir.is_dir() {
@@ -889,8 +889,9 @@ fn snapshot_data_directory(data_dir: &Path, dest: &Path) -> Result<(), AppError>
 
     let db_path = data_dir.join(DATABASE_FILE_NAME);
     if db_path.is_file() {
-        let conn = Connection::open(&db_path)
-            .map_err(|e| AppError::io(format!("failed to open database for backup: {e}")))?;
+        let conn =
+            Connection::open_with_flags(&db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .map_err(|e| AppError::io(format!("failed to open database for backup: {e}")))?;
         conn.busy_timeout(Duration::from_millis(5_000))
             .map_err(|e| AppError::io(format!("failed to set backup busy timeout: {e}")))?;
         snapshot_database(&conn, &dest.join(DATABASE_FILE_NAME))?;
@@ -1058,43 +1059,42 @@ pub fn backup_restore(
         )));
     }
 
-    let next = sidecar_dir(data_dir, ".next")?;
-    let prev = sidecar_dir(data_dir, ".prev")?;
-    prepare_restore_sidecars(data_dir, &next, &prev)?;
+    prepare_restore_sidecars(
+        data_dir,
+        &sidecar_dir(data_dir, ".next")?,
+        &sidecar_dir(data_dir, ".prev")?,
+    )?;
+    crate::services::data_path::replace_data_directory(&data_snapshot, data_dir)
+        .map_err(|failure| failure.error)?;
+    Ok(RestoreResult {
+        id: id.to_string(),
+        restart_required: true,
+    })
+}
 
-    if let Err(error) = copy_dir_recursive(&data_snapshot, &next) {
-        let _ = fs::remove_dir_all(&next);
-        return Err(error);
+/// The command uses the detailed failure to keep admission closed after failed rollback.
+pub(crate) fn backup_restore_for_handoff(
+    data_dir: &Path,
+    backup_root: &Path,
+    id: &str,
+) -> Result<RestoreResult, crate::services::data_path::TransitionFailure> {
+    if !is_valid_backup_id(id) {
+        return Err(AppError::not_found(format!("backup {id} not found")).into());
     }
-
-    let had_live = data_dir.exists();
-    if had_live {
-        if let Err(e) = fs::rename(data_dir, &prev) {
-            let _ = fs::remove_dir_all(&next);
-            return Err(AppError::io(format!(
-                "failed to set aside data directory: {e}"
-            )));
-        }
+    let source = backup_root.join(id).join("data");
+    if !source.is_dir() {
+        return Err(AppError::not_found(format!("backup {id} has no data snapshot")).into());
     }
-
-    match fs::rename(&next, data_dir) {
-        Ok(()) => {
-            let _ = fs::remove_dir_all(&prev);
-            Ok(RestoreResult {
-                id: id.to_string(),
-                restart_required: true,
-            })
-        }
-        Err(e) => {
-            if had_live {
-                let _ = fs::rename(&prev, data_dir);
-            }
-            let _ = fs::remove_dir_all(&next);
-            Err(AppError::io(format!(
-                "failed to promote restored data: {e}"
-            )))
-        }
-    }
+    prepare_restore_sidecars(
+        data_dir,
+        &sidecar_dir(data_dir, ".next")?,
+        &sidecar_dir(data_dir, ".prev")?,
+    )?;
+    crate::services::data_path::replace_data_directory(&source, data_dir)?;
+    Ok(RestoreResult {
+        id: id.to_string(),
+        restart_required: true,
+    })
 }
 
 #[cfg(test)]
@@ -1370,6 +1370,7 @@ mod tests {
 
     fn seed_sqlite(path: &Path, marker: &str) {
         let conn = Connection::open(path).unwrap();
+        crate::storage::init_schema(&conn).unwrap();
         conn.execute_batch(
             "PRAGMA journal_mode = WAL; CREATE TABLE IF NOT EXISTS marker (v TEXT);",
         )

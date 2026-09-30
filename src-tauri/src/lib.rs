@@ -18,7 +18,7 @@ pub mod storage;
 use tauri::{Emitter, Manager};
 
 use crate::services::window::{self, CapabilityDegradation, CloseDecision, PlatformFeature};
-use crate::state::{AppState, RuntimePaths};
+use crate::state::AppState;
 
 /// Tauri event emitted to the Frontend when the startup sequence fails fatally,
 /// carrying the human-readable reason so the Frontend can show a fatal error
@@ -32,20 +32,24 @@ const EVENT_INIT_FAILED: &str = "app:init-failed";
 /// (Requirement 23.5).
 const EVENT_CAPABILITY_DEGRADED: &str = "app:capability-degraded";
 
-/// Resolves the per-user application-data root, builds [`RuntimePaths`] beneath
+/// Resolves the per-user application-data root, builds runtime paths beneath
 /// it, and returns the not-yet-ready [`AppState`] to manage.
 ///
 /// Uses the Tauri `path` API's `app_data_dir`, the platform's conventional
-/// per-user application-data location (Requirement 23.2). The six runtime
+/// per-user application-data location (Requirement 23.2). The five runtime
 /// subdirectories are resolved by the Data_Path_Manager so the resolved set
 /// matches the Window_Manager's `get_runtime_paths` report (Req 20.9).
 fn build_app_state<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> AppState {
-    let base = app
-        .path()
-        .app_data_dir()
-        .unwrap_or_else(|_| std::path::PathBuf::from("."));
-    let paths: RuntimePaths = commands::startup::resolve_runtime_paths(&base);
-    AppState::new(paths)
+    match app.path().app_data_dir() {
+        Ok(base) => commands::startup::state_from_base(&base),
+        Err(error) => {
+            let state = AppState::default();
+            state.set_init_error(crate::error::AppError::io(format!(
+                "failed to resolve platform application-data directory: {error}"
+            )));
+            state
+        }
+    }
 }
 
 /// Probes the current Target_Platform for platform-integration feature
@@ -93,7 +97,9 @@ pub fn run() {
             // event is emitted so the Frontend can show a fatal error surface
             // (Requirements 4.6, 4.7, 23.1, 23.3).
             let state = build_app_state(app.handle());
-            crate::logging::init(&state.paths.log);
+            if state.paths.log.is_absolute() {
+                crate::logging::init(&state.paths.log);
+            }
             app.manage(state);
             app.manage(commands::CommandRuntimeState::default());
 

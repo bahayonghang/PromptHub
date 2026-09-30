@@ -6,7 +6,7 @@ use crate::error::{AppError, CommandResult};
 use crate::services::security::{self, SecurityStatus};
 use crate::state::{AppState, EncryptionState};
 
-use super::{conn, into_command};
+use super::{conn, into_command, read_conn};
 
 /// Command_Layer gate for `security.setMasterPassword` (Req 15.2).
 ///
@@ -27,7 +27,7 @@ fn reject_if_master_password_exists(
 
 #[tauri::command(rename = "security.status")]
 pub fn security_status(state: tauri::State<'_, AppState>) -> CommandResult<SecurityStatus> {
-    into_command(conn(&state).and_then(|conn| security::status(&conn, &state.encryption)))
+    into_command(read_conn(&state).and_then(|conn| security::status(&conn, &state.encryption)))
 }
 
 #[tauri::command(rename = "security.setMasterPassword")]
@@ -54,9 +54,11 @@ pub fn security_change_master_password(
 
 #[tauri::command(rename = "security.unlock")]
 pub fn security_unlock(password: String, state: tauri::State<'_, AppState>) -> CommandResult<()> {
-    into_command(
-        conn(&state).and_then(|conn| security::unlock(&conn, &state.encryption, &password)),
-    )
+    into_command(unlock_with_state(&state, &password))
+}
+
+fn unlock_with_state(state: &AppState, password: &str) -> Result<(), AppError> {
+    conn(state).and_then(|conn| security::unlock(&conn, &state.encryption, password))
 }
 
 #[tauri::command(rename = "security.lock")]
@@ -109,5 +111,30 @@ mod tests {
         );
         security::lock(&enc).unwrap();
         security::unlock(&conn, &enc, "password123").unwrap();
+    }
+    #[test]
+    fn pending_unlock_cannot_enter_legacy_rekey_path() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = crate::commands::startup::state_from_base(tmp.path());
+        crate::commands::startup::run_startup(&state).unwrap();
+        let before = crate::commands::conn(&state)
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM settings", [], |r| r.get::<_, i64>(0))
+            .unwrap();
+        state
+            .begin_handoff(std::time::Duration::ZERO)
+            .unwrap()
+            .pending_restart();
+        assert_eq!(
+            unlock_with_state(&state, "unused").unwrap_err().code_str(),
+            "CONFLICT"
+        );
+        assert_eq!(
+            crate::commands::read_conn(&state)
+                .unwrap()
+                .query_row("SELECT COUNT(*) FROM settings", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            before
+        );
     }
 }

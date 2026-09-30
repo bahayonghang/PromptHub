@@ -1,7 +1,8 @@
 //! Data_Path_Manager: per-user directory resolution (Req 23.2) and the
 //! configurable data directory (Requirement 19.3–19.10).
 //!
-//! The application stores all of its data under a single *data directory*. Which
+//! The selected directory contains SQLite data. Media, rules, backups and logs
+//! remain in fixed sibling roots. Which
 //! directory is active is recorded in a small JSON *config file*
 //! (`{ dataPath, updatedAt }`, mirroring the Reference_App's `data-path.json`).
 //! The running process resolves the active directory once at startup, so a
@@ -31,13 +32,11 @@
 //!
 //! ## Failure atomicity (19.9)
 //!
-//! Operations that move data ([`apply_change`] for `migrate`/`overwrite`, and
-//! [`recovery_apply`]) stage the copy in a sibling directory and promote it into
-//! place with a rename only after the copy fully succeeds, restoring any
-//! pre-existing destination on failure. The active (source) directory is only
-//! ever read, never modified, and the config file is rewritten only after the
-//! data movement succeeds. A failure therefore leaves the active directory
-//! unchanged with no partially migrated or recovered state (19.9).
+//! Operations stage a consistent SQLite snapshot in a sibling directory.
+//! Per-entry promotion preserves data-path.json and retains old entries until
+//! validation and pointer publication succeed. Returned errors restore the
+//! target; failed rollback retains named recovery paths and closes admission.
+//! The source is read-only. This contract does not promise crash atomicity (19.9).
 //!
 //! ## Testability / dependency injection
 //!
@@ -50,6 +49,7 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -130,13 +130,17 @@ fn ensure_writable_dir(label: &str, dir: &Path) -> Result<(), AppError> {
         ))
     })?;
 
-    let probe = dir.join(".prompthub-write-test");
-    fs::write(&probe, b"").map_err(|e| {
-        AppError::io(format!(
-            "{label} directory `{}` is not writable: {e}",
-            dir.display()
-        ))
-    })?;
+    let probe = dir.join(format!(".prompthub-write-test-{}", uuid::Uuid::new_v4()));
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe)
+        .map_err(|e| {
+            AppError::io(format!(
+                "{label} directory `{}` is not writable: {e}",
+                dir.display()
+            ))
+        })?;
     // Best-effort cleanup; a leftover empty probe must never fail startup.
     let _ = fs::remove_file(&probe);
     Ok(())
@@ -182,33 +186,165 @@ struct DataPathConfig {
     updated_at: String,
 }
 
-/// Reads the configured data path from `config_path`, or `None` when the file is
-/// absent, unreadable, or carries an empty/invalid `dataPath`.
-fn read_configured_path(config_path: &Path) -> Option<PathBuf> {
-    let raw = fs::read_to_string(config_path).ok()?;
-    let parsed: DataPathConfig = serde_json::from_str(&raw).ok()?;
-    let trimmed = parsed.data_path.trim();
-    if trimmed.is_empty() {
-        return None;
+/// Only an absent pointer means the default layout. Invalid pointers fail closed.
+fn read_configured_path(config_path: &Path) -> Result<Option<PathBuf>, AppError> {
+    let raw = match fs::read_to_string(config_path) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => {
+            return Err(AppError::io(format!(
+                "failed to read data-path config: {e}"
+            )))
+        }
+    };
+    let parsed: DataPathConfig = serde_json::from_str(&raw)
+        .map_err(|e| AppError::validation(format!("invalid data-path config: {e}")))?;
+    let path = PathBuf::from(parsed.data_path);
+    if !path.is_absolute() {
+        return Err(AppError::validation(
+            "configured data directory must be absolute",
+        ));
     }
-    Some(PathBuf::from(trimmed))
+    Ok(Some(path))
 }
 
-/// Writes `target` as the configured data path to `config_path`, creating parent
-/// directories as needed.
-fn write_configured_path(config_path: &Path, target: &Path) -> Result<(), AppError> {
-    if let Some(parent) = config_path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| AppError::io(format!("failed to create config directory: {e}")))?;
+pub fn bootstrap_config_path(base: &Path) -> PathBuf {
+    base.join("data").join("data-path.json")
+}
+
+/// Resolve the pointer before any database creation or migration.
+pub fn resolve_startup_paths(base: &Path) -> Result<RuntimePaths, AppError> {
+    if !base.is_absolute() {
+        return Err(AppError::validation(
+            "platform application-data directory must be absolute",
+        ));
     }
-    let config = DataPathConfig {
-        data_path: target.to_string_lossy().into_owned(),
-        updated_at: millis_to_iso8601(now_millis()),
-    };
-    let json = serde_json::to_string_pretty(&config)
-        .map_err(|e| AppError::internal(format!("failed to encode data-path config: {e}")))?;
-    fs::write(config_path, json)
-        .map_err(|e| AppError::io(format!("failed to write data-path config: {e}")))
+    let mut paths = resolve_runtime_paths(base);
+    if let Some(selected) = read_configured_path(&bootstrap_config_path(base))? {
+        validate_usable_directory(&selected)?;
+        paths.data = selected;
+    }
+    Ok(paths)
+}
+
+/// Validate identity, version and integrity with SQLite read-only flags.
+/// Never initialize a missing or foreign database as part of selection.
+pub fn validate_database_directory(dir: &Path) -> Result<(), AppError> {
+    if !dir.is_absolute() || !dir.is_dir() {
+        return Err(AppError::validation(format!(
+            "data directory is unavailable: {}",
+            dir.display()
+        )));
+    }
+    let db = dir.join(DATABASE_FILE_NAME);
+    if !db.is_file() {
+        return Err(AppError::validation(format!(
+            "PromptHub database is missing: {}",
+            db.display()
+        )));
+    }
+    let conn =
+        rusqlite::Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|e| AppError::validation(format!("failed to read selected database: {e}")))?;
+    let version: i64 = conn
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .map_err(|e| AppError::validation(format!("invalid selected database: {e}")))?;
+    if !(0..=crate::storage::CURRENT_SCHEMA_VERSION as i64).contains(&version) {
+        return Err(AppError::validation(format!(
+            "unsupported selected database version: {version}"
+        )));
+    }
+    for (table, columns) in [
+        (
+            "prompts",
+            &["id", "title", "user_prompt", "created_at", "updated_at"][..],
+        ),
+        (
+            "prompt_versions",
+            &["id", "prompt_id", "version", "created_at"][..],
+        ),
+    ] {
+        let mut statement = conn
+            .prepare(&format!("PRAGMA table_info({table})"))
+            .map_err(|e| AppError::validation(format!("invalid database identity: {e}")))?;
+        let names = statement
+            .query_map([], |r| r.get::<_, String>(1))
+            .map_err(|e| AppError::validation(format!("invalid database identity: {e}")))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| AppError::validation(format!("invalid database identity: {e}")))?;
+        if columns
+            .iter()
+            .any(|column| !names.iter().any(|name| name == column))
+        {
+            return Err(AppError::validation(
+                "selected database is not a supported PromptHub library",
+            ));
+        }
+    }
+    let mut statement = conn
+        .prepare("PRAGMA integrity_check")
+        .map_err(|e| AppError::validation(format!("database integrity check failed: {e}")))?;
+    let results = statement
+        .query_map([], |r| r.get::<_, String>(0))
+        .map_err(|e| AppError::validation(format!("database integrity check failed: {e}")))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| AppError::validation(format!("database integrity check failed: {e}")))?;
+    if results != ["ok"] {
+        return Err(AppError::validation(format!(
+            "database integrity check failed: {}",
+            results.join("; ")
+        )));
+    }
+    Ok(())
+}
+
+/// Check write access without changing database bytes or initializing storage.
+fn validate_usable_directory(dir: &Path) -> Result<(), AppError> {
+    validate_database_directory(dir)?;
+    fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(dir.join(DATABASE_FILE_NAME))
+        .map_err(|e| AppError::io(format!("selected database is not writable: {e}")))?;
+    ensure_writable_dir("selected data", dir)
+}
+
+/// Flush a unique sibling file, validate JSON, then replace the pointer.
+fn write_configured_path(config_path: &Path, target: &Path) -> Result<(), AppError> {
+    let parent = config_path
+        .parent()
+        .ok_or_else(|| AppError::validation("config parent is missing"))?;
+    fs::create_dir_all(parent)
+        .map_err(|e| AppError::io(format!("failed to create config directory: {e}")))?;
+    let tmp = parent.join(format!(".data-path-{}.tmp", uuid::Uuid::new_v4()));
+    let result = (|| {
+        let config = DataPathConfig {
+            data_path: path_string(target),
+            updated_at: millis_to_iso8601(now_millis()),
+        };
+        let bytes =
+            serde_json::to_vec_pretty(&config).map_err(|e| AppError::internal(e.to_string()))?;
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+            .map_err(|e| AppError::io(format!("failed to stage data-path config: {e}")))?;
+        file.write_all(&bytes)
+            .and_then(|_| file.sync_all())
+            .map_err(|e| AppError::io(format!("failed to flush data-path config: {e}")))?;
+        drop(file);
+        if read_configured_path(&tmp)?.as_deref() != Some(target) {
+            return Err(AppError::validation(
+                "staged data-path config does not match the target",
+            ));
+        }
+        fs::rename(&tmp, config_path)
+            .map_err(|e| AppError::io(format!("failed to publish data-path config: {e}")))
+    })();
+    if result.is_err() {
+        cleanup_owned(&tmp);
+    }
+    result
 }
 
 // ===========================================================================
@@ -285,6 +421,10 @@ pub fn ensure_destination_under_runtime_paths(
 /// Canonicalizes the longest existing prefix of `path` and rejoins missing
 /// components. Rejects `.` / `..` in the missing suffix so a non-existent
 /// destination cannot walk out of an allowed root.
+pub(crate) fn canonical_target(path: &Path) -> Result<PathBuf, AppError> {
+    soft_canonicalize(path)
+}
+
 fn soft_canonicalize(path: &Path) -> Result<PathBuf, AppError> {
     let absolute = if path.is_absolute() {
         path.to_path_buf()
@@ -449,7 +589,7 @@ pub fn get_path(active_data_dir: &Path) -> Result<String, AppError> {
 /// differs from the active directory — meaning the change will take effect on the
 /// next launch.
 pub fn get_status(active_data_dir: &Path, config_path: &Path) -> Result<DataPathStatus, AppError> {
-    let configured = read_configured_path(config_path);
+    let configured = read_configured_path(config_path)?;
     let restart_required = configured
         .as_deref()
         .is_some_and(|configured| !same_path(configured, active_data_dir));
@@ -554,26 +694,84 @@ pub fn apply_change(
     tokens: &mut ConfirmTokenRegistry,
 ) -> Result<ApplyResult, AppError> {
     tokens.consume(ConfirmKind::Change, target, confirm_token)?;
-    match action {
-        ACTION_MIGRATE | ACTION_OVERWRITE => {
-            promote_into(active_data_dir, target)?;
-        }
-        ACTION_SWITCH => {
-            fs::create_dir_all(target)
-                .map_err(|e| AppError::io(format!("failed to create target directory: {e}")))?;
-        }
-        _ => {
-            return Err(AppError::validation(format!(
-                "unknown data-path action `{action}`; expected migrate, switch, or overwrite"
-            )));
-        }
-    }
+    apply_confirmed_change(active_data_dir, config_path, target, action)
+        .map_err(|failure| failure.error)
+}
 
-    write_configured_path(config_path, target)?;
+/// Called only after the command drains all accepted content operations.
+pub(crate) fn apply_confirmed_change(
+    source: &Path,
+    config: &Path,
+    target: &Path,
+    action: &str,
+) -> Result<ApplyResult, TransitionFailure> {
+    apply_with_hook(source, config, target, action, &mut |_| Ok(()))
+}
+
+fn apply_with_hook(
+    source: &Path,
+    config: &Path,
+    target: &Path,
+    action: &str,
+    hook: &mut dyn FnMut(TransitionStep) -> Result<(), AppError>,
+) -> Result<ApplyResult, TransitionFailure> {
+    validate_change(source, config, target, action)?;
+    if action == ACTION_SWITCH {
+        validate_usable_directory(target)?;
+    }
+    let mut replacement = if action == ACTION_SWITCH {
+        None
+    } else {
+        Some(Replacement::stage(source, target, hook)?)
+    };
+    let result = (|| {
+        if let Some(replacement) = &mut replacement {
+            replacement.promote()?;
+        }
+        hook(TransitionStep::Promoted)?;
+        validate_usable_directory(target)?;
+        hook(TransitionStep::Publish)?;
+        write_configured_path(config, target)
+    })();
+    if let Err(error) = result {
+        return Err(rollback_failure(replacement.as_mut(), error, hook));
+    }
+    if let Some(replacement) = replacement {
+        replacement.commit();
+    }
     Ok(ApplyResult {
         restart_required: true,
         configured_path: path_string(target),
     })
+}
+
+pub(crate) fn validate_change(
+    source: &Path,
+    config: &Path,
+    target: &Path,
+    action: &str,
+) -> Result<(), AppError> {
+    if ![ACTION_MIGRATE, ACTION_OVERWRITE, ACTION_SWITCH].contains(&action) {
+        return Err(AppError::validation(format!(
+            "unknown data-path action {action}; expected migrate, switch, or overwrite"
+        )));
+    }
+    validate_separate_paths(source, target)?;
+    let target_identity = soft_canonicalize(target)?;
+    let config_identity = soft_canonicalize(config)?;
+    if config_identity.starts_with(&target_identity)
+        && config_identity.parent() != Some(target_identity.as_path())
+    {
+        return Err(AppError::validation(
+            "target contains the bootstrap directory and fixed runtime roots",
+        ));
+    }
+    if action == ACTION_SWITCH {
+        validate_database_directory(target)?;
+    } else {
+        validate_database_directory(source)?;
+    }
+    Ok(())
 }
 
 // ===========================================================================
@@ -669,110 +867,226 @@ pub fn recovery_apply(
     tokens: &mut ConfirmTokenRegistry,
 ) -> Result<ApplyResult, AppError> {
     tokens.consume(ConfirmKind::Recovery, source, confirm_token)?;
-    if discover_markers(source).is_empty() {
-        return Err(AppError::validation(
-            "recovery source contains no recoverable PromptHub data",
-        ));
-    }
-    promote_into(source, active_data_dir)?;
+    replace_data_directory(source, active_data_dir).map_err(|failure| failure.error)?;
     Ok(ApplyResult {
         restart_required: true,
         configured_path: path_string(active_data_dir),
     })
 }
 
-// ===========================================================================
-// Staged copy + promote (failure atomicity — 19.9)
-// ===========================================================================
-
-/// Copies `source`'s contents into `target`, replacing any existing target,
-/// atomically with respect to failure: the copy is staged in a sibling directory
-/// and only promoted into place once it fully succeeds; a pre-existing target is
-/// restored if promotion fails (19.9).
-///
-/// `source` is only ever read, never modified.
-fn promote_into(source: &Path, target: &Path) -> Result<(), AppError> {
-    if !source.is_dir() {
-        return Err(AppError::not_found(format!(
-            "source data directory `{}` does not exist",
-            source.display()
-        )));
-    }
-    if same_path(source, target) {
-        // Copying a directory onto itself is a no-op; avoid clobbering it.
-        return Ok(());
-    }
-
-    let parent = target.parent().ok_or_else(|| {
-        AppError::validation("target data directory must have a parent directory")
-    })?;
-    fs::create_dir_all(parent)
-        .map_err(|e| AppError::io(format!("failed to create target parent directory: {e}")))?;
-
-    let token = uuid::Uuid::new_v4().simple().to_string();
-    let staging = parent.join(format!(".prompthub-staging-{token}"));
-
-    // Stage the full copy first. Clean up on any failure so no partial state
-    // is left behind (19.9).
-    if let Err(e) = copy_dir_recursive(source, &staging) {
-        let _ = fs::remove_dir_all(&staging);
-        return Err(e);
-    }
-
-    // Move any existing target aside so it can be restored if promotion fails.
-    let backup = if target.exists() {
-        let backup = parent.join(format!(".prompthub-backup-{token}"));
-        if let Err(e) = fs::rename(target, &backup) {
-            let _ = fs::remove_dir_all(&staging);
-            return Err(AppError::io(format!(
-                "failed to set aside existing target directory: {e}"
-            )));
-        }
-        Some(backup)
-    } else {
-        None
-    };
-
-    // Promote the staged copy into place.
-    match fs::rename(&staging, target) {
-        Ok(()) => {
-            if let Some(backup) = backup {
-                let _ = fs::remove_dir_all(&backup);
-            }
-            Ok(())
-        }
-        Err(e) => {
-            // Restore the original target, then clean up staging.
-            if let Some(backup) = backup {
-                let _ = fs::rename(&backup, target);
-            }
-            let _ = fs::remove_dir_all(&staging);
-            Err(AppError::io(format!("failed to promote staged data: {e}")))
+/// A failed rollback must keep command admission closed.
+#[derive(Debug)]
+pub(crate) struct TransitionFailure {
+    pub error: AppError,
+    pub rollback_failed: bool,
+}
+impl From<AppError> for TransitionFailure {
+    fn from(error: AppError) -> Self {
+        Self {
+            error,
+            rollback_failed: false,
         }
     }
 }
 
-/// Recursively copies the contents of `src` into `dest`, creating `dest` and any
-/// missing parents. Symlinks and other special entries are skipped.
-fn copy_dir_recursive(src: &Path, dest: &Path) -> Result<(), AppError> {
-    fs::create_dir_all(dest)
-        .map_err(|e| AppError::io(format!("failed to create directory: {e}")))?;
-    let entries =
-        fs::read_dir(src).map_err(|e| AppError::io(format!("failed to read directory: {e}")))?;
-    for entry in entries {
-        let entry =
-            entry.map_err(|e| AppError::io(format!("failed to read directory entry: {e}")))?;
-        let file_type = entry
-            .file_type()
-            .map_err(|e| AppError::io(format!("failed to determine entry type: {e}")))?;
-        let from = entry.path();
-        let to = dest.join(entry.file_name());
-        if file_type.is_dir() {
-            copy_dir_recursive(&from, &to)?;
-        } else if file_type.is_file() {
-            fs::copy(&from, &to).map_err(|e| AppError::io(format!("failed to copy file: {e}")))?;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TransitionStep {
+    Snapshot,
+    Promoted,
+    Publish,
+    Rollback,
+}
+
+fn validate_separate_paths(source: &Path, target: &Path) -> Result<(), AppError> {
+    if !source.is_absolute() || !target.is_absolute() {
+        return Err(AppError::validation("data directories must be absolute"));
+    }
+    let source = soft_canonicalize(source)?;
+    let target = soft_canonicalize(target)?;
+    if source.starts_with(&target) || target.starts_with(&source) {
+        return Err(AppError::validation(
+            "source and target data directories must not overlap",
+        ));
+    }
+    Ok(())
+}
+
+fn cleanup_owned(path: &Path) {
+    let result = if path.is_dir() {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
+    };
+    if let Err(error) = result {
+        if error.kind() != std::io::ErrorKind::NotFound {
+            crate::logging::event(
+                crate::logging::Level::Error,
+                "data-path",
+                format!("cleanup retained {}: {error}", path.display()),
+            );
         }
     }
+}
+
+/// Per-entry promotion always preserves the root bootstrap pointer.
+/// Old entries remain in backup until validation and pointer publication finish.
+struct Replacement {
+    target: PathBuf,
+    staging: PathBuf,
+    backup: PathBuf,
+    target_existed: bool,
+    old_entries: Vec<std::ffi::OsString>,
+    new_entries: Vec<std::ffi::OsString>,
+}
+
+impl Replacement {
+    fn stage(
+        source: &Path,
+        target: &Path,
+        hook: &mut dyn FnMut(TransitionStep) -> Result<(), AppError>,
+    ) -> Result<Self, AppError> {
+        validate_separate_paths(source, target)?;
+        validate_database_directory(source)?;
+        let parent = target
+            .parent()
+            .ok_or_else(|| AppError::validation("target directory needs a parent"))?;
+        fs::create_dir_all(parent)
+            .map_err(|e| AppError::io(format!("failed to create target parent: {e}")))?;
+        let id = uuid::Uuid::new_v4();
+        let staging = parent.join(format!(".prompthub-staging-{id}"));
+        let backup = parent.join(format!(".prompthub-backup-{id}"));
+        fs::create_dir(&staging)
+            .map_err(|e| AppError::io(format!("failed to create staging: {e}")))?;
+        let result = (|| {
+            crate::services::sync::snapshot_data_directory(source, &staging)?;
+            hook(TransitionStep::Snapshot)?;
+            validate_database_directory(&staging)
+        })();
+        if let Err(error) = result {
+            cleanup_owned(&staging);
+            return Err(error);
+        }
+        Ok(Self {
+            target: target.to_owned(),
+            staging,
+            backup,
+            target_existed: target.exists(),
+            old_entries: vec![],
+            new_entries: vec![],
+        })
+    }
+
+    fn promote(&mut self) -> Result<(), AppError> {
+        fs::create_dir(&self.backup)
+            .map_err(|e| AppError::io(format!("failed to create rollback directory: {e}")))?;
+        fs::create_dir_all(&self.target)
+            .map_err(|e| AppError::io(format!("failed to create target: {e}")))?;
+        for name in entry_names(&self.target)? {
+            if name == "data-path.json" {
+                continue;
+            }
+            fs::rename(self.target.join(&name), self.backup.join(&name)).map_err(|e| {
+                AppError::io(format!(
+                    "failed to preserve target entry {}: {e}",
+                    self.target.join(&name).display()
+                ))
+            })?;
+            self.old_entries.push(name);
+        }
+        for name in entry_names(&self.staging)? {
+            fs::rename(self.staging.join(&name), self.target.join(&name)).map_err(|e| {
+                AppError::io(format!(
+                    "failed to promote target entry {}: {e}",
+                    self.target.join(&name).display()
+                ))
+            })?;
+            self.new_entries.push(name);
+        }
+        Ok(())
+    }
+
+    fn rollback(&mut self) -> Result<(), AppError> {
+        for name in self.new_entries.iter().rev() {
+            fs::rename(self.target.join(name), self.staging.join(name)).map_err(|e| {
+                AppError::io(format!(
+                    "cannot undo target entry {}: {e}; rollback retained at {}",
+                    self.target.join(name).display(),
+                    self.backup.display()
+                ))
+            })?;
+        }
+        for name in self.old_entries.iter().rev() {
+            fs::rename(self.backup.join(name), self.target.join(name)).map_err(|e| {
+                AppError::io(format!(
+                    "cannot restore target entry {}: {e}; rollback retained at {}",
+                    self.target.join(name).display(),
+                    self.backup.display()
+                ))
+            })?;
+        }
+        if !self.target_existed && self.target.is_dir() {
+            fs::remove_dir(&self.target).map_err(|e| {
+                AppError::io(format!(
+                    "cannot remove new target {}: {e}",
+                    self.target.display()
+                ))
+            })?;
+        }
+        cleanup_owned(&self.backup);
+        cleanup_owned(&self.staging);
+        Ok(())
+    }
+
+    fn commit(self) {
+        cleanup_owned(&self.backup);
+        cleanup_owned(&self.staging);
+    }
+}
+
+fn entry_names(dir: &Path) -> Result<Vec<std::ffi::OsString>, AppError> {
+    let mut names = fs::read_dir(dir)
+        .map_err(|e| AppError::io(format!("cannot read {}: {e}", dir.display())))?
+        .map(|entry| entry.map(|e| e.file_name()))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| AppError::io(format!("cannot read directory entry: {e}")))?;
+    names.sort();
+    Ok(names)
+}
+
+fn rollback_failure(
+    replacement: Option<&mut Replacement>,
+    error: AppError,
+    hook: &mut dyn FnMut(TransitionStep) -> Result<(), AppError>,
+) -> TransitionFailure {
+    if let Some(replacement) = replacement {
+        if let Err(rollback) = hook(TransitionStep::Rollback).and_then(|_| replacement.rollback()) {
+            let error = AppError::io(format!("{error}; rollback failed: {rollback}; preserve target {}, backup {} and staging {}", replacement.target.display(), replacement.backup.display(), replacement.staging.display()));
+            crate::logging::event(crate::logging::Level::Error, "data-path", &error.message);
+            return TransitionFailure {
+                error,
+                rollback_failed: true,
+            };
+        }
+    }
+    TransitionFailure {
+        error,
+        rollback_failed: false,
+    }
+}
+
+pub(crate) fn replace_data_directory(
+    source: &Path,
+    target: &Path,
+) -> Result<(), TransitionFailure> {
+    let mut hook = |_| Ok(());
+    let mut replacement = Replacement::stage(source, target, &mut hook)?;
+    if let Err(error) = replacement
+        .promote()
+        .and_then(|_| validate_database_directory(target))
+    {
+        return Err(rollback_failure(Some(&mut replacement), error, &mut hook));
+    }
+    replacement.commit();
     Ok(())
 }
 
@@ -784,7 +1098,8 @@ mod tests {
     /// Writes a PromptHub-data marker file into `dir` so it looks like a data dir.
     fn seed_data(dir: &Path) {
         fs::create_dir_all(dir).unwrap();
-        fs::write(dir.join("prompthub.db"), b"DB").unwrap();
+        let conn = rusqlite::Connection::open(dir.join("prompthub.db")).unwrap();
+        crate::storage::init_schema(&conn).unwrap();
         fs::create_dir_all(dir.join("data")).unwrap();
         fs::write(dir.join("data").join("prompthub.db"), b"DB").unwrap();
     }
@@ -990,7 +1305,7 @@ mod tests {
         // Active data is unchanged.
         assert!(active.join("prompthub.db").is_file());
         // Config now points at the target.
-        assert_eq!(read_configured_path(&config).unwrap(), target);
+        assert_eq!(read_configured_path(&config).unwrap(), Some(target));
     }
 
     #[test]
@@ -999,6 +1314,8 @@ mod tests {
         let active = tmp.path().join("active");
         seed_data(&active);
         let target = tmp.path().join("target");
+        seed_data(&target);
+        fs::write(active.join("source-only.txt"), b"SOURCE").unwrap();
         let config = tmp.path().join("data-path.json");
         let mut tokens = ConfirmTokenRegistry::default();
         let token = preview(&active, &target, &mut tokens).confirm_token;
@@ -1006,10 +1323,11 @@ mod tests {
         let result =
             apply_change(&active, &config, &target, "switch", &token, &mut tokens).unwrap();
         assert!(result.restart_required);
-        // Target dir created but no data copied.
+        // Existing target is adopted without copying source content.
         assert!(target.is_dir());
-        assert!(!target.join("prompthub.db").exists());
-        assert_eq!(read_configured_path(&config).unwrap(), target);
+        assert!(target.join("prompthub.db").exists());
+        assert!(!target.join("source-only.txt").exists());
+        assert_eq!(read_configured_path(&config).unwrap(), Some(target));
     }
 
     #[test]
@@ -1279,5 +1597,269 @@ mod tests {
         let err = ensure_destination_under_runtime_paths(&dest, &paths).unwrap_err();
         assert_eq!(err.code_str(), "VALIDATION");
         assert!(!dest.exists());
+    }
+    fn tree_bytes(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+        fn collect(
+            base: &Path,
+            path: &Path,
+            out: &mut std::collections::BTreeMap<PathBuf, Vec<u8>>,
+        ) {
+            for entry in fs::read_dir(path).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    collect(base, &path, out);
+                } else {
+                    out.insert(
+                        path.strip_prefix(base).unwrap().to_owned(),
+                        fs::read(path).unwrap(),
+                    );
+                }
+            }
+        }
+        let mut out = std::collections::BTreeMap::new();
+        collect(dir, dir, &mut out);
+        out
+    }
+
+    #[test]
+    fn snapshot_promotion_and_pointer_failures_restore_exact_target_and_pointer() {
+        for step in [
+            TransitionStep::Snapshot,
+            TransitionStep::Promoted,
+            TransitionStep::Publish,
+        ] {
+            let tmp = TempDir::new().unwrap();
+            let source = tmp.path().join("source");
+            let target = tmp.path().join("target");
+            seed_data(&source);
+            seed_data(&target);
+            let config = target.join("data-path.json");
+            write_configured_path(&config, &source).unwrap();
+            fs::write(target.join("old.txt"), b"OLD").unwrap();
+            fs::write(source.join("new.txt"), b"NEW").unwrap();
+            let source_before = tree_bytes(&source);
+            let target_before = tree_bytes(&target);
+            let failure = apply_with_hook(&source, &config, &target, "overwrite", &mut |at| {
+                if at == step {
+                    Err(AppError::io("injected transition failure"))
+                } else {
+                    Ok(())
+                }
+            })
+            .unwrap_err();
+            assert!(!failure.rollback_failed);
+            assert_eq!(tree_bytes(&source), source_before);
+            assert_eq!(tree_bytes(&target), target_before);
+            assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 2);
+        }
+    }
+
+    #[test]
+    fn failed_rollback_retains_exact_recovery_locations() {
+        let tmp = TempDir::new().unwrap();
+        let source = tmp.path().join("source");
+        let target = tmp.path().join("target");
+        seed_data(&source);
+        seed_data(&target);
+        fs::write(target.join("old.txt"), b"OLD").unwrap();
+        let config = target.join("data-path.json");
+        write_configured_path(&config, &source).unwrap();
+        let pointer = fs::read(&config).unwrap();
+        let failure = apply_with_hook(&source, &config, &target, "overwrite", &mut |step| {
+            if [TransitionStep::Publish, TransitionStep::Rollback].contains(&step) {
+                Err(AppError::io("injected"))
+            } else {
+                Ok(())
+            }
+        })
+        .unwrap_err();
+        assert!(failure.rollback_failed);
+        assert_eq!(fs::read(&config).unwrap(), pointer);
+        let backup = fs::read_dir(tmp.path())
+            .unwrap()
+            .filter_map(Result::ok)
+            .find(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".prompthub-backup-")
+            })
+            .unwrap()
+            .path();
+        assert_eq!(fs::read(backup.join("old.txt")).unwrap(), b"OLD");
+        assert!(failure
+            .error
+            .message
+            .contains(&backup.display().to_string()));
+    }
+
+    #[test]
+    fn pointer_replacement_is_complete_and_copied_pointer_never_becomes_authority() {
+        let tmp = TempDir::new().unwrap();
+        let base = tmp.path().join("app");
+        let default = base.join("data");
+        seed_data(&default);
+        let config = bootstrap_config_path(&base);
+        let first = tmp.path().join("first");
+        let second = tmp.path().join("second");
+        for (source, target, action) in [
+            (&default, &first, "migrate"),
+            (&first, &default, "overwrite"),
+            (&default, &second, "migrate"),
+            (&second, &default, "migrate"),
+        ] {
+            if source != &default {
+                fs::write(source.join("data-path.json"), b"foreign pointer").unwrap();
+            }
+            apply_confirmed_change(source, &config, target, action).unwrap();
+            assert_eq!(resolve_startup_paths(&base).unwrap().data, *target);
+            assert!(!get_status(target, &config).unwrap().restart_required);
+            assert_eq!(
+                read_configured_path(&config).unwrap(),
+                Some(target.to_path_buf())
+            );
+        }
+    }
+
+    #[test]
+    fn topology_rejects_same_ancestor_descendant_and_alias_without_copying() {
+        let tmp = TempDir::new().unwrap();
+        let source = tmp.path().join("source");
+        seed_data(&source);
+        let before = tree_bytes(&source);
+        let config = tmp.path().join("pointer.json");
+        for target in [
+            &source,
+            tmp.path(),
+            &source.join("nested"),
+            &source.join("..").join("source"),
+        ] {
+            assert_eq!(
+                apply_confirmed_change(&source, &config, target, "migrate")
+                    .unwrap_err()
+                    .error
+                    .code_str(),
+                "VALIDATION"
+            );
+        }
+        assert_eq!(tree_bytes(&source), before);
+        assert!(!config.exists());
+    }
+
+    #[test]
+    fn switch_rejects_missing_foreign_corrupt_and_future_database_without_initialization() {
+        for kind in ["missing", "foreign", "corrupt", "future"] {
+            let tmp = TempDir::new().unwrap();
+            let source = tmp.path().join("source");
+            seed_data(&source);
+            let target = tmp.path().join("target");
+            fs::create_dir(&target).unwrap();
+            let db = target.join(DATABASE_FILE_NAME);
+            match kind {
+                "foreign" => {
+                    rusqlite::Connection::open(&db)
+                        .unwrap()
+                        .execute_batch("CREATE TABLE unrelated (id TEXT)")
+                        .unwrap();
+                }
+                "corrupt" => fs::write(&db, b"not sqlite").unwrap(),
+                "future" => {
+                    seed_data(&target);
+                    rusqlite::Connection::open(&db)
+                        .unwrap()
+                        .pragma_update(
+                            None,
+                            "user_version",
+                            crate::storage::CURRENT_SCHEMA_VERSION + 1,
+                        )
+                        .unwrap();
+                }
+                _ => {}
+            }
+            let before = tree_bytes(&target);
+            let config = tmp.path().join("pointer.json");
+            assert!(apply_confirmed_change(&source, &config, &target, "switch").is_err());
+            assert_eq!(tree_bytes(&target), before);
+            assert!(!config.exists());
+        }
+    }
+
+    #[test]
+    fn recovery_and_backup_copy_never_replace_bootstrap_pointer() {
+        let tmp = TempDir::new().unwrap();
+        let active = tmp.path().join("active");
+        let source = tmp.path().join("source");
+        seed_data(&active);
+        seed_data(&source);
+        let config = active.join("data-path.json");
+        write_configured_path(&config, &active).unwrap();
+        let before = fs::read(&config).unwrap();
+        fs::write(source.join("data-path.json"), b"stale").unwrap();
+        replace_data_directory(&source, &active).unwrap();
+        assert_eq!(fs::read(&config).unwrap(), before);
+        let backup =
+            crate::services::sync::backup_create(&active, &tmp.path().join("backup")).unwrap();
+        let snapshot = tmp.path().join("backup").join(backup.id).join("data");
+        assert!(!snapshot.join("data-path.json").exists());
+        assert!(!snapshot.join("prompthub.db-wal").exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_junction_alias_cannot_replace_source() {
+        let tmp = TempDir::new().unwrap();
+        let source = tmp.path().join("source");
+        seed_data(&source);
+        let alias = tmp.path().join("alias");
+        let result = std::process::Command::new("cmd")
+            .args(["/D", "/C", "mklink", "/J"])
+            .arg(&alias)
+            .arg(&source)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "junction setup failed: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let before = tree_bytes(&source);
+        assert_eq!(
+            apply_confirmed_change(
+                &source,
+                &tmp.path().join("config.json"),
+                &alias,
+                "overwrite"
+            )
+            .unwrap_err()
+            .error
+            .code_str(),
+            "VALIDATION"
+        );
+        assert_eq!(tree_bytes(&source), before);
+        fs::remove_dir(&alias).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn readonly_selected_database_is_rejected_before_pointer_publication() {
+        let tmp = TempDir::new().unwrap();
+        let source = tmp.path().join("source");
+        let target = tmp.path().join("target");
+        seed_data(&source);
+        seed_data(&target);
+        let config = tmp.path().join("pointer.json");
+        write_configured_path(&config, &source).unwrap();
+        let pointer = fs::read(&config).unwrap();
+        let before = tree_bytes(&target);
+        let db = target.join(DATABASE_FILE_NAME);
+        let original_permissions = fs::metadata(&db).unwrap().permissions();
+        let mut permissions = original_permissions.clone();
+        permissions.set_readonly(true);
+        fs::set_permissions(&db, permissions).unwrap();
+        let result = apply_confirmed_change(&source, &config, &target, "switch");
+        fs::set_permissions(&db, original_permissions).unwrap();
+        assert_eq!(result.unwrap_err().error.code_str(), "IO");
+        assert_eq!(tree_bytes(&target), before);
+        assert_eq!(fs::read(&config).unwrap(), pointer);
     }
 }

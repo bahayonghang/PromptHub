@@ -3,7 +3,7 @@ use crate::models::{RuleFileContent, RuleVersionSnapshot};
 use crate::services::rules::{self, AddProjectInput};
 use crate::state::AppState;
 
-use super::{conn, into_command};
+use super::{conn, into_command, read_conn};
 
 fn managed_dir(state: &AppState) -> std::path::PathBuf {
     state.paths.rule.join("managed")
@@ -15,17 +15,17 @@ fn versions_dir(state: &AppState) -> std::path::PathBuf {
 
 #[tauri::command(rename = "rules.list")]
 pub fn rules_list(state: tauri::State<'_, AppState>) -> CommandResult<Vec<RuleFileContent>> {
-    into_command(conn(&state).and_then(|conn| rules::list(&conn)))
+    into_command(read_conn(&state).and_then(|conn| rules::list(&conn)))
 }
 
 #[tauri::command(rename = "rules.scan")]
 pub fn rules_scan(state: tauri::State<'_, AppState>) -> CommandResult<Vec<RuleFileContent>> {
-    into_command(conn(&state).and_then(|conn| rules::scan(&conn)))
+    into_command(scan_with_state(&state))
 }
 
 #[tauri::command(rename = "rules.read")]
 pub fn rules_read(id: String, state: tauri::State<'_, AppState>) -> CommandResult<RuleFileContent> {
-    into_command(conn(&state).and_then(|conn| rules::read(&conn, &id)))
+    into_command(read_conn(&state).and_then(|conn| rules::read(&conn, &id)))
 }
 
 #[tauri::command(rename = "rules.save")]
@@ -68,4 +68,31 @@ pub fn rules_delete_version(
     state: tauri::State<'_, AppState>,
 ) -> CommandResult<Vec<RuleVersionSnapshot>> {
     into_command(conn(&state).and_then(|conn| rules::delete_version(&conn, &rule_id, &version_id)))
+}
+
+fn scan_with_state(state: &AppState) -> Result<Vec<RuleFileContent>, crate::error::AppError> {
+    conn(state).and_then(|conn| rules::scan(&conn))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn pending_scan_cannot_write_rule_status() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = crate::commands::startup::state_from_base(tmp.path());
+        crate::commands::startup::run_startup(&state).unwrap();
+        state
+            .begin_handoff(std::time::Duration::ZERO)
+            .unwrap()
+            .pending_restart();
+        assert_eq!(scan_with_state(&state).unwrap_err().code_str(), "CONFLICT");
+        assert_eq!(
+            crate::commands::read_conn(&state)
+                .unwrap()
+                .query_row("SELECT COUNT(*) FROM rules", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+    }
 }

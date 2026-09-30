@@ -29,7 +29,7 @@ use r2d2_sqlite::SqliteConnectionManager;
 use crate::error::{AppError, CommandResult};
 use crate::services::data_path::ConfirmTokenRegistry;
 use crate::services::window::{CloseAction, ShortcutRegistry};
-use crate::state::AppState;
+use crate::state::{AppState, OperationLease};
 
 /// Runtime-only state owned by the command adapter.
 pub struct CommandRuntimeState {
@@ -81,22 +81,89 @@ pub(crate) fn ensure_app_ready<R: tauri::Runtime>(
 }
 
 pub(crate) fn allow_private_network(state: &AppState) -> bool {
-    conn(state)
+    read_conn(state)
         .ok()
         .and_then(|conn| crate::services::settings::get(&conn).ok())
         .and_then(|settings| settings.allow_private_network)
         .unwrap_or(false)
 }
 
-pub(crate) fn conn(
-    state: &AppState,
-) -> Result<PooledConnection<SqliteConnectionManager>, AppError> {
+pub(crate) fn write_operation(state: &AppState) -> Result<OperationLease, AppError> {
     ensure_ready(state)?;
-    let pool = crate::logging::lock_mutex(&state.pool, "database pool")?
-        .clone()
-        .ok_or_else(|| AppError::internal("database pool is not initialized"))?;
-    pool.get()
-        .map_err(|e| AppError::io(format!("failed to acquire database connection: {e}")))
+    state.admit(true)
+}
+
+pub(crate) fn read_operation(state: &AppState) -> Result<OperationLease, AppError> {
+    ensure_ready(state)?;
+    state.admit(false)
+}
+
+// Field order closes the connection before admission observes completion.
+#[derive(Debug)]
+pub(crate) struct CommandConnection {
+    connection: ConnectionHandle,
+    _lease: OperationLease,
+}
+
+#[derive(Debug)]
+enum ConnectionHandle {
+    Pooled(PooledConnection<SqliteConnectionManager>),
+    ReadOnly(rusqlite::Connection),
+}
+
+impl std::ops::Deref for CommandConnection {
+    type Target = rusqlite::Connection;
+    fn deref(&self) -> &Self::Target {
+        match &self.connection {
+            ConnectionHandle::Pooled(conn) => conn,
+            ConnectionHandle::ReadOnly(conn) => conn,
+        }
+    }
+}
+
+pub(crate) fn conn(state: &AppState) -> Result<CommandConnection, AppError> {
+    let lease = write_operation(state)?;
+    connection(state, lease)
+}
+
+pub(crate) fn read_conn(state: &AppState) -> Result<CommandConnection, AppError> {
+    let lease = read_operation(state)?;
+    connection(state, lease)
+}
+
+fn connection(state: &AppState, lease: OperationLease) -> Result<CommandConnection, AppError> {
+    let connection = if lease.read_only {
+        let conn = rusqlite::Connection::open_with_flags(
+            crate::services::data_path::database_path(&state.paths),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .map_err(|e| AppError::io(format!("failed to open readonly database: {e}")))?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))
+            .map_err(|e| AppError::io(format!("failed to set database timeout: {e}")))?;
+        ConnectionHandle::ReadOnly(conn)
+    } else {
+        let pool = crate::logging::lock_mutex(&state.pool, "database pool")?
+            .clone()
+            .ok_or_else(|| AppError::internal("database pool is not initialized"))?;
+        ConnectionHandle::Pooled(
+            pool.get()
+                .map_err(|e| AppError::io(format!("failed to acquire database connection: {e}")))?,
+        )
+    };
+    Ok(CommandConnection {
+        connection,
+        _lease: lease,
+    })
+}
+
+pub(crate) fn open_readonly_pool(state: &AppState) -> Result<(), AppError> {
+    let manager =
+        SqliteConnectionManager::file(crate::services::data_path::database_path(&state.paths))
+            .with_flags(rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY);
+    let pool = r2d2::Pool::builder()
+        .build(manager)
+        .map_err(|e| AppError::io(format!("failed to reopen readonly pool: {e}")))?;
+    state.set_pool(pool)
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -168,5 +235,62 @@ mod tests {
         let ready_err = ensure_ready(&state).unwrap_err();
         assert_eq!(ready_err.code, ErrorCode::Io);
         assert_eq!(ready_err.message, err.message);
+    }
+    #[test]
+    fn failed_pool_acquisition_releases_operation_lease() {
+        let state = AppState::default();
+        state.set_ready(true);
+        assert!(conn(&state).is_err());
+        assert!(state.begin_handoff(std::time::Duration::ZERO).is_ok());
+    }
+
+    #[test]
+    fn pending_reads_cannot_write_and_hidden_writers_never_enter_services() {
+        let tmp = TempDir::new().unwrap();
+        let state = crate::commands::startup::state_from_base(tmp.path());
+        run_startup(&state).unwrap();
+        let prompt = crate::services::prompt::create(
+            &conn(&state).unwrap(),
+            crate::services::prompt::PromptCreate {
+                title: "Keep".into(),
+                user_prompt: "body".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        state
+            .begin_handoff(std::time::Duration::ZERO)
+            .unwrap()
+            .pending_restart();
+        let read = read_conn(&state).unwrap();
+        assert!(read.execute("UPDATE prompts SET title='bad'", []).is_err());
+        assert_eq!(
+            crate::services::prompt::get(&read, &prompt.id)
+                .unwrap()
+                .title,
+            "Keep"
+        );
+        assert!(crate::services::settings::get(&read).is_ok());
+        assert!(crate::services::version::list(&read, &prompt.id).is_ok());
+        assert!(crate::services::evaluation::list_runs(&read, &state.encryption).is_ok());
+        assert!(crate::services::prompt::copy(
+            &read,
+            &prompt.id,
+            &std::collections::HashMap::new()
+        )
+        .is_ok());
+        for _ in [
+            "rules.scan",
+            "security.unlock",
+            "prompt.incrementUsage",
+            "settings.update",
+        ] {
+            let mut entered = false;
+            let result = conn(&state).map(|_| {
+                entered = true;
+            });
+            assert_eq!(result.unwrap_err().code_str(), "CONFLICT");
+            assert!(!entered);
+        }
     }
 }

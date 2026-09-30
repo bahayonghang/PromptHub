@@ -3,14 +3,14 @@ use crate::models::{Prompt, PromptVersion};
 use crate::services::version;
 use crate::state::AppState;
 
-use super::{conn, into_command};
+use super::{conn, into_command, read_conn};
 
 #[tauri::command(rename = "version.list")]
 pub fn prompt_version_list(
     prompt_id: String,
     state: tauri::State<'_, AppState>,
 ) -> CommandResult<Vec<PromptVersion>> {
-    into_command(conn(&state).and_then(|conn| {
+    into_command(read_conn(&state).and_then(|conn| {
         let key = crate::services::security::unlocked_key(&state.encryption)?;
         version::list(&conn, &prompt_id)?
             .into_iter()

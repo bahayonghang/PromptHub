@@ -5,16 +5,18 @@ use crate::models::{Prompt, PromptCounts, PromptPage, SearchQuery};
 use crate::services::prompt::{self, PromptCopy, PromptCreate, PromptUpdate};
 use crate::state::AppState;
 
-use super::{conn, into_command};
+use super::{conn, into_command, read_conn};
 
 #[tauri::command(rename = "prompt.list")]
 pub fn prompt_list(state: tauri::State<'_, AppState>) -> CommandResult<Vec<Prompt>> {
-    into_command(conn(&state).and_then(|conn| prompt::list_secure(&conn, &state.encryption)))
+    into_command(read_conn(&state).and_then(|conn| prompt::list_secure(&conn, &state.encryption)))
 }
 
 #[tauri::command(rename = "prompt.get")]
 pub fn prompt_get(id: String, state: tauri::State<'_, AppState>) -> CommandResult<Prompt> {
-    into_command(conn(&state).and_then(|conn| prompt::get_secure(&conn, &state.encryption, &id)))
+    into_command(
+        read_conn(&state).and_then(|conn| prompt::get_secure(&conn, &state.encryption, &id)),
+    )
 }
 
 #[tauri::command(rename = "prompt.search")]
@@ -23,13 +25,13 @@ pub fn prompt_search(
     state: tauri::State<'_, AppState>,
 ) -> CommandResult<PromptPage> {
     into_command(
-        conn(&state).and_then(|conn| prompt::search_secure(&conn, &state.encryption, query)),
+        read_conn(&state).and_then(|conn| prompt::search_secure(&conn, &state.encryption, query)),
     )
 }
 
 #[tauri::command(rename = "prompt.counts")]
 pub fn prompt_counts(state: tauri::State<'_, AppState>) -> CommandResult<PromptCounts> {
-    into_command(conn(&state).and_then(|conn| prompt::counts(&conn)))
+    into_command(read_conn(&state).and_then(|conn| prompt::counts(&conn)))
 }
 
 #[tauri::command(rename = "prompt.create")]
@@ -102,7 +104,8 @@ pub fn prompt_copy(
     state: tauri::State<'_, AppState>,
 ) -> CommandResult<PromptCopy> {
     into_command(
-        conn(&state).and_then(|conn| prompt::copy_secure(&conn, &state.encryption, &id, &values)),
+        read_conn(&state)
+            .and_then(|conn| prompt::copy_secure(&conn, &state.encryption, &id, &values)),
     )
 }
 
@@ -119,12 +122,14 @@ pub fn reference_list(
     prompt_id: String,
     state: tauri::State<'_, AppState>,
 ) -> CommandResult<crate::services::reference::ReferenceList> {
-    into_command(conn(&state).and_then(|conn| crate::services::reference::list(&conn, &prompt_id)))
+    into_command(
+        read_conn(&state).and_then(|conn| crate::services::reference::list(&conn, &prompt_id)),
+    )
 }
 
 #[tauri::command(rename = "tag.list")]
 pub fn prompt_tag_list(state: tauri::State<'_, AppState>) -> CommandResult<Vec<String>> {
-    into_command(conn(&state).and_then(|conn| prompt::tag_list(&conn)))
+    into_command(read_conn(&state).and_then(|conn| prompt::tag_list(&conn)))
 }
 
 #[tauri::command(rename = "tag.rename")]

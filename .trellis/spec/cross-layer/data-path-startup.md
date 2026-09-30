@@ -1,0 +1,130 @@
+# Data Directory Startup and Handoff
+
+## 1. Scope / Trigger
+
+Apply this contract to data-directory selection, startup, backup restore,
+recovery, and commands that hold database or filesystem resources. It applies
+to Claude Code, Codex, Grok Build, Kimi Code, and Oh My Pi (OMP). The command
+layer owns admission and runtime state. The data-path service owns validation,
+snapshots, replacement, and pointer publication without Tauri.
+
+Only the directory containing `prompthub.db` moves. Media, rule, backup, and
+log roots remain under the platform application-data base. No wire fields,
+schema changes, or error codes are added.
+
+## 2. Signatures
+
+- `bootstrap_config_path(base: &Path) -> PathBuf` returns
+  `<base>/data/data-path.json`. The location does not follow selected data.
+- `resolve_startup_paths(base: &Path) -> Result<RuntimePaths, AppError>` validates
+  selection before database initialization.
+- `state_from_base(base: &Path) -> AppState` records selection failure;
+  `run_startup(&AppState)` preserves that failure and keeps readiness false.
+- `AppState::admit(write: bool) -> Result<OperationLease, AppError>` admits
+  one complete operation. Hold the lease through every await and final write.
+- `AppState::begin_handoff(timeout: Duration) -> Result<HandoffLease, AppError>`
+  drains operations. Commands use a 30-second limit in a blocking worker.
+- `commands::data_path::replace_active` shares the exclusive gate for backup
+  restore and recovery and reopens validated data for read-only access.
+
+Wire names remain `data.getPath`, `data.getStatus`, `data.previewChange`,
+`data.applyChange`, `data.recoveryScan`, `data.recoveryPreview`, and
+`data.recoveryApply`. Commands preserve `CommandResult<T>`.
+
+## 3. Contracts
+
+`data.applyChange` retains `targetPath`, `action`, and `confirmToken`. Actions
+remain `migrate`, `switch`, and `overwrite`. The target is an absolute directory
+containing the database. Confirmation is bound to operation kind and target
+and consumed once. Preview does not copy or publish data.
+
+`DataPathStatus` retains `activePath`, optional `configuredPath`, and
+`restartRequired`. `ApplyResult` retains `restartRequired` and `configuredPath`.
+`restartRequired` reflects `PendingRestart` even when in-place restore leaves
+the configured path equal to the active path.
+
+The pointer contains camelCase `dataPath` and `updatedAt`. Only a missing pointer
+selects the default layout. An invalid or unreadable pointer must not initialize
+a replacement default database. Preserve the structured startup error.
+
+Admission states are `Running`, `Quiescing`, `PendingRestart`, and `FailedClosed`.
+
+1. Enter `Quiescing` atomically before draining. Reject new content operations.
+   Let accepted operations finish without cancelling them. Timeout restores
+   admission before copying or publication. Do not hold admission, pool,
+   encryption, or request-registry mutexes while waiting.
+2. Count the complete operation, including async evaluation run/matrix/retry,
+   media download, final persistence, and cancellation cleanup. Cancelled or
+   reused request IDs must not release another operation's lease. Drop database
+   and file handles before the lease. Background and hidden writers use the same
+   admission boundary.
+3. After drain, take a consistent SQLite online snapshot. Do not copy a live
+   database or its WAL/SHM files as ordinary files. Validate database identity,
+   supported schema version, integrity, and target usability before publication.
+4. Reject canonical source/target overlap and overlap with fixed runtime roots.
+   Preserve bootstrap `data-path.json` during per-entry promotion, including
+   migration back to the default directory and restore/recovery there.
+5. Keep previous target contents for rollback until pointer publication succeeds.
+   Write, flush, validate, and replace the pointer from a unique sibling file.
+   A copied pointer never becomes startup authority.
+6. Successful publication enters `PendingRestart`. Queries use read-only SQLite
+   connections; content writers return `CONFLICT`. Path selection keeps reads
+   on the old source until restart. In-place restore/recovery reads the validated
+   replacement after reopening a read-only pool.
+7. Resume normal operation after an error only when rollback is complete. Failed
+   rollback or failed post-publication reopening keeps readiness and writes
+   closed. Preserve recovery locations and original failure evidence.
+
+## 4. Validation & Error Matrix
+
+| Condition | Error / required state |
+| --- | --- |
+| Invalid JSON, relative target, missing/foreign/corrupt/future database | `VALIDATION`; no default database creation or pointer publication |
+| Pointer read failure, selected database write-access failure, or directory probe failure | Existing `IO` error; readiness false on startup; old pointer retained before publication |
+| Selected database read, identity, version, or integrity validation fails | `VALIDATION`; no replacement database creation or pointer publication |
+| Unknown action, overlapping topology, invalid/used confirmation | `VALIDATION`; no target replacement |
+| New content write during quiescing or pending restart | `CONFLICT`; no database or filesystem output |
+| Drain deadline expires or second handoff arrives | `CONFLICT`; accepted work preserved |
+| Snapshot/promotion/publication fails and rollback succeeds | Original error; old pointer and target restored, admission resumes |
+| Rollback or post-publication reopen fails | Structured error; `FailedClosed`, readiness false, no resumed writes |
+
+## 5. Good / Base / Bad Cases
+
+- Base: no pointer, default startup, and ordinary admitted reads/writes.
+- Good: a WAL writer finishes before snapshot; its final commit appears in the
+  migrated target. A later writer is rejected. Repeated restart and return to
+  the default directory continue to use the same bootstrap pointer.
+- Good: in-place recovery preserves the pointer and reports restart required
+  while supported reads see the replacement.
+- Bad: treating cancellation as proof of operation completion, checking only
+  `ready`, copying live database files, replacing the default directory as a
+  whole, or reopening writes after publication.
+
+## 6. Tests Required
+
+- State: barrier-controlled drain, timeout without cancellation, reused request
+  IDs, unwind release, and fail-closed protected handoff.
+- Commands: WAL commit before migration, filesystem lease drain, pending
+  read-only queries, no output from blocked writers, restore/recovery
+  exclusivity, failed rollback/reopen, and pending status after in-place restore.
+- Evaluation: paused provider at async gaps for run, matrix, and retry; success
+  and cancellation hold admission through final persistence.
+- Services: invalid selection without initialization; canonical aliases and
+  fixed-root overlap; repeated return-to-default; read-only target rejection;
+  snapshot, promotion, and pointer faults; exact target/pointer restoration and
+  retained recovery paths after rollback failure.
+- Frontend: existing settings-store restart and error behavior stays compatible.
+- Required aggregate gate: `just ci` on supported Node/Rust versions. Fixture
+  tests do not establish native restart, crash/power-loss durability,
+  external-process locking, or fresh authenticated harness acceptance.
+
+## 7. Failure Pattern and Required Pattern
+
+Failure pattern: release admission before awaiting a provider, then reacquire
+an unguarded connection for final persistence. Handoff can copy an incomplete
+operation between those steps.
+
+Required pattern: acquire one `OperationLease` before the operation, retain the
+lease across awaits, obtain database handles through the admitted command seam,
+and drop handles before the lease. Handoff runs in a blocking worker and starts
+copying only after every accepted lease drains.

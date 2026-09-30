@@ -18,7 +18,9 @@ use crate::services::window::{
 };
 use crate::state::AppState;
 
-use super::{conn, ensure_ready, into_command, CommandRuntimeState};
+use super::{
+    conn, ensure_ready, into_command, read_operation, write_operation, CommandRuntimeState,
+};
 
 fn main_window<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
@@ -425,12 +427,12 @@ pub fn window_show_notification<R: tauri::Runtime>(
 
 #[tauri::command(rename = "app.getCacheSize")]
 pub fn window_get_cache_size(state: tauri::State<'_, AppState>) -> CommandResult<u64> {
-    into_command(ensure_ready(&state).map(|_| window::get_cache_size(&cache_dir(&state))))
+    into_command(read_operation(&state).map(|_lease| window::get_cache_size(&cache_dir(&state))))
 }
 
 #[tauri::command(rename = "app.clearCache")]
 pub fn window_clear_cache(state: tauri::State<'_, AppState>) -> CommandResult<u64> {
-    into_command(ensure_ready(&state).and_then(|_| window::clear_cache(&cache_dir(&state))))
+    into_command(write_operation(&state).and_then(|_lease| window::clear_cache(&cache_dir(&state))))
 }
 
 #[tauri::command(rename = "app.getRuntimePaths")]

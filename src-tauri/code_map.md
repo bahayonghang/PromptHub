@@ -27,8 +27,8 @@ everything the original Electron main process did.
 - `src/error.rs` — `AppError`, `ErrorCode`, and the `CommandResult<T>` envelope.
 - `src/logging.rs` — append-only `prompthub.log` under `RuntimePaths.log`.
 - `src/state.rs` — `AppState` (pool, runtime paths, encryption, request registry,
-  readiness gate) and `RuntimePaths`.
-- `src/commands/mod.rs` — shared command helpers: `conn`, `ensure_ready`,
+  readiness, RAII operation admission/drain) and `RuntimePaths`.
+- `src/commands/mod.rs` — shared command helpers: `conn`, `read_conn`, operation leases, `ensure_ready`,
   `into_command`, `CommandRuntimeState`, `app_status`.
 - `src/commands/events.rs` — event channel names + payloads and the AI/updater sinks.
 - `src/storage/mod.rs` — `create_pool`, ordered `MIGRATIONS`, `init_schema`, and
@@ -38,6 +38,12 @@ everything the original Electron main process did.
 - `src/services/evaluation.rs` — chat rendering, encrypted execution profiles,
   SSRF-safe provider adapters, run/matrix persistence, deterministic evaluators,
   cache keys, and prompt labels.
+- `src/services/data_path.rs` — stable default-data pointer resolution, strict
+  database validation, consistent snapshots and pointer-preserving promotion.
+- `src/commands/data_path.rs` — exclusive apply/recovery orchestration, 30-second
+  drain and pending-restart status. Restore shares the same replacement owner.
+- `src/commands/startup.rs` — resolve the stable pointer before database creation;
+  fail closed when selection is invalid. Only the data root can move.
 - `Cargo.toml` — dependencies, each annotated with the requirement it serves.
 - `tauri.conf.json` — window/bundle/updater config.
 

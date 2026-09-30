@@ -3,11 +3,11 @@ use crate::models::Folder;
 use crate::services::folder::{self, CreateFolderInput, UpdateFolderInput};
 use crate::state::AppState;
 
-use super::{conn, into_command};
+use super::{conn, into_command, read_conn};
 
 #[tauri::command(rename = "folder.list")]
 pub fn folder_list(state: tauri::State<'_, AppState>) -> CommandResult<Vec<Folder>> {
-    into_command(conn(&state).and_then(|conn| folder::list(&conn)))
+    into_command(read_conn(&state).and_then(|conn| folder::list(&conn)))
 }
 
 #[tauri::command(rename = "folder.create")]

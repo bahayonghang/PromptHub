@@ -409,6 +409,24 @@ describe("settings store (Req 3.1, 15, 17, 19)", () => {
     expect(useSettingsStore.getState().preview).toBeNull();
   });
 
+  it("clears the restart banner when startup selects the configured data directory", async () => {
+    resetStore(makeApi({ getDataStatus: vi.fn(async () => makeDataStatus({ activePath: "/selected", restartRequired: false })) }));
+    useSettingsStore.setState({ restartRequired: true });
+    await useSettingsStore.getState().refreshDataStatus();
+    expect(useSettingsStore.getState().dataStatus?.activePath).toBe("/selected");
+    expect(useSettingsStore.getState().restartRequired).toBe(false);
+  });
+
+  it("keeps the active path and preview when a data handoff fails", async () => {
+    resetStore(makeApi({ applyDataChange: vi.fn(async () => { throw { code: "CONFLICT", message: "handoff did not drain" }; }) }));
+    const active = makeDataStatus({ activePath: "/active", restartRequired: false });
+    useSettingsStore.setState({ dataStatus: active });
+    expect(await useSettingsStore.getState().applyDataChange("/target", "migrate")).toBeNull();
+    expect(useSettingsStore.getState().dataStatus).toEqual(active);
+    expect(useSettingsStore.getState().restartRequired).toBe(false);
+    expect(useSettingsStore.getState().error).toBe("handoff did not drain");
+  });
+
   it("recoveryApply() previews then applies with the confirm token (Req 19.8)", async () => {
     const recoveryPreview = vi.fn(async () => ({
       sourcePath: "/old",

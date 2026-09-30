@@ -41,6 +41,19 @@ use crate::storage::{self, DbPool};
 
 pub use crate::services::data_path::{database_path, ensure_directories, resolve_runtime_paths};
 
+/// Construct state without initializing a database after an invalid selection.
+pub fn state_from_base(base: &std::path::Path) -> AppState {
+    let config = data_path::bootstrap_config_path(base);
+    match data_path::resolve_startup_paths(base) {
+        Ok(paths) => AppState::with_config_path(paths, config),
+        Err(error) => {
+            let state = AppState::with_config_path(resolve_runtime_paths(base), config);
+            state.set_init_error(error);
+            state
+        }
+    }
+}
+
 /// Opens the SQLite connection pool and initializes the schema and FTS index
 /// (Requirements 4.6, 4.2, 5.1).
 ///
@@ -92,6 +105,9 @@ pub fn initialize_storage(paths: &crate::state::RuntimePaths) -> Result<DbPool, 
 /// is recorded on the state for the Frontend (Requirements 4.7, 23.3), and the
 /// same error is returned to the caller for logging.
 pub fn run_startup(state: &AppState) -> Result<(), AppError> {
+    if let Some(error) = state.init_failure() {
+        return Err(error);
+    }
     if let Err(error) = initialize(state) {
         crate::logging::event_to(
             &state.paths.log,
@@ -363,5 +379,95 @@ mod tests {
             Some(crate::error::ErrorCode::Io)
         );
         assert!(state.pool.lock().unwrap().is_none());
+    }
+    #[test]
+    fn configured_selection_fails_before_default_database_creation() {
+        for raw in [
+            "{",
+            "{\"dataPath\":\"relative\",\"updatedAt\":\"fixture\"}",
+            "{\"dataPath\":\"\",\"updatedAt\":\"fixture\"}",
+        ] {
+            let tmp = TempDir::new().unwrap();
+            let config = data_path::bootstrap_config_path(tmp.path());
+            std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+            std::fs::write(&config, raw).unwrap();
+            let state = state_from_base(tmp.path());
+            assert!(run_startup(&state).is_err());
+            assert!(!state.is_ready());
+            assert!(state.pool.lock().unwrap().is_none());
+            assert!(!database_path(&state.paths).exists());
+            assert_eq!(std::fs::read_to_string(&config).unwrap(), raw);
+        }
+    }
+
+    #[test]
+    fn unavailable_or_unreadable_selection_does_not_create_replacement_library() {
+        let tmp = TempDir::new().unwrap();
+        let config = data_path::bootstrap_config_path(tmp.path());
+        std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+        let missing = tmp.path().join("missing");
+        std::fs::write(
+            &config,
+            serde_json::to_vec(&serde_json::json!({"dataPath":missing,"updatedAt":"fixture"}))
+                .unwrap(),
+        )
+        .unwrap();
+        let state = state_from_base(tmp.path());
+        assert!(run_startup(&state).is_err());
+        assert!(!missing.exists());
+        assert!(!database_path(&state.paths).exists());
+        std::fs::remove_file(&config).unwrap();
+        std::fs::create_dir(&config).unwrap();
+        let state = state_from_base(tmp.path());
+        assert_eq!(run_startup(&state).unwrap_err().code_str(), "IO");
+        assert!(!database_path(&state.paths).exists());
+    }
+
+    #[test]
+    fn restart_uses_last_selection_and_keeps_sibling_roots() {
+        let tmp = TempDir::new().unwrap();
+        let base = tmp.path().join("app");
+        let mut state = state_from_base(&base);
+        run_startup(&state).unwrap();
+        let default_paths = state.paths.clone();
+        let pointer = state.config_path.clone();
+        for target in [
+            tmp.path().join("one"),
+            tmp.path().join("two"),
+            default_paths.data.clone(),
+        ] {
+            let mut tokens = data_path::ConfirmTokenRegistry::default();
+            let token = data_path::preview_change(&state.paths.data, &target, &mut tokens)
+                .unwrap()
+                .confirm_token;
+            data_path::apply_change(
+                &state.paths.data,
+                &pointer,
+                &target,
+                "migrate",
+                &token,
+                &mut tokens,
+            )
+            .unwrap();
+            drop(state);
+            state = state_from_base(&base);
+            run_startup(&state).unwrap();
+            assert_eq!(state.paths.data, target);
+            assert_eq!(state.config_path, pointer);
+            assert_eq!(state.paths.media, default_paths.media);
+            assert_eq!(state.paths.rule, default_paths.rule);
+            assert_eq!(state.paths.backup, default_paths.backup);
+            assert_eq!(state.paths.log, default_paths.log);
+            assert!(
+                !data_path::get_status(&state.paths.data, &pointer)
+                    .unwrap()
+                    .restart_required
+            );
+            let connection = crate::commands::read_conn(&state).unwrap();
+            assert_eq!(
+                connection.path().unwrap(),
+                database_path(&state.paths).to_str().unwrap()
+            );
+        }
     }
 }

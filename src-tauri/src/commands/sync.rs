@@ -1,16 +1,15 @@
 use std::sync::atomic::Ordering;
 
 use crate::error::{AppError, CommandResult};
-use crate::services::data_path;
 use crate::services::sync::{
     self, BackupEntry, ConnectionTestResult, ExportResult, ExportScope, RestoreResult, S3Config,
     WebDavConfig,
 };
 use crate::state::AppState;
-use crate::storage;
 
 use super::{
-    allow_private_network, ensure_app_ready, ensure_ready, into_command, CommandRuntimeState,
+    allow_private_network, ensure_app_ready, ensure_ready, into_command, read_operation,
+    write_operation, CommandRuntimeState,
 };
 
 #[tauri::command(rename = "webdav.test")]
@@ -55,7 +54,7 @@ pub fn sync_export_zip(
     state: tauri::State<'_, AppState>,
     runtime: tauri::State<'_, CommandRuntimeState>,
 ) -> CommandResult<ExportResult> {
-    into_command(ensure_ready(&state).and_then(|_| {
+    into_command(write_operation(&state).and_then(|_lease| {
         runtime.export_cancel.store(false, Ordering::Release);
         let dest = state
             .paths
@@ -78,47 +77,45 @@ pub fn sync_export_cancel(
 #[tauri::command(rename = "backup.create")]
 pub fn sync_backup_create(state: tauri::State<'_, AppState>) -> CommandResult<BackupEntry> {
     into_command(
-        ensure_ready(&state)
-            .and_then(|_| sync::backup_create(&state.paths.data, &state.paths.backup)),
+        write_operation(&state)
+            .and_then(|_lease| sync::backup_create(&state.paths.data, &state.paths.backup)),
     )
 }
 
 #[tauri::command(rename = "backup.list")]
 pub fn sync_backup_list(state: tauri::State<'_, AppState>) -> CommandResult<Vec<BackupEntry>> {
-    into_command(ensure_ready(&state).and_then(|_| sync::backup_list(&state.paths.backup)))
+    into_command(read_operation(&state).and_then(|_lease| sync::backup_list(&state.paths.backup)))
 }
 
 #[tauri::command(rename = "backup.restore")]
-pub fn sync_backup_restore(
+pub async fn sync_backup_restore<R: tauri::Runtime>(
     id: String,
-    state: tauri::State<'_, AppState>,
+    app: tauri::AppHandle<R>,
 ) -> CommandResult<RestoreResult> {
-    into_command(restore_backup(&state, &id))
+    use tauri::Manager;
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        restore_backup(&state, &id)
+    })
+    .await;
+    into_command(
+        result
+            .map_err(|e| AppError::internal(format!("restore worker failed: {e}")))
+            .and_then(|r| r),
+    )
 }
 
-/// Unloads the live pool before replacing the data directory. An open SQLite
-/// file can block the sidecar rename on Windows. On restore failure the original
-/// directory is still in place, so the pool is reopened.
 fn restore_backup(state: &AppState, id: &str) -> Result<RestoreResult, AppError> {
-    ensure_ready(state)?;
-    state.set_ready(false);
-    drop(state.take_pool()?);
-    match sync::backup_restore(&state.paths.data, &state.paths.backup, id) {
-        Ok(result) => Ok(result),
-        Err(error) => {
-            if let Ok(pool) = storage::create_pool(data_path::database_path(&state.paths)) {
-                if state.set_pool(pool).is_ok() {
-                    state.set_ready(true);
-                }
-            }
-            Err(error)
-        }
-    }
+    super::data_path::replace_active(state, || {
+        sync::backup_restore_for_handoff(&state.paths.data, &state.paths.backup, id)
+    })
 }
 
 #[tauri::command(rename = "backup.delete")]
 pub fn sync_backup_delete(id: String, state: tauri::State<'_, AppState>) -> CommandResult<()> {
-    into_command(ensure_ready(&state).and_then(|_| sync::backup_delete(&state.paths.backup, &id)))
+    into_command(
+        write_operation(&state).and_then(|_lease| sync::backup_delete(&state.paths.backup, &id)),
+    )
 }
 
 #[cfg(test)]
@@ -126,6 +123,7 @@ mod tests {
     use super::*;
     use crate::commands::startup::{ensure_directories, resolve_runtime_paths, run_startup};
     use crate::error::ErrorCode;
+    use crate::services::data_path;
     use tempfile::TempDir;
 
     #[test]
@@ -141,8 +139,19 @@ mod tests {
 
         let result = restore_backup(&state, &entry.id).unwrap();
         assert!(result.restart_required);
-        assert!(!state.is_ready());
-        assert!(state.pool.lock().unwrap().is_none());
+        assert!(state.is_ready());
+        assert!(state.pool.lock().unwrap().is_some());
+        assert_eq!(
+            state.access_phase(),
+            crate::state::AccessPhase::PendingRestart
+        );
+        assert!(
+            super::super::data_path::status(&state)
+                .unwrap()
+                .restart_required
+        );
+        assert!(super::super::conn(&state).is_err());
+        assert!(super::super::read_conn(&state).is_ok());
         assert!(!state.paths.data.join("marker.txt").exists());
         assert!(data_path::database_path(&state.paths).is_file());
     }

@@ -14,7 +14,8 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
 
 use tokio_util::sync::CancellationToken;
 use zeroize::{Zeroize, ZeroizeOnDrop};
@@ -28,7 +29,36 @@ use crate::storage::DbPool;
 /// A [`CancellationToken`] the AI_Client (task 11.1) registers when an outbound
 /// request starts and cancels to abort that request and stop emitting further
 /// events for it (Requirement 16.7).
-pub type RequestHandle = CancellationToken;
+#[derive(Debug, Clone)]
+pub struct RequestHandle {
+    token: CancellationToken,
+    generation: uuid::Uuid,
+}
+
+impl std::ops::Deref for RequestHandle {
+    type Target = CancellationToken;
+    fn deref(&self) -> &Self::Target {
+        &self.token
+    }
+}
+
+pub(crate) struct RegisteredRequest<'a> {
+    state: &'a AppState,
+    id: String,
+    pub handle: RequestHandle,
+}
+impl Drop for RegisteredRequest<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut requests) = logging::lock_mutex(&self.state.requests, "request registry") {
+            if requests
+                .get(&self.id)
+                .is_some_and(|current| current.generation == self.handle.generation)
+            {
+                requests.remove(&self.id);
+            }
+        }
+    }
+}
 
 /// The set of per-user runtime directories resolved at startup.
 ///
@@ -71,6 +101,100 @@ impl EncryptionState {
     }
 }
 
+/// Content admission is separate from startup readiness.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccessPhase {
+    Running,
+    Quiescing,
+    PendingRestart,
+    FailedClosed,
+}
+
+#[derive(Debug)]
+struct Admission {
+    phase: AccessPhase,
+    active: usize,
+}
+
+#[derive(Debug)]
+struct OperationGate {
+    admission: Mutex<Admission>,
+    changed: Condvar,
+}
+
+impl Default for OperationGate {
+    fn default() -> Self {
+        Self {
+            admission: Mutex::new(Admission {
+                phase: AccessPhase::Running,
+                active: 0,
+            }),
+            changed: Condvar::new(),
+        }
+    }
+}
+
+/// Own this lease through every await and final content write.
+/// Drop database/file handles before dropping the lease.
+#[derive(Debug)]
+pub struct OperationLease {
+    gate: Arc<OperationGate>,
+    pub read_only: bool,
+}
+
+impl Drop for OperationLease {
+    fn drop(&mut self) {
+        let mut admission = self
+            .gate
+            .admission
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        admission.active -= 1;
+        self.gate.changed.notify_all();
+    }
+}
+
+/// Exclusive replacement owner. An ordinary error restores admission.
+/// Publication and failed rollback must explicitly close mutation admission.
+#[derive(Debug)]
+pub struct HandoffLease {
+    gate: Arc<OperationGate>,
+    resume: bool,
+}
+
+impl HandoffLease {
+    pub fn protect_mutation(&mut self) {
+        self.resume = false;
+    }
+    pub fn rollback_complete(&mut self) {
+        self.resume = true;
+    }
+    pub fn pending_restart(&mut self) {
+        self.finish(AccessPhase::PendingRestart);
+    }
+    pub fn fail_closed(&mut self) {
+        self.finish(AccessPhase::FailedClosed);
+    }
+    fn finish(&mut self, phase: AccessPhase) {
+        let mut admission = self
+            .gate
+            .admission
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        admission.phase = phase;
+        self.resume = false;
+        self.gate.changed.notify_all();
+    }
+}
+
+impl Drop for HandoffLease {
+    fn drop(&mut self) {
+        if self.resume {
+            self.finish(AccessPhase::Running);
+        }
+    }
+}
+
 /// Process-wide application state shared across all commands.
 pub struct AppState {
     /// SQLite connection pool. `None` until the Storage_Engine initializes it
@@ -78,6 +202,9 @@ pub struct AppState {
     pub pool: Mutex<Option<DbPool>>,
     /// Resolved per-user runtime directories.
     pub paths: RuntimePaths,
+    /// Stable bootstrap authority; never follows the selected data directory.
+    pub config_path: PathBuf,
+    operations: Arc<OperationGate>,
     /// In-memory encryption key + lock flag.
     pub encryption: Mutex<EncryptionState>,
     /// Registry of in-flight AI/sync requests keyed by request id.
@@ -97,12 +224,93 @@ impl AppState {
     pub fn new(paths: RuntimePaths) -> Self {
         Self {
             pool: Mutex::new(None),
+            config_path: paths.data.join("data-path.json"),
+            operations: Arc::new(OperationGate::default()),
             paths,
             encryption: Mutex::new(EncryptionState::default()),
             requests: Mutex::new(HashMap::new()),
             ready: AtomicBool::new(false),
             init_error: Mutex::new(None),
         }
+    }
+
+    pub fn with_config_path(paths: RuntimePaths, config_path: PathBuf) -> Self {
+        let mut state = Self::new(paths);
+        state.config_path = config_path;
+        state
+    }
+
+    pub fn admit(&self, write: bool) -> Result<OperationLease, AppError> {
+        let mut admission = logging::lock_mutex(&self.operations.admission, "operation admission")?;
+        let read_only = admission.phase == AccessPhase::PendingRestart;
+        let allowed = match admission.phase {
+            AccessPhase::Running => true,
+            AccessPhase::PendingRestart => !write,
+            _ => false,
+        };
+        if !allowed {
+            return Err(AppError::conflict("content operations are blocked by a data-directory handoff; restart may be required"));
+        }
+        admission.active += 1;
+        Ok(OperationLease {
+            gate: Arc::clone(&self.operations),
+            read_only,
+        })
+    }
+
+    pub fn access_phase(&self) -> AccessPhase {
+        self.operations
+            .admission
+            .lock()
+            .map(|a| a.phase)
+            .unwrap_or(AccessPhase::FailedClosed)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn wait_for_quiescing(&self) {
+        let admission = self.operations.admission.lock().unwrap();
+        let (admission, result) = self
+            .operations
+            .changed
+            .wait_timeout_while(admission, Duration::from_secs(5), |a| {
+                a.phase == AccessPhase::Running
+            })
+            .unwrap();
+        assert!(!result.timed_out(), "handoff did not enter quiescing");
+        assert_eq!(admission.phase, AccessPhase::Quiescing);
+    }
+
+    /// Call from a blocking worker. Condvar waiting releases the admission mutex.
+    pub fn begin_handoff(&self, timeout: Duration) -> Result<HandoffLease, AppError> {
+        let mut admission = logging::lock_mutex(&self.operations.admission, "operation admission")?;
+        if admission.phase != AccessPhase::Running {
+            return Err(AppError::conflict(
+                "a data-directory handoff is already pending",
+            ));
+        }
+        admission.phase = AccessPhase::Quiescing;
+        self.operations.changed.notify_all();
+        let deadline = Instant::now() + timeout;
+        while admission.active != 0 {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                admission.phase = AccessPhase::Running;
+                self.operations.changed.notify_all();
+                return Err(AppError::conflict(
+                    "content operations did not drain within the data-directory handoff deadline",
+                ));
+            }
+            let (next, _) = self
+                .operations
+                .changed
+                .wait_timeout(admission, remaining)
+                .map_err(|_| AppError::internal("operation admission lock is poisoned"))?;
+            admission = next;
+        }
+        Ok(HandoffLease {
+            gate: Arc::clone(&self.operations),
+            resume: true,
+        })
     }
 
     /// Returns whether the backend has completed initialization and may serve
@@ -175,12 +383,26 @@ impl AppState {
     /// cancelled and replaced so a reused id can never leave a stale request
     /// running (Requirement 16.7).
     pub fn register_request(&self, request_id: &str) -> Result<RequestHandle, AppError> {
-        let token = CancellationToken::new();
+        let token = RequestHandle {
+            token: CancellationToken::new(),
+            generation: uuid::Uuid::new_v4(),
+        };
         let mut requests = logging::lock_mutex(&self.requests, "request registry")?;
         if let Some(previous) = requests.insert(request_id.to_string(), token.clone()) {
             previous.cancel();
         }
         Ok(token)
+    }
+
+    pub(crate) fn register_owned_request(
+        &self,
+        id: &str,
+    ) -> Result<RegisteredRequest<'_>, AppError> {
+        Ok(RegisteredRequest {
+            state: self,
+            id: id.to_owned(),
+            handle: self.register_request(id)?,
+        })
     }
 
     /// Cancels the in-flight request registered under `request_id`, if any, and
@@ -341,5 +563,80 @@ mod tests {
         };
         let state = AppState::new(paths.clone());
         assert_eq!(state.paths, paths);
+    }
+    #[test]
+    fn handoff_drains_accepted_operations_and_blocks_later_requests() {
+        let state = Arc::new(AppState::default());
+        let first = state.admit(true).unwrap();
+        let reader = state.admit(false).unwrap();
+        let other = Arc::clone(&state);
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let mut handoff = other.begin_handoff(Duration::from_secs(5)).unwrap();
+            done_tx.send(()).unwrap();
+            handoff.pending_restart();
+        });
+        state.wait_for_quiescing();
+        assert_eq!(state.admit(true).unwrap_err().code_str(), "CONFLICT");
+        assert_eq!(state.admit(false).unwrap_err().code_str(), "CONFLICT");
+        assert!(state.begin_handoff(Duration::ZERO).is_err());
+        drop(first);
+        assert!(done_rx.try_recv().is_err());
+        drop(reader);
+        worker.join().unwrap();
+        done_rx.recv().unwrap();
+        assert_eq!(state.access_phase(), AccessPhase::PendingRestart);
+        assert!(state.admit(false).unwrap().read_only);
+        assert!(state.admit(true).is_err());
+    }
+
+    #[test]
+    fn timeout_preserves_accepted_work_and_reopens_admission() {
+        let state = AppState::default();
+        let accepted = state.admit(true).unwrap();
+        assert_eq!(
+            state.begin_handoff(Duration::ZERO).unwrap_err().code_str(),
+            "CONFLICT"
+        );
+        assert_eq!(state.access_phase(), AccessPhase::Running);
+        drop(state.admit(true).unwrap());
+        drop(accepted);
+        drop(state.begin_handoff(Duration::ZERO).unwrap());
+    }
+
+    #[test]
+    fn cancellation_and_reused_ids_do_not_release_operation_leases() {
+        let state = AppState::default();
+        let old_lease = state.admit(true).unwrap();
+        let old = state.register_owned_request("same").unwrap();
+        let new_lease = state.admit(true).unwrap();
+        let new = state.register_owned_request("same").unwrap();
+        assert!(old.handle.is_cancelled());
+        drop(old);
+        assert!(state.cancel_request("same").unwrap());
+        assert!(new.handle.is_cancelled());
+        assert!(state.requests.lock().unwrap().is_empty());
+        assert!(state.begin_handoff(Duration::ZERO).is_err());
+        drop(new);
+        drop(new_lease);
+        assert!(state.begin_handoff(Duration::ZERO).is_err());
+        drop(old_lease);
+        assert!(state.begin_handoff(Duration::ZERO).is_ok());
+    }
+
+    #[test]
+    fn operation_unwind_releases_count_and_protected_handoff_stays_closed() {
+        let state = AppState::default();
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _lease = state.admit(true).unwrap();
+            panic!("operation failure");
+        }));
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut handoff = state.begin_handoff(Duration::ZERO).unwrap();
+            handoff.protect_mutation();
+            panic!("replacement failure");
+        }));
+        assert!(state.admit(true).is_err());
+        assert!(state.admit(false).is_err());
     }
 }
