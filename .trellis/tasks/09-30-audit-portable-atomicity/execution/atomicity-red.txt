@@ -1,0 +1,66 @@
+   Compiling quick-xml v0.41.0
+   Compiling anyhow v1.0.103
+   Compiling chacha20 v0.10.2
+   Compiling rustls v0.23.45
+   Compiling rustls-webpki v0.103.14
+   Compiling tauri-winrt-notification v0.7.3
+   Compiling memmap2 v0.9.11
+   Compiling jiff v0.2.28
+   Compiling rand v0.10.1
+   Compiling fontdb v0.23.0
+   Compiling notify-rust v4.17.0
+   Compiling plist v1.10.0
+   Compiling uuid v1.23.2
+   Compiling cfb v0.7.3
+   Compiling r2d2_sqlite v0.31.0
+   Compiling tauri-utils v2.9.2
+   Compiling infer v0.19.0
+   Compiling rusty-s3 v0.9.1
+   Compiling tokio-rustls v0.26.4
+   Compiling rustls-platform-verifier v0.7.0
+   Compiling hyper-rustls v0.27.9
+   Compiling reqwest v0.12.28
+   Compiling reqwest v0.13.4
+   Compiling reqwest_dav v0.2.2
+   Compiling tauri-runtime v2.11.2
+   Compiling tauri-runtime-wry v2.11.2
+   Compiling tauri-build v2.6.2
+   Compiling tauri-plugin v2.6.2
+   Compiling tauri-codegen v2.6.2
+   Compiling tauri v2.11.2
+   Compiling tauri-macros v2.6.2
+   Compiling tauri-plugin-autostart v2.5.1
+   Compiling tauri-plugin-updater v2.10.1
+   Compiling tauri-plugin-notification v2.3.3
+   Compiling tauri-plugin-global-shortcut v2.3.2
+   Compiling prompthub v1.0.0 (D:\Documents\Code\Rust\Exp\PromptHub\src-tauri)
+mbx[progress]: 15s elapsed; 0 hits, 0 misses, 0 bypassed, 43 not looked up; ~0s compiler work saved
+   Compiling tauri-plugin-single-instance v2.4.4
+mbx[progress]: 30s elapsed; 0 hits, 0 misses, 0 bypassed, 56 not looked up; ~0s compiler work saved
+mbx[warning]: result was not stored: compiler input was modified during compilation: D:\Documents\Code\Rust\Exp\PromptHub\src-tauri\target\debug\build\prompthub-0a6df5e43bf1b165\out\00b3b48875245b78ca208d80fe021545126baef571f2f7a558746ba4e726318a
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 37.39s
+     Running unittests src\lib.rs (src-tauri\target\debug\deps\prompthub_lib-f579e22835da1894.exe)
+
+running 1 test
+test services::portable::tests::import_ancestor_and_later_media_collisions_preserve_all_state ... FAILED
+
+failures:
+
+---- services::portable::tests::import_ancestor_and_later_media_collisions_preserve_all_state stdout ----
+
+thread 'services::portable::tests::import_ancestor_and_later_media_collisions_preserve_all_state' (74176) panicked at src\services\portable.rs:1313:17:
+assertion `left == right` failed: policy Skip, media ["blocked/image.png"]
+  left: [[[Text("8b7ce1cd-346c-471a-b535-3b61b88ac22c"), Text("Existing reference"), Null, Text("text"), Null, Null, Text("see @@Existing"), Text("[]"), Text("[]"), Text("[]"), Null, Text("[]"), Text("[]"), Integer(0), Integer(0), Integer(0), Integer(1), Integer(0), Null, Null, Null, Integer(1790758426733), Integer(1790758426733)], [Text("9a83a280-b4d5-423c-8984-573e5814ef1c"), Text("Existing"), Null, Text("text"), Text("2fd03884-c3fb-487b-bbf7-32d24275ee3d"), Null, Text("original body"), Text("[]"), Text("[]"), Text("[]"), Text("existing-folder"), Text("[\"existing.png\"]"), Text("[]"), Integer(0), Integer(0), Integer(0), Integer(1), Integer(0), Null, Null, Null, Integer(1790758426733), Integer(1790758426733)], [Text("fba9db6c-9277-4649-90d1-6be2b0444e16"), Text("Imported"), Null, Text("text"), Text("bc1a0901-a0c3-4814-8dd1-577bc37f867b"), Null, Text("see @@Existing"), Text("[]"), Text("[]"), Text("[]"), Text("new-folder"), Text("[]"), Text("[]"), Integer(0), Integer(0), Integer(0), Integer(1), Integer(0), Null, Null, Null, Integer(1790758426750), Integer(1790758426750)]], [[Text("1ca0f211-65dc-4e2d-8d7e-87f913423cf4"), Text("8b7ce1cd-346c-471a-b535-3b61b88ac22c"), Integer(1), Null, Text("see @@Existing"), Text("[]"), Text("[]"), Text("Existing reference"), Null, Text("text"), Null, Null, Null, Text("[]"), Null, Text("[]"), Text("[]"), Integer(0), Integer(0), Integer(0), Null, Null, Null, Null, Text("create"), Null, Integer(1790758426733)], [Text("51a2f180-74c6-4306-8367-9d289a3ab8fc"), Text("fba9db6c-9277-4649-90d1-6be2b0444e16"), Integer(1), Null, Text("see @@Existing"), Text("[]"), Text("[]"), Text("Imported"), Null, Text("text"), Text("bc1a0901-a0c3-4814-8dd1-577bc37f867b"), Text("Imported type"), Text("text"), Text("[]"), Text("new-folder"), Text("[]"), Text("[]"), Integer(0), Integer(0), Integer(0), Null, Null, Null, Null, Text("create"), Null, Integer(1790758426750)], [Text("ce176ac4-b006-4611-aa8e-70c87ca631aa"), Text("9a83a280-b4d5-423c-8984-573e5814ef1c"), Integer(1), Null, Text("original body"), Text("[]"), Text("[]"), Text("Existing"), Null, Text("text"), Text("2fd03884-c3fb-487b-bbf7-32d24275ee3d"), Text("Existing type"), Text("text"), Text("[]"), Text("existing-folder"), Text("[\"existing.png\"]"), Text("[]"), Integer(0), Integer(0), Integer(0), Null, Null, Null, Null, Text("create"), Null, Integer(1790758426733)]], [[Text("00069c49-f7af-4777-b349-985e39e1f97a"), Text("8b7ce1cd-346c-471a-b535-3b61b88ac22c"), Text("9a83a280-b4d5-423c-8984-573e5814ef1c"), Text("Existing"), Text("resolved"), Integer(1790758426747)], [Text("2bef9d72-c946-4ce9-849f-335b3cc193b3"), Text("fba9db6c-9277-4649-90d1-6be2b0444e16"), Text("9a83a280-b4d5-423c-8984-573e5814ef1c"), Text("Existing"), Text("resolved"), Integer(1790758426758)]], [[Text("existing-folder"), Text("Existing"), Null, Null, Integer(0), Integer(0), Null], [Text("new-folder"), Text("Imported"), Null, Null, Integer(1), Integer(0), Null]], [[Text("2fd03884-c3fb-487b-bbf7-32d24275ee3d"), Text("Existing type"), Text("existing type"), Text("text"), Integer(1790758426732)], [Text("bc1a0901-a0c3-4814-8dd1-577bc37f867b"), Text("Imported type"), Text("imported type"), Text("text"), Integer(1790758426750)]]]
+ right: [[[Text("8b7ce1cd-346c-471a-b535-3b61b88ac22c"), Text("Existing reference"), Null, Text("text"), Null, Null, Text("see @@Existing"), Text("[]"), Text("[]"), Text("[]"), Null, Text("[]"), Text("[]"), Integer(0), Integer(0), Integer(0), Integer(1), Integer(0), Null, Null, Null, Integer(1790758426733), Integer(1790758426733)], [Text("9a83a280-b4d5-423c-8984-573e5814ef1c"), Text("Existing"), Null, Text("text"), Text("2fd03884-c3fb-487b-bbf7-32d24275ee3d"), Null, Text("original body"), Text("[]"), Text("[]"), Text("[]"), Text("existing-folder"), Text("[\"existing.png\"]"), Text("[]"), Integer(0), Integer(0), Integer(0), Integer(1), Integer(0), Null, Null, Null, Integer(1790758426733), Integer(1790758426733)]], [[Text("1ca0f211-65dc-4e2d-8d7e-87f913423cf4"), Text("8b7ce1cd-346c-471a-b535-3b61b88ac22c"), Integer(1), Null, Text("see @@Existing"), Text("[]"), Text("[]"), Text("Existing reference"), Null, Text("text"), Null, Null, Null, Text("[]"), Null, Text("[]"), Text("[]"), Integer(0), Integer(0), Integer(0), Null, Null, Null, Null, Text("create"), Null, Integer(1790758426733)], [Text("ce176ac4-b006-4611-aa8e-70c87ca631aa"), Text("9a83a280-b4d5-423c-8984-573e5814ef1c"), Integer(1), Null, Text("original body"), Text("[]"), Text("[]"), Text("Existing"), Null, Text("text"), Text("2fd03884-c3fb-487b-bbf7-32d24275ee3d"), Text("Existing type"), Text("text"), Text("[]"), Text("existing-folder"), Text("[\"existing.png\"]"), Text("[]"), Integer(0), Integer(0), Integer(0), Null, Null, Null, Null, Text("create"), Null, Integer(1790758426733)]], [[Text("00069c49-f7af-4777-b349-985e39e1f97a"), Text("8b7ce1cd-346c-471a-b535-3b61b88ac22c"), Text("9a83a280-b4d5-423c-8984-573e5814ef1c"), Text("Existing"), Text("resolved"), Integer(1790758426747)]], [[Text("existing-folder"), Text("Existing"), Null, Null, Integer(0), Integer(0), Null]], [[Text("2fd03884-c3fb-487b-bbf7-32d24275ee3d"), Text("Existing type"), Text("existing type"), Text("text"), Integer(1790758426732)]]]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    services::portable::tests::import_ancestor_and_later_media_collisions_preserve_all_state
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 510 filtered out; finished in 0.04s
+
+error: test failed, to rerun pass `--lib`
+mbx[cache]: 0 hits, 0 misses, 56 not looked up; 0 B downloaded, 0 B uploaded, 522.7 MiB stored locally
+mbx[savings]: 37.8 GiB logical of target/ was waiting for checkouts that are never coming back. it has stopped waiting.
+Exit code: 101

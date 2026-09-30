@@ -1,0 +1,41 @@
+Date: 2026-09-30
+Command: 
+trellis
+ --help
+Exit: 
+0
+
+
+⚠️  Your CLI (0.6.17) is older than project (0.7.0-beta.4)
+   Run: trellis upgrade
+
+Usage: trellis [options] [command]
+
+AI-assisted development workflow framework for Cursor, Claude Code and more
+
+Options:
+  -v, --version        output the version number
+  -h, --help           display help for command
+
+Commands:
+  init [options]       Initialize trellis in the current project
+  update [options]     Update trellis configuration and commands to latest
+                       version
+  upgrade [options]    Upgrade the global Trellis CLI package
+  uninstall [options]  Remove all trellis files (managed platform files +
+                       .trellis/) from this project
+  ablate [options]     Temporarily remove all project Trellis surfaces with an
+                       external recovery transaction
+  restore [options]    Restore the exact project state saved by `trellis
+                       ablate`
+  mem [args...]        Search/recall AI conversation history across Claude
+                       Code, Codex, OpenCode, Pi (run 'trellis mem help' for
+                       subcommands and flags)
+  workflow [options]   List or switch the project's .trellis/workflow.md
+                       template (native, tdd, channel-driven-subagent-dispatch,
+                       or marketplace)
+  platforms [options]  Show which AI platforms are configured (active) in the
+                       current project
+  channel              Multi-agent collaboration runtime — spawn / coordinate /
+                       interrupt worker agents through a shared event log
+  help [command]       display help for command

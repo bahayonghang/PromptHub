@@ -1,0 +1,35 @@
+{
+  "phase": "after",
+  "head_revision": "bf3946cfa4de5fd6b0d7130be724f6dda3e49fb6",
+  "python": "3.14.7 (tags/v3.14.7:823f032, Aug  5 2026, 10:51:32) [MSC v.1944 64 bit (AMD64)]",
+  "head_runtime_version": "0.7.0-beta.3",
+  "current_runtime_version": "0.7.0-beta.4",
+  "task_only_adapter_sha256": "e75ef46364bdb1a8bb34f775e98742027ab3a174caa6eac0b4784946f1f61258",
+  "current_adapter_sha256": "f08e27f70ec2d51d3c2d55dcfbf6ef68a02cc2b2e71a92872c6207e5c0bdbe1b",
+  "head_workflow_sha256": "3fd440739aa2186349790279d778dc22f1fa6a49996201a3f90e5debbe75902f",
+  "current_workflow_sha256": "84b065cb31a924e4529dbc21bf94f00059ef10369cfacd363f669b48361cdedb",
+  "overlay_sha256": {
+    ".trellis/scripts/tests/test_cli_adapter.py": "7e265466d51dffca159d9bc643007c101dc688f92f33e8288ece133480cb868e",
+    ".trellis/scripts/tests/test_workflow_phase.py": "15bc10fdfd296a7b518bbb37359516fbe4e52d1b15df44edac4feb7429d15844",
+    ".trellis/scripts/tests/test_harness_contracts.py": "db9c2add19286522abfb2fe7eb597e3af306b31d3c1068218dcb806dd2a43455",
+    "scripts/check-harness-contracts.py": "2ee3f19b3a123462e960a9af66f35ef6cc44d592288e4e32297f60004f81a6f0"
+  },
+  "results": [
+    {
+      "boundary": "current-runtime",
+      "exit_code": 0,
+      "methods": 35,
+      "failure_entries": 0,
+      "error_entries": 0,
+      "receipt": "delivery-after-current-runtime.txt"
+    },
+    {
+      "boundary": "head-runtime",
+      "exit_code": 0,
+      "methods": 35,
+      "failure_entries": 0,
+      "error_entries": 0,
+      "receipt": "delivery-after-head-runtime.txt"
+    }
+  ]
+}

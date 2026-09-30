@@ -1,0 +1,43 @@
+Date: 2026-09-30
+Read-only diagnosis. No repair performed.
+Get-Command codex -All:
+C:\home\lyh\.npm-global\codex.ps1
+C:\home\lyh\.npm-global\codex.cmd
+C:\home\lyh\.npm-global\codex
+C:\Users\lyh\AppData\Local\OpenAI\Codex\bin\c6fe824d725f02d7\codex.exe
+Package: C:/home/lyh/.npm-global/node_modules/@openai/codex/package.json
+Version: 0.159.2
+Optional dependency: npm:@openai/codex@0.159.2-win32-x64
+Expected optional package directory exists: False
+Local fallback executable exists: False
+C:/home/lyh/.npm-global/node_modules/@openai/codex/bin/codex.js:79: function findCodexExecutable() {
+C:/home/lyh/.npm-global/node_modules/@openai/codex/bin/codex.js:80:   let vendorRoot;
+C:/home/lyh/.npm-global/node_modules/@openai/codex/bin/codex.js:81:   try {
+C:/home/lyh/.npm-global/node_modules/@openai/codex/bin/codex.js:82:     const packageJsonPath = require.resolve(`${platformPackage}/package.json`);
+C:/home/lyh/.npm-global/node_modules/@openai/codex/bin/codex.js:83:     vendorRoot = path.join(path.dirname(packageJsonPath), "vendor");
+C:/home/lyh/.npm-global/node_modules/@openai/codex/bin/codex.js:84:   } catch {
+C:/home/lyh/.npm-global/node_modules/@openai/codex/bin/codex.js:85:     vendorRoot = path.join(__dirname, "..", "vendor");
+C:/home/lyh/.npm-global/node_modules/@openai/codex/bin/codex.js:86:   }
+C:/home/lyh/.npm-global/node_modules/@openai/codex/bin/codex.js:87: 
+C:/home/lyh/.npm-global/node_modules/@openai/codex/bin/codex.js:88:   const codexExecutable = path.join(
+C:/home/lyh/.npm-global/node_modules/@openai/codex/bin/codex.js:89:     vendorRoot,
+C:/home/lyh/.npm-global/node_modules/@openai/codex/bin/codex.js:90:     targetTriple,
+C:/home/lyh/.npm-global/node_modules/@openai/codex/bin/codex.js:91:     "bin",
+C:/home/lyh/.npm-global/node_modules/@openai/codex/bin/codex.js:92:     process.platform === "win32" ? "codex.exe" : "codex",
+C:/home/lyh/.npm-global/node_modules/@openai/codex/bin/codex.js:93:   );
+C:/home/lyh/.npm-global/node_modules/@openai/codex/bin/codex.js:94:   if (existsSync(codexExecutable)) {
+C:/home/lyh/.npm-global/node_modules/@openai/codex/bin/codex.js:95:     return codexExecutable;
+C:/home/lyh/.npm-global/node_modules/@openai/codex/bin/codex.js:96:   }
+C:/home/lyh/.npm-global/node_modules/@openai/codex/bin/codex.js:97: 
+C:/home/lyh/.npm-global/node_modules/@openai/codex/bin/codex.js:98:   const packageManager = detectPackageManager();
+C:/home/lyh/.npm-global/node_modules/@openai/codex/bin/codex.js:99:   const updateCommand =
+C:/home/lyh/.npm-global/node_modules/@openai/codex/bin/codex.js:100:     packageManager === "bun"
+C:/home/lyh/.npm-global/node_modules/@openai/codex/bin/codex.js:101:       ? "bun install -g @openai/codex@latest"
+C:/home/lyh/.npm-global/node_modules/@openai/codex/bin/codex.js:102:       : packageManager === "pnpm"
+C:/home/lyh/.npm-global/node_modules/@openai/codex/bin/codex.js:103:         ? "pnpm add -g @openai/codex@latest"
+C:/home/lyh/.npm-global/node_modules/@openai/codex/bin/codex.js:104:         : packageManager === "vite-plus"
+C:/home/lyh/.npm-global/node_modules/@openai/codex/bin/codex.js:105:           ? "vp install -g @openai/codex@latest"
+C:/home/lyh/.npm-global/node_modules/@openai/codex/bin/codex.js:106:           : "npm install -g @openai/codex@latest";
+C:/home/lyh/.npm-global/node_modules/@openai/codex/bin/codex.js:107:   throw new Error(
+C:/home/lyh/.npm-global/node_modules/@openai/codex/bin/codex.js:108:     `Missing optional dependency ${platformPackage}. Reinstall Codex: ${updateCommand}`,
+C:/home/lyh/.npm-global/node_modules/@openai/codex/bin/codex.js:109:   );

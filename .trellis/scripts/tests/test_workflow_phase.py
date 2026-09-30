@@ -2,11 +2,11 @@
 # -*- coding: utf-8 -*-
 """Canonical platform IDs must keep phase 1.3 / 2.1 / 2.2 instructions.
 
-Callers pass ``claude``, ``codex``, ``grok``, ``kimi``, and ``omp``. Marker
-lists in the resolved workflow.md must use those IDs (and namespaced Codex
-IDs). Product names stay in prose. This file drives ``get_step`` +
-``filter_platform`` / ``resolve_effective_platform``; it does not reimplement
-filtering. Heading-only extracts fail these content assertions.
+Callers pass ``claude``, ``codex``, ``grok``, ``kimi``, and ``omp``. The
+resolved platform must preserve the shipped workflow's required content.
+This file drives ``get_step`` + ``resolve_effective_platform`` +
+``filter_platform``; it does not reimplement filtering. Heading-only extracts
+and missing dispatch guards fail these content assertions.
 """
 
 from __future__ import annotations
@@ -29,9 +29,6 @@ from common.workflow_phase import (  # noqa: E402
 
 CANONICAL_IDS = ("claude", "codex", "grok", "kimi", "omp")
 DISPATCH_IDS = CANONICAL_IDS
-PRODUCT_NAMES_IN_MARKERS = ("Claude Code", "Oh My Pi", "Kimi Code")
-CANONICAL_MARKER_IDS = frozenset({"claude", "kimi", "omp"})
-
 INLINE_CODEX = {"codex": {"dispatch_mode": "inline"}}
 AUTO_CODEX = {"codex": {"dispatch_mode": "auto"}}
 
@@ -117,6 +114,7 @@ class TestCodexAutoVersusInline(unittest.TestCase):
         self.assertIn("Spawn the implement sub-agent", text_21)
         self.assertIn("Active task:", text_21)
         self.assertIn("Spawn the check sub-agent", text_22)
+        self.assertIn("Active task:", text_22)
         self.assertNotIn("trellis-before-dev", text_21)
 
     def test_codex_inline_skips_dispatch_and_uses_before_dev(self) -> None:
@@ -142,7 +140,9 @@ class TestCodexAutoVersusInline(unittest.TestCase):
 
     def test_opening_and_closing_platform_markers_are_balanced(self) -> None:
         stack: list[list[str]] = []
-        for is_closing, names in _marker_entries():
+        entries = _marker_entries()
+        self.assertTrue(entries, "workflow must retain platform marker blocks")
+        for is_closing, names in entries:
             if not is_closing:
                 stack.append(names)
                 continue
@@ -151,29 +151,29 @@ class TestCodexAutoVersusInline(unittest.TestCase):
             self.assertEqual(
                 opened,
                 names,
-                "opening and closing platform markers must list the same IDs",
+                "opening and closing platform markers must list the same labels",
             )
         self.assertEqual(stack, [], f"unclosed platform markers: {stack!r}")
 
 
 class TestHeadingOnlyRegression(unittest.TestCase):
-    """AC3: heading-only baseline fails; canonical marker IDs pass."""
+    """AC3: canonical resolution keeps content; raw filtering needs marker labels."""
 
-    def test_markers_use_canonical_ids_not_product_names(self) -> None:
-        seen: set[str] = set()
-        for _is_closing, names in _marker_entries():
-            for name in names:
-                self.assertNotIn(
-                    name,
-                    PRODUCT_NAMES_IN_MARKERS,
-                    "marker lists must use canonical IDs; product names stay in prose",
-                )
-                if name in CANONICAL_MARKER_IDS:
-                    seen.add(name)
-        self.assertEqual(seen, CANONICAL_MARKER_IDS)
+    def test_canonical_ids_retain_required_workflow_content(self) -> None:
+        required_content = {
+            "1.3": ("implement.jsonl", "check.jsonl", "add-context"),
+            "2.1": ("Spawn the implement sub-agent", "Active task:"),
+            "2.2": ("Spawn the check sub-agent", "Active task:"),
+        }
+        for platform in CANONICAL_IDS:
+            for step, required in required_content.items():
+                with self.subTest(platform=platform, step=step):
+                    text = _extract(step, platform)
+                    for fragment in required:
+                        self.assertIn(fragment, text)
 
     def test_display_name_markers_yield_heading_only_baseline(self) -> None:
-        """Display-name markers drop dispatch text; canonical IDs keep it."""
+        """Raw display-name filtering loses content; shipped extraction keeps it."""
         baseline = (
             "#### 2.1 Implement `[required · repeatable]`\n"
             "\n"
@@ -199,7 +199,7 @@ class TestHeadingOnlyRegression(unittest.TestCase):
                 self.assertNotIn("trellis-implement", text)
                 self.assertNotIn("Active task:", text)
                 self.assertIn("#### 2.1", text)
-            with self.subTest(platform=platform, stage="corrected"):
+            with self.subTest(platform=platform, stage="shipped"):
                 text = _extract("2.1", platform)
                 self.assertIn("trellis-implement", text)
                 self.assertIn("Active task:", text)

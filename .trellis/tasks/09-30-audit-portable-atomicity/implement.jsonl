@@ -1,0 +1,3 @@
+{"file": ".trellis/tasks/09-30-evergreen-five-harness-audit/research/product-audit.md", "reason": "Current source and command evidence for T04"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "Preserve shared contracts and verify boundary behavior"}
+{"file": ".trellis/spec/cross-layer/prompt-library-foundations.md", "reason": "Portable atomicity contract"}

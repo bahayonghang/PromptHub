@@ -1,0 +1,14 @@
+[
+  {
+    "path": ".trellis/tasks/09-30-evergreen-five-harness-audit/research/evidence/baseline.patch",
+    "bytes": 307468,
+    "sha256": "1140248b119f6a79250514d75a252f231ade6f22785fd8f1534c16ed12414396",
+    "disposition": "Kept locally and ignored because this snapshot includes unrelated pre-existing Trellis source. Task-only patches, hashes, failure logs and isolation tests remain tracked."
+  },
+  {
+    "path": ".trellis/tasks/09-30-audit-harness-contracts/execution/cli_adapter.py.before",
+    "bytes": 34699,
+    "sha256": "803e11bffa01c8d28f06571cdcbc84fb5a4dfb8298cc21ab415ac6894c5f9476",
+    "disposition": "Kept locally and ignored because this snapshot includes unrelated pre-existing Trellis source. Task-only patches, hashes, failure logs and isolation tests remain tracked."
+  }
+]

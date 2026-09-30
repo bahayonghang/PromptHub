@@ -1,0 +1,8 @@
+fix(dashboard): 按本地日历解析日期标签
+
+Why: 避免纯日期标签先经 UTC 解析后偏移到相邻日期
+
+Tested: just ci: Python 35; frontend 512; Rust 586 passed, 1 ignored; timezone 26 x 3
+Agent-Task: evergreen-five-harness-audit
+Agent-Model: GPT-6
+Generated-By: agent

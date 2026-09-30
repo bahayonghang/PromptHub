@@ -1,0 +1,43 @@
+Date: 2026-09-30
+Commands: Get-Command; <tool> --version
+
+Project .trellis/.version: 0.7.0-beta.4
+TOOL: trellis
+PATH: C:\home\lyh\.npm-global\trellis.ps1
+
+⚠️  Your CLI (0.6.17) is older than project (0.7.0-beta.4)
+   Run: trellis upgrade
+
+0.6.17
+EXIT: 0
+TOOL: claude
+PATH: C:\Users\lyh\.local\bin\claude.exe
+2.1.284 (Claude Code)
+EXIT: 0
+TOOL: codex
+PATH: C:\home\lyh\.npm-global\codex.ps1
+file:///C:/home/lyh/.npm-global/node_modules/@openai/codex/bin/codex.js:107
+  throw new Error(
+        ^
+
+Error: Missing optional dependency @openai/codex-win32-x64. Reinstall Codex: npm install -g @openai/codex@latest
+    at findCodexExecutable (file:///C:/home/lyh/.npm-global/node_modules/@openai/codex/bin/codex.js:107:9)
+    at file:///C:/home/lyh/.npm-global/node_modules/@openai/codex/bin/codex.js:112:20
+    at ModuleJob.run (node:internal/modules/esm/module_job:569:25)
+    at async node:internal/modules/esm/loader:650:26
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)
+
+Node.js v26.7.0
+EXIT: 1
+TOOL: grok
+PATH: C:\Users\lyh\.grok\bin\grok.exe
+grok 1.0.45 (c33bff361a6f) [alpha]
+EXIT: 0
+TOOL: kimi
+PATH: C:\Users\lyh\.kimi-code\bin\kimi.exe
+2.0.0
+EXIT: 0
+TOOL: omp
+PATH: C:\home\lyh\.npm-global\omp.ps1
+omp/18.4.4
+EXIT: 0

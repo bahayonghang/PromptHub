@@ -1,0 +1,8 @@
+{
+  "command": "just test",
+  "timezone": "host America/Chicago",
+  "started_at": "2026-09-30T08:35:48.1298851+00:00",
+  "ended_at": "2026-09-30T08:35:54.7955603+00:00",
+  "exit_code": 0,
+  "phase": "final exact-match guard"
+}

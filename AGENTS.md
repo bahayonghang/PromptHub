@@ -64,6 +64,9 @@ list.
 | ------------------------ | ------------------------------------------------- |
 | Frontend (`src/**`)      | `just build` and `just test`                      |
 | Backend (`src-tauri/**`) | `just fmt-check`, `just clippy`, `just test-rust` |
+| Harness / instructions | `just test-harness` and `just check-harness` |
+| Dashboard date handling | `just test-timezones` plus frontend gates |
+| Workflow YAML | `actionlint` plus the affected recipe checks |
 | Broad or cross-boundary  | `just ci`                                         |
 
 While you iterate, use a narrower command: `npx vitest run <path>` for one

@@ -1,0 +1,15 @@
+Date: 2026-09-30 (America/Chicago)
+Commands below report the locally used toolchain, not the supported CI toolchain.
+rustc 1.98.0 (88d9e12ae 2026-08-18)
+cargo 1.98.0 (797e8a9bc 2026-08-05)
+
+Path : D:\Documents\Code\Rust\Exp\PromptHub\src-tauri\src\services\portable.rs
+Hash : 0C382CA88DD08EF71008EB6D27D8429E73B2EFDB76CB1057C55D4512A2671BBD
+
+Path : D:\Documents\Code\Rust\Exp\PromptHub\src-tauri\Cargo.toml
+Hash : 4D143CC3149487E5BE5C64892C202C929AA36985BC1E753559A955FFC2594D01
+
+Path : D:\Documents\Code\Rust\Exp\PromptHub\src-tauri\Cargo.lock
+Hash : C233B4A2329A462F687D54CC707E150B38AEDBC7FB61E43ABDC1AF1D3A0F53B5
+
+

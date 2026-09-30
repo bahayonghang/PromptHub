@@ -132,13 +132,25 @@ npm run tauri build
 | `npm run preview` | 预览前端生产构建 |
 | `npm run test` | 运行前端 Vitest 测试 |
 | `cargo test` | 运行 Rust 后端测试（在 `src-tauri/` 目录） |
-| `just ci` | 完整门禁：前端构建与测试、Rust fmt、Clippy、Rust 测试 |
+| `just test-harness` | Python adapter, phase-renderer and structural-checker regression tests |
+| `just check-harness` | Verify shared instructions, sibling imports and documented rule paths |
+| `just test-timezones` | Dashboard date regressions in UTC, America/Chicago and Asia/Shanghai |
+| `just ci` | Full gate: product build/tests, Rust fmt/Clippy, Python harness tests, instruction structure, three-timezone regressions |
 
 ## 持续集成
 
 `.github/workflows/ci.yml` 仅在指向 `main` 或 `dev` 的 pull request 上运行。直接 push 不触发该工作流。
 
 该作业安装 Node.js 22 与 Rust 1.88，然后执行 `npm ci` 与 `just ci`。
+
+PR verification also provisions Python and checks workflow syntax with actionlint.
+`.github/workflows/security-audit.yml` runs independent npm and Cargo audit jobs
+on a weekly schedule or manual dispatch. Each job retains its own receipt and
+failure status. Audit findings are not suppressed by a product-test failure.
+Run `npm audit --json` and `cargo audit --file src-tauri/Cargo.lock --json` locally
+when dependencies change. Local/static passes do not prove hosted CI, native
+WebView, fresh harness sessions, or signed updates. Supported toolchain versions
+remain Node 22 and Rust 1.88.
 
 忽略的 live provider smoke 测试（`live_openai_compatible_smoke`）在未设置 `PROMPTHUB_LIVE_OPENAI_*` 时保持跳过。该作业不构建原生安装包，不驱动桌面 UI，不签署 updater 产物。`src-tauri/tauri.conf.json` 中的 updater `pubkey` 为占位符。
 

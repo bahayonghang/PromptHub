@@ -1,0 +1,249 @@
+{
+  "chacha20": {
+    "name": "chacha20",
+    "vers": "0.10.2",
+    "deps": [
+      {
+        "name": "cfg-if",
+        "req": "^1",
+        "features": [],
+        "optional": false,
+        "default_features": true,
+        "target": null,
+        "kind": "normal"
+      },
+      {
+        "name": "cipher",
+        "req": "^0.5",
+        "features": [
+          "stream-wrapper"
+        ],
+        "optional": true,
+        "default_features": true,
+        "target": null,
+        "kind": "normal"
+      },
+      {
+        "name": "cipher",
+        "req": "^0.5",
+        "features": [
+          "dev"
+        ],
+        "optional": false,
+        "default_features": true,
+        "target": null,
+        "kind": "dev"
+      },
+      {
+        "name": "cpufeatures",
+        "req": "^0.3",
+        "features": [],
+        "optional": false,
+        "default_features": true,
+        "target": "cfg(any(target_arch = \"x86_64\", target_arch = \"x86\"))",
+        "kind": "normal"
+      },
+      {
+        "name": "hex-literal",
+        "req": "^1",
+        "features": [],
+        "optional": false,
+        "default_features": true,
+        "target": null,
+        "kind": "dev"
+      },
+      {
+        "name": "rand_core",
+        "req": "^0.10",
+        "features": [],
+        "optional": true,
+        "default_features": false,
+        "target": null,
+        "kind": "normal"
+      },
+      {
+        "name": "zeroize",
+        "req": "^1.8.1",
+        "features": [],
+        "optional": true,
+        "default_features": false,
+        "target": null,
+        "kind": "normal"
+      }
+    ],
+    "cksum": "65c35e4b699c7e15ccbe7ee35c005e4fc0a278d22238a2857e6ce2dadeda1b06",
+    "features": {
+      "default": [
+        "cipher"
+      ],
+      "legacy": [
+        "cipher"
+      ],
+      "xchacha": [
+        "cipher"
+      ]
+    },
+    "features2": {
+      "rng": [
+        "dep:rand_core"
+      ]
+    },
+    "yanked": false,
+    "rust_version": "1.85",
+    "pubtime": "2026-08-27T17:51:13Z",
+    "v": 2
+  },
+  "rustls-webpki": {
+    "name": "rustls-webpki",
+    "vers": "0.103.14",
+    "deps": [
+      {
+        "name": "aws-lc-rs",
+        "req": "^1.18",
+        "features": [],
+        "optional": true,
+        "default_features": false,
+        "target": null,
+        "kind": "normal"
+      },
+      {
+        "name": "base64",
+        "req": "^0.23",
+        "features": [],
+        "optional": false,
+        "default_features": true,
+        "target": null,
+        "kind": "dev"
+      },
+      {
+        "name": "bencher",
+        "req": "^0.1.5",
+        "features": [],
+        "optional": false,
+        "default_features": true,
+        "target": null,
+        "kind": "dev"
+      },
+      {
+        "name": "bzip2",
+        "req": "^0.6",
+        "features": [],
+        "optional": false,
+        "default_features": true,
+        "target": null,
+        "kind": "dev"
+      },
+      {
+        "name": "once_cell",
+        "req": "^1.17.2",
+        "features": [],
+        "optional": false,
+        "default_features": true,
+        "target": null,
+        "kind": "dev"
+      },
+      {
+        "name": "pki-types",
+        "req": "^1.12",
+        "features": [],
+        "optional": false,
+        "default_features": false,
+        "target": null,
+        "kind": "normal",
+        "package": "rustls-pki-types"
+      },
+      {
+        "name": "rcgen",
+        "req": "^0.14.2",
+        "features": [
+          "aws_lc_rs"
+        ],
+        "optional": false,
+        "default_features": false,
+        "target": null,
+        "kind": "dev"
+      },
+      {
+        "name": "ring",
+        "req": "^0.17",
+        "features": [],
+        "optional": true,
+        "default_features": false,
+        "target": null,
+        "kind": "normal"
+      },
+      {
+        "name": "serde",
+        "req": "^1.0",
+        "features": [
+          "derive"
+        ],
+        "optional": false,
+        "default_features": true,
+        "target": null,
+        "kind": "dev"
+      },
+      {
+        "name": "serde_json",
+        "req": "^1.0",
+        "features": [],
+        "optional": false,
+        "default_features": true,
+        "target": null,
+        "kind": "dev"
+      },
+      {
+        "name": "untrusted",
+        "req": "^0.9",
+        "features": [],
+        "optional": false,
+        "default_features": true,
+        "target": null,
+        "kind": "normal"
+      },
+      {
+        "name": "x509-parser",
+        "req": "^0.18.1",
+        "features": [],
+        "optional": false,
+        "default_features": true,
+        "target": null,
+        "kind": "dev"
+      }
+    ],
+    "cksum": "0527518605e68109d875e248ea259b6758801cf165e4b2c2733ae3b51f12535a",
+    "features": {},
+    "features2": {
+      "alloc": [
+        "ring?/alloc",
+        "pki-types/alloc"
+      ],
+      "aws-lc-rs": [
+        "dep:aws-lc-rs",
+        "aws-lc-rs/aws-lc-sys",
+        "aws-lc-rs/prebuilt-nasm"
+      ],
+      "aws-lc-rs-fips": [
+        "dep:aws-lc-rs",
+        "aws-lc-rs/fips"
+      ],
+      "aws-lc-rs-unstable": [
+        "aws-lc-rs"
+      ],
+      "default": [
+        "std"
+      ],
+      "ring": [
+        "dep:ring"
+      ],
+      "std": [
+        "alloc",
+        "pki-types/std"
+      ]
+    },
+    "yanked": false,
+    "rust_version": "1.71",
+    "pubtime": "2026-08-11T15:33:51Z",
+    "v": 2
+  }
+}

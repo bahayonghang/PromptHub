@@ -1,0 +1,5 @@
+{
+  "package": "proc-macro-error",
+  "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --target all -i proc-macro-error",
+  "exit_code": 0
+}

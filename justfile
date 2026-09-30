@@ -114,7 +114,23 @@ test:
 
 # Backend unit + property tests.
 test-rust:
-    cargo test --manifest-path {{manifest}}
+    cargo test --locked --manifest-path {{manifest}}
+
+# Deterministic Trellis adapter, phase, and instruction regression tests.
+test-harness:
+    python -B -X utf8 -m unittest discover -s .trellis/scripts/tests -p "test_*.py"
+
+# Check instruction imports and documented repository paths.
+check-harness:
+    python -B -X utf8 scripts/check-harness-contracts.py
+
+# Run dashboard date regressions in three separate timezone processes.
+test-timezones:
+    node scripts/test-dashboard-timezones.mjs
+
+# Static GitHub Actions validation; CI provisions actionlint 1.7.12.
+check-workflows:
+    actionlint
 
 # --- Lint / Format (backend) ---
 
@@ -128,9 +144,9 @@ fmt-check:
 
 # Lint Rust code; warnings fail the build.
 clippy:
-    cargo clippy --manifest-path {{manifest}} --all-targets -- -D warnings
+    cargo clippy --locked --manifest-path {{manifest}} --all-targets -- -D warnings
 
 # --- CI ---
 
-# Full gate: frontend build + tests, then backend format, lint, and tests.
-ci: build test fmt-check clippy test-rust
+# Full deterministic gate; online audits run in separate security jobs.
+ci: test-harness check-harness test-timezones build test fmt-check clippy test-rust

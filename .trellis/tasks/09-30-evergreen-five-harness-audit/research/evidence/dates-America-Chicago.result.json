@@ -1,0 +1,5 @@
+{
+  "command": "npx vitest run src/features/dashboard/dates.test.ts",
+  "exit_code": 1,
+  "TZ": "America/Chicago"
+}

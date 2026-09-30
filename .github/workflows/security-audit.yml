@@ -1,0 +1,95 @@
+name: Security audit
+
+# Online advisory checks remain independent of product and harness failures.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 8 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  npm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Record npm audit environment
+        shell: bash
+        run: |
+          mkdir -p audit-evidence
+          {
+            git rev-parse HEAD
+            node --version
+            npm --version
+            sha256sum package-lock.json
+          } > audit-evidence/environment.txt
+      - name: Audit the npm lockfile
+        shell: bash
+        run: |
+          set +e
+          npm audit --package-lock-only --json --registry=https://registry.npmjs.org \
+            > audit-evidence/npm-audit.json 2> audit-evidence/npm-audit.stderr.txt
+          status=$?
+          set -e
+          printf '{"command":"npm audit --package-lock-only --json --registry=https://registry.npmjs.org","revision":"%s","exitCode":%s,"versionsFile":"environment.txt","boundary":"hosted public advisory scan; no native or provider acceptance"}\n' \
+            "$GITHUB_SHA" "$status" > audit-evidence/result.json
+          cat audit-evidence/npm-audit.json
+          cat audit-evidence/npm-audit.stderr.txt >&2
+          exit "$status"
+      - name: Retain npm audit receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-audit-${{ github.run_id }}
+          path: audit-evidence/
+          if-no-files-found: warn
+
+  cargo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select Rust 1.88 and install cargo-audit 0.22.2
+        shell: bash
+        run: |
+          mkdir -p audit-evidence
+          rustup toolchain install 1.88.0 --profile minimal --no-self-update
+          rustup default 1.88.0
+          cargo install cargo-audit --version 0.22.2 --locked
+      - name: Record Cargo audit environment
+        shell: bash
+        run: |
+          {
+            git rev-parse HEAD
+            rustc --version
+            cargo --version
+            cargo audit --version
+            sha256sum src-tauri/Cargo.lock
+          } > audit-evidence/environment.txt
+      - name: Audit the Cargo lockfile
+        shell: bash
+        run: |
+          set +e
+          cargo audit --file src-tauri/Cargo.lock --json \
+            > audit-evidence/cargo-audit.json 2> audit-evidence/cargo-audit.stderr.txt
+          status=$?
+          set -e
+          printf '{"command":"cargo audit --file src-tauri/Cargo.lock --json","revision":"%s","exitCode":%s,"versionsFile":"environment.txt","boundary":"hosted public advisory scan; no native or provider acceptance"}\n' \
+            "$GITHUB_SHA" "$status" > audit-evidence/result.json
+          cat audit-evidence/cargo-audit.json
+          cat audit-evidence/cargo-audit.stderr.txt >&2
+          exit "$status"
+      - name: Retain Cargo audit receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cargo-audit-${{ github.run_id }}
+          path: audit-evidence/
+          if-no-files-found: warn

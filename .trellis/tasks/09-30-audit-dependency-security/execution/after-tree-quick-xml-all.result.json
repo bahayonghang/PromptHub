@@ -1,0 +1,4 @@
+{
+  "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --target all -i quick-xml",
+  "exit_code": 0
+}

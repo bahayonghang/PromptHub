@@ -1,0 +1,54 @@
+{
+  "revision": "bf3946cfa4de5fd6b0d7130be724f6dda3e49fb6",
+  "versions": {
+    "python": "Python 3.14.7",
+    "node": "v22.23.3",
+    "actionlint": "1.7.12\ninstalled by downloading from release page\nbuilt with go1.26.1 compiler for windows/amd64",
+    "just": "just 1.58.0"
+  },
+  "sourceSha256": {
+    "justfile": "f00140c5a574c6e9ec0e4b6e2996cceea833a933378e3f4d2b8900346cf72a6b",
+    ".github/workflows/ci.yml": "27b1e59fe22a9a61ce74a7931dbc4074c5e90b79685a6886e762770de4ef5d14",
+    ".github/workflows/security-audit.yml": "931c45bf2b7dd1385697f95ccfcd9610f79d465b8b677dee95e31db8fd56a6fd",
+    "scripts/check-harness-contracts.py": "157eafb544fda74f0f918c6eb44ef1a01d043f657b219383d09b9fecefe290d6",
+    ".trellis/scripts/tests/test_harness_contracts.py": "6e54c47a514802b71d7396b725e6569f1d52be25c1e68b7a866f03471bebba5d",
+    "scripts/test-dashboard-timezones.mjs": "073d9f4c18664bed9dc8a94c6154d0cbe13c87e65dee2aa59f452c0a2ccfe9fe"
+  },
+  "boundary": "synthetic failure propagation only; audit tools and Vitest replaced with local fixtures; no hosted scan",
+  "checks": [
+    {
+      "job": "npm",
+      "command": "set +e\nnpm audit --package-lock-only --json --registry=https://registry.npmjs.org \\\n  > audit-evidence/npm-audit.json 2> audit-evidence/npm-audit.stderr.txt\nstatus=$?\nset -e\nprintf '{\"command\":\"npm audit --package-lock-only --json --registry=https://registry.npmjs.org\",\"revision\":\"%s\",\"exitCode\":%s,\"versionsFile\":\"environment.txt\",\"boundary\":\"hosted public advisory scan; no native or provider acceptance\"}\\n' \\\n  \"$GITHUB_SHA\" \"$status\" > audit-evidence/result.json\ncat audit-evidence/npm-audit.json\ncat audit-evidence/npm-audit.stderr.txt >&2\nexit \"$status\"\n",
+      "exitCode": 7,
+      "expectedExitCode": 7,
+      "rawAudit": "{\"synthetic\":true}\n",
+      "auditStderr": "synthetic diagnostic\n",
+      "alwaysUpload": true,
+      "independentJob": true
+    },
+    {
+      "job": "cargo",
+      "command": "set +e\ncargo audit --file src-tauri/Cargo.lock --json \\\n  > audit-evidence/cargo-audit.json 2> audit-evidence/cargo-audit.stderr.txt\nstatus=$?\nset -e\nprintf '{\"command\":\"cargo audit --file src-tauri/Cargo.lock --json\",\"revision\":\"%s\",\"exitCode\":%s,\"versionsFile\":\"environment.txt\",\"boundary\":\"hosted public advisory scan; no native or provider acceptance\"}\\n' \\\n  \"$GITHUB_SHA\" \"$status\" > audit-evidence/result.json\ncat audit-evidence/cargo-audit.json\ncat audit-evidence/cargo-audit.stderr.txt >&2\nexit \"$status\"\n",
+      "exitCode": 9,
+      "expectedExitCode": 9,
+      "rawAudit": "{\"synthetic\":true}\n",
+      "auditStderr": "synthetic diagnostic\n",
+      "alwaysUpload": true,
+      "independentJob": true
+    },
+    {
+      "command": [
+        "D:\\Documents\\Code\\Rust\\Exp\\PromptHub\\.trellis\\tasks\\09-30-audit-native-acceptance\\research\\runtime\\node-v22.23.3-win-x64\\node.exe",
+        "scripts/test-dashboard-timezones.mjs"
+      ],
+      "exitCode": 1,
+      "failingZoneExit": 42,
+      "visitedZones": [
+        "UTC",
+        "America/Chicago",
+        "Asia/Shanghai"
+      ]
+    }
+  ],
+  "status": "PASS"
+}

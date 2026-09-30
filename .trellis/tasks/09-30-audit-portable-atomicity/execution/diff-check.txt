@@ -1,0 +1,2 @@
+warning: in the working copy of 'src-tauri/src/services/portable.rs', LF will be replaced by CRLF the next time Git touches it
+Exit code: 0

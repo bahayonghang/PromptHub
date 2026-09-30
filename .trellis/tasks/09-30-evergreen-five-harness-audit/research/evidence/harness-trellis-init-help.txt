@@ -1,0 +1,58 @@
+Command: trellis init --help
+Exit: 
+0
+
+
+⚠️  Your CLI (0.6.17) is older than project (0.7.0-beta.4)
+   Run: trellis upgrade
+
+Usage: trellis init [options]
+
+Initialize trellis in the current project
+
+Options:
+  --cursor                    Include Cursor commands
+  --claude                    Include Claude Code commands
+  --opencode                  Include OpenCode commands
+  --codex                     Include Codex skills
+  --kilo                      Include Kilo CLI commands
+  --kiro                      Include Kiro Code skills
+  --gemini                    Include Gemini CLI commands
+  --antigravity               Include Antigravity workflows
+  --devin                     Include Devin workflows
+  --windsurf                  Deprecated alias for --devin (Windsurf was
+                              renamed)
+  --qoder                     Include Qoder commands
+  --codebuddy                 Include CodeBuddy commands
+  --copilot                   Include GitHub Copilot hooks
+  --droid                     Include Factory Droid commands
+  --dsh                       Include DeepSeek Harness (dsh) skills
+  --pi                        Include Pi Agent extension assets
+  --reasonix                  Include Reasonix skills
+  --zcode                     Include ZCode commands
+  --omp                       Include Oh My Pi extension assets
+  --trae                      Include Trae IDE commands
+  --grok                      Include Grok Build skills and agents
+  --kimi                      Include Kimi Code skills
+  --snow                      Include Snow CLI skills and commands
+  --with-statusline           Install the Trellis statusLine for Claude Code
+                              (off by default)
+  -y, --yes                   Skip prompts and use defaults
+  -u, --user <name>           Initialize developer identity with specified name
+  -f, --force                 Overwrite existing files without asking
+  -s, --skip-existing         Skip existing files without asking
+  --monorepo                  Force monorepo mode
+  --no-monorepo               Skip monorepo detection
+  -t, --template <name>       Use a remote spec template (e.g.,
+                              electron-fullstack)
+  --overwrite                 Overwrite existing spec directory when using
+                              template
+  --append                    Only add missing files when using template
+  -r, --registry <source>     Use a custom template registry (e.g.,
+                              gh:myorg/myrepo/specs)
+  --workflow <id>             Workflow template id for .trellis/workflow.md
+                              (default: native; e.g., tdd,
+                              channel-driven-subagent-dispatch)
+  --workflow-source <source>  Custom marketplace source for the --workflow
+                              lookup (e.g., gh:myorg/myrepo/marketplace)
+  -h, --help                  display help for command

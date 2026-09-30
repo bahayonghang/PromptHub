@@ -1,0 +1,137 @@
+[
+  {
+    "Platform": "claude",
+    "Step": "1.3",
+    "Exit": 0,
+    "Characters": 2276,
+    "HasManifest": true,
+    "HasTaskGuard": false,
+    "HasDispatch": true
+  },
+  {
+    "Platform": "claude",
+    "Step": "2.1",
+    "Exit": 0,
+    "Characters": 862,
+    "HasManifest": true,
+    "HasTaskGuard": true,
+    "HasDispatch": true
+  },
+  {
+    "Platform": "claude",
+    "Step": "2.2",
+    "Exit": 0,
+    "Characters": 1635,
+    "HasManifest": false,
+    "HasTaskGuard": true,
+    "HasDispatch": true
+  },
+  {
+    "Platform": "codex",
+    "Step": "1.3",
+    "Exit": 0,
+    "Characters": 2276,
+    "HasManifest": true,
+    "HasTaskGuard": false,
+    "HasDispatch": true
+  },
+  {
+    "Platform": "codex",
+    "Step": "2.1",
+    "Exit": 0,
+    "Characters": 862,
+    "HasManifest": true,
+    "HasTaskGuard": true,
+    "HasDispatch": true
+  },
+  {
+    "Platform": "codex",
+    "Step": "2.2",
+    "Exit": 0,
+    "Characters": 1635,
+    "HasManifest": false,
+    "HasTaskGuard": true,
+    "HasDispatch": true
+  },
+  {
+    "Platform": "grok",
+    "Step": "1.3",
+    "Exit": 0,
+    "Characters": 2276,
+    "HasManifest": true,
+    "HasTaskGuard": false,
+    "HasDispatch": true
+  },
+  {
+    "Platform": "grok",
+    "Step": "2.1",
+    "Exit": 0,
+    "Characters": 1235,
+    "HasManifest": true,
+    "HasTaskGuard": true,
+    "HasDispatch": true
+  },
+  {
+    "Platform": "grok",
+    "Step": "2.2",
+    "Exit": 0,
+    "Characters": 1635,
+    "HasManifest": false,
+    "HasTaskGuard": true,
+    "HasDispatch": true
+  },
+  {
+    "Platform": "kimi",
+    "Step": "1.3",
+    "Exit": 0,
+    "Characters": 2276,
+    "HasManifest": true,
+    "HasTaskGuard": false,
+    "HasDispatch": true
+  },
+  {
+    "Platform": "kimi",
+    "Step": "2.1",
+    "Exit": 0,
+    "Characters": 1235,
+    "HasManifest": true,
+    "HasTaskGuard": true,
+    "HasDispatch": true
+  },
+  {
+    "Platform": "kimi",
+    "Step": "2.2",
+    "Exit": 0,
+    "Characters": 1635,
+    "HasManifest": false,
+    "HasTaskGuard": true,
+    "HasDispatch": true
+  },
+  {
+    "Platform": "omp",
+    "Step": "1.3",
+    "Exit": 0,
+    "Characters": 2276,
+    "HasManifest": true,
+    "HasTaskGuard": false,
+    "HasDispatch": true
+  },
+  {
+    "Platform": "omp",
+    "Step": "2.1",
+    "Exit": 0,
+    "Characters": 862,
+    "HasManifest": true,
+    "HasTaskGuard": true,
+    "HasDispatch": true
+  },
+  {
+    "Platform": "omp",
+    "Step": "2.2",
+    "Exit": 0,
+    "Characters": 1635,
+    "HasManifest": false,
+    "HasTaskGuard": true,
+    "HasDispatch": true
+  }
+]

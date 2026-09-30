@@ -1,0 +1,8 @@
+{
+  "command": "npx vitest run src/features/dashboard/dates.test.ts",
+  "timezone": "America/Chicago",
+  "started_at": "2026-09-30T08:35:48.1328640+00:00",
+  "ended_at": "2026-09-30T08:35:49.9830873+00:00",
+  "exit_code": 0,
+  "phase": "final exact-match guard"
+}

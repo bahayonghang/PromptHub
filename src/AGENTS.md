@@ -29,12 +29,14 @@ Start with `src/code_map.md` before a broad search in `src/**`.
 
 - All user-facing strings use i18n: `const { t } = useTranslation();` with
   dot-notation keys. Add each new key to all 7 bundles in `src/locales/`. Each
-  feature has an `i18nKeys.test.ts` that checks the keys resolve.
+  feature has a `src/features/<name>/i18nKeys.test.ts` that checks the keys resolve.
 - Use the Tailwind token classes (`bg-card`, `text-muted-foreground`,
   `border-border`, …). Use no icon library other than `lucide-react`.
-- A feature module in `src/features/<name>/` holds `api.ts` (bridge calls),
-  `<name>Store.ts` (Zustand), `types.ts`, and `components/`, each with a
-  colocated `*.test.ts`. Keep new feature code in that shape.
+- A feature module uses `src/features/<name>/api.ts` for bridge calls,
+  `src/features/<name>/<name>Store.ts` for Zustand,
+  `src/features/<name>/types.ts` for types, and
+  `src/features/<name>/components/` for components. Keep colocated `*.test.ts`
+  files and use the same shape for new feature code.
 - Test bridge-dependent code with injected fake Tauri primitives through
   `createRuntimeBridge(deps)` or a gateway interface. Do not mock modules.
 

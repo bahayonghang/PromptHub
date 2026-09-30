@@ -1,0 +1,104 @@
+Date: 2026-09-30
+Command: python -B -X utf8 -m unittest discover -s .trellis/scripts/tests -p test_*.py
+Scope: current local Python unit tests; no model calls
+Exit: 
+1
+
+.FF.FF.............F
+======================================================================
+FAIL: test_false_omits_yolo (test_cli_adapter.TestGrokKimiSkipPermissions.test_false_omits_yolo) (platform='grok')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\Documents\Code\Rust\Exp\PromptHub\.trellis\scripts\tests\test_cli_adapter.py", line 67, in test_false_omits_yolo
+    self.assertEqual(cmd, [platform, "-p", PROMPT])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: ['grok', '-p', 'audit-only-construction', '--yolo'] != ['grok', '-p', 'audit-only-construction']
+
+First list contains 1 additional elements.
+First extra element 3:
+'--yolo'
+
+- ['grok', '-p', 'audit-only-construction', '--yolo']
+?                                         ----------
+
++ ['grok', '-p', 'audit-only-construction']
+
+======================================================================
+FAIL: test_false_omits_yolo (test_cli_adapter.TestGrokKimiSkipPermissions.test_false_omits_yolo) (platform='kimi')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\Documents\Code\Rust\Exp\PromptHub\.trellis\scripts\tests\test_cli_adapter.py", line 67, in test_false_omits_yolo
+    self.assertEqual(cmd, [platform, "-p", PROMPT])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: ['kimi', '-p', 'audit-only-construction', '--yolo'] != ['kimi', '-p', 'audit-only-construction']
+
+First list contains 1 additional elements.
+First extra element 3:
+'--yolo'
+
+- ['kimi', '-p', 'audit-only-construction', '--yolo']
+?                                         ----------
+
++ ['kimi', '-p', 'audit-only-construction']
+
+======================================================================
+FAIL: test_resume_does_not_drop_a_second_named_id (test_cli_adapter.TestGrokNamedResume.test_resume_does_not_drop_a_second_named_id)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\Documents\Code\Rust\Exp\PromptHub\.trellis\scripts\tests\test_cli_adapter.py", line 97, in test_resume_does_not_drop_a_second_named_id
+    self.assertEqual(cmd, ["grok", "--resume", other])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: ['grok', '-c'] != ['grok', '--resume', 'named-session-42']
+
+First differing element 1:
+'-c'
+'--resume'
+
+Second list contains 1 additional elements.
+First extra element 2:
+'named-session-42'
+
+- ['grok', '-c']
++ ['grok', '--resume', 'named-session-42']
+
+======================================================================
+FAIL: test_resume_passes_exact_session_id (test_cli_adapter.TestGrokNamedResume.test_resume_passes_exact_session_id)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\Documents\Code\Rust\Exp\PromptHub\.trellis\scripts\tests\test_cli_adapter.py", line 90, in test_resume_passes_exact_session_id
+    self.assertEqual(cmd, ["grok", "--resume", NAMED_SESSION])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: ['grok', '-c'] != ['grok', '--resume', 'sess-abc-123']
+
+First differing element 1:
+'-c'
+'--resume'
+
+Second list contains 1 additional elements.
+First extra element 2:
+'sess-abc-123'
+
+- ['grok', '-c']
++ ['grok', '--resume', 'sess-abc-123']
+
+======================================================================
+FAIL: test_markers_use_canonical_ids_not_product_names (test_workflow_phase.TestHeadingOnlyRegression.test_markers_use_canonical_ids_not_product_names)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\Documents\Code\Rust\Exp\PromptHub\.trellis\scripts\tests\test_workflow_phase.py", line 166, in test_markers_use_canonical_ids_not_product_names
+    self.assertNotIn(
+    ~~~~~~~~~~~~~~~~^
+        name,
+        ^^^^^
+        PRODUCT_NAMES_IN_MARKERS,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^
+        "marker lists must use canonical IDs; product names stay in prose",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+AssertionError: 'Claude Code' unexpectedly found in ('Claude Code', 'Oh My Pi', 'Kimi Code') : marker lists must use canonical IDs; product names stay in prose
+
+----------------------------------------------------------------------
+Ran 19 tests in 0.051s
+
+FAILED (failures=5)

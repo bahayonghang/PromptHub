@@ -1,0 +1,6 @@
+{
+  "command": "cargo update --manifest-path src-tauri/Cargo.toml -p rustls --precise 0.23.45",
+  "started_at": "2026-09-30T08:49:35.1050324+00:00",
+  "ended_at": "2026-09-30T08:49:38.1722372+00:00",
+  "exit_code": 0
+}

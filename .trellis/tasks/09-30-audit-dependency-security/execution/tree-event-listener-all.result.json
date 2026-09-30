@@ -1,0 +1,5 @@
+{
+  "package": "event-listener",
+  "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --target all -i event-listener",
+  "exit_code": 0
+}

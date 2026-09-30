@@ -1,0 +1,6 @@
+{
+  "command": "python .trellis/tasks/09-30-audit-dependency-security/execution/inspect_registry.py",
+  "started_at": "2026-09-30T08:41:47.5160509+00:00",
+  "ended_at": "2026-09-30T08:41:51.7776358+00:00",
+  "exit_code": 0
+}

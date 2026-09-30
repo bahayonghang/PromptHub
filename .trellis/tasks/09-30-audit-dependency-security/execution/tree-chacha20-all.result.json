@@ -1,0 +1,5 @@
+{
+  "package": "chacha20",
+  "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --target all -i chacha20",
+  "exit_code": 0
+}

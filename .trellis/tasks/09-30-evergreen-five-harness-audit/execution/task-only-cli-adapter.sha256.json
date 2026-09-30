@@ -1,0 +1,6 @@
+{
+  "base_head": "bf3946cfa4de5fd6b0d7130be724f6dda3e49fb6",
+  "path": ".trellis/scripts/common/cli_adapter.py",
+  "sha256": "e75ef46364bdb1a8bb34f775e98742027ab3a174caa6eac0b4784946f1f61258",
+  "scope": "Approved method documentation, Grok --always-approve, Kimi comment; preserve unrelated DSH as unstaged."
+}

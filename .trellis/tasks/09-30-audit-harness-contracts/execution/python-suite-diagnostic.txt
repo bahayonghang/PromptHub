@@ -1,0 +1,23 @@
+..................F
+======================================================================
+FAIL: test_markers_use_canonical_ids_not_product_names (test_workflow_phase.TestHeadingOnlyRegression.test_markers_use_canonical_ids_not_product_names)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\Documents\Code\Rust\Exp\PromptHub\.trellis\scripts\tests\test_workflow_phase.py", line 166, in test_markers_use_canonical_ids_not_product_names
+    self.assertNotIn(
+    ~~~~~~~~~~~~~~~~^
+        name,
+        ^^^^^
+        PRODUCT_NAMES_IN_MARKERS,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^
+        "marker lists must use canonical IDs; product names stay in prose",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+AssertionError: 'Claude Code' unexpectedly found in ('Claude Code', 'Oh My Pi', 'Kimi Code') : marker lists must use canonical IDs; product names stay in prose
+
+----------------------------------------------------------------------
+Ran 19 tests in 0.038s
+
+FAILED (failures=1)
+Exit code: 1

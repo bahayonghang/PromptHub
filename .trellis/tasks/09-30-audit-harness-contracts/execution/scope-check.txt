@@ -1,0 +1,5 @@
+build_run_command: signature unchanged
+build_resume_command: signature unchanged
+All other source AST, including pre-existing DSH support: unchanged
+packages/cli/src/templates/trellis/scripts: absent; no local upstream mirror to update
+Checks passed; no model CLI invoked

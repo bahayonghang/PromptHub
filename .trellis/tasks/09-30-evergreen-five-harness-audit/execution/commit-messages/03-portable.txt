@@ -1,0 +1,8 @@
+fix(portable): 回滚导入失败产生的媒体文件
+
+Why: 使数据库提交失败和文件写入失败保留导入前的数据与媒体状态
+
+Tested: just ci: Python 35; frontend 512; Rust 586 passed, 1 ignored; timezone 26 x 3
+Agent-Task: evergreen-five-harness-audit
+Agent-Model: GPT-6
+Generated-By: agent

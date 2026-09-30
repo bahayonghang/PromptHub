@@ -1,0 +1,10 @@
+{
+  "recorded_utc": "2026-09-30T09:44:36.215944+00:00",
+  "raw_matches": false,
+  "normalized_matches": true,
+  "ast_matches": true,
+  "core_autocrlf": "true",
+  "CRLF_count": 959,
+  "normalized_sha256": "e75ef46364bdb1a8bb34f775e98742027ab3a174caa6eac0b4784946f1f61258",
+  "explanation": "First comparison used worktree bytes. Git apply converted LF to CRLF under inherited repository policy. Normalized source and AST match the tested task-only adapter. No product defect or patch change required."
+}

@@ -132,13 +132,25 @@ Artifacts are written to `src-tauri/target/release/bundle/`, producing installer
 | `npm run preview` | Preview the frontend production build |
 | `npm run test` | Run frontend Vitest tests |
 | `cargo test` | Run Rust backend tests (from `src-tauri/`) |
-| `just ci` | Full gate: frontend build and tests, Rust fmt, Clippy, Rust tests |
+| `just test-harness` | Python adapter, phase-renderer and structural-checker regression tests |
+| `just check-harness` | Verify shared instructions, sibling imports and documented rule paths |
+| `just test-timezones` | Dashboard date regressions in UTC, America/Chicago and Asia/Shanghai |
+| `just ci` | Full gate: product build/tests, Rust fmt/Clippy, Python harness tests, instruction structure, three-timezone regressions |
 
 ## Continuous Integration
 
 The workflow in `.github/workflows/ci.yml` runs on pull requests into `main` or `dev`. Direct pushes do not start that job.
 
 The job installs Node.js 22 and Rust 1.88, then runs `npm ci` and `just ci`.
+
+PR verification also provisions Python and checks workflow syntax with actionlint.
+`.github/workflows/security-audit.yml` runs independent npm and Cargo audit jobs
+on a weekly schedule or manual dispatch. Each job retains its own receipt and
+failure status. Audit findings are not suppressed by a product-test failure.
+Run `npm audit --json` and `cargo audit --file src-tauri/Cargo.lock --json` locally
+when dependencies change. Local/static passes do not prove hosted CI, native
+WebView, fresh harness sessions, or signed updates. Supported toolchain versions
+remain Node 22 and Rust 1.88.
 
 The ignored live provider smoke test (`live_openai_compatible_smoke`) stays skipped unless `PROMPTHUB_LIVE_OPENAI_*` is set. The job does not build native installers, drive the desktop UI, or sign updater artifacts. The updater `pubkey` in `src-tauri/tauri.conf.json` is a placeholder.
 

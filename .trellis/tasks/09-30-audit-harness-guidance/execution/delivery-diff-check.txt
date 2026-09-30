@@ -1,0 +1,4 @@
+git diff --check -- .trellis\scripts\tests\test_cli_adapter.py .trellis\scripts\tests\test_workflow_phase.py
+Exit code: 0
+New delivery reports and reproduction script: valid UTF-8, final newline, no trailing whitespace.
+All four final overlay hashes still match delivery-after-metadata.json.

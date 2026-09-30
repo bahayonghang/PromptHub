@@ -1,0 +1,37 @@
+Date: 2026-09-30
+Scope: synthetic service-level audit; product source unchanged.
+Command: rustc --edition=2021 product-probe.rs -L dependency=src-tauri/target/debug/deps --extern prompthub_lib=src-tauri/target/debug/deps/libprompthub_lib.rlib -C debuginfo=0 -o product-probe.exe
+rustc 1.98.0 (88d9e12ae 2026-08-18)
+D:\Documents\Code\Rust\Exp\PromptHub\src-tauri\target\debug\deps\libprompthub_lib.rlib | UTC 2026-09-30T07:59:14.7884937Z | SHA256 F94A7B8BDFFDAC789CECA60D0DBC0110731A10AC722FE83BEBA6834B7E3A15EA
+D:\Documents\Code\Rust\Exp\PromptHub\src-tauri\src\services\portable.rs | UTC 2026-09-07T11:01:07.0121573Z | SHA256 BB6C25BBF679E8F929DD8D01EC5CDEC281C4FF957710EA02F3845EB4D295FEAD
+D:\Documents\Code\Rust\Exp\PromptHub\src-tauri\src\services\data_path.rs | UTC 2026-09-03T13:03:02.6699150Z | SHA256 327A31BF94105E429BAD4F80F9CD3C4E1A3CAE379DC88B52DD02D4FCBF0E6095
+D:\Documents\Code\Rust\Exp\PromptHub\src-tauri\src\lib.rs | UTC 2026-09-10T10:16:20.6517672Z | SHA256 9494F3A7E789CB73D7E5AA38E1D8298102BBAB721B127A103BED0736E99D3F97
+D:\Documents\Code\Rust\Exp\PromptHub\.trellis\tasks\09-30-evergreen-five-harness-audit\research\evidence\product-probe.rs | UTC 2026-09-30T08:02:31.2360650Z | SHA256 6E42BC4F07F192F02B9478F02172BE354E974BF803A1DD8112CC82EDD8F3025A
+Retry command arguments (one per line):
+--edition=2021
+D:\Documents\Code\Rust\Exp\PromptHub\.trellis\tasks\09-30-evergreen-five-harness-audit\research\evidence\product-probe.rs
+-L
+dependency=D:\Documents\Code\Rust\Exp\PromptHub\src-tauri\target\debug\deps
+--extern
+prompthub_lib=D:\Documents\Code\Rust\Exp\PromptHub\src-tauri\target\debug\deps\libprompthub_lib.rlib
+-C
+debuginfo=0
+-o
+D:\Documents\Code\Rust\Exp\PromptHub\.trellis\tasks\09-30-evergreen-five-harness-audit\research\evidence\product-probe.exe
+-L
+native=C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.51.36231\atlmfc\lib\x64
+-L
+native=D:\Documents\Code\Rust\Exp\PromptHub\src-tauri\target\debug\build\libsqlite3-sys-e9cf516a82db2cfc\out
+-L
+native=D:\Documents\Code\Rust\Exp\PromptHub\src-tauri\target\debug\build\ring-a1afc2a426a98cc9\out
+-L
+native=D:\Documents\Code\Rust\Exp\PromptHub\src-tauri\target\debug\build\vswhom-sys-3a709e16727eb21b\out
+-L
+native=D:\Documents\Code\Rust\Exp\PromptHub\src-tauri\target\debug\build\webview2-com-sys-0e6294d971b0a905\out\x64
+-L
+native=D:\Documents\Code\Rust\Exp\PromptHub\src-tauri\target\debug\build\webview2-com-sys-9417fdc4abe7ba89\out\x64
+-L
+native=C:\Users\lyh\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows_x86_64_msvc-0.53.1\lib
+-L
+native=C:\Users\lyh\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows_x86_64_msvc-0.52.6\lib
+Run command: product-probe.exe D:\Documents\Code\Rust\Exp\PromptHub\.trellis\tasks\09-30-evergreen-five-harness-audit\research\evidence\product-fixtures-6a2b31af7a6444c5b45ac98293002e43

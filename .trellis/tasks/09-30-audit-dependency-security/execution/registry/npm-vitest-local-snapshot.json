@@ -1,0 +1,14 @@
+{
+  "file": "npm-vitest.json",
+  "bytes": 2269297,
+  "sha256": "0798b11459635f5a04ad1f34cd0873570bc5ed13b39ad73f2e27d2f665f8c697",
+  "source": "Public npm Vitest registry metadata",
+  "decision_date": "2026-09-30",
+  "user_decision": "Keep the full snapshot local and ignore this file; commit existing reduced evidence.",
+  "tracked_evidence": [
+    "summary.json",
+    "../npm-candidate-diff.json",
+    "../npm-after.json",
+    "../result.md"
+  ]
+}

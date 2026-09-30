@@ -1,0 +1,109 @@
+{
+  "reviewed_utc": "2026-09-30T09:38:25.404749+00:00",
+  "source_archive": "https://static.crates.io/crates/fontdb/fontdb-0.24.0.crate",
+  "source_archive_sha256": "2660c5e9157bf76d2db1294e4a9feba604ef610819a3b591088d0d8392a3290f",
+  "registry_release": {
+    "name": "fontdb",
+    "vers": "0.24.0",
+    "deps": [
+      {
+        "name": "env_logger",
+        "req": "^0.10",
+        "features": [],
+        "optional": false,
+        "default_features": false,
+        "target": null,
+        "kind": "dev"
+      },
+      {
+        "name": "fontconfig-parser",
+        "req": "^0.5",
+        "features": [],
+        "optional": true,
+        "default_features": false,
+        "target": "cfg(all(unix, not(any(target_os = \"macos\", target_os = \"android\"))))",
+        "kind": "normal"
+      },
+      {
+        "name": "log",
+        "req": "^0.4",
+        "features": [],
+        "optional": false,
+        "default_features": true,
+        "target": null,
+        "kind": "normal"
+      },
+      {
+        "name": "memmap2",
+        "req": "^0.9",
+        "features": [],
+        "optional": true,
+        "default_features": true,
+        "target": null,
+        "kind": "normal"
+      },
+      {
+        "name": "slotmap",
+        "req": "^1.0.6",
+        "features": [],
+        "optional": false,
+        "default_features": false,
+        "target": null,
+        "kind": "normal"
+      },
+      {
+        "name": "tinyvec",
+        "req": "^1.6.0",
+        "features": [
+          "alloc"
+        ],
+        "optional": false,
+        "default_features": true,
+        "target": null,
+        "kind": "normal"
+      }
+    ],
+    "cksum": "2660c5e9157bf76d2db1294e4a9feba604ef610819a3b591088d0d8392a3290f",
+    "features": {
+      "default": [
+        "std",
+        "fs",
+        "memmap",
+        "fontconfig"
+      ],
+      "fontconfig": [
+        "fontconfig-parser",
+        "fs"
+      ],
+      "fs": [
+        "std"
+      ],
+      "memmap": [
+        "fs",
+        "memmap2"
+      ],
+      "std": []
+    },
+    "yanked": false,
+    "rust_version": "1.71",
+    "pubtime": "2026-07-29T18:12:54Z"
+  },
+  "fixtures": {
+    "Tuffy.ttf": {
+      "size": 172324,
+      "sha256": "b97cd5005278b24aabb69b8b6ead98860955599558f6e8119483b575a5fdce98",
+      "archive_member": "fontdb-0.24.0/tests/fonts/Tuffy.ttf"
+    },
+    "LICENSE.txt": {
+      "size": 404,
+      "sha256": "b84fdd2c3da5db56385cdbb639795e90aa3e035c53bc3591135f18df3331451f",
+      "archive_member": "fontdb-0.24.0/tests/fonts/LICENSE.txt"
+    }
+  },
+  "license": "Public domain worldwide; unrestricted permission fallback in preserved LICENSE.txt",
+  "boundary": "Approved dependency-maintenance migration; no parser security-fix claim; fontdb 0.24 vendors a minimal ttf-parser 0.25.1 subset",
+  "baseline_sha256": {
+    "src-tauri\\Cargo.toml": "4d143cc3149487e5be5c64892c202c929aa36985bc1e753559a955ffc2594d01",
+    "src-tauri\\Cargo.lock": "c233b4a2329a462f687d54cc707e150b38aedbc7fb61e43abdc1af1d3a0f53b5"
+  }
+}

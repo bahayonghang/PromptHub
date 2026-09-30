@@ -1,0 +1,4 @@
+{
+  "command": "git diff --check -- src/features/dashboard/dates.ts src/features/dashboard/dates.test.ts",
+  "exit_code": 0
+}

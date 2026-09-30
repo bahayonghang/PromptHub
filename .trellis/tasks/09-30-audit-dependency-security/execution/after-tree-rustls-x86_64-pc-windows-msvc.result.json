@@ -1,0 +1,4 @@
+{
+  "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --target x86_64-pc-windows-msvc -i rustls",
+  "exit_code": 0
+}

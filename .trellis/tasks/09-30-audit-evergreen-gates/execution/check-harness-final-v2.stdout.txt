@@ -1,0 +1,2 @@
+Harness contracts passed: sibling imports and documented repository paths.
+Boundary: repository source only; ignored adapters, native sessions, and historical receipts are excluded.

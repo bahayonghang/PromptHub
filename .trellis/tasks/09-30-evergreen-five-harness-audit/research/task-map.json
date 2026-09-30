@@ -1,0 +1,304 @@
+[
+  {
+    "id": "T01",
+    "slug": "audit-harness-contracts",
+    "priority": "P1",
+    "title": "Harness permission and named-session contracts",
+    "req": "R3, R4, R6",
+    "finding": "Four existing Python failures concern Grok/Kimi permission argv and Grok named resume. The obsolete marker assertion belongs to T06.",
+    "files": [
+      ".trellis/scripts/common/cli_adapter.py",
+      ".trellis/scripts/tests/test_cli_adapter.py"
+    ],
+    "design": "Keep CLIAdapter as the argv authority. The existing default skip_permissions=True stays unchanged. Approved launch-policy proposal: Grok 1.0.45 false -> no approval flag; true/default -> --always-approve. Kimi 2.0.0 false -> no mode flag; true/default -> --yolo (Ask When Needed), never automatic promotion to --auto (Never Ask). This intentionally replaces the obsolete Grok --yolo prescription. build_resume_command has no permission parameter: preserve that API and emit --resume with the exact Grok session ID and no added approval flag. Preserve other platforms. Test arrays and help only; live mode acceptance belongs to a separately approved T08 session plan.",
+    "ac": [
+      "For launch, explicit skip_permissions=False emits no approval-mode flag for Grok or Kimi.",
+      "Grok resume emits the exact requested ID, adds no approval flags, and retains the existing method signature.",
+      "True/false behavior matches the approved per-version policy table, and unrelated adapter tests pass."
+    ],
+    "checks": [
+      "python -X utf8 -m unittest discover -s .trellis/scripts/tests -p test_cli_adapter.py",
+      "Run the full Python suite as a diagnostic; the known obsolete marker failure stays open until T06. T01 requires zero adapter-test failures.",
+      "Compare constructed arrays with recorded native help; do not execute a bypass."
+    ],
+    "deps": "T01 focused adapter acceptance precedes T06 marker repair. The final aggregate Python suite must pass after both; a known T06 failure is not a reason to change unrelated marker code in T01.",
+    "risk": "Strong review owns permission semantics. Do not patch ignored generated adapters or change trust.",
+    "cheap": "An executor may apply the approved argv table and tests to these two files.",
+    "refs": [
+      "harness-audit.md"
+    ]
+  },
+  {
+    "id": "T02",
+    "slug": "audit-calendar-dates",
+    "priority": "P1",
+    "title": "Calendar labels and timestamp conversion",
+    "req": "R2, R3, R5",
+    "finding": "dates.test.ts:23 fails in America/Chicago and passes in UTC and Asia/Shanghai.",
+    "files": [
+      "src/features/dashboard/dates.ts",
+      "src/features/dashboard/dates.test.ts",
+      ".trellis/spec/cross-layer/dashboard-stats.md"
+    ],
+    "design": "Recognize exact YYYY-MM-DD labels before Date parsing. Continue local conversion for timestamp instants and preserve malformed-input fallback. Test in independent processes with process-scoped TZ. Do not change the host timezone or force UTC to conceal the failure.",
+    "ac": [
+      "Calendar labels remain unchanged in UTC, America/Chicago, and Asia/Shanghai.",
+      "ISO instants retain correct local dates at midnight, offset, and DST boundaries.",
+      "Malformed fallback and the full frontend build/test gate pass."
+    ],
+    "checks": [
+      "npx vitest run src/features/dashboard/dates.test.ts under UTC, America/Chicago, Asia/Shanghai",
+      "just build",
+      "just test"
+    ],
+    "deps": "Independent of T01; complete before T07 integration.",
+    "risk": "The production caller supplies ISO instants. Do not inflate the reproduced calendar-input bug into an unobserved production timestamp defect.",
+    "cheap": "Good bounded low-cost candidate after the date contract is approved.",
+    "refs": [
+      "gate-analysis.md"
+    ]
+  },
+  {
+    "id": "T03",
+    "slug": "audit-dependency-security",
+    "priority": "P1",
+    "title": "Dependency advisories and reachability",
+    "req": "R2, R3, R5",
+    "finding": "npm reports 7 affected development packages. Cargo reports 6 vulnerable package/advisory pairs, plus informational warnings.",
+    "files": [
+      "package.json",
+      "package-lock.json",
+      "src-tauri/Cargo.toml",
+      "src-tauri/Cargo.lock"
+    ],
+    "design": "Select minimal compatible updates from current advisory and dependency evidence. Prefer lockfile-only updates where constraints permit. Review quick-xml transitive owners before changing Tauri dependencies. Keep Node 22 and Rust 1.88. Triage all informational warnings. No blanket allowlist or audit fix --force. If no compatible remediation exists, present the upstream constraint and scoped exception for separate approval.",
+    "ac": [
+      "Each advisory has a patched graph or an explicitly approved, dated, target-specific exception with an owner.",
+      "Both audit commands pass under the approved policy; every informational warning has a disposition.",
+      "Supported-toolchain just ci and affected network/security tests pass without weaker SSRF checks."
+    ],
+    "checks": [
+      "npm audit --json",
+      "cargo audit --file src-tauri/Cargo.lock --json",
+      "cargo tree --manifest-path src-tauri/Cargo.toml --locked -i <reviewed-package>",
+      "just ci under Node 22 and Rust 1.88",
+      "Review affected network_safety, evaluation, sync, notification and updater tests."
+    ],
+    "deps": "Exact supported-toolchain preparation is in T08. T07 integrates the security gate.",
+    "risk": "Security reachability, upstream upgrades, exceptions, and MSRV changes require strong review.",
+    "cheap": "Only execute an approved package/version list and collect logs. Do not delegate exception approval.",
+    "refs": [
+      "gate-analysis.md"
+    ]
+  },
+  {
+    "id": "T04",
+    "slug": "audit-portable-atomicity",
+    "priority": "P1",
+    "title": "Portable import error atomicity",
+    "req": "R1, R3, R5",
+    "finding": "A real service API probe returns IO on blocked/image.png but changes prompt count from 0 to 1. The database commits before media installation.",
+    "files": [
+      "src-tauri/src/services/portable.rs",
+      ".trellis/spec/cross-layer/prompt-library-foundations.md"
+    ],
+    "design": "Keep SQLite changes pending while staging/installing media. Stage on the destination filesystem, record all newly created files before a fallible write can leave residue, and preserve pre-existing media. Commit SQLite after installation. On installation/commit failure, roll back SQLite and clean only files created by this import. Retain the original failure and log cleanup failures. Preserve backups, duplicate/replace/skip, private content, revisions, references, and limits. Returned-error atomicity is in scope; crash atomicity requires a separate durable protocol.",
+    "ac": [
+      "Parent-file and later-file collisions preserve rows, revisions, references, and existing media.",
+      "Commit failure rolls back imported database changes. When cleanup succeeds, all newly installed media are removed.",
+      "When cleanup itself fails, preserve the original import/commit error, roll back the database, preserve existing media, and log exact new residue for recovery. Do not promise successful deletion under an injected unlink failure.",
+      "Existing successful, duplicate, replace, skip, private, and size-limit cases pass."
+    ],
+    "checks": [
+      "cargo test --manifest-path src-tauri/Cargo.toml services::portable::tests",
+      "Add deterministic collision, partial-install, commit-failure and cleanup-failure regressions.",
+      "just fmt-check",
+      "just clippy",
+      "just test-rust",
+      "T08 owns isolated native export/preview/import success and failure smoke from the existing portable spec; service tests do not close that gate."
+    ],
+    "deps": "Independent source repair after approval; final combined gate is T07.",
+    "risk": "Strong design/review owns transaction and filesystem ordering. No real backup/media operations or schema changes.",
+    "cheap": "A bounded worker may add approved synthetic fixtures. Strong execution owns rollback semantics.",
+    "refs": [
+      "product-audit.md"
+    ]
+  },
+  {
+    "id": "T05",
+    "slug": "audit-data-path-startup",
+    "priority": "P1",
+    "title": "Persisted data-directory startup resolution",
+    "req": "R1, R3, R5",
+    "finding": "Synthetic applyChange returns restartRequired=true, but the startup resolver selects the default data directory again.",
+    "files": [
+      "src-tauri/src/services/data_path.rs",
+      "src-tauri/src/commands/data_path.rs",
+      "src-tauri/src/commands/startup.rs",
+      "src-tauri/src/lib.rs",
+      "src-tauri/src/state.rs",
+      "src-tauri/src/commands/window.rs",
+      ".trellis/spec/cross-layer/data-path-startup.md (new)",
+      ".trellis/spec/cross-layer/index.md",
+      "src-tauri/src/commands/mod.rs",
+      "src-tauri/src/services/sync.rs (reuse the SQLite snapshot seam)",
+      "src-tauri/tests/data_path_properties.rs",
+      "src-tauri/tests/runtime_paths_properties.rs",
+      "src/features/settings/settingsStore.test.ts",
+      "src-tauri/code_map.md"
+    ],
+    "design": "Use one stable bootstrap pointer under the platform app-data base, retaining default data/data-path.json for compatibility. Resolve the configured absolute data directory before storage readiness. Commands read/write that same pointer after subsequent switches; pointer authority must not follow the selected data directory. Keep targetPath as the directory containing prompthub.db. Preserve existing sibling media/rule/backup/log roots; moving those roots is separate scope. Missing config preserves the default. Invalid, relative, unreadable or unavailable configured targets cause structured startup failure with readiness false, without opening an unrelated default database. Preserve wire names and envelopes. A live migration handoff is a separate mandatory design gate inside this child: inventory every command/background path that can retain a pool connection or commit writes. Define an exclusive handoff lease at AppState and the common command/pool seam. Reject new mutations while the handoff is pending, let accepted writes drain, and suspend background writers; clearing ready or taking the pool alone is not evidence that outstanding connections drained. Create the target with a consistent SQLite backup after that boundary, preserving the source and WAL state; do not copy a live database with recursive filesystem copy. Validate the staged target before publishing the stable pointer. On success, keep writes blocked until restart while exposing pending-path/status information. On failure before publication, preserve the old pointer, restore normal operation, and remove only child-owned staging. Pointer publication failure must not adopt the target. The accepted behavioral proposal is a read-only pending-restart interval after successful migration, not continued writes to a stale source. If the write-path inventory requires files beyond this scope or a wire/API/schema change, stop and submit the concrete revised design for approval before implementation.",
+    "ac": [
+      "No-config startup preserves default layout.",
+      "Synthetic switch/migrate and restart use the selected database; the same applied path is no longer pending.",
+      "Two subsequent switches/restarts retain a stable pointer and select the last target.",
+      "Invalid/unavailable target fails before readiness and preserves source/config without creating a replacement database.",
+      "Storage, status and runtime-path reporting agree; sibling roots remain unchanged.",
+      "Before implementation, the write-path inventory and strong-reviewed handoff design establish ownership of every accepted/in-flight/background write. No resolver-only patch may enable migrate adoption.",
+      "A deterministic synthetic WAL/concurrent-writer test proves all accepted writes before the handoff are present at the destination, and subsequent writes are rejected until restart.",
+      "Snapshot, target-validation, and pointer-publication failures preserve the source and old selection, restore write availability, and never expose a half-prepared target."
+    ],
+    "checks": [
+      "cargo test --manifest-path src-tauri/Cargo.toml services::data_path::tests",
+      "cargo test --manifest-path src-tauri/Cargo.toml commands::startup::tests",
+      "cargo test --manifest-path src-tauri/Cargo.toml commands::window",
+      "just fmt-check",
+      "just clippy",
+      "just test-rust",
+      "T08 isolated native restart before native acceptance.",
+      "Add WAL snapshot, in-flight/background writer drain, post-handoff mutation rejection, pointer failure and recovery regressions with synthetic databases.",
+      "npx vitest run src/features/settings/settingsStore.test.ts",
+      "just build",
+      "just test",
+      "just ci for this cross-boundary child."
+    ],
+    "deps": "Approve the minimal data-directory topology and read-only pending-restart behavior. Complete the handoff inventory/design review before task.py start; if that review expands scope, obtain a revised approval. Actual user path changes remain excluded.",
+    "risk": "Do not operate on user data. Moving media or changing on-disk layout reopens scope review. Reuse existing fatal startup UI.",
+    "cheap": "Fixture coverage only. Strong-model implementation owns bootstrap state and compatibility.",
+    "refs": [
+      "product-audit.md"
+    ]
+  },
+  {
+    "id": "T06",
+    "slug": "audit-harness-guidance",
+    "priority": "P2",
+    "title": "Durable five-harness guidance",
+    "req": "R4, R6, R7",
+    "finding": "The guide is scoped to beta.3; project beta.4 and current native Kimi routing differ. Current aliases make a literal-marker assertion obsolete.",
+    "files": [
+      "docs/harness-workflows.md",
+      "AGENTS.md",
+      "CLAUDE.md",
+      "src/AGENTS.md",
+      "src/CLAUDE.md",
+      "src-tauri/AGENTS.md",
+      "src-tauri/CLAUDE.md",
+      "README.md",
+      "README.en.md",
+      ".trellis/scripts/tests/test_workflow_phase.py",
+      ".trellis/spec/cross-layer/harness-contracts.md (new)",
+      ".trellis/spec/cross-layer/index.md"
+    ],
+    "design": "Keep AGENTS as shared application authority and CLAUDE as an import entrypoint. Edit only conflicting/stale text. Document native schemas, model/permission controls, injected or pulled context, version prerequisites, generator ownership, and per-harness evidence. Replace literal-marker assertions with canonical/alias emitted-output tests. Preserve valid alias support and dispatch guards. Do not hand-edit ignored adapters. Write approved lessons to project docs/specs with named applicability; global skills and Basic Memory remain outside scope. Split explicit-context fallback by role: research uses its isolated research context and must not load implementation/check manifests when its native instructions prohibit them. The observed generated meta-skill contradiction is recorded in project-owned guidance. Repair of the external Trellis generator or global/shared skill installation requires its own approved target; it is not included here.",
+    "ac": [
+      "All five tools have entrypoint, context route, model selector, permission boundary, review role, fallback and evidence status.",
+      "Nested CLAUDE imports resolve to sibling AGENTS without duplicated application rules.",
+      "Tests cover aliases and canonical IDs, fail on heading-only output and missing dispatch guards.",
+      "Current Kimi custom-agent routing, approval semantics, version drift and historical receipts are explicit.",
+      "Approved contracts have applicability labels and deterministic checks.",
+      "Research, implement and check fallbacks match each native role; historical skills-only Kimi claims and uniform OMP model-field claims are removed or dated."
+    ],
+    "checks": [
+      "python -X utf8 -m unittest discover -s .trellis/scripts/tests",
+      "Inspect emitted phase step 2.1 for claude/codex/grok/kimi/omp.",
+      "Validate instruction links/imports and role/context paths.",
+      "git diff --check on owned files"
+    ],
+    "deps": "T01 settles argv. First publish baseline docs with explicit UNVERIFIED fields, then T08 produces later acceptance evidence, then the T06 owner appends evidence-only updates. There is no mutual prerequisite between T06 baseline work and T08 verification.",
+    "risk": "Live parent permissions can override Codex role defaults. trellis-check self-fixes; review needs explicit read-only authority.",
+    "cheap": "Approved text/table/link and test updates are good bounded low-cost work.",
+    "refs": [
+      "harness-audit.md",
+      "gate-analysis.md"
+    ]
+  },
+  {
+    "id": "T07",
+    "slug": "audit-evergreen-gates",
+    "priority": "P2",
+    "title": "Evergreen verification gates",
+    "req": "R2, R5, R7",
+    "finding": "just ci omits Python harness tests, instruction checks, dependency audits and actionlint. CI runs on pull requests only.",
+    "files": [
+      "justfile",
+      ".github/workflows/ci.yml",
+      ".github/workflows/security-audit.yml (new)",
+      "scripts/check-harness-contracts.py (new)",
+      ".trellis/scripts/tests/test_harness_contracts.py (new)",
+      "scripts/test-dashboard-timezones.mjs (new, if needed)",
+      "docs/harness-workflows.md",
+      "README.md",
+      "README.en.md"
+    ],
+    "design": "Add deterministic harness/instruction checks and timezone regression coverage to the PR gate. Add independent public dependency-audit jobs with manual and weekly triggers so frontend failures do not hide security results. Retain Node22/Rust1.88, provision required Python/actionlint/audit tools explicitly, and use locked dependencies. Do not widen push triggers or use provider credentials. Structural checks operate on tracked files; local generated-adapter inspection remains separate. Creating YAML does not prove hosted execution.",
+    "ac": [
+      "A negative fixture proves the structural checker catches a broken import or missing documented rule path.",
+      "PR CI runs all existing gates plus Python, structural, and timezone regressions.",
+      "Independent npm/Cargo jobs expose findings and retain their receipts despite other failures.",
+      "Actionlint passes; receipts record command, revision, versions, exit code and evidence boundary.",
+      "Local/static success never substitutes for native, hosted or signed-update evidence."
+    ],
+    "checks": [
+      "python -X utf8 -m unittest discover -s .trellis/scripts/tests",
+      "python scripts/check-harness-contracts.py",
+      "node scripts/test-dashboard-timezones.mjs if introduced",
+      "actionlint",
+      "npm audit --json",
+      "cargo audit --file src-tauri/Cargo.lock --json",
+      "just ci"
+    ],
+    "deps": "T01/T02/T03/T06 precede final gate integration; final product gate also follows T04/T05.",
+    "risk": "No push, PR creation, hosted dispatch or app automation is authorized. No silent audit exceptions.",
+    "cheap": "Bounded workflow and test wiring after the exact commands and policy are approved; strong review checks omitted failures.",
+    "refs": [
+      "gate-analysis.md",
+      "harness-audit.md"
+    ]
+  },
+  {
+    "id": "T08",
+    "slug": "audit-native-acceptance",
+    "priority": "P2",
+    "title": "Supported bootstrap and native acceptance",
+    "req": "R2, R4, R6, R7",
+    "finding": "PATH Codex launcher fails while explicit desktop-bundled Codex 0.159.2 works. PATH Trellis0.6.17 is older than project beta.4. Supported toolchains and fresh sessions remain unverified.",
+    "files": [
+      "docs/harness-workflows.md",
+      ".trellis/tasks/09-30-audit-native-acceptance/research/ (evidence)"
+    ],
+    "design": "Separate environment preparation from repository repair. Record exact paths, versions and recovery commands before changing installations; no unpinned latest reinstall or template downgrade. Prefer isolated tool installations and an isolated checkout with compatible Trellis versions. Reconstruct adapters there. Verify one fresh session per harness with synthetic inputs, explicit task context, review authority, model route and native hook/trust evidence. Do not bypass required interactive trust. Product native tests use an isolated app profile for repeated path switch/restart, import failure, tray/close and bridge events. Existing --version/--help/discovery evidence does not authorize authenticated smoke runs. Do not collect or print credentials. Without that additional execution approval, retain fresh sessions as UNVERIFIED and keep this child open. Record the working explicit Codex desktop path as an option before proposing any repair of the unrelated PATH npm launcher.",
+    "ac": [
+      "Node22/Rust1.88 run the full gate, with environment failures reported separately.",
+      "The selected Codex executable starts and the isolated Trellis CLI/project reconstruction pair is compatible.",
+      "Five fresh-session receipts record native context, model and permission behavior; missing results remain UNVERIFIED.",
+      "Isolated native export/preview/import success and failure, and repeated directory restart scenarios, preserve expected synthetic data. The exact profile and command plan requires separate approval.",
+      "No production paths, credentials, signing, release or publication is used."
+    ],
+    "checks": [
+      "Approved explicit CLI version/help and isolated reconstruction commands.",
+      "just ci with Node22/Rust1.88",
+      "Five fresh-session harness smoke receipts",
+      "Isolated Tauri restart/import scenarios",
+      "git diff --check on owned docs/evidence"
+    ],
+    "deps": "T08 has two approval boundaries. Offline/static environment command planning may proceed after parent approval. Install changes, fresh authenticated/model-invoking sessions and native app scenarios require a concrete separately approved execution plan, versions, synthetic profile paths and costs. Acceptance follows T01/T06 baseline docs and T04/T05 product repairs; T06 then appends evidence.",
+    "risk": "Audit approval does not authorize global reinstall or real data migration. Keep blocked interactive/environment acceptance open.",
+    "cheap": "Version/file collection can use bounded workers. Strong review interprets native permission and acceptance evidence.",
+    "refs": [
+      "harness-audit.md",
+      "gate-analysis.md",
+      "product-audit.md"
+    ]
+  }
+]

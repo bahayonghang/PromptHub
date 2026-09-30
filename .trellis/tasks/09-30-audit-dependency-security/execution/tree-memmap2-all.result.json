@@ -1,0 +1,5 @@
+{
+  "package": "memmap2",
+  "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --target all -i memmap2",
+  "exit_code": 0
+}

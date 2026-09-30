@@ -1,0 +1,9 @@
+{
+  "source": "https://nodejs.org/dist/v22.23.3/node-v22.23.3-win-x64.zip",
+  "started_utc": "2026-09-30T08:45:05.588180+00:00",
+  "completed_utc": "2026-09-30T08:45:15.060669+00:00",
+  "sha256": "2b0ff57b049cda1bbcea2240eec20467018713c1efe1f7360c2681859b90ed71",
+  "checksum_verified": true,
+  "directory": "D:\\Documents\\Code\\Rust\\Exp\\PromptHub\\.trellis\\tasks\\09-30-audit-native-acceptance\\research\\runtime\\node-v22.23.3-win-x64",
+  "exit_code": 0
+}

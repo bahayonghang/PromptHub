@@ -1,0 +1,494 @@
+use std::borrow::Cow;
+use std::time::Duration;
+
+use instant_xml::FromXml;
+use jiff::Timestamp;
+use percent_encoding::percent_decode_str;
+use url::Url;
+
+use crate::actions::{Method, S3_XML_NS, S3Action};
+use crate::signing::sign;
+use crate::{Bucket, Credentials, Map};
+
+/// List all objects in the bucket.
+///
+/// If `next_continuation_token` is `Some` the response is truncated, and the
+/// rest of the list can be retrieved by reusing the `ListObjectV2` action
+/// but with `continuation-token` set to the value of `next_continuation_token`
+/// received in the previous response.
+///
+/// Find out more about `ListObjectsV2` from the [AWS API Reference][api]
+///
+/// [api]: https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html
+#[allow(clippy::module_name_repetitions)]
+#[derive(Debug, Clone)]
+pub struct ListObjectsV2<'a> {
+    bucket: &'a Bucket,
+    credentials: Option<&'a Credentials>,
+
+    query: Map<'a>,
+    headers: Map<'a>,
+}
+
+#[allow(clippy::module_name_repetitions)]
+#[derive(Debug, Clone, FromXml)]
+#[xml(rename = "ListBucketResult", ns(S3_XML_NS))]
+pub struct ListObjectsV2Response {
+    pub contents: Vec<ListObjectsContent>,
+
+    #[xml(rename = "MaxKeys")]
+    pub max_keys: Option<u16>,
+    pub common_prefixes: Vec<CommonPrefixes>,
+    #[xml(rename = "NextContinuationToken")]
+    pub next_continuation_token: Option<String>,
+    #[xml(rename = "StartAfter")]
+    pub start_after: Option<String>,
+    #[xml(rename = "EncodingType")]
+    pub encoding_type: Option<String>,
+}
+
+#[derive(Debug, Clone, FromXml)]
+#[xml(rename = "Contents", ns(S3_XML_NS))]
+pub struct ListObjectsContent {
+    #[xml(rename = "ETag")]
+    pub etag: String,
+    #[xml(rename = "Key")]
+    pub key: String,
+    #[xml(rename = "LastModified")]
+    pub last_modified: String,
+    pub owner: Option<ListObjectsOwner>,
+    #[xml(rename = "Size")]
+    pub size: u64,
+    #[xml(rename = "StorageClass")]
+    pub storage_class: Option<String>,
+}
+
+#[derive(Debug, Clone, FromXml)]
+#[xml(rename = "Owner", ns(S3_XML_NS))]
+pub struct ListObjectsOwner {
+    #[xml(rename = "ID")]
+    pub id: String,
+    #[xml(rename = "DisplayName")]
+    pub display_name: Option<String>,
+}
+
+#[derive(Debug, Clone, FromXml)]
+#[xml(rename = "CommonPrefixes", ns(S3_XML_NS))]
+pub struct CommonPrefixes {
+    #[xml(rename = "Prefix")]
+    pub prefix: String,
+}
+
+impl<'a> ListObjectsV2<'a> {
+    #[must_use]
+    pub fn new(bucket: &'a Bucket, credentials: Option<&'a Credentials>) -> Self {
+        let mut query = Map::new();
+        query.insert("list-type", "2");
+        query.insert("encoding-type", "url");
+
+        Self {
+            bucket,
+            credentials,
+
+            query,
+            headers: Map::new(),
+        }
+    }
+
+    /// Limits the response to keys that begin with the specified prefix.
+    ///
+    /// See <https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html#API_ListObjectsV2_RequestSyntax> for more infos.
+    /// # Example
+    /// ```
+    /// # let bucket = rusty_s3::Bucket::new(url::Url::parse("http://rusty_s3/").unwrap(), rusty_s3::UrlStyle::Path, "doggo", "doggoland").unwrap();
+    /// let mut list = bucket.list_objects_v2(None);
+    /// list.with_prefix("tamo");
+    /// ```
+    pub fn with_prefix(&mut self, prefix: impl Into<Cow<'a, str>>) {
+        self.query_mut().insert("prefix", prefix);
+    }
+
+    /// A delimiter is a character that you use to group keys.
+    ///
+    /// See <https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html#API_ListObjectsV2_RequestSyntax> for more infos.
+    /// # Example
+    /// ```
+    /// # let bucket = rusty_s3::Bucket::new(url::Url::parse("http://rusty_s3/").unwrap(), rusty_s3::UrlStyle::Path, "doggo", "doggoland").unwrap();
+    /// let mut list = bucket.list_objects_v2(None);
+    /// list.with_delimiter("/");
+    /// ```
+    pub fn with_delimiter(&mut self, delimiter: impl Into<Cow<'a, str>>) {
+        self.query_mut().insert("delimiter", delimiter);
+    }
+
+    /// `StartAfter` is where you want Amazon S3 to start listing from.
+    /// Amazon S3 starts listing after this specified key.
+    /// `StartAfter` can be any key in the bucket.
+    ///
+    /// See <https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html#API_ListObjectsV2_RequestSyntax> for more infos.
+    /// # Example
+    /// ```
+    /// # let bucket = rusty_s3::Bucket::new(url::Url::parse("http://rusty_s3/").unwrap(), rusty_s3::UrlStyle::Path, "doggo", "doggoland").unwrap();
+    /// let mut list = bucket.list_objects_v2(None);
+    /// list.with_start_after("tamo"); // <- This token should come from a previous call to the list API.
+    /// ```
+    pub fn with_start_after(&mut self, start_after: impl Into<Cow<'a, str>>) {
+        self.query_mut().insert("start-after", start_after);
+    }
+
+    /// `ContinuationToken` indicates to Amazon S3 that the list is being continued on this bucket with a token.
+    /// `ContinuationToken` is obfuscated and is not a real key.
+    ///
+    /// See <https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html#API_ListObjectsV2_RequestSyntax> for more infos.
+    /// # Example
+    /// ```
+    /// # let bucket = rusty_s3::Bucket::new(url::Url::parse("http://rusty_s3/").unwrap(), rusty_s3::UrlStyle::Path, "doggo", "doggoland").unwrap();
+    /// let mut list = bucket.list_objects_v2(None);
+    /// list.with_continuation_token("tamo"); // <- This token should come from a previous call to the list API.
+    /// ```
+    pub fn with_continuation_token(&mut self, continuation_token: impl Into<Cow<'a, str>>) {
+        self.query_mut()
+            .insert("continuation-token", continuation_token);
+    }
+
+    /// Sets the maximum number of keys returned in the response.
+    /// By default, the action returns up to 1,000 key names.
+    /// The response might contain fewer keys but will never contain more.
+    ///
+    /// See <https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html#API_ListObjectsV2_RequestSyntax> for more infos.
+    /// # Example
+    /// ```
+    /// # let bucket = rusty_s3::Bucket::new(url::Url::parse("http://rusty_s3/").unwrap(), rusty_s3::UrlStyle::Path, "doggo", "doggoland").unwrap();
+    /// let mut list = bucket.list_objects_v2(None);
+    /// list.with_continuation_token("tamo"); // <- This token should come from a previous call to the list API.
+    /// ```
+    pub fn with_max_keys(&mut self, max_keys: usize) {
+        self.query_mut().insert("max-keys", max_keys.to_string());
+    }
+
+    /// Parse the XML response from S3 into a struct.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the XML response could not be parsed.
+    pub fn parse_response(s: &str) -> Result<ListObjectsV2Response, instant_xml::Error> {
+        let mut parsed: ListObjectsV2Response = instant_xml::from_str(s)?;
+
+        // When `encoding-type=url` is requested (which `new` always does), S3
+        // percent-encodes the key-related fields in the response. Some
+        // implementations (e.g. DigitalOcean Spaces) encode characters such as
+        // `/` and `%`, so the values must be decoded to recover the real keys.
+        let url_encoded = parsed.encoding_type.as_deref() == Some("url");
+
+        // S3 returns an Owner with an empty DisplayName and ID when fetch-owner is disabled
+        for content in &mut parsed.contents {
+            if let Some(owner) = &content.owner {
+                if owner.id.is_empty() && owner.display_name.as_deref().is_none_or(str::is_empty) {
+                    content.owner = None;
+                }
+            }
+
+            if url_encoded {
+                percent_decode_in_place(&mut content.key);
+            }
+        }
+
+        if url_encoded {
+            for prefix in &mut parsed.common_prefixes {
+                percent_decode_in_place(&mut prefix.prefix);
+            }
+            if let Some(start_after) = &mut parsed.start_after {
+                percent_decode_in_place(start_after);
+            }
+        }
+
+        Ok(parsed)
+    }
+}
+
+/// Percent-decode `value` in place, leaving it untouched if it is not valid
+/// percent-encoded UTF-8.
+fn percent_decode_in_place(value: &mut String) {
+    if let Ok(Cow::Owned(decoded)) = percent_decode_str(value).decode_utf8() {
+        *value = decoded;
+    }
+}
+
+impl<'a> S3Action<'a> for ListObjectsV2<'a> {
+    const METHOD: Method = Method::Get;
+
+    fn query_mut(&mut self) -> &mut Map<'a> {
+        &mut self.query
+    }
+
+    fn headers_mut(&mut self) -> &mut Map<'a> {
+        &mut self.headers
+    }
+
+    fn sign_with_time(&self, expires_in: Duration, time: &Timestamp) -> Url {
+        let url = self.bucket.base_url().clone();
+
+        match self.credentials {
+            Some(credentials) => sign(
+                time,
+                Self::METHOD,
+                url,
+                credentials.key(),
+                credentials.secret(),
+                credentials.token(),
+                self.bucket.region(),
+                expires_in.as_secs(),
+                self.query.iter(),
+                self.headers.iter(),
+            ),
+            None => crate::signing::util::add_query_params(url, self.query.iter()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use pretty_assertions::assert_eq;
+
+    use super::*;
+    use crate::{Bucket, Credentials, UrlStyle};
+
+    #[test]
+    fn aws_example() {
+        // Fri, 24 May 2013 00:00:00 GMT
+        let date = Timestamp::from_second(1369353600).unwrap();
+        let expires_in = Duration::from_secs(86400);
+
+        let endpoint = "https://s3.amazonaws.com".parse().unwrap();
+        let bucket = Bucket::new(
+            endpoint,
+            UrlStyle::VirtualHost,
+            "examplebucket",
+            "us-east-1",
+        )
+        .unwrap();
+        let credentials = Credentials::new(
+            "AKIAIOSFODNN7EXAMPLE",
+            "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+        );
+
+        let action = ListObjectsV2::new(&bucket, Some(&credentials));
+
+        let url = action.sign_with_time(expires_in, &date);
+        let expected = "https://examplebucket.s3.amazonaws.com/?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAIOSFODNN7EXAMPLE%2F20130524%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20130524T000000Z&X-Amz-Expires=86400&X-Amz-SignedHeaders=host&encoding-type=url&list-type=2&X-Amz-Signature=58e7f65928710f045f6a7e1f7a32b3426b4895900fad799db66faa3ff8b18bd5";
+
+        assert_eq!(expected, url.as_str());
+    }
+
+    #[test]
+    fn anonymous_custom_query() {
+        let expires_in = Duration::from_secs(86400);
+
+        let endpoint = "https://s3.amazonaws.com".parse().unwrap();
+        let bucket = Bucket::new(
+            endpoint,
+            UrlStyle::VirtualHost,
+            "examplebucket",
+            "us-east-1",
+        )
+        .unwrap();
+
+        let mut action = ListObjectsV2::new(&bucket, None);
+        action.query_mut().insert("continuation-token", "duck");
+
+        let url = action.sign(expires_in);
+        let expected = "https://examplebucket.s3.amazonaws.com/?continuation-token=duck&encoding-type=url&list-type=2";
+
+        assert_eq!(expected, url.as_str());
+    }
+
+    #[test]
+    fn anonymous_prefix_with_space() {
+        let expires_in = Duration::from_secs(86400);
+
+        let endpoint = "https://s3.amazonaws.com".parse().unwrap();
+        let bucket = Bucket::new(
+            endpoint,
+            UrlStyle::VirtualHost,
+            "examplebucket",
+            "us-east-1",
+        )
+        .unwrap();
+
+        let mut action = ListObjectsV2::new(&bucket, None);
+        action.with_prefix("my folder/");
+
+        let url = action.sign(expires_in);
+        let expected = "https://examplebucket.s3.amazonaws.com/?encoding-type=url&list-type=2&prefix=my%20folder%2F";
+
+        // The unsigned URL must percent-encode the space as `%20`, never `+`, so
+        // S3 interprets the prefix value correctly.
+        assert_eq!(expected, url.as_str());
+    }
+
+    #[test]
+    fn parse() {
+        let input = r#"<?xml version="1.0" encoding="UTF-8"?>
+        <ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+            <Name>test</Name>
+            <Prefix></Prefix>
+            <KeyCount>3</KeyCount>
+            <MaxKeys>4500</MaxKeys>
+            <Delimiter></Delimiter>
+            <IsTruncated>false</IsTruncated>
+            <Contents>
+                <Key>duck.jpg</Key>
+                <LastModified>2020-12-01T20:43:11.794Z</LastModified>
+                <ETag>"bfd537a51d15208163231b0711e0b1f3"</ETag>
+                <Size>4274</Size>
+                <Owner>
+                    <ID></ID>
+                    <DisplayName></DisplayName>
+                </Owner>
+                <StorageClass>STANDARD</StorageClass>
+            </Contents>
+            <Contents>
+                <Key>idk.txt</Key>
+                <LastModified>2020-12-05T08:23:52.215Z</LastModified>
+                <ETag>"5927c5d64d94a5786f90003aa26d0159-1"</ETag>
+                <Size>9</Size>
+                <Owner>
+                    <ID></ID>
+                    <DisplayName></DisplayName>
+                </Owner>
+                <StorageClass>STANDARD</StorageClass>
+            </Contents>
+            <Contents>
+                <Key>img.jpg</Key>
+                <LastModified>2020-11-26T20:21:35.858Z</LastModified>
+                <ETag>"f7dbec93a0932ccb4d0f4e512eb1a443"</ETag>
+                <Size>41259</Size>
+                <Owner>
+                    <ID></ID>
+                    <DisplayName></DisplayName>
+                </Owner>
+                <StorageClass>STANDARD</StorageClass>
+            </Contents>
+            <EncodingType>url</EncodingType>
+        </ListBucketResult>
+        "#;
+
+        let parsed = ListObjectsV2::parse_response(input).unwrap();
+        assert_eq!(parsed.contents.len(), 3);
+
+        let item_1 = &parsed.contents[0];
+        assert_eq!(item_1.etag, "\"bfd537a51d15208163231b0711e0b1f3\"");
+        assert_eq!(item_1.key, "duck.jpg");
+        assert_eq!(item_1.last_modified, "2020-12-01T20:43:11.794Z");
+        assert!(item_1.owner.is_none());
+        assert_eq!(item_1.size, 4274);
+        assert_eq!(item_1.storage_class, Some("STANDARD".to_string()));
+
+        let item_2 = &parsed.contents[1];
+        assert_eq!(item_2.etag, "\"5927c5d64d94a5786f90003aa26d0159-1\"");
+        assert_eq!(item_2.key, "idk.txt");
+        assert_eq!(item_2.last_modified, "2020-12-05T08:23:52.215Z");
+        assert!(item_2.owner.is_none());
+        assert_eq!(item_2.size, 9);
+        assert_eq!(item_2.storage_class, Some("STANDARD".to_string()));
+
+        let item_3 = &parsed.contents[2];
+        assert_eq!(item_3.etag, "\"f7dbec93a0932ccb4d0f4e512eb1a443\"");
+        assert_eq!(item_3.key, "img.jpg");
+        assert_eq!(item_3.last_modified, "2020-11-26T20:21:35.858Z");
+        assert!(item_3.owner.is_none());
+        assert_eq!(item_3.size, 41259);
+        assert_eq!(item_3.storage_class, Some("STANDARD".to_string()));
+
+        assert_eq!(parsed.max_keys, Some(4500));
+        assert!(parsed.common_prefixes.is_empty());
+        assert!(parsed.next_continuation_token.is_none());
+        assert!(parsed.start_after.is_none());
+    }
+
+    #[test]
+    fn parse_no_contents() {
+        let input = r#"<?xml version="1.0" encoding="UTF-8"?>
+        <ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+            <Name>test</Name>
+            <Prefix></Prefix>
+            <KeyCount>0</KeyCount>
+            <MaxKeys>4500</MaxKeys>
+            <Delimiter></Delimiter>
+            <IsTruncated>false</IsTruncated>
+            <EncodingType>url</EncodingType>
+        </ListBucketResult>
+        "#;
+
+        let parsed = ListObjectsV2::parse_response(input).unwrap();
+        assert_eq!(parsed.contents.is_empty(), true);
+
+        assert_eq!(parsed.max_keys, Some(4500));
+        assert!(parsed.common_prefixes.is_empty());
+        assert!(parsed.next_continuation_token.is_none());
+        assert!(parsed.start_after.is_none());
+    }
+
+    #[test]
+    fn parse_url_encoded() {
+        let input = r#"<?xml version="1.0" encoding="UTF-8"?>
+        <ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+            <Name>test</Name>
+            <Prefix></Prefix>
+            <KeyCount>1</KeyCount>
+            <MaxKeys>4500</MaxKeys>
+            <Delimiter>/</Delimiter>
+            <IsTruncated>false</IsTruncated>
+            <Contents>
+                <Key>100%25tamo%2Fduck.jpg</Key>
+                <LastModified>2020-12-01T20:43:11.794Z</LastModified>
+                <ETag>"bfd537a51d15208163231b0711e0b1f3"</ETag>
+                <Size>4274</Size>
+                <StorageClass>STANDARD</StorageClass>
+            </Contents>
+            <CommonPrefixes>
+                <Prefix>my%20folder%2F</Prefix>
+            </CommonPrefixes>
+            <StartAfter>start%2Fafter</StartAfter>
+            <EncodingType>url</EncodingType>
+        </ListBucketResult>
+        "#;
+
+        let parsed = ListObjectsV2::parse_response(input).unwrap();
+        assert_eq!(parsed.contents.len(), 1);
+        assert_eq!(parsed.contents[0].key, "100%tamo/duck.jpg");
+
+        assert_eq!(parsed.common_prefixes.len(), 1);
+        assert_eq!(parsed.common_prefixes[0].prefix, "my folder/");
+
+        assert_eq!(parsed.start_after.as_deref(), Some("start/after"));
+        assert_eq!(parsed.encoding_type.as_deref(), Some("url"));
+    }
+
+    #[test]
+    fn parse_not_url_encoded_is_left_untouched() {
+        let input = r#"<?xml version="1.0" encoding="UTF-8"?>
+        <ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+            <Name>test</Name>
+            <Prefix></Prefix>
+            <KeyCount>1</KeyCount>
+            <MaxKeys>4500</MaxKeys>
+            <Delimiter></Delimiter>
+            <IsTruncated>false</IsTruncated>
+            <Contents>
+                <Key>100%25tamo.jpg</Key>
+                <LastModified>2020-12-01T20:43:11.794Z</LastModified>
+                <ETag>"bfd537a51d15208163231b0711e0b1f3"</ETag>
+                <Size>4274</Size>
+                <StorageClass>STANDARD</StorageClass>
+            </Contents>
+        </ListBucketResult>
+        "#;
+
+        let parsed = ListObjectsV2::parse_response(input).unwrap();
+        assert_eq!(parsed.contents.len(), 1);
+        // No `EncodingType` in the response, so the key is left as-is.
+        assert_eq!(parsed.contents[0].key, "100%25tamo.jpg");
+        assert!(parsed.encoding_type.is_none());
+    }
+}

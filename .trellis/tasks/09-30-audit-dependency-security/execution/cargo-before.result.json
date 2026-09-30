@@ -1,0 +1,6 @@
+{
+  "command": "cargo audit --file src-tauri/Cargo.lock --json",
+  "started_at": "2026-09-30T08:38:52.6010509+00:00",
+  "ended_at": "2026-09-30T08:38:57.3721953+00:00",
+  "exit_code": 1
+}

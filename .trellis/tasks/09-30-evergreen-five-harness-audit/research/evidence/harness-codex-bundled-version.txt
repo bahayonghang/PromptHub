@@ -1,0 +1,8 @@
+Date: 2026-09-30
+Command: 
+C:/Users/lyh/AppData/Local/OpenAI/Codex/bin/c6fe824d725f02d7/codex.exe
+ --version
+Exit: 
+0
+
+codex-cli 0.159.2

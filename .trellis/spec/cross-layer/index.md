@@ -12,5 +12,7 @@ Bridge, Tauri commands/services, and persistent storage.
 | [Prompt Evaluation Loop](./prompt-evaluation-loop.md) | Chat definitions, encrypted profiles, runs, evaluators, matrices, cache, and labels | Filled |
 | [Window Close and Tray](./window-close-tray.md) | Persisted closeAction, shared hide/quit, tray restore, single-instance | Filled |
 | [Dashboard Stats](./dashboard-stats.md) | dashboard.stats aggregation, prompt_usage_events (schema v8), shared day basis, remainder-bucket discriminators | Filled |
+| [Harness Contracts](./harness-contracts.md) | Five-tool instructions, context, argv, model and evidence boundaries | Filled |
+| [Data Directory Startup and Handoff](./data-path-startup.md) | Stable pointer, operation admission, consistent snapshot, rollback and read-only restart interval | Filled |
 
 All documentation and comments in this repository are written in English.

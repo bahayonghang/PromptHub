@@ -1,0 +1,263 @@
+{
+  "recorded_utc": "2026-09-30T09:03:58.582800+00:00",
+  "checks": [
+    {
+      "check": "test_cli_adapter.py",
+      "pass": true,
+      "details": {
+        "command": [
+          "C:\\Program Files\\Python314\\python.exe",
+          "-B",
+          "-X",
+          "utf8",
+          "-m",
+          "unittest",
+          "discover",
+          "-s",
+          ".trellis/scripts/tests",
+          "-p",
+          "test_cli_adapter.py"
+        ],
+        "exit_code": 0,
+        "receipt": "strong-review-test_cli_adapter.txt"
+      }
+    },
+    {
+      "check": "test_workflow_phase.py",
+      "pass": true,
+      "details": {
+        "command": [
+          "C:\\Program Files\\Python314\\python.exe",
+          "-B",
+          "-X",
+          "utf8",
+          "-m",
+          "unittest",
+          "discover",
+          "-s",
+          ".trellis/scripts/tests",
+          "-p",
+          "test_workflow_phase.py"
+        ],
+        "exit_code": 0,
+        "receipt": "strong-review-test_workflow_phase.txt"
+      }
+    },
+    {
+      "check": "preexisting adapter AST retained",
+      "pass": true,
+      "details": "Only approved launch/resume branch bodies and method documentation excluded; signatures included."
+    },
+    {
+      "check": "preexisting unrelated tracked diff retained",
+      "pass": true,
+      "details": {
+        "protected_count": 20,
+        "drift": []
+      }
+    },
+    {
+      "check": "npm exact approved graph",
+      "pass": true,
+      "details": {
+        "changed": [
+          "node_modules/@vitest/expect",
+          "node_modules/@vitest/mocker",
+          "node_modules/@vitest/pretty-format",
+          "node_modules/@vitest/runner",
+          "node_modules/@vitest/snapshot",
+          "node_modules/@vitest/spy",
+          "node_modules/@vitest/utils",
+          "node_modules/baseline-browser-mapping",
+          "node_modules/browserslist",
+          "node_modules/caniuse-lite",
+          "node_modules/electron-to-chromium",
+          "node_modules/nanoid",
+          "node_modules/node-releases",
+          "node_modules/postcss",
+          "node_modules/postcss-selector-parser",
+          "node_modules/vitest"
+        ],
+        "count": 16
+      }
+    },
+    {
+      "check": "npm manifest and root metadata retained",
+      "pass": true,
+      "details": "Node support and direct dependencies unchanged."
+    },
+    {
+      "check": "Cargo exact approved version delta",
+      "pass": true,
+      "details": [
+        {
+          "name": "anyhow",
+          "before": [
+            "1.0.102"
+          ],
+          "after": [
+            "1.0.103"
+          ]
+        },
+        {
+          "name": "chacha20",
+          "before": [
+            "0.10.0"
+          ],
+          "after": [
+            "0.10.2"
+          ]
+        },
+        {
+          "name": "event-listener",
+          "before": [
+            "5.4.1"
+          ],
+          "after": [
+            "5.4.2"
+          ]
+        },
+        {
+          "name": "md-5",
+          "before": [
+            "0.10.6",
+            "0.11.0"
+          ],
+          "after": [
+            "0.10.6"
+          ]
+        },
+        {
+          "name": "memmap2",
+          "before": [
+            "0.9.10"
+          ],
+          "after": [
+            "0.9.11"
+          ]
+        },
+        {
+          "name": "plist",
+          "before": [
+            "1.9.0"
+          ],
+          "after": [
+            "1.10.0"
+          ]
+        },
+        {
+          "name": "quick-xml",
+          "before": [
+            "0.37.5",
+            "0.39.4"
+          ],
+          "after": [
+            "0.41.0"
+          ]
+        },
+        {
+          "name": "quinn-proto",
+          "before": [
+            "0.11.14"
+          ],
+          "after": [
+            "0.11.15"
+          ]
+        },
+        {
+          "name": "rustls",
+          "before": [
+            "0.23.40"
+          ],
+          "after": [
+            "0.23.45"
+          ]
+        },
+        {
+          "name": "rustls-webpki",
+          "before": [
+            "0.103.13"
+          ],
+          "after": [
+            "0.103.14"
+          ]
+        },
+        {
+          "name": "tauri-winrt-notification",
+          "before": [
+            "0.7.2"
+          ],
+          "after": [
+            "0.7.3"
+          ]
+        }
+      ]
+    },
+    {
+      "check": "supported clippy source hash alignment",
+      "pass": true,
+      "details": {
+        "package.json": "604bee71a1f8a0c98e86e937ff5758b43369f123ce0ef579053bedc0f9c3dbb2",
+        "package-lock.json": "f3f84f85b41992649a355c877f0a9cd7becbd30e4e03203b2cf41b7c27814b12",
+        "src-tauri/Cargo.toml": "4d143cc3149487e5be5c64892c202c929aa36985bc1e753559a955ffc2594d01",
+        "src-tauri/Cargo.lock": "c233b4a2329a462f687d54cc707e150b38aedbc7fb61e43abdc1af1d3a0f53b5",
+        "src-tauri/src/services/portable.rs": "0c382ca88dd08ef71008eb6d27d8429e73b2efdb76cb1057c55d4512a2671bbd"
+      }
+    },
+    {
+      "check": "sibling import CLAUDE.md",
+      "pass": true,
+      "details": {
+        "imports": [
+          "AGENTS.md"
+        ],
+        "nested_import_only": true
+      }
+    },
+    {
+      "check": "sibling import src/CLAUDE.md",
+      "pass": true,
+      "details": {
+        "imports": [
+          "AGENTS.md"
+        ],
+        "nested_import_only": true
+      }
+    },
+    {
+      "check": "sibling import src-tauri/CLAUDE.md",
+      "pass": true,
+      "details": {
+        "imports": [
+          "AGENTS.md"
+        ],
+        "nested_import_only": true
+      }
+    },
+    {
+      "check": "npm audit receipt zero findings",
+      "pass": true,
+      "details": {
+        "info": 0,
+        "low": 0,
+        "moderate": 0,
+        "high": 0,
+        "critical": 0,
+        "total": 0
+      }
+    },
+    {
+      "check": "Cargo audit receipt zero findings",
+      "pass": true,
+      "details": {
+        "count": 0,
+        "warnings": {
+          "unmaintained": 7,
+          "unsound": 1
+        }
+      }
+    }
+  ],
+  "pass": true,
+  "boundary": "Independent local reviewer checks; no hosted/native/model session acceptance."
+}

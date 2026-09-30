@@ -1,0 +1,6 @@
+{
+  "command": "cargo update --manifest-path src-tauri/Cargo.toml -p anyhow --precise 1.0.103",
+  "started_at": "2026-09-30T08:49:42.5457213+00:00",
+  "ended_at": "2026-09-30T08:49:47.4657146+00:00",
+  "exit_code": 0
+}

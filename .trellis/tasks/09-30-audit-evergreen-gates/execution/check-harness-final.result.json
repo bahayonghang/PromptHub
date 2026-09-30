@@ -1,0 +1,25 @@
+{
+  "command": [
+    "just",
+    "check-harness"
+  ],
+  "revision": "bf3946cfa4de5fd6b0d7130be724f6dda3e49fb6",
+  "startedUtc": "2026-09-30T09:05:10.421342+00:00",
+  "finishedUtc": "2026-09-30T09:05:10.721995+00:00",
+  "versions": {
+    "python": "Python 3.14.7",
+    "node": "v22.23.3",
+    "actionlint": "1.7.12\ninstalled by downloading from release page\nbuilt with go1.26.1 compiler for windows/amd64",
+    "just": "just 1.58.0"
+  },
+  "sourceSha256": {
+    "justfile": "f00140c5a574c6e9ec0e4b6e2996cceea833a933378e3f4d2b8900346cf72a6b",
+    ".github/workflows/ci.yml": "27b1e59fe22a9a61ce74a7931dbc4074c5e90b79685a6886e762770de4ef5d14",
+    ".github/workflows/security-audit.yml": "931c45bf2b7dd1385697f95ccfcd9610f79d465b8b677dee95e31db8fd56a6fd",
+    "scripts/check-harness-contracts.py": "157eafb544fda74f0f918c6eb44ef1a01d043f657b219383d09b9fecefe290d6",
+    ".trellis/scripts/tests/test_harness_contracts.py": "6e54c47a514802b71d7396b725e6569f1d52be25c1e68b7a866f03471bebba5d",
+    "scripts/test-dashboard-timezones.mjs": "073d9f4c18664bed9dc8a94c6154d0cbe13c87e65dee2aa59f452c0a2ccfe9fe"
+  },
+  "exitCode": 0,
+  "boundary": "local source and synthetic tests; Node22 focused only; no hosted or native acceptance"
+}

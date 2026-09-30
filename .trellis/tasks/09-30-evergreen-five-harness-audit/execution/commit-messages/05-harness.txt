@@ -1,0 +1,8 @@
+fix(harness): 对齐五套工具规则与验证门禁
+
+Why: 使工具权限、上下文与验收边界可复核，并保留首次失败与复验记录
+
+Tested: just ci: Python 35; frontend 512; Rust 586 passed, 1 ignored; timezone 26 x 3
+Agent-Task: evergreen-five-harness-audit
+Agent-Model: GPT-6
+Generated-By: agent

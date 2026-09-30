@@ -1,0 +1,42 @@
+{
+  "font_hashes": {
+    "src-tauri/Cargo.toml": true,
+    "src-tauri/Cargo.lock": true,
+    "src-tauri/tests/fontdb_compatibility.rs": true,
+    "src-tauri/tests/fixtures/fonts/Tuffy.ttf": true,
+    "src-tauri/tests/fixtures/fonts/LICENSE.txt": true
+  },
+  "removed": [
+    [
+      "core_maths",
+      "0.1.1",
+      "registry+https://github.com/rust-lang/crates.io-index"
+    ],
+    [
+      "fontdb",
+      "0.23.0",
+      "registry+https://github.com/rust-lang/crates.io-index"
+    ],
+    [
+      "libm",
+      "0.2.16",
+      "registry+https://github.com/rust-lang/crates.io-index"
+    ],
+    [
+      "ttf-parser",
+      "0.25.1",
+      "registry+https://github.com/rust-lang/crates.io-index"
+    ]
+  ],
+  "added": [
+    [
+      "fontdb",
+      "0.24.0",
+      "registry+https://github.com/rust-lang/crates.io-index"
+    ]
+  ],
+  "other_package_changes": [],
+  "lock_metadata_equal": true,
+  "manifest_exact": true,
+  "T05_source_mismatches": []
+}

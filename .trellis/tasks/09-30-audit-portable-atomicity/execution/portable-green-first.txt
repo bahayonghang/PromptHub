@@ -1,0 +1,107 @@
+   Compiling prompthub v1.0.0 (D:\Documents\Code\Rust\Exp\PromptHub\src-tauri)
+mbx[progress]: 15s elapsed; 0 hits, 0 misses, 1 bypassed, 0 not looked up; ~0s compiler work saved
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 27.84s
+     Running unittests src\lib.rs (src-tauri\target\debug\deps\prompthub_lib-f579e22835da1894.exe)
+
+running 22 tests
+test services::portable::tests::old_manifest_without_references_defaults_empty ... ok
+test services::portable::tests::bundle_rejects_traversal_and_duplicate_ids_before_writes ... ok
+test services::portable::tests::default_bundle_destination_is_under_backup_root ... ok
+test services::portable::tests::unauthorized_bundle_destination_is_validation ... ok
+test services::portable::tests::cyclic_folder_parent_chain_is_validation_before_backup ... ok
+test services::portable::tests::unsupported_format_version_is_validation_and_creates_no_backup ... ok
+test services::portable::tests::bundle_rejects_missing_folder_and_undeclared_media ... ok
+test services::portable::tests::plaintext_private_fields_are_validation_before_backup ... ok
+test services::portable::tests::format_version_1_bundle_without_type_definitions_imports ... ok
+test services::portable::tests::custom_type_name_with_different_base_is_previewed_and_rejected_before_backup ... ok
+test services::portable::tests::bundle_round_trip_preserves_unicode_revisions_media_and_preview ... ok
+test services::portable::tests::media_conflict_rolls_back_database_and_cleans_staging ... ok
+test services::portable::tests::nested_folders_import_even_when_child_sorts_before_parent ... ok
+test services::portable::tests::references_round_trip_under_skip_duplicate_and_replace ... ok
+test services::portable::tests::custom_type_round_trips_and_reuses_matching_definition_for_all_policies ... ok
+test services::portable::tests::import_partial_staging_write_removes_partial_file ... ok
+test services::portable::tests::import_partial_install_rolls_back_rows_and_new_files ... ok
+test services::portable::tests::import_deferred_commit_failure_rolls_back_installed_media ... ok
+test services::portable::tests::import_cleanup_failure_preserves_original_error_and_logs_exact_residue ... ok
+test services::portable::tests::import_ancestor_and_later_media_collisions_preserve_all_state ... ok
+test services::portable::tests::load_bundle_rejects_header_size_one_with_huge_manifest_payload ... ok
+mbx[progress]: 30s elapsed; 0 hits, 1 misses, 3 bypassed, 11 not looked up; ~0s compiler work saved
+test services::portable::tests::private_bundle_requires_the_matching_unlocked_key_before_writes ... ok
+
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 493 filtered out; finished in 2.68s
+
+     Running unittests src\main.rs (src-tauri\target\debug\deps\prompthub-118198ed649be82a.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\data_path_properties.rs (src-tauri\target\debug\deps\data_path_properties-4ef3e02045ff48c8.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+     Running tests\folder_properties.rs (src-tauri\target\debug\deps\folder_properties-33a466b440cf30e0.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+     Running tests\media_properties.rs (src-tauri\target\debug\deps\media_properties-40fc8aec781c74e8.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+     Running tests\prompt_version_properties.rs (src-tauri\target\debug\deps\prompt_version_properties-9e35fb199676d1c3.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.00s
+
+     Running tests\rules_properties.rs (src-tauri\target\debug\deps\rules_properties-f2043031bae8634d.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+     Running tests\runtime_paths_properties.rs (src-tauri\target\debug\deps\runtime_paths_properties-42e2691444c14caa.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+     Running tests\search_properties.rs (src-tauri\target\debug\deps\search_properties-b2ef9a001f097c0e.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+     Running tests\security_properties.rs (src-tauri\target\debug\deps\security_properties-533eebf53fa334c2.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+     Running tests\sync_properties.rs (src-tauri\target\debug\deps\sync_properties-debb7bb9c43ca331.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+     Running tests\webview_hardening.rs (src-tauri\target\debug\deps\webview_hardening-32c0dd2e014f5a95.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+     Running tests\window_properties.rs (src-tauri\target\debug\deps\window_properties-b359e433381cbf6f.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+mbx[cache]: 0 hits, 1 misses, 11 not looked up, 3 bypassed; 0 B downloaded, 0 B uploaded, 1.6 GiB stored locally
+mbx[savings]: 2091 compilations. rustc did each once; mbx did the rest of the showing up.
+Exit code: 0

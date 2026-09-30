@@ -1,0 +1,4 @@
+{
+  "command": "npm audit --json",
+  "exit_code": 1
+}

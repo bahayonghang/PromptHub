@@ -1,0 +1,28 @@
+{
+  "head": "bf3946cfa4de5fd6b0d7130be724f6dda3e49fb6",
+  "preserved_unrelated_files": {
+    ".trellis/.gitignore": "3bc42434cbe61c937a1c26ea3c880b496bfad4e7d683750169e27ade509aa798",
+    ".trellis/.template-hashes.json": "933440748f6b81efed5f20eb5fb230b5d604d3bb6de15728bc438a8aabe3d8ff",
+    ".trellis/.version": "cb4fc7434e06f0d48f7feca29e9e138ddf0799948de46245c55ceea8ec479061",
+    ".trellis/scripts/add_session.py": "e2f46af58a6c8f651d45347467182bf622f0fd8c6cac9e0f36744393055ebb96",
+    ".trellis/scripts/common/__init__.py": "f258cd873681dc5a4d71db0dd71d10fd78656de55bec96418d6702503c16e87d",
+    ".trellis/scripts/common/active_task.py": "1dcba0c191bc61c49f873e7da636f7c605e0961f6abf02df2dd7cee6d122785f",
+    ".trellis/scripts/common/config.py": "19ca86402c076229d5bdc13d82cbbd794a9affd439c92f5380ba30830ff9de51",
+    ".trellis/scripts/common/developer.py": "be6c0a37e80684441607f39bab0e8acbbd1e18da5f0849cf7e49beca309adc57",
+    ".trellis/scripts/common/git.py": "5605b71662e524b47632030d9db9245121a5cba85b5521eeb524ed464d840ff5",
+    ".trellis/scripts/common/io.py": "041f5f05d6af020a910995d027bcaa14cded1e465957e29aed0e457ca19da837",
+    ".trellis/scripts/common/paths.py": "f4ec61e31a4f3840b589181e702caade4e40b6bb428ff87397dcb7337d032cc8",
+    ".trellis/scripts/common/safe_commit.py": "262ad740552279fe6ec6a2a9865b2965ce2448577cf973a4d702dfe2f5f91f04",
+    ".trellis/scripts/common/task_context.py": "9a2c9f81a2c57b0bb6bb15065a44970a33a18f55411a32dc6a7634b83ad46e56",
+    ".trellis/scripts/common/task_store.py": "fc058a1358960dba0266548162645a115da4bbcfd1bd6f0f20edbf604a2161ab",
+    ".trellis/scripts/common/task_utils.py": "35f544317a95e98d05fe089794071482175739e8c1f3b3b0228dae48602ffe90",
+    ".trellis/scripts/common/tasks.py": "87aca6b73ec4524450cfff8e2ae561b1f2e53bd62a185f036a7a2d484d90c8a2",
+    ".trellis/scripts/common/trellis_config.py": "dbffc8c1287f0b6a0a5c4ab701609e08116fdaa0202efcd553ddc77992c675dc",
+    ".trellis/scripts/common/workflow_phase.py": "f1a833f6b5e82fbd8a6061dfd55f3a819eff0ee6621062894b721d212533e53a",
+    ".trellis/scripts/task.py": "4944fc3351ad851eae61281c567585b7eeaedef46479c58d282631370ceabf13",
+    ".trellis/workflow.md": "84b065cb31a924e4529dbc21bf94f00059ef10369cfacd363f669b48361cdedb"
+  },
+  "mixed_file": ".trellis/scripts/common/cli_adapter.py",
+  "unrelated_untracked_directory": ".trellis/reviews",
+  "delivery_authority": "Current task changes only; preserve unrelated pre-existing Trellis work."
+}

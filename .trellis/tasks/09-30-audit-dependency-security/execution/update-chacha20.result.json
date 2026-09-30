@@ -1,0 +1,6 @@
+{
+  "command": "cargo update --manifest-path src-tauri/Cargo.toml -p chacha20 --precise 0.10.2",
+  "started_at": "2026-09-30T08:49:53.7135968+00:00",
+  "ended_at": "2026-09-30T08:49:57.7548930+00:00",
+  "exit_code": 0
+}

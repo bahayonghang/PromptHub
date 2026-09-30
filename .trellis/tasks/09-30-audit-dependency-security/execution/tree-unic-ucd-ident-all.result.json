@@ -1,0 +1,5 @@
+{
+  "package": "unic-ucd-ident",
+  "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --target all -i unic-ucd-ident",
+  "exit_code": 0
+}

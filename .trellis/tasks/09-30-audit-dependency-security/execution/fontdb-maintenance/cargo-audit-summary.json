@@ -1,0 +1,53 @@
+{
+  "database": {
+    "advisory-count": 1277,
+    "last-commit": "9b3a3b73a7f42606494c943e95f8196e9994df46",
+    "last-updated": "2026-09-30T09:15:39+02:00"
+  },
+  "vulnerabilities": {
+    "found": false,
+    "count": 0,
+    "list": []
+  },
+  "warnings": {
+    "unmaintained": [
+      {
+        "package": "proc-macro-error",
+        "version": "1.0.4",
+        "advisory": "RUSTSEC-2024-0370"
+      },
+      {
+        "package": "unic-char-property",
+        "version": "0.9.0",
+        "advisory": "RUSTSEC-2025-0081"
+      },
+      {
+        "package": "unic-char-range",
+        "version": "0.9.0",
+        "advisory": "RUSTSEC-2025-0075"
+      },
+      {
+        "package": "unic-common",
+        "version": "0.9.0",
+        "advisory": "RUSTSEC-2025-0080"
+      },
+      {
+        "package": "unic-ucd-ident",
+        "version": "0.9.0",
+        "advisory": "RUSTSEC-2025-0100"
+      },
+      {
+        "package": "unic-ucd-version",
+        "version": "0.9.0",
+        "advisory": "RUSTSEC-2025-0098"
+      }
+    ],
+    "unsound": [
+      {
+        "package": "glib",
+        "version": "0.18.5",
+        "advisory": "RUSTSEC-2024-0429"
+      }
+    ]
+  }
+}

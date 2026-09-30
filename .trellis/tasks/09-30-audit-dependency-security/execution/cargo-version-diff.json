@@ -1,0 +1,103 @@
+[
+  {
+    "name": "anyhow",
+    "before": [
+      "1.0.102"
+    ],
+    "after": [
+      "1.0.103"
+    ]
+  },
+  {
+    "name": "chacha20",
+    "before": [
+      "0.10.0"
+    ],
+    "after": [
+      "0.10.2"
+    ]
+  },
+  {
+    "name": "event-listener",
+    "before": [
+      "5.4.1"
+    ],
+    "after": [
+      "5.4.2"
+    ]
+  },
+  {
+    "name": "md-5",
+    "before": [
+      "0.10.6",
+      "0.11.0"
+    ],
+    "after": [
+      "0.10.6"
+    ]
+  },
+  {
+    "name": "memmap2",
+    "before": [
+      "0.9.10"
+    ],
+    "after": [
+      "0.9.11"
+    ]
+  },
+  {
+    "name": "plist",
+    "before": [
+      "1.9.0"
+    ],
+    "after": [
+      "1.10.0"
+    ]
+  },
+  {
+    "name": "quick-xml",
+    "before": [
+      "0.37.5",
+      "0.39.4"
+    ],
+    "after": [
+      "0.41.0"
+    ]
+  },
+  {
+    "name": "quinn-proto",
+    "before": [
+      "0.11.14"
+    ],
+    "after": [
+      "0.11.15"
+    ]
+  },
+  {
+    "name": "rustls",
+    "before": [
+      "0.23.40"
+    ],
+    "after": [
+      "0.23.45"
+    ]
+  },
+  {
+    "name": "rustls-webpki",
+    "before": [
+      "0.103.13"
+    ],
+    "after": [
+      "0.103.14"
+    ]
+  },
+  {
+    "name": "tauri-winrt-notification",
+    "before": [
+      "0.7.2"
+    ],
+    "after": [
+      "0.7.3"
+    ]
+  }
+]

@@ -1,0 +1,10 @@
+docs/harness-workflows.md: documented repository path is missing: execution/
+src-tauri/AGENTS.md: documented repository path is missing: commands/
+src-tauri/AGENTS.md: documented repository path is missing: commands/events.rs
+src-tauri/AGENTS.md: documented repository path is missing: services/
+src-tauri/AGENTS.md: documented repository path is missing: services/security.rs
+src-tauri/AGENTS.md: documented repository path is missing: storage/
+src-tauri/AGENTS.md: documented repository path is missing: storage/mod.rs
+src/AGENTS.md: documented repository path is missing: api.ts
+src/AGENTS.md: documented repository path is missing: i18nKeys.test.ts
+src/AGENTS.md: documented repository path is missing: types.ts

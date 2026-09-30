@@ -1,0 +1,31 @@
+ M .trellis/.gitignore
+ M .trellis/.template-hashes.json
+ M .trellis/.version
+ M .trellis/scripts/add_session.py
+ M .trellis/scripts/common/__init__.py
+ M .trellis/scripts/common/active_task.py
+ M .trellis/scripts/common/cli_adapter.py
+ M .trellis/scripts/common/config.py
+ M .trellis/scripts/common/developer.py
+ M .trellis/scripts/common/git.py
+ M .trellis/scripts/common/io.py
+ M .trellis/scripts/common/paths.py
+ M .trellis/scripts/common/safe_commit.py
+ M .trellis/scripts/common/task_context.py
+ M .trellis/scripts/common/task_store.py
+ M .trellis/scripts/common/task_utils.py
+ M .trellis/scripts/common/tasks.py
+ M .trellis/scripts/common/trellis_config.py
+ M .trellis/scripts/common/workflow_phase.py
+ M .trellis/scripts/task.py
+ M .trellis/workflow.md
+?? .trellis/reviews/
+?? .trellis/tasks/09-30-audit-calendar-dates/
+?? .trellis/tasks/09-30-audit-data-path-startup/
+?? .trellis/tasks/09-30-audit-dependency-security/
+?? .trellis/tasks/09-30-audit-evergreen-gates/
+?? .trellis/tasks/09-30-audit-harness-contracts/
+?? .trellis/tasks/09-30-audit-harness-guidance/
+?? .trellis/tasks/09-30-audit-native-acceptance/
+?? .trellis/tasks/09-30-audit-portable-atomicity/
+?? .trellis/tasks/09-30-evergreen-five-harness-audit/

@@ -5,9 +5,9 @@
 Tests call shipped ``CLIAdapter.build_run_command`` and
 ``CLIAdapter.build_resume_command`` and assert argument arrays. They do not
 spawn grok, kimi, or any other model CLI.
-Native adapter details here apply to Grok and Kimi only. Installed
-``kimi --help`` lists ``--yolo``. Installed ``grok --help`` does not;
-live Grok acceptance of the ``--yolo`` token is UNVERIFIED.
+The approved policy uses Grok 1.0.45 ``--always-approve`` and Kimi 2.0.0
+``--yolo`` (Ask When Needed). Kimi ``--auto`` (Never Ask) is excluded.
+Native approval behavior and live session resume remain unverified.
 """
 
 from __future__ import annotations
@@ -53,33 +53,27 @@ def _resume(platform: str, session_id: str = NAMED_SESSION) -> list[str]:
 
 
 class TestGrokKimiSkipPermissions(unittest.TestCase):
-    """AC1: skip_permissions gates --yolo for grok and kimi.
+    """AC1/AC3: explicit false, true, and default follow the approved policy."""
 
-    Array contract only. Keep the ``--yolo`` token; do not substitute
-    ``--always-approve`` or ``--permission-mode``. Live Grok acceptance of
-    ``--yolo`` is UNVERIFIED.
-    """
-
-    def test_false_omits_yolo(self) -> None:
+    def test_false_omits_approval_flags(self) -> None:
         for platform in ("grok", "kimi"):
             with self.subTest(platform=platform):
                 cmd = _run(platform, skip_permissions=False)
                 self.assertEqual(cmd, [platform, "-p", PROMPT])
-                self.assertNotIn("--yolo", cmd)
 
-    def test_true_keeps_yolo(self) -> None:
-        for platform in ("grok", "kimi"):
+    def test_true_uses_platform_approval_policy(self) -> None:
+        for platform, flag in (("grok", "--always-approve"), ("kimi", "--yolo")):
             with self.subTest(platform=platform):
                 cmd = _run(platform, skip_permissions=True)
-                self.assertEqual(cmd, [platform, "-p", PROMPT, "--yolo"])
+                self.assertEqual(cmd, [platform, "-p", PROMPT, flag])
 
-    def test_default_parameter_keeps_yolo(self) -> None:
-        for platform in ("grok", "kimi"):
+    def test_default_parameter_uses_platform_approval_policy(self) -> None:
+        for platform, flag in (("grok", "--always-approve"), ("kimi", "--yolo")):
             with self.subTest(platform=platform):
                 cmd = CLIAdapter(platform).build_run_command(
                     agent=AGENT, prompt=PROMPT
                 )
-                self.assertEqual(cmd, [platform, "-p", PROMPT, "--yolo"])
+                self.assertEqual(cmd, [platform, "-p", PROMPT, flag])
 
 
 class TestGrokNamedResume(unittest.TestCase):
@@ -92,7 +86,7 @@ class TestGrokNamedResume(unittest.TestCase):
         self.assertNotIn("--continue", cmd)
 
     def test_resume_does_not_drop_a_second_named_id(self) -> None:
-        other = "named-session-42"
+        other = "54b260d1-8d76-4f64-a763-73fcf02cbe95"
         cmd = _resume("grok", other)
         self.assertEqual(cmd, ["grok", "--resume", other])
         self.assertEqual(cmd[-1], other)
@@ -151,8 +145,13 @@ class TestOtherPlatformArraysUnchanged(unittest.TestCase):
             "pi": ["pi", "-p", PROMPT],
         }
         for platform, argv in expected.items():
-            with self.subTest(platform=platform):
-                self.assertEqual(_run(platform), argv)
+            for skip_permissions in (None, False, True):
+                with self.subTest(
+                    platform=platform, skip_permissions=skip_permissions
+                ):
+                    self.assertEqual(
+                        _run(platform, skip_permissions=skip_permissions), argv
+                    )
 
     def test_resume_arrays_for_other_cli_platforms(self) -> None:
         expected = {

@@ -1,0 +1,6 @@
+{
+  "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --target all --edges normal,build",
+  "started_at": "2026-09-30T08:43:35.4399312+00:00",
+  "ended_at": "2026-09-30T08:43:37.3112033+00:00",
+  "exit_code": 0
+}

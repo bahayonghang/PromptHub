@@ -1,0 +1,361 @@
+{
+  "date_utc": "2026-09-30T09:17:55.583204+00:00",
+  "source_count": 25,
+  "new_authored_docs_count": 48,
+  "source_sha256": {
+    ".github/workflows/ci.yml": "27b1e59fe22a9a61ce74a7931dbc4074c5e90b79685a6886e762770de4ef5d14",
+    ".trellis/scripts/common/cli_adapter.py": "f08e27f70ec2d51d3c2d55dcfbf6ef68a02cc2b2e71a92872c6207e5c0bdbe1b",
+    ".trellis/scripts/tests/test_cli_adapter.py": "0f2d45a93cece0c77008b9bfeebe26ab56ff29c469f39f827c81c025e29d8bc8",
+    ".trellis/scripts/tests/test_workflow_phase.py": "cd247f1de9d847c6198e794dc05e486206e32e6af57265cf80dc85ed1e59a213",
+    ".trellis/spec/cross-layer/dashboard-stats.md": "2e46c9bd08c1b7166a0668e9fbca84ec8d368da936f776325b1380989f5d1238",
+    ".trellis/spec/cross-layer/index.md": "c2ef6bd22e3eea03b939b6394e77f0fdd40f4c06d5033febb5071bf406e6c188",
+    ".trellis/spec/cross-layer/prompt-library-foundations.md": "92817ee57db89d7b9954ea59abf7f406fa0111d6263746ac0f997a9f7bf98a6f",
+    "AGENTS.md": "07939cd3ecd47fa8e67fef7cd6d31b5679505dcc39c1728c81e3b4cd0e99caf4",
+    "README.en.md": "1d8866ff9f1ed5cf59d3622609e66223b422d4c4b0c63af54eac2963ce0e2894",
+    "README.md": "1fe9f1a97a7d53c65ca1e5f3e74afa576ab52ce49ecc7d928bbe1e4c9d1f3fd8",
+    "docs/harness-workflows.md": "951b92cf1f5a906b676444f805c408bb14152111a92072b1e1a0b9c0d6a3aeb3",
+    "justfile": "f00140c5a574c6e9ec0e4b6e2996cceea833a933378e3f4d2b8900346cf72a6b",
+    "package-lock.json": "f3f84f85b41992649a355c877f0a9cd7becbd30e4e03203b2cf41b7c27814b12",
+    "src-tauri/AGENTS.md": "7b22f5689e8c8cb48c96e668338c45bbd5028c52a1a3d68736864ac58fe9b676",
+    "src-tauri/Cargo.lock": "c233b4a2329a462f687d54cc707e150b38aedbc7fb61e43abdc1af1d3a0f53b5",
+    "src-tauri/Cargo.toml": "4d143cc3149487e5be5c64892c202c929aa36985bc1e753559a955ffc2594d01",
+    "src-tauri/src/services/portable.rs": "0c382ca88dd08ef71008eb6d27d8429e73b2efdb76cb1057c55d4512a2671bbd",
+    "src/AGENTS.md": "b526ef95ac03aa9a90cddba0affe8069a6390ad4b0ae0fd670e79f6075c5c087",
+    "src/features/dashboard/dates.test.ts": "6db5f164a3713dde824652c1ce57af39721cde20bc166af4335d9c5b6535ead4",
+    "src/features/dashboard/dates.ts": "940879152c2e3da7351f8a7b1f25f8e1cbb1a653b71f6f91eeac4b699d8035a8",
+    ".github/workflows/security-audit.yml": "931c45bf2b7dd1385697f95ccfcd9610f79d465b8b677dee95e31db8fd56a6fd",
+    ".trellis/scripts/tests/test_harness_contracts.py": "db9c2add19286522abfb2fe7eb597e3af306b31d3c1068218dcb806dd2a43455",
+    ".trellis/spec/cross-layer/harness-contracts.md": "e986d9fd1fc419665b550972542c3ae7b42e9f2798fe8a060c9656ba154a20de",
+    "scripts/check-harness-contracts.py": "2ee3f19b3a123462e960a9af66f35ef6cc44d592288e4e32297f60004f81a6f0",
+    "scripts/test-dashboard-timezones.mjs": "073d9f4c18664bed9dc8a94c6154d0cbe13c87e65dee2aa59f452c0a2ccfe9fe"
+  },
+  "supported_gate_input_hashes_match": true,
+  "check_harness_exit": 0,
+  "whitespace_checks": [
+    {
+      "command": "git diff --check -- authored tracked sources",
+      "exit_code": 0,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".github/workflows/security-audit.yml",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/scripts/tests/test_harness_contracts.py",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/spec/cross-layer/harness-contracts.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": "scripts/check-harness-contracts.py",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": "scripts/test-dashboard-timezones.mjs",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-audit-calendar-dates/design.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-audit-calendar-dates/execution/result.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-audit-calendar-dates/implement.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-audit-calendar-dates/prd.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-audit-data-path-startup/design.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-audit-data-path-startup/implement.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-audit-data-path-startup/prd.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-audit-data-path-startup/scope-amendment.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-audit-dependency-security/design.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-audit-dependency-security/execution/result.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-audit-dependency-security/implement.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-audit-dependency-security/prd.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-audit-evergreen-gates/design.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-audit-evergreen-gates/execution/result.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-audit-evergreen-gates/implement.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-audit-evergreen-gates/prd.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-audit-harness-contracts/design.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-audit-harness-contracts/execution/result.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-audit-harness-contracts/implement.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-audit-harness-contracts/prd.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-audit-harness-guidance/design.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-audit-harness-guidance/execution/result.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-audit-harness-guidance/execution/test-result.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-audit-harness-guidance/implement.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-audit-harness-guidance/prd.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-audit-native-acceptance/design.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-audit-native-acceptance/execution/result.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-audit-native-acceptance/implement.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-audit-native-acceptance/prd.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-audit-native-acceptance/research/environment-execution-plan.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-audit-portable-atomicity/design.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-audit-portable-atomicity/execution/result.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-audit-portable-atomicity/implement.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-audit-portable-atomicity/prd.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-evergreen-five-harness-audit/approval.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-evergreen-five-harness-audit/design.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-evergreen-five-harness-audit/execution/implementation-report.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-evergreen-five-harness-audit/execution/strong-review.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-evergreen-five-harness-audit/implement.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-evergreen-five-harness-audit/prd.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-evergreen-five-harness-audit/research/audit-report.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-evergreen-five-harness-audit/research/gate-analysis.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-evergreen-five-harness-audit/research/harness-audit.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-evergreen-five-harness-audit/research/harness-plan-review.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-evergreen-five-harness-audit/research/planning-review-resolution.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-evergreen-five-harness-audit/research/product-audit.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-evergreen-five-harness-audit/research/product-plan-review.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    },
+    {
+      "path": ".trellis/tasks/09-30-evergreen-five-harness-audit/research/t05-write-handoff-inventory.md",
+      "exit_code": 1,
+      "stdout": "",
+      "passed": true
+    }
+  ],
+  "scope": "Authored source and task Markdown; preserve raw historical receipts, logs and runtime artifacts."
+}

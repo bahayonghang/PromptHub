@@ -1,0 +1,109 @@
+[
+  {
+    "directory": ".trellis/tasks/09-30-audit-calendar-dates",
+    "id": "audit-calendar-dates",
+    "status": "in_progress",
+    "parent": "09-30-evergreen-five-harness-audit",
+    "children": [],
+    "meta": {
+      "implementation_status": "supported_local_gate_passed",
+      "review_status": "strong_review_passed"
+    }
+  },
+  {
+    "directory": ".trellis/tasks/09-30-audit-data-path-startup",
+    "id": "audit-data-path-startup",
+    "status": "in_progress",
+    "parent": "09-30-evergreen-five-harness-audit",
+    "children": [],
+    "meta": {
+      "approval_status": "recommended-pointer-preserving-scope-approved"
+    }
+  },
+  {
+    "directory": ".trellis/tasks/09-30-audit-dependency-security",
+    "id": "audit-dependency-security",
+    "status": "in_progress",
+    "parent": "09-30-evergreen-five-harness-audit",
+    "children": [],
+    "meta": {
+      "implementation_status": "supported_local_gate_passed",
+      "review_status": "strong_review_passed"
+    }
+  },
+  {
+    "directory": ".trellis/tasks/09-30-audit-evergreen-gates",
+    "id": "audit-evergreen-gates",
+    "status": "in_progress",
+    "parent": "09-30-evergreen-five-harness-audit",
+    "children": [],
+    "meta": {
+      "implementation_status": "supported_local_gate_passed",
+      "review_status": "strong_review_passed"
+    }
+  },
+  {
+    "directory": ".trellis/tasks/09-30-audit-harness-contracts",
+    "id": "audit-harness-contracts",
+    "status": "in_progress",
+    "parent": "09-30-evergreen-five-harness-audit",
+    "children": [],
+    "meta": {
+      "implementation_status": "supported_local_gate_passed",
+      "review_status": "strong_review_passed"
+    }
+  },
+  {
+    "directory": ".trellis/tasks/09-30-audit-harness-guidance",
+    "id": "audit-harness-guidance",
+    "status": "in_progress",
+    "parent": "09-30-evergreen-five-harness-audit",
+    "children": [],
+    "meta": {
+      "implementation_status": "supported_local_gate_passed",
+      "review_status": "strong_review_passed"
+    }
+  },
+  {
+    "directory": ".trellis/tasks/09-30-audit-native-acceptance",
+    "id": "audit-native-acceptance",
+    "status": "in_progress",
+    "parent": "09-30-evergreen-five-harness-audit",
+    "children": [],
+    "meta": {
+      "approved_scope": "T08-A-isolated-toolchain-and-just-ci",
+      "acceptance_status": "T08-A-passed;T08-B-and-T08-C-unverified"
+    }
+  },
+  {
+    "directory": ".trellis/tasks/09-30-audit-portable-atomicity",
+    "id": "audit-portable-atomicity",
+    "status": "in_progress",
+    "parent": "09-30-evergreen-five-harness-audit",
+    "children": [],
+    "meta": {
+      "implementation_status": "supported_local_gate_passed",
+      "review_status": "strong_review_passed"
+    }
+  },
+  {
+    "directory": ".trellis/tasks/09-30-evergreen-five-harness-audit",
+    "id": "evergreen-five-harness-audit",
+    "status": "in_progress",
+    "parent": null,
+    "children": [
+      "09-30-audit-harness-contracts",
+      "09-30-audit-calendar-dates",
+      "09-30-audit-dependency-security",
+      "09-30-audit-portable-atomicity",
+      "09-30-audit-data-path-startup",
+      "09-30-audit-harness-guidance",
+      "09-30-audit-evergreen-gates",
+      "09-30-audit-native-acceptance"
+    ],
+    "meta": {
+      "acceptance_status": "approved-local-increment-passed;parent-open",
+      "open_items": "T05-implementation-and-review;T08-B-and-T08-C;hosted-CI"
+    }
+  }
+]

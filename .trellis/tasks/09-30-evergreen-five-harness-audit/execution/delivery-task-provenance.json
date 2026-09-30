@@ -1,0 +1,112 @@
+[
+  {
+    "arguments": [
+      "set-meta",
+      ".trellis\\tasks\\09-30-evergreen-five-harness-audit",
+      "delivery_children",
+      "09-30-audit-harness-contracts,09-30-audit-calendar-dates,09-30-audit-dependency-security,09-30-audit-portable-atomicity,09-30-audit-data-path-startup,09-30-audit-harness-guidance,09-30-audit-evergreen-gates,09-30-audit-native-acceptance"
+    ],
+    "exit_code": 0,
+    "stdout": "\u001b[0;32m\u2713 Meta set: delivery_children = 09-30-audit-harness-contracts,09-30-audit-calendar-dates,09-30-audit-dependency-security,09-30-audit-portable-atomicity,09-30-audit-data-path-startup,09-30-audit-harness-guidance,09-30-audit-evergreen-gates,09-30-audit-native-acceptance\u001b[0m\n",
+    "stderr": ""
+  },
+  {
+    "arguments": [
+      "set-meta",
+      ".trellis\\tasks\\09-30-evergreen-five-harness-audit",
+      "archive_authority",
+      "User-approved local delivery and administrative archive; native and hosted acceptance stay unverified."
+    ],
+    "exit_code": 0,
+    "stdout": "\u001b[0;32m\u2713 Meta set: archive_authority = User-approved local delivery and administrative archive; native and hosted acceptance stay unverified.\u001b[0m\n",
+    "stderr": ""
+  },
+  {
+    "arguments": [
+      "set-meta",
+      ".trellis\\tasks\\09-30-audit-harness-contracts",
+      "delivery_parent",
+      "09-30-evergreen-five-harness-audit"
+    ],
+    "exit_code": 0,
+    "stdout": "\u001b[0;32m\u2713 Meta set: delivery_parent = 09-30-evergreen-five-harness-audit\u001b[0m\n",
+    "stderr": ""
+  },
+  {
+    "arguments": [
+      "set-meta",
+      ".trellis\\tasks\\09-30-audit-calendar-dates",
+      "delivery_parent",
+      "09-30-evergreen-five-harness-audit"
+    ],
+    "exit_code": 0,
+    "stdout": "\u001b[0;32m\u2713 Meta set: delivery_parent = 09-30-evergreen-five-harness-audit\u001b[0m\n",
+    "stderr": ""
+  },
+  {
+    "arguments": [
+      "set-meta",
+      ".trellis\\tasks\\09-30-audit-dependency-security",
+      "delivery_parent",
+      "09-30-evergreen-five-harness-audit"
+    ],
+    "exit_code": 0,
+    "stdout": "\u001b[0;32m\u2713 Meta set: delivery_parent = 09-30-evergreen-five-harness-audit\u001b[0m\n",
+    "stderr": ""
+  },
+  {
+    "arguments": [
+      "set-meta",
+      ".trellis\\tasks\\09-30-audit-portable-atomicity",
+      "delivery_parent",
+      "09-30-evergreen-five-harness-audit"
+    ],
+    "exit_code": 0,
+    "stdout": "\u001b[0;32m\u2713 Meta set: delivery_parent = 09-30-evergreen-five-harness-audit\u001b[0m\n",
+    "stderr": ""
+  },
+  {
+    "arguments": [
+      "set-meta",
+      ".trellis\\tasks\\09-30-audit-data-path-startup",
+      "delivery_parent",
+      "09-30-evergreen-five-harness-audit"
+    ],
+    "exit_code": 0,
+    "stdout": "\u001b[0;32m\u2713 Meta set: delivery_parent = 09-30-evergreen-five-harness-audit\u001b[0m\n",
+    "stderr": ""
+  },
+  {
+    "arguments": [
+      "set-meta",
+      ".trellis\\tasks\\09-30-audit-harness-guidance",
+      "delivery_parent",
+      "09-30-evergreen-five-harness-audit"
+    ],
+    "exit_code": 0,
+    "stdout": "\u001b[0;32m\u2713 Meta set: delivery_parent = 09-30-evergreen-five-harness-audit\u001b[0m\n",
+    "stderr": ""
+  },
+  {
+    "arguments": [
+      "set-meta",
+      ".trellis\\tasks\\09-30-audit-evergreen-gates",
+      "delivery_parent",
+      "09-30-evergreen-five-harness-audit"
+    ],
+    "exit_code": 0,
+    "stdout": "\u001b[0;32m\u2713 Meta set: delivery_parent = 09-30-evergreen-five-harness-audit\u001b[0m\n",
+    "stderr": ""
+  },
+  {
+    "arguments": [
+      "set-meta",
+      ".trellis\\tasks\\09-30-audit-native-acceptance",
+      "delivery_parent",
+      "09-30-evergreen-five-harness-audit"
+    ],
+    "exit_code": 0,
+    "stdout": "\u001b[0;32m\u2713 Meta set: delivery_parent = 09-30-evergreen-five-harness-audit\u001b[0m\n",
+    "stderr": ""
+  }
+]

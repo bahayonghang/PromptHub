@@ -1,0 +1,4 @@
+{
+  "command": "git diff --check -- package.json package-lock.json src-tauri/Cargo.toml src-tauri/Cargo.lock",
+  "exit_code": 0
+}
