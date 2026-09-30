@@ -1,0 +1,31 @@
+{
+  "id": "audit-dependency-security",
+  "name": "audit-dependency-security",
+  "title": "Audit T03: Triage and remediate dependency advisories",
+  "description": "Resolve current npm and Rust advisories with scoped dependency updates and reachability evidence.",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "lyh",
+  "assignee": "lyh",
+  "createdAt": "2026-09-30",
+  "completedAt": "2026-09-30",
+  "branch": "dev",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "09-30-evergreen-five-harness-audit",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "implementation_status": "supported_local_gate_passed",
+    "review_status": "strong_review_passed",
+    "delivery_parent": "09-30-evergreen-five-harness-audit",
+    "acceptance_status": "approved-local-implementation-and-review-passed"
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "id": "audit-native-acceptance",
+  "name": "audit-native-acceptance",
+  "title": "Audit T08: Validate clean bootstrap and native boundaries",
+  "description": "Validate supported toolchains and five fresh harness sessions after separately approved environment preparation.",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "lyh",
+  "assignee": "lyh",
+  "createdAt": "2026-09-30",
+  "completedAt": "2026-09-30",
+  "branch": "dev",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "09-30-evergreen-five-harness-audit",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "approved_scope": "T08-A-isolated-toolchain-and-just-ci",
+    "acceptance_status": "T08-A-passed;T08-B-and-T08-C-unverified",
+    "delivery_parent": "09-30-evergreen-five-harness-audit"
+  }
+}

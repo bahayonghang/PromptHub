@@ -1,0 +1,58 @@
+{
+  "task_count": 9,
+  "checks": [
+    {
+      "task": "09-30-audit-calendar-dates",
+      "exit_code": 0,
+      "stdout": "\u001b[0;34m=== Validating Context Files ===\u001b[0m\nTarget dir: D:\\Documents\\Code\\Rust\\Exp\\PromptHub\\.trellis\\tasks\\archive\\2026-09\\09-30-audit-calendar-dates\n\n  \u001b[0;32mimplement.jsonl: \u2713 (4 entries)\u001b[0m\n  \u001b[0;32mcheck.jsonl: \u2713 (4 entries)\u001b[0m\n\n\u001b[0;32m\u2713 All validations passed\u001b[0m\n"
+    },
+    {
+      "task": "09-30-audit-data-path-startup",
+      "exit_code": 0,
+      "stdout": "\u001b[0;34m=== Validating Context Files ===\u001b[0m\nTarget dir: D:\\Documents\\Code\\Rust\\Exp\\PromptHub\\.trellis\\tasks\\archive\\2026-09\\09-30-audit-data-path-startup\n\n  \u001b[0;32mimplement.jsonl: \u2713 (4 entries)\u001b[0m\n  \u001b[0;32mcheck.jsonl: \u2713 (5 entries)\u001b[0m\n\n\u001b[0;32m\u2713 All validations passed\u001b[0m\n"
+    },
+    {
+      "task": "09-30-audit-dependency-security",
+      "exit_code": 0,
+      "stdout": "\u001b[0;34m=== Validating Context Files ===\u001b[0m\nTarget dir: D:\\Documents\\Code\\Rust\\Exp\\PromptHub\\.trellis\\tasks\\archive\\2026-09\\09-30-audit-dependency-security\n\n  \u001b[0;32mimplement.jsonl: \u2713 (2 entries)\u001b[0m\n  \u001b[0;32mcheck.jsonl: \u2713 (2 entries)\u001b[0m\n\n\u001b[0;32m\u2713 All validations passed\u001b[0m\n"
+    },
+    {
+      "task": "09-30-audit-evergreen-gates",
+      "exit_code": 0,
+      "stdout": "\u001b[0;34m=== Validating Context Files ===\u001b[0m\nTarget dir: D:\\Documents\\Code\\Rust\\Exp\\PromptHub\\.trellis\\tasks\\archive\\2026-09\\09-30-audit-evergreen-gates\n\n  \u001b[0;32mimplement.jsonl: \u2713 (3 entries)\u001b[0m\n  \u001b[0;32mcheck.jsonl: \u2713 (3 entries)\u001b[0m\n\n\u001b[0;32m\u2713 All validations passed\u001b[0m\n"
+    },
+    {
+      "task": "09-30-audit-harness-contracts",
+      "exit_code": 0,
+      "stdout": "\u001b[0;34m=== Validating Context Files ===\u001b[0m\nTarget dir: D:\\Documents\\Code\\Rust\\Exp\\PromptHub\\.trellis\\tasks\\archive\\2026-09\\09-30-audit-harness-contracts\n\n  \u001b[0;32mimplement.jsonl: \u2713 (2 entries)\u001b[0m\n  \u001b[0;32mcheck.jsonl: \u2713 (2 entries)\u001b[0m\n\n\u001b[0;32m\u2713 All validations passed\u001b[0m\n"
+    },
+    {
+      "task": "09-30-audit-harness-guidance",
+      "exit_code": 0,
+      "stdout": "\u001b[0;34m=== Validating Context Files ===\u001b[0m\nTarget dir: D:\\Documents\\Code\\Rust\\Exp\\PromptHub\\.trellis\\tasks\\archive\\2026-09\\09-30-audit-harness-guidance\n\n  \u001b[0;32mimplement.jsonl: \u2713 (3 entries)\u001b[0m\n  \u001b[0;32mcheck.jsonl: \u2713 (3 entries)\u001b[0m\n\n\u001b[0;32m\u2713 All validations passed\u001b[0m\n"
+    },
+    {
+      "task": "09-30-audit-native-acceptance",
+      "exit_code": 0,
+      "stdout": "\u001b[0;34m=== Validating Context Files ===\u001b[0m\nTarget dir: D:\\Documents\\Code\\Rust\\Exp\\PromptHub\\.trellis\\tasks\\archive\\2026-09\\09-30-audit-native-acceptance\n\n  \u001b[0;32mimplement.jsonl: \u2713 (4 entries)\u001b[0m\n  \u001b[0;32mcheck.jsonl: \u2713 (4 entries)\u001b[0m\n\n\u001b[0;32m\u2713 All validations passed\u001b[0m\n"
+    },
+    {
+      "task": "09-30-audit-portable-atomicity",
+      "exit_code": 0,
+      "stdout": "\u001b[0;34m=== Validating Context Files ===\u001b[0m\nTarget dir: D:\\Documents\\Code\\Rust\\Exp\\PromptHub\\.trellis\\tasks\\archive\\2026-09\\09-30-audit-portable-atomicity\n\n  \u001b[0;32mimplement.jsonl: \u2713 (3 entries)\u001b[0m\n  \u001b[0;32mcheck.jsonl: \u2713 (3 entries)\u001b[0m\n\n\u001b[0;32m\u2713 All validations passed\u001b[0m\n"
+    },
+    {
+      "task": "09-30-evergreen-five-harness-audit",
+      "exit_code": 0,
+      "stdout": "\u001b[0;34m=== Validating Context Files ===\u001b[0m\nTarget dir: D:\\Documents\\Code\\Rust\\Exp\\PromptHub\\.trellis\\tasks\\archive\\2026-09\\09-30-evergreen-five-harness-audit\n\n  \u001b[0;32mimplement.jsonl: \u2713 (5 entries)\u001b[0m\n  \u001b[0;32mcheck.jsonl: \u2713 (5 entries)\u001b[0m\n\n\u001b[0;32m\u2713 All validations passed\u001b[0m\n"
+    },
+    {
+      "command": "just check-harness",
+      "exit_code": 0,
+      "stdout": "Harness contracts passed: sibling imports and documented repository paths.\nBoundary: repository source only; ignored adapters, native sessions, and historical receipts are excluded.\n",
+      "stderr": "python -B -X utf8 scripts/check-harness-contracts.py\n"
+    }
+  ],
+  "local_snapshots_retained": 3,
+  "unrelated_files_unchanged": 20
+}

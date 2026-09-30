@@ -1,5 +1,0 @@
-{"file": ".trellis/tasks/09-30-evergreen-five-harness-audit/research/gate-analysis.md", "reason": "Current gates, date root cause, dependency findings"}
-{"file": ".trellis/tasks/09-30-evergreen-five-harness-audit/research/harness-audit.md", "reason": "Current native controls and instruction conflicts"}
-{"file": ".trellis/tasks/09-30-evergreen-five-harness-audit/research/product-audit.md", "reason": "Reproduced import and startup failures"}
-{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "Integration boundary checks"}
-{"file": ".trellis/spec/cross-layer/index.md", "reason": "Domain specifications"}

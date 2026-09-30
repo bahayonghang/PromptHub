@@ -1,0 +1,36 @@
+{
+  "mapping": {
+    ".trellis/tasks/09-30-audit-calendar-dates": ".trellis/tasks/archive/2026-09/09-30-audit-calendar-dates",
+    ".trellis/tasks/09-30-audit-data-path-startup": ".trellis/tasks/archive/2026-09/09-30-audit-data-path-startup",
+    ".trellis/tasks/09-30-audit-dependency-security": ".trellis/tasks/archive/2026-09/09-30-audit-dependency-security",
+    ".trellis/tasks/09-30-audit-evergreen-gates": ".trellis/tasks/archive/2026-09/09-30-audit-evergreen-gates",
+    ".trellis/tasks/09-30-audit-harness-contracts": ".trellis/tasks/archive/2026-09/09-30-audit-harness-contracts",
+    ".trellis/tasks/09-30-audit-harness-guidance": ".trellis/tasks/archive/2026-09/09-30-audit-harness-guidance",
+    ".trellis/tasks/09-30-audit-native-acceptance": ".trellis/tasks/archive/2026-09/09-30-audit-native-acceptance",
+    ".trellis/tasks/09-30-audit-portable-atomicity": ".trellis/tasks/archive/2026-09/09-30-audit-portable-atomicity",
+    ".trellis/tasks/09-30-evergreen-five-harness-audit": ".trellis/tasks/archive/2026-09/09-30-evergreen-five-harness-audit"
+  },
+  "changed_live_references": [
+    "docs/harness-workflows.md",
+    ".trellis/tasks/archive/2026-09/09-30-audit-calendar-dates/check.jsonl",
+    ".trellis/tasks/archive/2026-09/09-30-audit-calendar-dates/implement.jsonl",
+    ".trellis/tasks/archive/2026-09/09-30-audit-data-path-startup/check.jsonl",
+    ".trellis/tasks/archive/2026-09/09-30-audit-data-path-startup/implement.jsonl",
+    ".trellis/tasks/archive/2026-09/09-30-audit-dependency-security/check.jsonl",
+    ".trellis/tasks/archive/2026-09/09-30-audit-dependency-security/implement.jsonl",
+    ".trellis/tasks/archive/2026-09/09-30-audit-evergreen-gates/check.jsonl",
+    ".trellis/tasks/archive/2026-09/09-30-audit-evergreen-gates/implement.jsonl",
+    ".trellis/tasks/archive/2026-09/09-30-audit-harness-contracts/check.jsonl",
+    ".trellis/tasks/archive/2026-09/09-30-audit-harness-contracts/implement.jsonl",
+    ".trellis/tasks/archive/2026-09/09-30-audit-harness-guidance/check.jsonl",
+    ".trellis/tasks/archive/2026-09/09-30-audit-harness-guidance/implement.jsonl",
+    ".trellis/tasks/archive/2026-09/09-30-audit-native-acceptance/prd.md",
+    ".trellis/tasks/archive/2026-09/09-30-audit-native-acceptance/check.jsonl",
+    ".trellis/tasks/archive/2026-09/09-30-audit-native-acceptance/implement.jsonl",
+    ".trellis/tasks/archive/2026-09/09-30-audit-portable-atomicity/check.jsonl",
+    ".trellis/tasks/archive/2026-09/09-30-audit-portable-atomicity/implement.jsonl",
+    ".trellis/tasks/archive/2026-09/09-30-evergreen-five-harness-audit/check.jsonl",
+    ".trellis/tasks/archive/2026-09/09-30-evergreen-five-harness-audit/implement.jsonl"
+  ],
+  "historical_receipts": "Keep execution-time paths; translate through mapping for current locations."
+}

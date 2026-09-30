@@ -167,7 +167,7 @@ behavior; changed shared contracts reopen review.
 ## Dated evidence and limitations
 
 The 2026-09-30 audit receipts are under
-`.trellis/tasks/09-30-evergreen-five-harness-audit/research/evidence/`.
+`.trellis/tasks/archive/2026-09/09-30-evergreen-five-harness-audit/research/evidence/`.
 Implementation receipts are in each corresponding child's `<task>/execution/`.
 
 | Check | Observed result | Boundary |
@@ -185,7 +185,7 @@ Implementation receipts are in each corresponding child's `<task>/execution/`.
 
 The 2026-09-07 beta.3 reconstruction receipt is historical. Its original guide
 is retained at
-`.trellis/tasks/09-30-audit-harness-guidance/execution/guide-2026-09-07.md`.
+`.trellis/tasks/archive/2026-09/09-30-audit-harness-guidance/execution/guide-2026-09-07.md`.
 That isolated init succeeded then; its skills-only Kimi route and Grok argv
 assumptions are not current acceptance.
 
@@ -199,9 +199,9 @@ live-provider test remains ignored because it needs explicit credentials and
 provider approval. No authenticated harness or native app session ran.
 
 The result and exact receipt paths are recorded in
-`.trellis/tasks/09-30-audit-native-acceptance/execution/result.md`.
+`.trellis/tasks/archive/2026-09/09-30-audit-native-acceptance/execution/result.md`.
 The parent implementation report and independent review are under
-`.trellis/tasks/09-30-evergreen-five-harness-audit/execution/`.
+`.trellis/tasks/archive/2026-09/09-30-evergreen-five-harness-audit/execution/`.
 The user subsequently approved T05's expanded handoff and pointer-preserving
 promotion. Its deterministic implementation and the final reviewer regression
 pass the complete gate. The parent report records exact receipts and source
@@ -225,7 +225,7 @@ A YAML or actionlint pass does not establish an actual hosted run.
 ## Sources and durable writeback
 
 - `.trellis/spec/cross-layer/harness-contracts.md`: executable project contract.
-- `.trellis/tasks/09-30-evergreen-five-harness-audit/research/harness-audit.md`: current audit.
+- `.trellis/tasks/archive/2026-09/09-30-evergreen-five-harness-audit/research/harness-audit.md`: current audit.
 - Official Codex subagents: https://developers.openai.com/codex/subagents
 - Native CLI help and installed role/task-executor sources: dated audit receipts.
 

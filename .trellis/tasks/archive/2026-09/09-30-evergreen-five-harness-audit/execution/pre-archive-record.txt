@@ -1,0 +1,47 @@
+========================================
+SESSION CONTEXT (RECORD MODE)
+========================================
+
+## [!!!] MY ACTIVE TASKS (Assigned to lyh)
+[!] Review whether any should be archived before recording this session.
+
+- [P1] Audit T02: Correct calendar date handling (in_progress) — 09-30-audit-calendar-dates
+- [P1] Audit T05: Resolve configured data paths at startup (in_progress) — 09-30-audit-data-path-startup
+- [P1] Audit T03: Triage and remediate dependency advisories (in_progress) — 09-30-audit-dependency-security
+- [P2] Audit T07: Extend evergreen verification gates (in_progress) — 09-30-audit-evergreen-gates
+- [P1] Audit T01: Repair harness permission and resume contracts (in_progress) — 09-30-audit-harness-contracts
+- [P2] Audit T06: Align durable five-harness guidance (in_progress) — 09-30-audit-harness-guidance
+- [P2] Audit T08: Validate clean bootstrap and native boundaries (in_progress) — 09-30-audit-native-acceptance
+- [P1] Audit T04: Make portable import failure atomic (in_progress) — 09-30-audit-portable-atomicity
+- [P1] Evergreen audit and five-harness alignment (in_progress) [0/8 done] — 09-30-evergreen-five-harness-audit
+
+## GIT STATUS
+Branch: dev
+Working directory: 23 uncommitted change(s)
+
+Changes:
+ M .trellis/.gitignore
+ M .trellis/.template-hashes.json
+ M .trellis/.version
+ M .trellis/scripts/add_session.py
+ M .trellis/scripts/common/__init__.py
+ M .trellis/scripts/common/active_task.py
+ M .trellis/scripts/common/cli_adapter.py
+ M .trellis/scripts/common/config.py
+ M .trellis/scripts/common/developer.py
+ M .trellis/scripts/common/git.py
+
+## RECENT COMMITS
+49a99ac fix(harness): 对齐五套工具规则与验证门禁
+acccf11 fix(storage): 隔离数据目录切换并恢复启动选择
+b35503b fix(portable): 回滚导入失败产生的媒体文件
+aab0f84 fix(dashboard): 按本地日历解析日期标签
+6c8e22c fix(deps): 更新审计依赖并验证字体兼容性
+
+## CURRENT TASK
+Path: .trellis/tasks/09-30-audit-data-path-startup
+Source: session:codex_01a0f14d-68f3-77b0-817f-3e3c28c50af3
+Name: audit-data-path-startup
+Status: in_progress
+
+========================================

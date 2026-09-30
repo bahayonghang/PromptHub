@@ -1,5 +1,0 @@
-{"file": ".trellis/tasks/09-30-evergreen-five-harness-audit/research/product-audit.md", "reason": "Current source and command evidence for T05"}
-{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "Preserve shared contracts and verify boundary behavior"}
-{"file": ".trellis/tasks/09-30-audit-data-path-startup/scope-amendment.md", "reason": "Review all approved operation and rollback clauses"}
-{"file": ".trellis/tasks/09-30-evergreen-five-harness-audit/research/t05-write-handoff-inventory.md", "reason": "Verify every retained and background writer"}
-{"file": ".trellis/spec/cross-layer/data-path-startup.md", "reason": "Verify complete-operation handoff and stable pointer contract"}
