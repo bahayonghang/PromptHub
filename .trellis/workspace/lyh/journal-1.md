@@ -519,3 +519,44 @@ Added deterministic paging, immutable revisions, portable bundles, private promp
 ### Status
 
 [OK] **Completed**
+
+
+## Session 18: Five-harness audit repairs and local delivery
+<!-- trellis-session: v=2 fp=ae204f03221965e8 -->
+
+**Date**: 2026-09-30
+**Task**: Five-harness audit repairs and local delivery
+**Branch**: `dev`
+
+### Summary
+
+Completed approved audit repairs, independent review, local work commits, and administrative archive of the parent plus eight children.
+
+### Main Changes
+
+- Aligned five-harness rules and deterministic/security gates; preserved unrelated scaffold changes.
+- Fixed calendar dates, portable rollback, stable data-path startup and complete-operation handoff.
+- Updated approved dependencies and added licensed deterministic font compatibility fixtures.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `6c8e22c18069da729c4216ac1cb89913ea2e23ab` | fix(deps): 更新审计依赖并验证字体兼容性 |
+| `aab0f84f4a821db559a9df34d78649ca81e59853` | fix(dashboard): 按本地日历解析日期标签 |
+| `b35503b098aa0663ddafcf548337556b6a994f60` | fix(portable): 回滚导入失败产生的媒体文件 |
+| `acccf110974c1c2c9280912ee7f432e061ba0f4b` | fix(storage): 隔离数据目录切换并恢复启动选择 |
+| `49a99ac57a9a0c64a8ebbadda6b250a54698e07f` | fix(harness): 对齐五套工具规则与验证门禁 |
+
+### Testing
+
+- [OK] Supported just ci passed: Python35; timezone26x3; frontend512/64files; Rust586passed/0failed/1existingignored; build/fmt/Clippy passed.
+- [OK] Independent review found zero remaining blocking issues;9archived contexts and document links validated.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Seven dependency warnings, parser-lineage uncertainty, authenticated/native acceptance and hosted CI remain open; no push, PR or release performed.
