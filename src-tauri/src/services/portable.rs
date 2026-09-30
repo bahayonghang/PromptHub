@@ -901,6 +901,27 @@ pub fn import_bundle(
     media_root: &Path,
     encryption_key: Option<&[u8]>,
 ) -> Result<PortableImportResult, AppError> {
+    let mut media = ImportMedia::new(media_root, &FsImportMediaIo);
+    import_bundle_with_media(
+        conn,
+        path,
+        policy,
+        data_root,
+        backup_root,
+        &mut media,
+        encryption_key,
+    )
+}
+
+fn import_bundle_with_media(
+    conn: &Connection,
+    path: &Path,
+    policy: ImportConflictPolicy,
+    data_root: &Path,
+    backup_root: &Path,
+    media: &mut ImportMedia<'_>,
+    encryption_key: Option<&[u8]>,
+) -> Result<PortableImportResult, AppError> {
     let loaded = load_bundle(path)?;
     validate_private_bundle_key(&loaded.manifest, encryption_key)?;
     let definition_plan = plan_type_definitions(conn, &loaded.manifest.type_definitions)?;
@@ -909,8 +930,9 @@ pub fn import_bundle(
             "bundle contains a prompt type name with a different base format",
         ));
     }
-    validate_existing_media(media_root, &loaded.media)?;
+    validate_existing_media(media.root, &loaded.media)?;
     let backup = crate::services::sync::backup_create(data_root, backup_root)?;
+    media.stage(&loaded.media)?;
 
     let folder_map: HashMap<String, String> = loaded
         .manifest
@@ -952,7 +974,6 @@ pub fn import_bundle(
         })
         .collect();
 
-    let mut created_media = Vec::new();
     let result = (|| -> Result<PortableImportResult, AppError> {
         let tx = conn
             .unchecked_transaction()
@@ -1042,10 +1063,9 @@ pub fn import_bundle(
             &replaced_prompt_ids,
         )?;
 
+        media.install()?;
         tx.commit()
             .map_err(|error| db_err("failed to commit bundle import", error))?;
-
-        install_bundle_media(media_root, &loaded.media, &mut created_media)?;
 
         Ok(PortableImportResult {
             added,
@@ -1055,9 +1075,7 @@ pub fn import_bundle(
         })
     })();
 
-    if result.is_err() {
-        cleanup_import_files(&created_media);
-    }
+    media.committed = result.is_ok();
     result
 }
 
@@ -1082,36 +1100,181 @@ fn validate_existing_media(
     Ok(())
 }
 
-fn install_bundle_media(
-    media_root: &Path,
-    media: &[(PathBuf, Vec<u8>)],
-    created: &mut Vec<PathBuf>,
-) -> Result<(), AppError> {
-    for (relative, bytes) in media {
-        let destination = media_root.join(relative);
-        if destination.exists() {
-            continue;
-        }
-        if let Some(parent) = destination.parent() {
-            fs::create_dir_all(parent).map_err(|error| {
-                AppError::io(format!("failed to create media directory: {error}"))
-            })?;
-        }
-        fs::write(&destination, bytes)
-            .map_err(|error| AppError::io(format!("failed to install bundle media: {error}")))?;
-        created.push(destination);
+// Private I/O boundary for deterministic partial-write and cleanup failures.
+trait ImportMediaIo {
+    fn write_staged(&self, file: &mut fs::File, bytes: &[u8]) -> std::io::Result<()> {
+        file.write_all(bytes)
     }
-    Ok(())
+
+    fn install(&self, source: &Path, destination: &mut fs::File) -> std::io::Result<()> {
+        std::io::copy(&mut fs::File::open(source)?, destination).map(|_| ())
+    }
+
+    fn remove_file(&self, path: &Path) -> std::io::Result<()> {
+        fs::remove_file(path)
+    }
+
+    fn warn(&self, message: &str) {
+        crate::logging::event(crate::logging::Level::Warn, "portable", message);
+    }
 }
 
-fn cleanup_import_files(created: &[PathBuf]) {
-    for path in created {
-        if path.exists() && fs::remove_file(path).is_err() {
-            crate::logging::event(
-                crate::logging::Level::Warn,
-                "portable",
-                format!("import rollback leftover `{}`", path.display()),
-            );
+struct FsImportMediaIo;
+impl ImportMediaIo for FsImportMediaIo {}
+
+struct CreatedImportPath {
+    path: PathBuf,
+    directory: bool,
+    keep_on_commit: bool,
+}
+
+struct ImportMedia<'a> {
+    root: &'a Path,
+    io: &'a dyn ImportMediaIo,
+    staged: Vec<(PathBuf, PathBuf)>,
+    created: Vec<CreatedImportPath>,
+    committed: bool,
+}
+
+impl<'a> ImportMedia<'a> {
+    fn new(root: &'a Path, io: &'a dyn ImportMediaIo) -> Self {
+        Self {
+            root,
+            io,
+            staged: Vec::new(),
+            created: Vec::new(),
+            committed: false,
+        }
+    }
+
+    fn ensure_directory(&mut self, path: &Path) -> Result<(), AppError> {
+        if path.as_os_str().is_empty() || path.is_dir() {
+            return Ok(());
+        }
+        if let Some(parent) = path.parent() {
+            self.ensure_directory(parent)?;
+        }
+        match fs::create_dir(path) {
+            Ok(()) => self.created.push(CreatedImportPath {
+                path: path.to_path_buf(),
+                directory: true,
+                keep_on_commit: true,
+            }),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && path.is_dir() => {}
+            Err(error) => {
+                return Err(AppError::io(format!(
+                    "failed to create media directory `{}`: {error}",
+                    path.display()
+                )))
+            }
+        }
+        Ok(())
+    }
+
+    fn stage(&mut self, media: &[(PathBuf, Vec<u8>)]) -> Result<(), AppError> {
+        if media.is_empty() {
+            return Ok(());
+        }
+        self.ensure_directory(self.root)?;
+        let directory = self
+            .root
+            .join(format!(".prompthub-import-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&directory).map_err(|error| {
+            AppError::io(format!("failed to create media staging directory: {error}"))
+        })?;
+        self.created.push(CreatedImportPath {
+            path: directory.clone(),
+            directory: true,
+            keep_on_commit: false,
+        });
+        for (index, (relative, bytes)) in media.iter().enumerate() {
+            let path = directory.join(index.to_string());
+            let mut file = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+                .map_err(|error| AppError::io(format!("failed to create staged media: {error}")))?;
+            // Register ownership before a write can leave a partial file.
+            self.created.push(CreatedImportPath {
+                path: path.clone(),
+                directory: false,
+                keep_on_commit: false,
+            });
+            self.io
+                .write_staged(&mut file, bytes)
+                .map_err(|error| AppError::io(format!("failed to stage bundle media: {error}")))?;
+            self.staged.push((relative.clone(), path));
+        }
+        Ok(())
+    }
+
+    fn install(&mut self) -> Result<(), AppError> {
+        for index in 0..self.staged.len() {
+            let (relative, staged) = self.staged[index].clone();
+            let destination = self.root.join(&relative);
+            if let Some(parent) = destination.parent() {
+                self.ensure_directory(parent)?;
+            }
+            let mut file = match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&destination)
+            {
+                Ok(file) => file,
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                    let existing = fs::read(&destination).map_err(|error| {
+                        AppError::io(format!("failed to inspect existing media: {error}"))
+                    })?;
+                    let incoming = fs::read(&staged).map_err(|error| {
+                        AppError::io(format!("failed to read staged media: {error}"))
+                    })?;
+                    if existing != incoming {
+                        return Err(AppError::validation(format!(
+                            "bundle media `{}` conflicts with an existing file",
+                            relative.display()
+                        )));
+                    }
+                    continue;
+                }
+                Err(error) => {
+                    return Err(AppError::io(format!(
+                        "failed to create bundle media `{}`: {error}",
+                        destination.display()
+                    )))
+                }
+            };
+            self.created.push(CreatedImportPath {
+                path: destination,
+                directory: false,
+                keep_on_commit: true,
+            });
+            self.io.install(&staged, &mut file).map_err(|error| {
+                AppError::io(format!("failed to install bundle media: {error}"))
+            })?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for ImportMedia<'_> {
+    fn drop(&mut self) {
+        for created in self.created.iter().rev() {
+            if self.committed && created.keep_on_commit {
+                continue;
+            }
+            let result = if created.directory {
+                fs::remove_dir(&created.path)
+            } else {
+                self.io.remove_file(&created.path)
+            };
+            if let Err(error) = result {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    self.io.warn(&format!(
+                        "import cleanup leftover `{}`: {error}",
+                        created.path.display()
+                    ));
+                }
+            }
         }
     }
 }
@@ -1121,7 +1284,387 @@ mod tests {
     use super::*;
     use crate::services::prompt::{self, PromptCreate};
     use crate::storage::{create_memory_pool, init_schema};
+    use std::cell::{Cell, RefCell};
+    use std::collections::BTreeMap;
     use std::sync::Mutex;
+
+    struct AtomicityFixture {
+        root: tempfile::TempDir,
+        conn: Connection,
+        bundle: PathBuf,
+    }
+
+    impl AtomicityFixture {
+        fn new(media: &[&str]) -> Self {
+            let root = tempfile::tempdir().unwrap();
+            let source_pool = create_memory_pool().unwrap();
+            let source = source_pool.get().unwrap();
+            init_schema(&source).unwrap();
+            source.execute(
+                "INSERT INTO folders (id,name,sort_order,created_at) VALUES ('existing-folder','Existing',0,0)",
+                [],
+            ).unwrap();
+            let definition = crate::services::prompt_type::create(
+                &source,
+                crate::services::prompt_type::PromptTypeCreate {
+                    name: "Existing type".into(),
+                    base_kind: "text".into(),
+                },
+            )
+            .unwrap();
+            let existing = prompt::create(
+                &source,
+                PromptCreate {
+                    title: "Existing".into(),
+                    user_prompt: "original body".into(),
+                    folder_id: Some("existing-folder".into()),
+                    type_definition_id: Some(definition.id),
+                    images: Some(vec!["existing.png".into()]),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            prompt::create(
+                &source,
+                PromptCreate {
+                    title: "Existing reference".into(),
+                    user_prompt: "see @@Existing".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let source_media = root.path().join("source-media");
+            fs::create_dir_all(&source_media).unwrap();
+            fs::write(source_media.join("existing.png"), b"existing bytes").unwrap();
+            let seed = root.path().join("seed.prompthub");
+            export_bundle(&source, &source_media, &seed).unwrap();
+            let target = Connection::open_in_memory().unwrap();
+            target.execute_batch("PRAGMA foreign_keys = ON").unwrap();
+            init_schema(&target).unwrap();
+            let data = root.path().join("data");
+            fs::create_dir_all(&data).unwrap();
+            import_bundle(
+                &target,
+                &seed,
+                ImportConflictPolicy::Skip,
+                &data,
+                &root.path().join("backups"),
+                &root.path().join("media"),
+                None,
+            )
+            .unwrap();
+            for relative in media {
+                let path = source_media.join(relative);
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::write(path, relative.as_bytes()).unwrap();
+            }
+            let mut images = vec!["existing.png".to_owned()];
+            images.extend(media.iter().map(|path| (*path).to_owned()));
+            prompt::update(
+                &source,
+                &existing.id,
+                prompt::PromptUpdate {
+                    user_prompt: Some("replacement body".into()),
+                    images: Some(images),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            source.execute(
+                "INSERT INTO folders (id,name,sort_order,created_at) VALUES ('new-folder','Imported',1,0)",
+                [],
+            ).unwrap();
+            let definition = crate::services::prompt_type::create(
+                &source,
+                crate::services::prompt_type::PromptTypeCreate {
+                    name: "Imported type".into(),
+                    base_kind: "text".into(),
+                },
+            )
+            .unwrap();
+            prompt::create(
+                &source,
+                PromptCreate {
+                    title: "Imported".into(),
+                    user_prompt: "see @@Existing".into(),
+                    folder_id: Some("new-folder".into()),
+                    type_definition_id: Some(definition.id),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let bundle = root.path().join("atomicity.prompthub");
+            export_bundle(&source, &source_media, &bundle).unwrap();
+            Self {
+                root,
+                conn: target,
+                bundle,
+            }
+        }
+
+        fn media(&self) -> PathBuf {
+            self.root.path().join("media")
+        }
+
+        fn import_with_io(&self, io: &dyn ImportMediaIo) -> Result<PortableImportResult, AppError> {
+            let root = self.media();
+            let mut media = ImportMedia::new(&root, io);
+            import_bundle_with_media(
+                &self.conn,
+                &self.bundle,
+                ImportConflictPolicy::Replace,
+                &self.root.path().join("data"),
+                &self.root.path().join("backups"),
+                &mut media,
+                None,
+            )
+        }
+
+        fn reject_commit(&self) {
+            self.conn
+                .execute_batch(
+                    "CREATE TABLE import_commit_guard (
+                    prompt_id TEXT REFERENCES prompts(id) DEFERRABLE INITIALLY DEFERRED
+                 );
+                 CREATE TRIGGER reject_import_commit AFTER INSERT ON prompts
+                 WHEN NEW.title = 'Imported' BEGIN
+                    INSERT INTO import_commit_guard VALUES ('missing-prompt');
+                 END;",
+                )
+                .unwrap();
+        }
+    }
+
+    #[derive(Default)]
+    struct FailingMediaIo {
+        fail_stage_at: Option<usize>,
+        fail_install_at: Option<usize>,
+        fail_remove: Option<PathBuf>,
+        staged: Cell<usize>,
+        installed: Cell<usize>,
+        warnings: RefCell<Vec<String>>,
+    }
+
+    impl ImportMediaIo for FailingMediaIo {
+        fn write_staged(&self, file: &mut fs::File, bytes: &[u8]) -> std::io::Result<()> {
+            self.staged.set(self.staged.get() + 1);
+            if self.fail_stage_at == Some(self.staged.get()) {
+                file.write_all(b"partial stage")?;
+                return Err(std::io::Error::other("injected staging failure"));
+            }
+            FsImportMediaIo.write_staged(file, bytes)
+        }
+
+        fn install(&self, source: &Path, destination: &mut fs::File) -> std::io::Result<()> {
+            self.installed.set(self.installed.get() + 1);
+            if self.fail_install_at == Some(self.installed.get()) {
+                destination.write_all(b"partial install")?;
+                return Err(std::io::Error::other("injected installation failure"));
+            }
+            FsImportMediaIo.install(source, destination)
+        }
+
+        fn remove_file(&self, path: &Path) -> std::io::Result<()> {
+            if self.fail_remove.as_deref() == Some(path) {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "injected unlink failure",
+                ));
+            }
+            fs::remove_file(path)
+        }
+
+        fn warn(&self, message: &str) {
+            self.warnings.borrow_mut().push(message.to_owned());
+        }
+    }
+
+    fn database_snapshot(conn: &Connection) -> Vec<Vec<Vec<rusqlite::types::Value>>> {
+        [
+            "prompts",
+            "prompt_versions",
+            "prompt_references",
+            "folders",
+            "prompt_type_definitions",
+        ]
+        .iter()
+        .map(|table| {
+            let mut statement = conn
+                .prepare(&format!("SELECT * FROM {table} ORDER BY id"))
+                .unwrap();
+            let columns = statement.column_count();
+            statement
+                .query_map([], |row| {
+                    (0..columns).map(|column| row.get(column)).collect()
+                })
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap()
+        })
+        .collect()
+    }
+
+    fn media_snapshot(root: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
+        fn visit(root: &Path, directory: &Path, snapshot: &mut BTreeMap<PathBuf, Option<Vec<u8>>>) {
+            for entry in fs::read_dir(directory).unwrap() {
+                let path = entry.unwrap().path();
+                let relative = path.strip_prefix(root).unwrap().to_path_buf();
+                if path.is_dir() {
+                    snapshot.insert(relative, None);
+                    visit(root, &path, snapshot);
+                } else {
+                    snapshot.insert(relative, Some(fs::read(path).unwrap()));
+                }
+            }
+        }
+        let mut snapshot = BTreeMap::new();
+        visit(root, root, &mut snapshot);
+        snapshot
+    }
+
+    #[test]
+    fn import_ancestor_and_later_media_collisions_preserve_all_state() {
+        for media in [
+            vec!["blocked/image.png"],
+            vec!["a-new/image.png", "blocked/image.png"],
+        ] {
+            for policy in [
+                ImportConflictPolicy::Skip,
+                ImportConflictPolicy::Duplicate,
+                ImportConflictPolicy::Replace,
+            ] {
+                let fixture = AtomicityFixture::new(&media);
+                let conn = &fixture.conn;
+                fs::write(fixture.media().join("blocked"), b"original blocker").unwrap();
+                let before_db = database_snapshot(conn);
+                let before_media = media_snapshot(&fixture.media());
+                let error = import_bundle(
+                    conn,
+                    &fixture.bundle,
+                    policy,
+                    &fixture.root.path().join("data"),
+                    &fixture.root.path().join("backups"),
+                    &fixture.media(),
+                    None,
+                )
+                .unwrap_err();
+                assert_eq!(error.code_str(), "IO");
+                assert_eq!(
+                    database_snapshot(conn),
+                    before_db,
+                    "policy {policy:?}, media {media:?}"
+                );
+                assert_eq!(media_snapshot(&fixture.media()), before_media);
+                assert!(conn.is_autocommit());
+            }
+        }
+    }
+
+    #[test]
+    fn import_partial_staging_write_removes_partial_file() {
+        let fixture = AtomicityFixture::new(&["a-new.png", "b-new.png"]);
+        let before_db = database_snapshot(&fixture.conn);
+        let before_media = media_snapshot(&fixture.media());
+        let io = FailingMediaIo {
+            fail_stage_at: Some(2),
+            ..Default::default()
+        };
+        let error = fixture.import_with_io(&io).unwrap_err();
+        assert_eq!(error.code_str(), "IO");
+        assert!(error.message.contains("injected staging failure"));
+        assert_eq!(io.staged.get(), 2);
+        assert_eq!(io.installed.get(), 0);
+        assert_eq!(database_snapshot(&fixture.conn), before_db);
+        assert_eq!(media_snapshot(&fixture.media()), before_media);
+        assert!(io.warnings.borrow().is_empty());
+        assert!(fixture.conn.is_autocommit());
+    }
+
+    #[test]
+    fn import_partial_install_rolls_back_rows_and_new_files() {
+        let fixture = AtomicityFixture::new(&["new/a-complete.png", "new/b-partial.png"]);
+        let before_db = database_snapshot(&fixture.conn);
+        let before_media = media_snapshot(&fixture.media());
+        let io = FailingMediaIo {
+            fail_install_at: Some(2),
+            ..Default::default()
+        };
+        let error = fixture.import_with_io(&io).unwrap_err();
+        assert_eq!(error.code_str(), "IO");
+        assert!(error.message.contains("injected installation failure"));
+        assert_eq!(io.installed.get(), 2);
+        assert_eq!(database_snapshot(&fixture.conn), before_db);
+        assert_eq!(media_snapshot(&fixture.media()), before_media);
+        assert!(io.warnings.borrow().is_empty());
+        assert!(fixture.conn.is_autocommit());
+    }
+
+    #[test]
+    fn import_deferred_commit_failure_rolls_back_installed_media() {
+        let fixture = AtomicityFixture::new(&["new/a.png", "new/b.png"]);
+        fixture.reject_commit();
+        let before_db = database_snapshot(&fixture.conn);
+        let before_media = media_snapshot(&fixture.media());
+        let io = FailingMediaIo::default();
+        let error = fixture.import_with_io(&io).unwrap_err();
+        assert_eq!(error.code_str(), "INTERNAL");
+        assert!(error.message.contains("failed to commit bundle import"));
+        assert!(error.message.contains("FOREIGN KEY constraint failed"));
+        assert_eq!(io.installed.get(), 2);
+        assert_eq!(database_snapshot(&fixture.conn), before_db);
+        assert_eq!(media_snapshot(&fixture.media()), before_media);
+        let pending: i64 = fixture
+            .conn
+            .query_row("SELECT COUNT(*) FROM import_commit_guard", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(pending, 0);
+        assert!(io.warnings.borrow().is_empty());
+        assert!(fixture.conn.is_autocommit());
+    }
+
+    #[test]
+    fn import_cleanup_failure_preserves_original_error_and_logs_exact_residue() {
+        for commit_failure in [false, true] {
+            let fixture = AtomicityFixture::new(&["a-complete.png", "b-partial.png"]);
+            if commit_failure {
+                fixture.reject_commit();
+            }
+            let before_db = database_snapshot(&fixture.conn);
+            let mut expected_media = media_snapshot(&fixture.media());
+            let residue = fixture.media().join("b-partial.png");
+            let io = FailingMediaIo {
+                fail_install_at: if commit_failure { None } else { Some(2) },
+                fail_remove: Some(residue.clone()),
+                ..Default::default()
+            };
+            let error = fixture.import_with_io(&io).unwrap_err();
+            if commit_failure {
+                assert_eq!(error.code_str(), "INTERNAL");
+                assert!(error.message.contains("failed to commit bundle import"));
+                expected_media.insert(
+                    PathBuf::from("b-partial.png"),
+                    Some(b"b-partial.png".to_vec()),
+                );
+            } else {
+                assert_eq!(error.code_str(), "IO");
+                assert!(error.message.contains("injected installation failure"));
+                expected_media.insert(
+                    PathBuf::from("b-partial.png"),
+                    Some(b"partial install".to_vec()),
+                );
+            }
+            assert!(!error.message.contains("injected unlink failure"));
+            assert_eq!(database_snapshot(&fixture.conn), before_db);
+            assert_eq!(media_snapshot(&fixture.media()), expected_media);
+            let warnings = io.warnings.borrow();
+            assert_eq!(warnings.len(), 1);
+            assert!(warnings[0].contains(&format!("`{}`", residue.display())));
+            assert!(warnings[0].contains("injected unlink failure"));
+            assert!(fixture.conn.is_autocommit());
+        }
+    }
 
     #[test]
     fn bundle_round_trip_preserves_unicode_revisions_media_and_preview() {

@@ -76,7 +76,13 @@ references, version 7 adds evaluation test sets, and version 8 adds
   changes type semantics.
 - Import order is parse, validate, preview, private-key validation, safety
   backup, media staging, transactional database apply, media install, commit.
-  Any failure rolls back database writes and removes staged/new media.
+  Returned installation or commit errors roll back database writes. Track new
+  files before fallible writes and preserve pre-existing media. If cleanup
+  succeeds, remove staged/new files and child-owned directories. If cleanup
+  fails, retain the original import error and log each exact residual path;
+  do not claim deletion succeeded. Stage on the destination filesystem and
+  commit SQLite only after media installation. Crash atomicity is separate scope.
+  Applicability: Claude Code, Codex, Grok Build, Kimi Code, and OMP.
 - Conflict policy is `skip`, `duplicate`, or `replace`. Replace appends a new
   revision; it does not overwrite existing revision history.
 - Private content fields are description, system prompt, user prompt, source,
@@ -103,6 +109,9 @@ references, version 7 adds evaluation test sets, and version 8 adds
 | Duplicate/empty ids, missing references, folder cycle | `VALIDATION`; write nothing |
 | Absolute or traversal media path | `VALIDATION`; never extract it |
 | Declared media is absent or existing media bytes conflict | `VALIDATION`; rollback and clean staging |
+| Media ancestor collision or later/partial write failure | `IO`; database rollback; preserve old media and clean owned files |
+| SQLite commit fails | Original database error; rollback and clean new media |
+| Cleanup also fails | Original error retained; exact new residue logged; old media preserved |
 | Private field is plaintext in a private bundle | `VALIDATION`; write nothing |
 | Private bundle is locked or uses another key | `UNAUTHORIZED`; no backup or writes |
 | Private prompt is read while locked | Return metadata with `isLocked=true` and redacted content |
@@ -136,7 +145,11 @@ references, version 7 adds evaluation test sets, and version 8 adds
 - Portable: Unicode and nested folders, revisions, media round trip, preview,
   all conflict policies, v1 compatibility, definition id remap/reuse/conflict,
   traversal rejection, media collision cleanup, and wrong-key private import
-  before writes.
+  before writes. Add deterministic ancestor collision, later-file failure,
+  partial-write, real commit-failure and cleanup-failure cases. Assert prompt,
+  revision and reference rows plus pre-existing file bytes remain unchanged;
+  assert no new residue when cleanup succeeds and exact logged residue when
+  unlink fails. Keep native import smoke as a separate acceptance boundary.
 - Privacy: ciphertext-at-rest scans, locked redaction, FTS exclusion, unlock,
   atomic password re-key for prompts plus revisions, second
   `setMasterPassword` leaving the verifier unchanged, and locked
