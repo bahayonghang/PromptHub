@@ -89,7 +89,8 @@ reqwest_dav = { version = "0.2.2", default-features = false, features = ["rustls
 # (AWS Signature V4) and parses responses but performs no I/O itself, so the
 # request is issued through the same `reqwest` + rustls client used elsewhere.
 # This avoids the heavyweight `aws-sdk-s3` stack while satisfying Req 17.4.
-rusty-s3 = "0.9"
+# Current S3 operations use signing only; disable optional response parsers.
+rusty-s3 = { version = "0.9", default-features = false }
 # Export archive (Requirement 17.5): the `zip` crate builds the ZIP of the
 # selected export scope. 4.x is the current stable line.
 zip = { version = "4.2", default-features = false, features = ["deflate"] }
@@ -113,7 +114,7 @@ open = "5"
 # in-memory font database. `list_system_fonts` loads the OS-installed font faces
 # and reports their family names so the Appearance panel can offer real system
 # fonts. Default features are enabled to include `memmap2`-backed loading.
-fontdb = "0.23"
+fontdb = "0.24"
 
 [dev-dependencies]
 tempfile = "3"
