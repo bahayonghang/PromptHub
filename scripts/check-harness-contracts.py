@@ -21,6 +21,7 @@ GUIDE = Path("docs/harness-workflows.md")
 INSTRUCTION_NAMES = {"AGENTS.md", "CLAUDE.md"}
 RULE_SUFFIXES = {".md", ".json", ".toml", ".yaml", ".yml"}
 TASK_ARTIFACT_NAMES = {"prd.md", "design.md", "implement.md", "implement.jsonl", "check.jsonl"}
+SCOPED_DOC_NAMES = {"index.md"}
 
 
 def git(root: Path, *args: str, input_text: str | None = None) -> subprocess.CompletedProcess[str]:
@@ -69,7 +70,7 @@ def path_candidates(root: Path, source: Path, token: str, markdown_link: bool) -
     if any(char in token for char in "*{}<>\n\t") or (not markdown_link and " " in token):
         return []
     path = Path(token)
-    if not markdown_link and token in TASK_ARTIFACT_NAMES:
+    if not markdown_link and (token in TASK_ARTIFACT_NAMES or token in SCOPED_DOC_NAMES):
         return []
     if not markdown_link and "/" not in token and path.suffix not in RULE_SUFFIXES:
         return []
@@ -80,7 +81,7 @@ def path_candidates(root: Path, source: Path, token: str, markdown_link: bool) -
             and not token.startswith(".")
             and not (root / path.parts[0]).exists()):
         return []
-    if token.startswith("/trellis:"):
+    if token.startswith(("/trellis:", "/mini-trellis:", "/mini-trellis-")):
         return []
     if token.startswith("/"):
         return [root / token.lstrip("/")]
@@ -133,8 +134,12 @@ def check_contracts(root: Path) -> list[str]:
                     errors.append(f"{relative.as_posix()}: documented path escapes repository: {token}")
                     break
             else:
-                # Task/workspace receipts are historical evidence, not rules.
-                if any(path.parts[:2] in ((".trellis", "tasks"), (".trellis", "workspace")) for path in local):
+                # Task, workspace, and archived research receipts are historical evidence, not rules.
+                if any(
+                    path.parts[:2] in ((".trellis", "tasks"), (".trellis", "workspace"))
+                    or path.parts[:3] == (".trellis", "research", "archive")
+                    for path in local
+                ):
                     continue
                 pending.append((relative, token, local))
 

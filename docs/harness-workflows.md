@@ -1,10 +1,11 @@
 # Five-harness project workflows
 
-Observed 2026-09-30. The audited working copy contains a pre-existing,
-uncommitted Trellis **0.7.0-beta.4** update. The committed scaffold at audit HEAD
-bf3946c is **0.7.0-beta.3**. This task preserves that separate update without
-including it in delivery. PATH Trellis CLI **0.6.17** warns that it is older
-than the local project. These are dated local observations.
+Observed 2026-09-30 (historical audit baseline), subsequently migrated to
+`mini-trellis`. Under `mini-trellis`, `.trellis/` acts as a memory layer only
+(spec, research inbox, and developer journals); it does not create or drive
+tasks, and legacy task/workflow runtime files (the old version marker, workflow
+guide, `task.py`, and `cli_adapter.py`) were retired. Managed memory-layer
+assets are tracked in `.trellis/.mini-trellis-manifest.json`.
 
 ## Shared authority and reconstruction
 
@@ -15,23 +16,12 @@ a Claude loading note. Read nested instructions when working in that layer.
 
 Generated `.claude/`, `.codex/`, `.grok/`, `.kimi-code/`, `.omp/`, and `.agents/`
 trees are gitignored. Durable rules belong here or in `.trellis/spec/`.
-The role routes below describe the inspected local adapters. A new checkout
-must establish its generated adapter versions before using those observations.
-Do not hand-edit one ignored adapter as the only repair. An external generator
-or a global skill change needs its own selected target and authorization.
-
-Before reconstruction, compare `.trellis/.version` with `trellis --version`
-and inspect `trellis init --help`. The current PATH CLI is not a matching
-generator. Do not silently install a replacement. Once the exact generator is
-approved, the candidate command is:
-
-```sh
-trellis init --claude --codex --grok --kimi --omp --skip-existing
-```
-
-`--skip-existing` does not repair existing drift. `--force` can overwrite
-tracked managed templates and is not the recovery default. Test a proposed
-reconstruction in an isolated checkout before applying it to this tree.
+The role routes below preserve the dated 2026-09-30 local-adapter observations.
+For `mini-trellis` host wiring checks and asset refreshes, use
+`mini-trellis doctor` and `mini-trellis refresh --dry-run` before modifying
+generated adapter files. Do not hand-edit one ignored adapter as the only
+repair. An external generator or a global skill change needs its own selected
+target and authorization.
 
 ## Entrypoints and context routes
 
@@ -68,24 +58,24 @@ implement/check fallback to a role that prohibits it.
 
 ## Workflow renderer contract
 
-CLI callers use `claude`, `codex`, `grok`, `kimi`, and `omp`. The local beta.4
-resolver maps `claude`, `kimi`, and `omp` to `Claude Code`, `Kimi Code`, and
-`Oh My Pi` marker labels. The committed beta.3 workflow uses canonical labels.
-Validate each resolver with its matching workflow. Matching normalizes case and
-separators. Codex defaults to `codex-sub-agent`; explicit inline mode selects
-`codex-inline`.
+`.trellis/scripts/common/workflow_phase.py` remains shipped in `mini-trellis`
+and maps canonical short IDs (`claude`, `kimi`, `omp`, `dsh`) to their display
+marker labels (`Claude Code`, `Kimi Code`, `Oh My Pi`, `DeepSeek Harness`),
+while Codex defaults to `codex-sub-agent` and explicit inline mode selects
+`codex-inline`. Because `mini-trellis` retired the legacy workflow guide,
+`test_workflow_phase.py` verifies `resolve_effective_platform`,
+`filter_platform`, `_parse_marker`, and fixture-backed extraction directly
+without assuming a repository workflow guide.
 
 Use `resolve_effective_platform` before `filter_platform`. A direct low-level
-filter call with an unresolved short ID can intentionally omit display-label
-blocks. Do not revert working aliases or require one literal marker spelling.
-Opening and closing marker lists must balance. Extracted steps 1.3, 2.1, and
-2.2 must contain their manifest/dispatch/task guards; heading-only output fails.
+filter call with an unresolved short ID intentionally omits display-label
+blocks.
 
 ```sh
 python -B -X utf8 -m unittest discover -s .trellis/scripts/tests -p 'test_*.py'
 ```
 
-Run the tests after regeneration. Preserve historical failure receipts.
+Run the tests after updates. Preserve historical failure receipts.
 
 ## Kimi generator conflict
 
@@ -123,11 +113,12 @@ current help and inspect receipts do not enumerate those built-in role tools.
 Keep that older statement historical until a current native-role inspection
 establishes the capability.
 
-## Permissions and CLIAdapter argv
+## Permissions and CLIAdapter argv (historical)
 
-Applicability: argv construction in `.trellis/scripts/common/cli_adapter.py`.
-The public `skip_permissions=True` default and signatures are retained.
-Native mode execution requires its own approved scenario.
+The legacy `CLIAdapter` helper (`cli_adapter.py`) was retired during the
+`mini-trellis` migration because `mini-trellis` does not spawn CLI agents. The
+native CLI permission observations recorded on 2026-09-30 remain below as
+dated reference; native mode execution still requires its own approved scenario.
 
 | Harness/action | False | True or omitted default |
 | --- | --- | --- |
@@ -166,13 +157,13 @@ behavior; changed shared contracts reopen review.
 
 ## Dated evidence and limitations
 
-The 2026-09-30 audit receipts are under
-`.trellis/tasks/archive/2026-09/09-30-evergreen-five-harness-audit/research/evidence/`.
-Implementation receipts are in each corresponding child's `<task>/execution/`.
+The 2026-09-30 audit receipts are archived under
+`.trellis/research/archive/2026-09/09-30-evergreen-five-harness-audit/research/evidence/`.
+Legacy implementation receipts live in each archived topic's `legacy/execution/`.
 
 | Check | Observed result | Boundary |
 | --- | --- | --- |
-| Audited working copy / PATH Trellis | beta.4 / 0.6.17 mismatch; committed scaffold beta.3 | Pre-existing local upgrade; reconstruction not rerun. |
+| Audited working copy / PATH Trellis | beta.4 / 0.6.17 mismatch; committed scaffold beta.3 | Historical 2026-09-30 observation prior to mini-trellis migration. |
 | Claude / Grok / Kimi / OMP | 2.1.284 / 1.0.45 / 2.0.0 / 18.4.4 | Help/version only. |
 | PATH Codex npm launcher | 0.159.2 package lacks Windows optional executable | Launcher failure; cause of missing package unknown. |
 | Explicit desktop Codex binary | 0.159.2 help/version pass | Separate working entrypoint; no PATH repair. |
@@ -185,7 +176,7 @@ Implementation receipts are in each corresponding child's `<task>/execution/`.
 
 The 2026-09-07 beta.3 reconstruction receipt is historical. Its original guide
 is retained at
-`.trellis/tasks/archive/2026-09/09-30-audit-harness-guidance/execution/guide-2026-09-07.md`.
+`.trellis/research/archive/2026-09/09-30-audit-harness-guidance/legacy/execution/guide-2026-09-07.md`.
 That isolated init succeeded then; its skills-only Kimi route and Grok argv
 assumptions are not current acceptance.
 
@@ -199,9 +190,9 @@ live-provider test remains ignored because it needs explicit credentials and
 provider approval. No authenticated harness or native app session ran.
 
 The result and exact receipt paths are recorded in
-`.trellis/tasks/archive/2026-09/09-30-audit-native-acceptance/execution/result.md`.
+`.trellis/research/archive/2026-09/09-30-audit-native-acceptance/legacy/execution/result.md`.
 The parent implementation report and independent review are under
-`.trellis/tasks/archive/2026-09/09-30-evergreen-five-harness-audit/execution/`.
+`.trellis/research/archive/2026-09/09-30-evergreen-five-harness-audit/legacy/execution/`.
 The user subsequently approved T05's expanded handoff and pointer-preserving
 promotion. Its deterministic implementation and the final reviewer regression
 pass the complete gate. The parent report records exact receipts and source
@@ -225,7 +216,7 @@ A YAML or actionlint pass does not establish an actual hosted run.
 ## Sources and durable writeback
 
 - `.trellis/spec/cross-layer/harness-contracts.md`: executable project contract.
-- `.trellis/tasks/archive/2026-09/09-30-evergreen-five-harness-audit/research/harness-audit.md`: current audit.
+- `.trellis/research/archive/2026-09/09-30-evergreen-five-harness-audit/research/harness-audit.md`: archived 2026-09-30 audit.
 - Official Codex subagents: https://developers.openai.com/codex/subagents
 - Native CLI help and installed role/task-executor sources: dated audit receipts.
 

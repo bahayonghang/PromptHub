@@ -134,6 +134,28 @@ class HarnessContractTests(unittest.TestCase):
         self.write("AGENTS.md", "Read [rules](../outside.md).\n")
         self.assertTrue(any("escapes repository" in error for error in self.errors()))
 
+    def test_mini_trellis_commands_and_scoped_index_name_are_handled(self) -> None:
+        self.write(
+            "AGENTS.md",
+            (
+                f"Use {TICK}/mini-trellis:remember{TICK} or {TICK}/mini-trellis-remember{TICK}.\n"
+                f"Read {TICK}index.md{TICK} inside each spec layer.\n"
+            ),
+        )
+        self.assertEqual(self.errors(), [])
+
+        self.write(
+            "AGENTS.md",
+            (
+                f"Read {TICK}.trellis/spec/missing/index.md{TICK}, "
+                f"{TICK}./index.md{TICK}, and {TICK}/missing-file.md{TICK}.\n"
+            ),
+        )
+        errors = self.errors()
+        self.assertTrue(any(".trellis/spec/missing/index.md" in error for error in errors))
+        self.assertTrue(any("./index.md" in error for error in errors))
+        self.assertTrue(any("/missing-file.md" in error for error in errors))
+
 
 if __name__ == "__main__":
     unittest.main()
