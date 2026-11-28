@@ -115,6 +115,16 @@ for one backend test.
 This rewrite does not migrate old Electron data. CLI and Web variants are out of
 scope for this repository.
 
-## Issue tracker
+## Agent skills
 
-Issues live in GitHub Issues on `bahayonghang/PromptHub`. Use the `gh` CLI.
+### Issue tracker
+
+Issues live in GitHub Issues on `bahayonghang/PromptHub` via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five canonical triage roles (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context layout (root glossary and ADRs created lazily). See `docs/agents/domain.md`.
