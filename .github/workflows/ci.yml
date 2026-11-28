@@ -26,7 +26,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
 
       - uses: extractions/setup-just@v2
@@ -35,10 +35,10 @@ jobs:
         with:
           python-version: '3.14.7'
 
-      - name: Select Rust 1.88
+      - name: Select Rust 1.90
         run: |
-          rustup toolchain install 1.88 --profile minimal --component clippy --component rustfmt --no-self-update
-          rustup default 1.88
+          rustup toolchain install 1.90 --profile minimal --component clippy --component rustfmt --no-self-update
+          rustup default 1.90
 
       - name: Show selected toolchains
         run: |

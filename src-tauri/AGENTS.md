@@ -5,8 +5,8 @@ including the `CommandResult` contract and the verification gates.
 
 Start with `src-tauri/code_map.md` before a broad search in `src-tauri/**`.
 
-Rust 2021, MSRV 1.88, Tauri 2. The locked Windows dependency graph
-requires this floor. Pull-request CI selects Rust 1.88.
+Rust 2021, MSRV 1.90, Tauri 2. The locked Windows dependency graph
+requires this floor. Pull-request CI selects Rust 1.90.
 
 ## Layering
 

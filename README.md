@@ -9,7 +9,7 @@
 简体中文 · [English](./README.en.md)
 
 ![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB?style=flat-square&logo=tauri&logoColor=white)
-![Rust](https://img.shields.io/badge/Rust-1.88+-000000?style=flat-square&logo=rust&logoColor=white)
+![Rust](https://img.shields.io/badge/Rust-1.90+-000000?style=flat-square&logo=rust&logoColor=white)
 ![React](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white)
 ![SQLite](https://img.shields.io/badge/SQLite-FTS5-003B57?style=flat-square&logo=sqlite&logoColor=white)
@@ -95,8 +95,8 @@ PromptHub 把你的 Prompt、Prompt 版本和平台规则集中放进一个本�
 
 ## 环境要求
 
-- **Node.js** 22（`package.json` `engines` 与 CI 使用的支持版本）
-- **Rust** ≥ 1.88（含 Cargo；当前锁定依赖图要求该下限）
+- **Node.js** 24（`package.json` `engines` 与 CI 使用的支持版本）
+- **Rust** ≥ 1.90（含 Cargo；当前锁定依赖图要求该下限）
 - **Tauri 系统依赖**：请按官方文档安装对应平台的依赖（Windows 需 WebView2 与 MSVC 构建工具，macOS 需 Xcode Command Line Tools，Linux 需 webkit2gtk 等）。详见 [Tauri Prerequisites](https://tauri.app/start/prerequisites/)。
 
 ## 快速开始
@@ -141,7 +141,7 @@ npm run tauri build
 
 `.github/workflows/ci.yml` 仅在指向 `main` 或 `dev` 的 pull request 上运行。直接 push 不触发该工作流。
 
-该作业安装 Node.js 22 与 Rust 1.88，然后执行 `npm ci` 与 `just ci`。
+该作业安装 Node.js 24 与 Rust 1.90，然后执行 `npm ci` 与 `just ci`。
 
 PR verification also provisions Python and checks workflow syntax with actionlint.
 `.github/workflows/security-audit.yml` runs independent npm and Cargo audit jobs
@@ -150,7 +150,7 @@ failure status. Audit findings are not suppressed by a product-test failure.
 Run `npm audit --json` and `cargo audit --file src-tauri/Cargo.lock --json` locally
 when dependencies change. Local/static passes do not prove hosted CI, native
 WebView, fresh harness sessions, or signed updates. Supported toolchain versions
-remain Node 22 and Rust 1.88.
+remain Node 24 and Rust 1.90.
 
 忽略的 live provider smoke 测试（`live_openai_compatible_smoke`）在未设置 `PROMPTHUB_LIVE_OPENAI_*` 时保持跳过。该作业不构建原生安装包，不驱动桌面 UI，不签署 updater 产物。`src-tauri/tauri.conf.json` 中的 updater `pubkey` 为占位符。
 

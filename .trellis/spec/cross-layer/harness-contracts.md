@@ -64,7 +64,7 @@ documented tracked paths, and `mini-trellis` slash-command / scoped-doc rules
 behave as specified.
 
 The broad gate includes product, Python, structural and three-timezone checks.
-Dependency audits run independently and retain failures. Node 22 and Rust 1.88
+Dependency audits run independently and retain failures. Node 24 and Rust 1.90
 remain the supported pair. Supplemental local versions, hosted CI, native
 sessions and signed updates are separate evidence boundaries.
 

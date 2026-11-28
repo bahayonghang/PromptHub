@@ -205,7 +205,7 @@ local checks and task archival do not close them.
 shared instruction imports and documented repository rule paths. It does not
 require ignored native adapters. `just test-timezones` starts separate processes
 for UTC, America/Chicago and Asia/Shanghai. All three recipes join the existing
-product checks in `just ci`. PR CI provisions Python and uses Node 22/Rust 1.88.
+product checks in `just ci`. PR CI provisions Python and uses Node 24/Rust 1.90.
 Workflow syntax has a separate actionlint check.
 
 The security-audit workflow has independent npm/Cargo jobs with weekly and manual

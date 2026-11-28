@@ -4,7 +4,7 @@ version = "1.0.0"
 description = "PromptHub Desktop"
 authors = ["PromptHub"]
 edition = "2021"
-rust-version = "1.88"
+rust-version = "1.90"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 

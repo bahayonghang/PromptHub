@@ -9,7 +9,7 @@ Rewritten on Tauri 2 + React 18 + Rust
 [简体中文](./README.md) · English
 
 ![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB?style=flat-square&logo=tauri&logoColor=white)
-![Rust](https://img.shields.io/badge/Rust-1.88+-000000?style=flat-square&logo=rust&logoColor=white)
+![Rust](https://img.shields.io/badge/Rust-1.90+-000000?style=flat-square&logo=rust&logoColor=white)
 ![React](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white)
 ![SQLite](https://img.shields.io/badge/SQLite-FTS5-003B57?style=flat-square&logo=sqlite&logoColor=white)
@@ -95,8 +95,8 @@ Your data stays on your own machine by default.
 
 ## Prerequisites
 
-- **Node.js** 22 (supported line in `package.json` `engines` and CI)
-- **Rust** ≥ 1.88 (with Cargo; required by the locked dependency graph)
+- **Node.js** 24 (supported line in `package.json` `engines` and CI)
+- **Rust** ≥ 1.90 (with Cargo; required by the locked dependency graph)
 - **Tauri system dependencies**: install the platform-specific dependencies per the official docs (WebView2 + MSVC build tools on Windows, Xcode Command Line Tools on macOS, webkit2gtk and friends on Linux). See [Tauri Prerequisites](https://tauri.app/start/prerequisites/).
 
 ## Getting Started
@@ -141,7 +141,7 @@ Artifacts are written to `src-tauri/target/release/bundle/`, producing installer
 
 The workflow in `.github/workflows/ci.yml` runs on pull requests into `main` or `dev`. Direct pushes do not start that job.
 
-The job installs Node.js 22 and Rust 1.88, then runs `npm ci` and `just ci`.
+The job installs Node.js 24 and Rust 1.90, then runs `npm ci` and `just ci`.
 
 PR verification also provisions Python and checks workflow syntax with actionlint.
 `.github/workflows/security-audit.yml` runs independent npm and Cargo audit jobs
@@ -150,7 +150,7 @@ failure status. Audit findings are not suppressed by a product-test failure.
 Run `npm audit --json` and `cargo audit --file src-tauri/Cargo.lock --json` locally
 when dependencies change. Local/static passes do not prove hosted CI, native
 WebView, fresh harness sessions, or signed updates. Supported toolchain versions
-remain Node 22 and Rust 1.88.
+remain Node 24 and Rust 1.90.
 
 The ignored live provider smoke test (`live_openai_compatible_smoke`) stays skipped unless `PROMPTHUB_LIVE_OPENAI_*` is set. The job does not build native installers, drive the desktop UI, or sign updater artifacts. The updater `pubkey` in `src-tauri/tauri.conf.json` is a placeholder.
 
