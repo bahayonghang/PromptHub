@@ -1,6 +1,7 @@
 //! Stable identity for the desktop and the one-request helper. The selected
 //! database may move; the platform application-data root identifies its owner.
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 
@@ -98,6 +99,25 @@ impl RootIdentity {
             id: identity(base, &user)?,
             user,
         })
+    }
+
+    /// Serialize helper route selection until an offline owner closes its database.
+    pub(crate) fn admit_helper(&self) -> Result<platform::Handle, AppError> {
+        let gate = format!("{}.helper", self.id);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            if let Some(handle) = platform::try_acquire(&self.user, &gate).map_err(|error| {
+                AppError::io(format!("Cannot acquire the helper admission lock: {error}"))
+            })? {
+                return Ok(handle);
+            }
+            if Instant::now() >= deadline {
+                return Err(AppError::conflict(
+                    "Another local helper is still busy. The request was not sent.",
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     pub fn try_acquire(&self) -> Result<Option<Ownership>, AppError> {

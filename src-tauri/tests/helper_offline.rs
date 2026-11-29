@@ -42,6 +42,10 @@ fn helper(base: &Path) -> Child {
 fn invoke_bytes(base: &Path, wire: &[u8]) -> (i32, Value) {
     let mut child = helper(base);
     child.stdin.take().unwrap().write_all(wire).unwrap();
+    finish_helper(child)
+}
+
+fn finish_helper(child: Child) -> (i32, Value) {
     let output = child.wait_with_output().unwrap();
     assert!(output.stderr.is_empty());
     (

@@ -87,7 +87,9 @@ fn execute_on_desktop(state: &crate::state::AppState, action: Action) -> Result<
 fn dispatch(action: Action) -> Result<Value, AppError> {
     let base = ownership::helper_base()?;
     let root = ownership::RootIdentity::resolve(&base)?;
+    let admission = root.admit_helper()?;
     let Some(_owner) = root.try_acquire()? else {
+        drop(admission);
         return ipc::forward(&root, action);
     };
     let (db, reader) = offline::inspect(&base)?;

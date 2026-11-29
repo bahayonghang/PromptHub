@@ -69,7 +69,11 @@ With `PROMPTHUB_TEST_APP_DATA_ROOT`, both processes use the same prepared
 absolute root and isolated desktop instance identity. Without it the desktop
 uses the platform application data directory and its ordinary single instance.
 
-When the root is owned, the helper connects once to the owner's local endpoint.
+Helper processes first take a separate per-user, per-root OS lock. An offline
+helper holds it until its database handles and root ownership close. Contenders
+wait up to two seconds and return a pre-dispatch `CONFLICT` if still blocked.
+When the desktop owns the root, the helper releases this admission lock and
+connects once to the desktop endpoint.
 Windows uses a local-only named pipe with a protected current-user SID DACL and
 checks its owner before sending data. Unix uses a domain socket in the verified
 0700 runtime directory and checks the peer UID at both ends. The desktop binds

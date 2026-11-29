@@ -41,6 +41,7 @@ For a mistaken tag edit, inspect that ID's version history, read its current tag
 | Uninitialized library, bad startup pointer, or schema error | Open PromptHub Desktop, inspect its startup message and selected data directory, and initialize or upgrade there as applicable. Keep the original pointer and library intact. |
 | `CAPABILITY_UNAVAILABLE/desktopUnavailable` | The helper could not reach the owning desktop before sending the request. Check whether it is starting or waiting for a restart, then use read-only `status` to verify the online route. On Linux also check the host's permission for local IPC (below). |
 | A write refused during a data-directory change | Let the desktop finish the change and its pending restart. Check status before requesting a write again. |
+| Another local helper is still busy (`CONFLICT`) | The request timed out waiting to enter the library. It was never sent. Let the other operation finish and check status before requesting another write. The helper does not resend automatically. |
 | Stale version on replacement (`CONFLICT`) | Recheck the selected ID, its tags and version. Confirm the intended list against the new version. |
 | `NOT_FOUND` | The ID is unavailable in the accessible library. A private ID has the same result as a missing one. |
 | Exit 2, `IO/outcomeUnknown` | A write may have committed. Keep it unconfirmed, search read-only, then compare candidate IDs, tags, versions and desktop history. A duplicate title cannot settle the outcome. Do not resend automatically. |

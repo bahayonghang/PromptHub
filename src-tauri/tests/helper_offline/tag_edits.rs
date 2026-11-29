@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::path::Path;
 use std::sync::{mpsc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use prompthub_lib::models::SearchQuery;
 use prompthub_lib::services::{agent_tags, data_path, folder, prompt, reference, version};
@@ -11,7 +11,7 @@ use rusqlite::{Connection, TransactionBehavior};
 use serde_json::{json, Value};
 use tempfile::TempDir;
 
-use super::{initialize, invoke, request};
+use super::{finish_helper, helper, initialize, invoke, request};
 
 fn receipt(id: &str, version: i64, tags: &[&str]) -> (i32, Value) {
     (
@@ -31,6 +31,58 @@ fn seed(db: &Connection) -> String {
     )
     .unwrap()
     .id
+}
+
+#[test]
+fn concurrent_offline_helpers_serialize_appends_or_report_a_bounded_conflict() {
+    for hold_until_refused in [false, true] {
+        let root = TempDir::new().unwrap();
+        initialize(root.path());
+        let mut db =
+            Connection::open(root.path().join("data").join(data_path::DATABASE_FILE_NAME)).unwrap();
+        let id = seed(&db);
+        let reserved = db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .unwrap();
+
+        // Both real consoles are started before dispatch. The third connection
+        // keeps the winning helper inside its offline operation until released.
+        let mut left = helper(root.path());
+        let mut right = helper(root.path());
+        for (child, tag) in [(&mut left, "left"), (&mut right, "right")] {
+            let add = request("tags.add", json!({"id": id, "tags": [tag]}));
+            serde_json::to_writer(child.stdin.take().unwrap(), &add).unwrap();
+        }
+        if hold_until_refused {
+            let deadline = Instant::now() + Duration::from_secs(4);
+            while Instant::now() < deadline
+                && left.try_wait().unwrap().is_none()
+                && right.try_wait().unwrap().is_none()
+            {
+                thread::sleep(Duration::from_millis(10));
+            }
+        } else {
+            thread::sleep(Duration::from_millis(400));
+        }
+        reserved.commit().unwrap();
+        let results = [finish_helper(left), finish_helper(right)];
+        let mut tags = prompt::get(&db, &id).unwrap().tags;
+        tags.sort();
+        let history = version::list(&db, &id).unwrap();
+        if hold_until_refused {
+            let rejected: Vec<_> = results.iter().filter(|(exit, _)| *exit == 1).collect();
+            assert_eq!(rejected.len(), 1, "{results:?}");
+            assert_eq!(rejected[0].1["error"]["code"], "CONFLICT");
+            assert_eq!(results.iter().filter(|(exit, _)| *exit == 0).count(), 1);
+            assert_eq!(tags.len(), 1);
+            assert_eq!(history.len(), 2);
+        } else {
+            assert!(results.iter().all(|(exit, _)| *exit == 0), "{results:?}");
+            assert_eq!(tags, ["left", "right"]);
+            assert_eq!(history.len(), 3);
+            assert_eq!(history.last().unwrap().version, 3);
+        }
+    }
 }
 
 #[test]
