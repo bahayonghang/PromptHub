@@ -21,6 +21,82 @@ help:
 deps:
     npm install
 
+# Restore locked project skills into .agents/skills/ and selected agent directories (default: claude-code).
+[positional-arguments]
+[script("node")]
+skills-install agents="claude-code" *args:
+    const { spawnSync } = require("node:child_process");
+
+    const defaultAgents = ["claude-code"];
+    const rawArgs = process.argv.slice(2);
+    const selectedAgents = [];
+    const flags = [];
+    let expectingAgentValue = false;
+
+    function pushAgents(value) {
+      const normalized = value.replace(/^agents?=/i, "");
+      let added = 0;
+      for (const part of normalized.split(/[\s,]+/)) {
+        if (part) {
+          if (!selectedAgents.includes(part)) selectedAgents.push(part);
+          added += 1;
+        }
+      }
+      return added;
+    }
+
+    for (const arg of rawArgs) {
+      if (arg === "-a" || arg === "--agent") {
+        if (expectingAgentValue) {
+          console.error("Missing agent name after -a/--agent");
+          process.exit(1);
+        }
+        expectingAgentValue = true;
+        continue;
+      }
+      if (/^(-a|--agent)=/.test(arg)) {
+        if (expectingAgentValue) {
+          console.error("Missing agent name after -a/--agent");
+          process.exit(1);
+        }
+        if (pushAgents(arg.slice(arg.indexOf("=") + 1)) === 0) {
+          console.error("Missing agent name in " + arg);
+          process.exit(1);
+        }
+        continue;
+      }
+      if (arg.startsWith("-")) {
+        if (expectingAgentValue) {
+          console.error("Missing agent name after -a/--agent");
+          process.exit(1);
+        }
+        flags.push(arg);
+        continue;
+      }
+      if (pushAgents(arg) === 0 && expectingAgentValue) {
+        console.error("Missing agent name after -a/--agent");
+        process.exit(1);
+      }
+      expectingAgentValue = false;
+    }
+
+    if (expectingAgentValue) {
+      console.error("Missing agent name after -a/--agent");
+      process.exit(1);
+    }
+
+    const showHelp = flags.includes("--help") || flags.includes("-h");
+    const targetAgents = selectedAgents.length > 0 ? selectedAgents : defaultAgents;
+    const npxArgs = showHelp
+      ? ["-y", "skills", "experimental_install", ...flags]
+      : ["-y", "skills", "experimental_install", "-a", ...targetAgents, ...flags];
+
+    const command = process.platform === "win32" ? (process.env.ComSpec || "cmd.exe") : "npx";
+    const commandArgs = process.platform === "win32" ? ["/d", "/c", "npx", ...npxArgs] : npxArgs;
+    const result = spawnSync(command, commandArgs, { stdio: "inherit" });
+    if (result.error) throw result.error;
+    process.exit(result.status ?? 1);
+
 # --- Dev ---
 
 # Full desktop dev environment (Vite + native window + Rust backend).

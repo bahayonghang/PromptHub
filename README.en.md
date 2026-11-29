@@ -133,6 +133,7 @@ Artifacts are written to `src-tauri/target/release/bundle/`, producing installer
 | `npm run preview` | Preview the frontend production build |
 | `npm run test` | Run frontend Vitest tests |
 | `cargo test` | Run Rust backend tests (from `src-tauri/`) |
+| `just skills-install` | Restore locked project skills from `skills-lock.json` into `.agents/skills/` and `.claude/skills/` (override agents via args) |
 | `just test-harness` | Python adapter, phase-renderer and structural-checker regression tests |
 | `just check-harness` | Verify shared instructions, sibling imports and documented rule paths |
 | `just test-timezones` | Dashboard date regressions in UTC, America/Chicago and Asia/Shanghai |
@@ -200,6 +201,28 @@ PromptHub/
 - Five-harness startup, ignored-adapter reconstruction, and native evidence limits: [docs/harness-workflows.md](./docs/harness-workflows.md)
 
 `.claude/`, `.codex/`, `.grok/`, `.kimi-code/`, `.omp/`, and `.agents/` are gitignored generated local adapters. They are not the source of truth. Reconstruct them from `docs/harness-workflows.md`. Do not hand-edit those directories.
+
+### Installing Project Skills
+
+Project development skills are pinned in `skills-lock.json`. Restore them into a fresh checkout or worktree with `just skills-install`:
+
+```bash
+# Default: install into .agents/skills/ and .claude/skills/ only
+just skills-install
+
+# Target one or more other agents (space-separated, comma-separated, or -a/--agent)
+just skills-install windsurf
+just skills-install claude-code windsurf
+just skills-install "claude-code grok"
+
+# Install into .agents/skills/ only, or link to all supported agents
+just skills-install universal
+just skills-install "*"
+
+# Pass extra skills CLI flags (such as --dry-run, --force, --frozen-lockfile)
+just skills-install --dry-run
+just skills-install claude-code windsurf --force
+```
 
 ## License
 

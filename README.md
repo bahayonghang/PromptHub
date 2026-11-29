@@ -133,6 +133,7 @@ npm run tauri build
 | `npm run preview` | 预览前端生产构建 |
 | `npm run test` | 运行前端 Vitest 测试 |
 | `cargo test` | 运行 Rust 后端测试（在 `src-tauri/` 目录） |
+| `just skills-install` | 按 `skills-lock.json` 将项目技能安装到 `.agents/skills/` 与 `.claude/skills/`（可传参指定其他 agents） |
 | `just test-harness` | Python adapter, phase-renderer and structural-checker regression tests |
 | `just check-harness` | Verify shared instructions, sibling imports and documented rule paths |
 | `just test-timezones` | Dashboard date regressions in UTC, America/Chicago and Asia/Shanghai |
@@ -200,6 +201,28 @@ PromptHub/
 - 五套 harness 的启动、忽略适配器重建与原生证据边界：[docs/harness-workflows.md](./docs/harness-workflows.md)
 
 `.claude/`、`.codex/`、`.grok/`、`.kimi-code/`、`.omp/`、`.agents/` 为 gitignore 的生成本地适配器。按 `docs/harness-workflows.md` 重建。不要手改这些目录。
+
+### 安装项目开发技能（Skills）
+
+项目开发技能锁定在 `skills-lock.json` 中，克隆仓库或新建工作树后可用 `just skills-install` 还原到当前项目：
+
+```bash
+# 默认仅安装到 .agents/skills/ 和 .claude/skills/
+just skills-install
+
+# 指定其他一个或多个 agents（空格、逗号或 -a/--agent 均可）
+just skills-install windsurf
+just skills-install claude-code windsurf
+just skills-install "claude-code grok"
+
+# 仅安装到 .agents/skills/，或链接到全部支持的 agents
+just skills-install universal
+just skills-install "*"
+
+# 透传额外选项（如 --dry-run、--force、--frozen-lockfile）
+just skills-install --dry-run
+just skills-install claude-code windsurf --force
+```
 
 ## 许可证
 
