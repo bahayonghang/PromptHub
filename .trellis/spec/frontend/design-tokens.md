@@ -95,6 +95,10 @@ An install with no saved family uses `airy-glass`, system mode, and Blue as its
 stored accent default. An explicit family takes precedence over the legacy
 `flavor` migration. In Airy Glass the Sky colourway supplies input and output.
 The controller preserves the stored accent for use in the other three families.
+Appearance settings show the Sky palette explanation in place of the accent
+picker. The family swatches display both Sky modes simultaneously, while the
+material specimen inherits the active mode and uses the live sheet, well,
+input and output colors.
 
 The interface first tries local Figtree and Noto Sans SC, then the locale and
 platform fallbacks. Custom stacks keep their order. Titles use weight 600.
@@ -113,6 +117,13 @@ The Tailwind `--input` token still identifies a control border.
 | Sheet | `.airy-sheet` | Floating 20px paper, a light edge, top inner highlight and one negative-spread shadow. Place sheets directly on the field. |
 | Well | `.airy-well` | Flat, borderless 16px inset. Add `.airy-well--input` or `.airy-well--output` for the semantic wash. |
 | Overlay | `.airy-overlay` | Raised surface. Modal, CloseDialog and ToastHost share a viewport budget of six. `useOverlayMaterials` adds `.airy-overlay--scroll` when the surface overlaps an overflowing scrollport behind it. |
+
+The application shell places the navigation and workspace sheets side by side.
+The transparent 36px drag region exposes the field above them. The horizontal
+gutter, side insets and bottom inset are 16px at both desktop and minimum width.
+The sidebar measures 236px expanded and 64px collapsed. Both states use the same
+input-wash pill for current destinations. The three legacy families keep their
+edge-to-edge layout.
 
 Use `--airy-control-edge` for field, unchecked box, and off-switch boundaries.
 `--airy-control-fill` supplies the quieter fill for secondary controls. The

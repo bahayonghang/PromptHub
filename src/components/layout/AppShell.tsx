@@ -11,6 +11,7 @@ import { ToastHost } from "../../features/notifications/ToastHost";
 import { CommandPalette } from "../../features/prompts/components/CommandPalette";
 import { useGlobalShortcuts } from "../../shortcuts/useGlobalShortcuts";
 import { usePaletteStore } from "../../features/prompts/paletteStore";
+import "./shell.css";
 
 /** Maps each major view to the component rendered in the content region. */
 const VIEW_COMPONENTS: Record<AppView, () => ReactElement> = {
@@ -42,19 +43,17 @@ export function AppShell() {
   useGlobalShortcuts();
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden bg-background text-foreground">
+    <div className="airy-field flex h-full w-full flex-col overflow-hidden bg-background text-foreground">
       <TitleBar />
-      <div id="app-content" className="flex min-h-0 flex-1 overflow-hidden">
+      <div id="app-content" className="shell-panes flex min-h-0 flex-1 overflow-hidden">
         <Sidebar
           onOpenCommandPalette={() => usePaletteStore.getState().toggle()}
         >
           {activeView === "prompts" ? <PromptLibraryNav /> : null}
         </Sidebar>
-        <div className="flex min-w-0 flex-1 flex-col">
-          <main className="min-h-0 flex-1 overflow-auto">
-            <ActiveView />
-          </main>
-        </div>
+        <main className="airy-sheet min-h-0 min-w-0 flex-1 overflow-auto">
+          <ActiveView />
+        </main>
       </div>
       <CloseDialog />
       <CommandPalette />

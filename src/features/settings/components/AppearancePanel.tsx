@@ -1,4 +1,4 @@
-import { useEffect, useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ChevronDownIcon,
@@ -19,7 +19,6 @@ import {
   ACCENT_COLORS,
   ACCENT_PALETTE,
   DENSITIES,
-  FLAVOR_BASE,
   FLAVOR_OVERRIDES,
   FONT_CATALOG,
   FONT_SCALES,
@@ -30,8 +29,6 @@ import {
   MAX_INTERFACE_FONT_FAMILIES,
   THEME_FAMILIES,
   normalizeAppearancePreferences,
-  resolveThemeVariant,
-  type AppearancePreferences,
 } from "../../../appearance/preferences";
 import { useSettingsStore, type PreferenceKey, type PreferenceValue } from "../settingsStore";
 import { PreferenceStatus } from "./PreferenceStatus";
@@ -39,6 +36,7 @@ import { SpecimenCard } from "./SpecimenCard";
 
 import { Button, EmptyHint, IconButton, Select, Skeleton } from "../../../components/ui";
 import { cn } from "../../../components/ui/cn";
+import "./appearance.css";
 
 const labelClass = "text-body font-medium text-foreground";
 const selectClass =
@@ -71,15 +69,11 @@ function Section({
   );
 }
 
-function swatch(flavor: keyof typeof FLAVOR_OVERRIDES, token: "--background" | "--muted"): string {
-  return `hsl(${FLAVOR_OVERRIDES[flavor][token]})`;
-}
-
-function effectiveVariant(preferences: AppearancePreferences) {
-  const systemDark =
-    typeof document !== "undefined" && document.documentElement.classList.contains("dark");
-  return resolveThemeVariant(preferences, systemDark);
-}
+const legacySwatches = {
+  prompthub: ["PromptHub Light", "PromptHub Dark"],
+  catppuccin: ["Latte", "Mocha"],
+  claude: ["Claude Light", "Claude Dark"],
+} as const;
 
 export function AppearancePanel() {
   const { t } = useTranslation();
@@ -93,7 +87,7 @@ export function AppearancePanel() {
   const loadSystemFonts = useSettingsStore((state) => state.loadSystemFonts);
   const retrySystemFonts = useSettingsStore((state) => state.retrySystemFonts);
   const applied = normalizeAppearancePreferences(settings ?? {});
-  const variant = effectiveVariant(applied);
+  const airyGlass = applied.themeFamily === "airy-glass";
   const fontStack = applied.interfaceFontStack;
   const availableFonts = useMemo(
     () => [...new Set([...FONT_CATALOG, ...systemFonts])],
@@ -131,9 +125,10 @@ export function AppearancePanel() {
     if (fontStack.length === 1) return;
     save("interfaceFontStack", fontStack.filter((_, itemIndex) => itemIndex !== index));
   };
-  const nextUnusedFont = availableFonts.find(
+  const unusedFonts = availableFonts.filter(
     (family) => !fontStack.some((selected) => selected.toLocaleLowerCase() === family.toLocaleLowerCase()),
   );
+  const nextUnusedFont = unusedFonts[0];
 
   return (
     <div className="flex flex-col gap-7">
@@ -149,12 +144,6 @@ export function AppearancePanel() {
         >
           {THEME_FAMILIES.map((family) => {
             const selected = applied.themeFamily === family;
-            const variants =
-              family === "catppuccin"
-                ? (["Latte", "Mocha"] as const)
-                : family === "prompthub"
-                  ? (["PromptHub Light", "PromptHub Dark"] as const)
-                  : (["Claude Light", "Claude Dark"] as const);
             return (
               <button
                 key={family}
@@ -169,8 +158,17 @@ export function AppearancePanel() {
                 }`}
               >
                 <span className="flex shrink-0 overflow-hidden rounded-sm border border-border" aria-hidden="true">
-                  {variants.map((item) => (
-                    <span key={item} className="h-7 w-5" style={{ backgroundColor: swatch(item, "--background") }} />
+                  {family === "airy-glass" ? (
+                    <>
+                      <span data-theme-family="airy-glass" className="sky-mode-swatch h-7 w-5" />
+                      <span data-theme-family="airy-glass" className="sky-mode-swatch dark h-7 w-5" />
+                    </>
+                  ) : legacySwatches[family].map((flavor) => (
+                    <span
+                      key={flavor}
+                      className="h-7 w-5"
+                      style={{ backgroundColor: `hsl(${FLAVOR_OVERRIDES[flavor]["--background"]})` }}
+                    />
                   ))}
                 </span>
                 <span className="min-w-0 break-words">
@@ -236,43 +234,50 @@ export function AppearancePanel() {
         </Section>
       )}
 
-      <Section icon={DropletIcon} label={t("settingsView.appearance.accentColor")}>
+      <Section
+        icon={DropletIcon}
+        label={t("settingsView.appearance.accentColor")}
+        hint={airyGlass ? t("settingsView.appearance.skyPaletteHint") : undefined}
+      >
         {/*
           The selected swatch is marked with an offset ring rather than a border
           drawn on the swatch itself: a border sits *on* the colour and all but
           disappears when the accent happens to be close to the foreground, while
           a ring separated by a background-coloured gap stays legible on any hue.
         */}
-        <div
-          className="grid w-fit grid-cols-5 gap-2.5"
-          role="group"
-          aria-label={t("settingsView.appearance.accentColor")}
-        >
-          {ACCENT_COLORS.map((accent) => {
-            const selected = applied.accentColor === accent;
-            return (
-              <button
-                key={accent}
-                type="button"
-                aria-pressed={selected}
-                aria-label={t(`settingsView.appearance.accentOption.${accent}`)}
-                title={t(`settingsView.appearance.accentOption.${accent}`)}
-                disabled={saving("accentColor")}
-                onClick={() => save("accentColor", accent)}
-                className={cn(
-                  "h-control-md w-control-md rounded-full",
-                  "transition-transform duration-base ease-spring",
-                  "hover:scale-110",
-                  "disabled:cursor-not-allowed disabled:opacity-50",
-                  selected && "ring-2 ring-foreground ring-offset-2 ring-offset-background",
-                )}
-                style={{
-                  backgroundColor: `hsl(${ACCENT_PALETTE[FLAVOR_BASE[variant]][accent]["--primary"]})`,
-                }}
-              />
-            );
-          })}
-        </div>
+        {!airyGlass && (
+          <div
+            className="grid w-fit grid-cols-5 gap-2.5"
+            role="group"
+            aria-label={t("settingsView.appearance.accentColor")}
+          >
+            {ACCENT_COLORS.map((accent) => {
+              const selected = applied.accentColor === accent;
+              return (
+                <button
+                  key={accent}
+                  type="button"
+                  aria-pressed={selected}
+                  aria-label={t(`settingsView.appearance.accentOption.${accent}`)}
+                  title={t(`settingsView.appearance.accentOption.${accent}`)}
+                  disabled={saving("accentColor")}
+                  onClick={() => save("accentColor", accent)}
+                  className={cn(
+                    "appearance-accent-swatch h-control-md w-control-md rounded-full",
+                    "transition-transform duration-base ease-spring",
+                    "hover:scale-110",
+                    "disabled:cursor-not-allowed disabled:opacity-50",
+                    selected && "ring-2 ring-foreground ring-offset-2 ring-offset-background",
+                  )}
+                  style={{
+                    "--swatch-light": `hsl(${ACCENT_PALETTE.light[accent]["--primary"]})`,
+                    "--swatch-dark": `hsl(${ACCENT_PALETTE.dark[accent]["--primary"]})`,
+                  } as CSSProperties}
+                />
+              );
+            })}
+          </div>
+        )}
         {status("accentColor")}
       </Section>
 
@@ -283,11 +288,7 @@ export function AppearancePanel() {
       >
         <ol className="flex max-w-xl flex-col gap-2">
           {fontStack.map((font, index) => {
-            const options = availableFonts.filter(
-              (family) =>
-                family === font ||
-                !fontStack.some((selected) => selected.toLocaleLowerCase() === family.toLocaleLowerCase()),
-            );
+            const options = [font, ...unusedFonts];
             return (
               <li key={`${font}-${index}`} className="flex items-center gap-2">
                 <label className="min-w-0 flex-1">
@@ -381,7 +382,7 @@ export function AppearancePanel() {
       </Section>
 
       <Section icon={PaletteIcon} label={t("settingsView.appearance.preview")}>
-        <SpecimenCard />
+        <SpecimenCard airyGlass={airyGlass} />
       </Section>
     </div>
   );

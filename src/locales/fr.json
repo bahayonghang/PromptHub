@@ -63,12 +63,16 @@
     "appearance": {
       "themeFamily": "Famille de thème",
       "themeFamilyHint": "Choisissez la palette indépendamment du mode clair, sombre ou système.",
+      "skyPaletteHint": "La palette Ciel, dont le contraste a été vérifié, fixe les couleurs d’accentuation. Votre couleur enregistrée sera rétablie si vous changez de thème.",
+      "specimenOutput": "Exemple de sortie",
       "familyOption": {
+        "airy-glass": "Verre dépoli",
         "prompthub": "PromptHub",
         "catppuccin": "Catppuccin",
         "claude": "Claude"
       },
       "familyDescription": {
+        "airy-glass": "Des feuilles translucides sur un fond bleu doux",
         "prompthub": "Palettes claire et sombre de la refonte 2026",
         "catppuccin": "Palettes officielles Latte, Frappé, Macchiato et Mocha",
         "claude": "Palettes claires et sombres, chaleureuses et concentrées"

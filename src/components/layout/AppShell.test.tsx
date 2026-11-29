@@ -8,6 +8,8 @@ import { useAppStore } from "../../store/appStore";
 import { useSystemStore } from "../../features/system/systemStore";
 import { DEFAULT_FILTERS, usePromptStore } from "../../features/prompts/promptStore";
 import { useDashboardStore } from "../../features/dashboard/dashboardStore";
+// @ts-expect-error - Node file APIs are available in Vitest.
+import { readFileSync } from "node:fs";
 
 const initialApp = useAppStore.getState();
 const initialPrompts = usePromptStore.getState();
@@ -89,5 +91,68 @@ describe("AppShell view composition (task 09-10-dashboard-stats)", () => {
     expect(state.activeView).toBe("favorites");
     expect(state.filters.folderId).toBe("f1");
     expect(state.filters.tags).toEqual(["writing"]);
+  });
+});
+
+describe("Airy Glass shell", () => {
+  let style: HTMLStyleElement;
+  beforeEach(() => {
+    style = document.createElement("style");
+    style.textContent = readFileSync("src/components/layout/shell.css", "utf8");
+    document.head.append(style);
+    document.documentElement.dataset.themeFamily = "airy-glass";
+  });
+
+  afterEach(() => {
+    style.remove();
+    delete document.documentElement.dataset.themeFamily;
+  });
+
+  it("floats the navigation and workspace on the field and restores edge-to-edge legacy layout", () => {
+    const { container } = render(<AppShell />);
+    const sidebar = screen.getByRole("complementary");
+    const main = screen.getByRole("main");
+    const sheets = container.querySelectorAll(".airy-field .airy-sheet");
+    expect(sheets).toHaveLength(2);
+    expect(sheets[0]).toBe(sidebar);
+    expect(main.closest(".airy-sheet")).toBe(sheets[1]);
+    expect(sheets[1].parentElement).toBe(sidebar.parentElement);
+
+    const row = sidebar.parentElement!;
+    expect(getComputedStyle(row).gap).toBe("16px");
+    expect(getComputedStyle(row).paddingLeft).toBe("16px");
+    expect(getComputedStyle(row).paddingRight).toBe("16px");
+    expect(getComputedStyle(row).paddingBottom).toBe("16px");
+    for (const family of ["prompthub", "catppuccin", "claude"]) {
+      document.documentElement.dataset.themeFamily = family;
+      expect(getComputedStyle(row).gap).not.toBe("16px");
+      expect(getComputedStyle(row).paddingLeft).not.toBe("16px");
+      expect(screen.getByRole("main")).toBe(main);
+    }
+  });
+
+  it("keeps current navigation in blue pills in both the sidebar and the collapsed rail", () => {
+    useAppStore.setState({ activeView: "prompts", sidebarCollapsed: false });
+    usePromptStore.setState({ activeView: "favorites" });
+    render(<AppShell />);
+    const sidebar = within(screen.getByRole("complementary"));
+    const primary = sidebar.getByRole("button", { name: "Prompts" });
+    const favorites = () => sidebar.getByRole("button", { name: /Favorites/ });
+    for (const current of [primary, favorites()]) {
+      expect(getComputedStyle(current).backgroundColor).toContain("--airy-input-wash");
+      expect(getComputedStyle(current).color).toBe("var(--airy-input)");
+    }
+    expect(getComputedStyle(sidebar.getByRole("button", { name: "Dashboard" })).color)
+      .not.toBe("var(--airy-input)");
+
+    fireEvent.click(sidebar.getByRole("button", { name: "Collapse sidebar" }));
+    const railSelection = sidebar.getByRole("button", { name: "Favorites" });
+    expect(railSelection.getAttribute("aria-current")).toBe("true");
+    expect(getComputedStyle(railSelection).backgroundColor).toContain("--airy-input-wash");
+    fireEvent.click(sidebar.getByRole("button", { name: "Expand sidebar" }));
+    expect(getComputedStyle(favorites()).color).toBe("var(--airy-input)");
+
+    document.documentElement.dataset.themeFamily = "prompthub";
+    expect(getComputedStyle(primary).backgroundColor).not.toContain("--airy-input-wash");
   });
 });
