@@ -30,42 +30,52 @@ fn incompatible_peer_and_lost_write_acknowledgement_never_replay_after_owner_exi
         "../../../../skills/prompthub/references/protocol-v1.json"
     ))
     .unwrap();
-    for (version, action, reply) in [
-        (protocol::VERSION + 1, "create", None),
-        (protocol::VERSION, "create", None),
-        (protocol::VERSION, "create", Some(json!({}))),
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Peer {
+        Matching,
+        OtherProtocol,
+        OtherRelease,
+        Legacy,
+    }
+    use Peer::*;
+    for (peer_version, action, reply) in [
+        (Legacy, "create", None),
+        (OtherRelease, "create", None),
+        (OtherProtocol, "create", None),
+        (Matching, "create", None),
+        (Matching, "create", Some(json!({}))),
         (
-            protocol::VERSION,
+            Matching,
             "create",
             Some(json!({"id":"", "tags":[], "currentVersion":1})),
         ),
         (
-            protocol::VERSION,
+            Matching,
             "create",
             Some(json!({"id":"some-id", "tags":[], "currentVersion":0})),
         ),
         (
-            protocol::VERSION,
+            Matching,
             "create",
             Some(json!({"id":"some-id", "tags":[7], "currentVersion":1})),
         ),
         (
-            protocol::VERSION,
+            Matching,
             "create",
             Some(json!({"id":"some-id", "tags":[], "currentVersion":1, "body":"unexpected"})),
         ),
         (
-            protocol::VERSION,
+            Matching,
             "tags.add",
             Some(json!({"id":"another-id", "tags":["tag"], "currentVersion":2})),
         ),
         (
-            protocol::VERSION,
+            Matching,
             "tags.set",
             Some(json!({"id":"another-id", "tags":["tag"], "currentVersion":2})),
         ),
     ] {
-        let compatible = version == protocol::VERSION;
+        let compatible = peer_version == Matching;
         let (expected_exit, expected_code, expected_reason) = if compatible {
             (2, "IO", "outcomeUnknown")
         } else {
@@ -116,10 +126,32 @@ fn incompatible_peer_and_lost_write_acknowledgement_never_replay_after_owner_exi
             .unwrap();
         runtime.block_on(async {
             let mut stream = timeout(HANDSHAKE, peer.accept()).await.unwrap().unwrap();
-            stream.write_all(MAGIC).await.unwrap();
-            stream.write_u64(version).await.unwrap();
+            let magic = if peer_version == Legacy {
+                b"PHLP"
+            } else {
+                MAGIC
+            };
+            let version = if peer_version == OtherProtocol { 2 } else { 1 };
+            let mut greeting = magic.to_vec();
+            greeting.extend_from_slice(&u64::to_be_bytes(version));
+            if peer_version != Legacy {
+                let release = if peer_version == OtherRelease {
+                    "9.9.9"
+                } else {
+                    env!("CARGO_PKG_VERSION")
+                };
+                greeting.extend_from_slice(&(release.len() as u16).to_be_bytes());
+                greeting.extend_from_slice(release.as_bytes());
+            }
+            stream.write_all(&greeting).await.unwrap();
             stream.flush().await.unwrap();
             if compatible {
+                let mut hello = vec![0; 14 + env!("CARGO_PKG_VERSION").len()];
+                stream.read_exact(&mut hello).await.unwrap();
+                assert_eq!(&hello[..4], MAGIC);
+                assert_eq!(&hello[14..], env!("CARGO_PKG_VERSION").as_bytes());
+                stream.write_u8(1).await.unwrap();
+                stream.flush().await.unwrap();
                 let bytes = read_frame(&mut stream).await.unwrap();
                 execute_on_desktop(&state, protocol::read(bytes.as_slice()).unwrap()).unwrap();
             } else {
@@ -152,6 +184,26 @@ fn incompatible_peer_and_lost_write_acknowledgement_never_replay_after_owner_exi
         assert_eq!(received["error"]["details"]["reason"], expected_reason);
         let db = rusqlite::Connection::open(root.join("data/prompthub.db")).unwrap();
         let page = prompt::search(&db, SearchQuery::default()).unwrap();
-        assert_eq!(page.total, u64::from(version == protocol::VERSION));
+        assert_eq!(page.total, u64::from(compatible));
     }
+}
+
+#[test]
+fn desktop_rejects_a_helper_announcing_another_release() {
+    let dir = TempDir::new().unwrap();
+    let state = Arc::new(state_from_base(dir.path()));
+    run_startup(&state).unwrap();
+    let _endpoint = DesktopEndpoint::start(state.clone()).unwrap();
+    let root = &state.root_owner().unwrap().identity;
+    let runtime = Builder::new_current_thread().enable_all().build().unwrap();
+    runtime.block_on(async {
+        let mut stream = platform::connect(root).await.unwrap();
+        assert!(compatible_hello(&mut stream).await.unwrap());
+        stream.write_all(MAGIC).await.unwrap();
+        stream.write_u64(protocol::VERSION).await.unwrap();
+        stream.write_u16(5).await.unwrap();
+        stream.write_all(b"9.9.9").await.unwrap();
+        stream.flush().await.unwrap();
+        assert_eq!(stream.read_u8().await.unwrap(), 0);
+    });
 }

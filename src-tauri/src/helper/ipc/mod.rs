@@ -29,7 +29,9 @@ mod platform;
 #[path = "windows.rs"]
 mod platform;
 
-const MAGIC: &[u8; 4] = b"PHLP";
+// Legacy PHLP peers know only the protocol number and cannot verify a release.
+const MAGIC: &[u8; 4] = b"PHL2";
+const RELEASE: &[u8] = env!("CARGO_PKG_VERSION").as_bytes();
 const MAX_FRAME: usize = 16 * 1024 * 1024;
 const MAX_CLIENTS: usize = 8;
 const HANDSHAKE: Duration = Duration::from_secs(3);
@@ -47,6 +49,31 @@ fn lost_receipt(mutation: bool) -> AppError {
     } else {
         AppError::io("The desktop read was interrupted. Retry the read.")
     }
+}
+
+async fn send_hello(stream: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
+    let mut hello = Vec::with_capacity(14 + RELEASE.len());
+    hello.extend_from_slice(MAGIC);
+    hello.extend_from_slice(&protocol::VERSION.to_be_bytes());
+    hello.extend_from_slice(&(RELEASE.len() as u16).to_be_bytes());
+    hello.extend_from_slice(RELEASE);
+    stream.write_all(&hello).await?;
+    stream.flush().await
+}
+
+async fn compatible_hello(stream: &mut (impl AsyncRead + Unpin)) -> io::Result<bool> {
+    let mut magic = [0; 4];
+    stream.read_exact(&mut magic).await?;
+    let version = stream.read_u64().await?;
+    if &magic != MAGIC
+        || version != protocol::VERSION
+        || stream.read_u16().await? as usize != RELEASE.len()
+    {
+        return Ok(false);
+    }
+    let mut release = [0; RELEASE.len()];
+    stream.read_exact(&mut release).await?;
+    Ok(release == RELEASE)
 }
 
 async fn read_frame(stream: &mut (impl AsyncRead + Unpin)) -> io::Result<Vec<u8>> {
@@ -117,13 +144,14 @@ async fn exchange(root: &RootIdentity, action: Action) -> Result<Value, AppError
     }
     let mut stream = timeout(HANDSHAKE, async {
         let mut stream = platform::connect(root).await.map_err(|_| unavailable())?;
-        let mut magic = [0u8; 4];
-        stream
-            .read_exact(&mut magic)
+        if !compatible_hello(&mut stream)
             .await
-            .map_err(|_| unavailable())?;
-        let version = stream.read_u64().await.map_err(|_| unavailable())?;
-        if &magic != MAGIC || version != protocol::VERSION {
+            .map_err(|_| unavailable())?
+        {
+            return Err(protocol::version_mismatch());
+        }
+        send_hello(&mut stream).await.map_err(|_| unavailable())?;
+        if stream.read_u8().await.map_err(|_| unavailable())? != 1 {
             return Err(protocol::version_mismatch());
         }
         Ok(stream)
@@ -157,13 +185,17 @@ async fn handle(
     mut stream: impl AsyncRead + AsyncWrite + Unpin,
     host: Arc<impl AsRef<AppState> + Send + Sync + 'static>,
 ) -> io::Result<()> {
-    timeout(HANDSHAKE, async {
-        stream.write_all(MAGIC).await?;
-        stream.write_u64(protocol::VERSION).await?;
+    let admitted = timeout(HANDSHAKE, async {
+        send_hello(&mut stream).await?;
+        let compatible = compatible_hello(&mut stream).await?;
+        stream.write_u8(u8::from(compatible)).await?;
         stream.flush().await?;
-        Ok::<_, io::Error>(())
+        Ok::<_, io::Error>(compatible)
     })
     .await??;
+    if !admitted {
+        return Ok(());
+    }
     let bytes = timeout(TRANSFER, read_frame(&mut stream)).await??;
     let request = protocol::read(bytes.as_slice());
     let mutation = request.as_ref().is_ok_and(|action| action.is_mutation());

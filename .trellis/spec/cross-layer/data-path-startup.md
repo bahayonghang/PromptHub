@@ -78,7 +78,9 @@ the same readiness gate, `conn` for mutations and `read_conn` for reads.
 Ordinary desktop launches still use the native single-instance focus handler.
 The helper has no window operations.
 
-The desktop announces the protocol version before receiving the request. Each
+Before any request bytes, desktop and helper exchange their protocol and
+package versions. The desktop acknowledges an exact match. The private IPC
+greeting distinguishes older peers that cannot verify releases. Each
 length-prefixed UTF-8 JSON frame is limited to 16 MiB. Only the v1 action enum
 is accepted. A version mismatch returns `CAPABILITY_UNAVAILABLE/versionMismatch`.
 An unavailable owner before sending returns `CAPABILITY_UNAVAILABLE/desktopUnavailable`.
