@@ -1,0 +1,80 @@
+[data-theme-family="airy-glass"] .shell-panes {
+  /* The transparent 36px title bar already exposes the field above the sheets. */
+  padding: 0 16px 16px;
+  gap: 16px;
+}
+
+[data-theme-family="airy-glass"] .airy-field > [data-tauri-drag-region] {
+  background: transparent;
+  border-bottom: 0;
+}
+
+[data-theme-family="airy-glass"] .airy-field > [data-tauri-drag-region] button {
+  height: var(--control-sm);
+}
+
+[data-theme-family="airy-glass"] .shell-sidebar :is(.shell-brand, .shell-footer, details) {
+  border: 0;
+}
+
+[data-theme-family="airy-glass"] .shell-sidebar .shell-action {
+  border-radius: var(--airy-radius-pill);
+}
+
+[data-theme-family="airy-glass"] .shell-action.airy-well:hover {
+  background-color: var(--airy-control-fill);
+}
+
+[data-theme-family="airy-glass"] .shell-sidebar :is(
+  .shell-action[aria-current],
+  .shell-action[aria-pressed="true"],
+  .shell-action[data-selected="true"],
+  [data-tag-chip][aria-pressed="true"]
+) {
+  color: var(--airy-input);
+  background-color: color-mix(in srgb, var(--airy-input-wash) 85%, transparent);
+  border-color: transparent;
+  border-radius: var(--airy-radius-pill);
+  box-shadow: none;
+  font-weight: 600;
+}
+
+[data-theme-family="airy-glass"] .library-selection-mark {
+  display: none;
+}
+
+[data-theme-family="airy-glass"] .shell-library {
+  gap: 16px;
+  scroll-padding-block: 8px;
+}
+
+[data-theme-family="airy-glass"] .shell-folders {
+  flex: none;
+}
+
+[data-theme-family="airy-glass"] .shell-folders ul {
+  overflow: visible;
+}
+
+[data-theme-family="airy-glass"] .shell-sidebar[data-collapsed="true"] .shell-footer {
+  align-items: center;
+}
+
+/* Only the two changing panes participate in a user-triggered rail transition. */
+:root:active-view-transition-type(sidebar) {
+  view-transition-name: none;
+}
+
+:root:active-view-transition-type(sidebar) .shell-sidebar {
+  view-transition-name: sidebar;
+}
+
+:root:active-view-transition-type(sidebar) .shell-panes > main {
+  view-transition-name: workspace;
+}
+
+::view-transition-group(sidebar),
+::view-transition-group(workspace) {
+  animation-duration: var(--dur-base);
+  animation-timing-function: var(--ease-spring);
+}

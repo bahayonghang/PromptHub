@@ -29,14 +29,14 @@ const SAVED_VIEWS: { view: SavedView; icon: LucideIcon }[] = [
 export const TAG_CLOUD_PREVIEW = 8;
 
 const NAV_ROW =
-  "relative flex h-control-md w-full items-center gap-2 rounded-md px-2 text-left text-body transition-colors duration-fast ease-out";
+  "shell-action relative flex h-control-md w-full items-center gap-2 rounded-md px-2 text-left text-body transition-colors duration-fast ease-out";
 
 function SelectionAccent({ active }: { active: boolean }) {
   if (!active) return null;
   return (
     <span
       aria-hidden="true"
-      className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-primary"
+      className="library-selection-mark absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-primary"
     />
   );
 }
@@ -136,7 +136,7 @@ export function PromptLibraryNav() {
             : t("promptsView.library.all");
     return (
       <nav
-        className="flex flex-1 flex-col items-center gap-1 overflow-y-auto p-1"
+        className="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto p-1"
         aria-label={t("promptsView.library.nav")}
       >
         {SAVED_VIEWS.map(({ view, icon: Icon }) => {
@@ -151,7 +151,7 @@ export function PromptLibraryNav() {
               aria-current={current ? "true" : undefined}
               onClick={() => handleSelectView(view)}
               className={cn(
-                "relative flex h-10 w-10 flex-col items-center justify-center rounded-lg text-micro font-mono",
+                "shell-action relative flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-lg text-micro font-mono",
                 current
                   ? "bg-state-selected text-foreground"
                   : "text-sidebar-foreground/70 hover:bg-sidebar-accent",
@@ -170,51 +170,51 @@ export function PromptLibraryNav() {
 
   return (
     <nav
-      className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-2"
+      className="shell-library flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-2"
       aria-label={t("promptsView.library.nav")}
     >
       <section aria-label={t("promptsView.library.savedViews")}>
         <h2 className="px-2 pb-1 text-meta font-medium text-muted-foreground-subtle">
           {t("promptsView.library.savedViews")}
         </h2>
-        <div role="list" className="flex flex-col gap-0.5">
+        <ul className="flex flex-col gap-0.5">
           {SAVED_VIEWS.map(({ view, icon: Icon }) => {
             const current = activeView === view;
             const count = view === "recent" ? undefined : libraryCounts.views[view];
             return (
-              <button
-                key={view}
-                type="button"
-                role="listitem"
-                aria-current={current ? "true" : undefined}
-                onClick={() => handleSelectView(view)}
-                className={cn(
-                  NAV_ROW,
-                  current
-                    ? "bg-state-selected text-foreground"
-                    : "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground",
-                )}
-              >
-                <SelectionAccent active={current} />
-                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span className="min-w-0 flex-1 truncate">
-                  {t(`promptsView.library.${view}`)}
-                </span>
-                {count != null && (
-                  <span
-                    className="text-meta tabular-nums text-muted-foreground-subtle"
-                    aria-label={t("promptsView.library.bucketCount", { count })}
-                  >
-                    {count}
+              <li key={view}>
+                <button
+                  type="button"
+                  aria-current={current ? "true" : undefined}
+                  onClick={() => handleSelectView(view)}
+                  className={cn(
+                    NAV_ROW,
+                    current
+                      ? "bg-state-selected text-foreground"
+                      : "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground",
+                  )}
+                >
+                  <SelectionAccent active={current} />
+                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span className="min-w-0 flex-1 truncate">
+                    {t(`promptsView.library.${view}`)}
                   </span>
-                )}
-              </button>
+                  {count != null && (
+                    <span
+                      className="text-meta tabular-nums text-muted-foreground-subtle"
+                      aria-label={t("promptsView.library.bucketCount", { count })}
+                    >
+                      {count}
+                    </span>
+                  )}
+                </button>
+              </li>
             );
           })}
-        </div>
+        </ul>
       </section>
 
-      <section className="min-h-0 flex-1" aria-label={t("promptsView.library.folders")}>
+      <section className="shell-folders min-h-0 flex-1" aria-label={t("promptsView.library.folders")}>
         <FolderTree
           folders={folders}
           selectedFolderId={filters.folderId}

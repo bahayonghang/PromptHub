@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import {
   MoonIcon,
@@ -12,6 +13,7 @@ import { useSettingsStore } from "../../features/settings/settingsStore";
 import { FOOTER_NAV, PRIMARY_NAV, type NavEntry } from "./navigation";
 import { formatBinding, SHORTCUT_BINDINGS } from "../../shortcuts/bindings";
 import { platformModifier } from "../../shortcuts/platform";
+import { IconButton } from "../ui";
 
 interface NavButtonProps {
   entry: NavEntry;
@@ -33,7 +35,7 @@ function NavButton({ entry, active, collapsed, onSelect }: NavButtonProps) {
       title={label}
       aria-label={label}
       aria-current={active ? "page" : undefined}
-      className={`flex items-center rounded-lg transition-colors duration-fast ease-out ${
+      className={`shell-action flex items-center rounded-lg transition-colors duration-fast ease-out ${
         collapsed ? "h-10 w-10 justify-center" : "w-full justify-start gap-3 px-3 py-2"
       } ${
         active
@@ -77,6 +79,20 @@ export function Sidebar({
     ? t("promptsView.library.themeToLight")
     : t("promptsView.library.themeToDark");
 
+  const toggleRail = () => {
+    // Animate snapshots of the two panes, avoiding a content reflow on every
+    // frame. The state change is immediate on reduced-motion and older webviews.
+    if (
+      typeof document.startViewTransition === "function" &&
+      CSS.supports("selector(:active-view-transition-type(sidebar))") &&
+      !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      document.startViewTransition({ types: ["sidebar"], update: () => flushSync(toggleSidebar) });
+    } else {
+      toggleSidebar();
+    }
+  };
+
   const toggleTheme = () => {
     const next = isDark ? "light" : "dark";
     void setPreference("theme", next);
@@ -84,12 +100,13 @@ export function Sidebar({
 
   return (
     <aside
-      className={`flex shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-base ease-spring ${
+      data-collapsed={collapsed}
+      className={`shell-sidebar airy-sheet flex shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground ${
         collapsed ? "w-16" : "w-[236px]"
       }`}
     >
       <div
-        className={`flex h-14 shrink-0 items-center border-b border-sidebar-border ${
+        className={`shell-brand flex h-14 shrink-0 items-center border-b border-sidebar-border ${
           collapsed ? "justify-center px-2" : "justify-between gap-2 px-4"
         }`}
       >
@@ -104,19 +121,17 @@ export function Sidebar({
             {t("promptsView.library.productVersion")}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={toggleSidebar}
-          title={toggleLabel}
-          aria-label={toggleLabel}
-          className="flex h-control-md w-control-md items-center justify-center rounded-lg text-sidebar-foreground/70 transition-colors duration-fast ease-out hover:bg-sidebar-accent hover:text-sidebar-foreground"
-        >
-          {collapsed ? (
+        <IconButton
+          label={toggleLabel}
+          onClick={toggleRail}
+          aria-expanded={!collapsed}
+          className="shell-action rounded-lg text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground"
+          icon={collapsed ? (
             <PanelLeftOpenIcon className="h-5 w-5" aria-hidden="true" />
           ) : (
             <PanelLeftCloseIcon className="h-5 w-5" aria-hidden="true" />
           )}
-        </button>
+        />
       </div>
 
       <div className={`shrink-0 p-2 ${collapsed ? "flex justify-center" : ""}`}>
@@ -125,7 +140,7 @@ export function Sidebar({
           onClick={onOpenCommandPalette}
           title={t("promptsView.library.commandPalette")}
           aria-label={t("promptsView.library.commandPalette")}
-          className={`flex items-center rounded-lg border border-border text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground ${
+          className={`airy-well shell-action flex items-center rounded-lg border border-border text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground ${
             collapsed ? "h-10 w-10 justify-center" : "h-9 w-full justify-between px-3 text-body"
           }`}
         >
@@ -161,13 +176,13 @@ export function Sidebar({
 
       {children}
 
-      <div className="mt-auto flex flex-col gap-1 border-t border-sidebar-border p-2">
+      <div className="shell-footer mt-auto flex flex-col gap-1 border-t border-sidebar-border p-2">
         <button
           type="button"
           onClick={toggleTheme}
           title={themeLabel}
           aria-label={themeLabel}
-          className={`flex items-center rounded-lg text-sidebar-foreground/70 transition-colors duration-fast ease-out hover:bg-sidebar-accent hover:text-sidebar-foreground ${
+          className={`shell-action flex items-center rounded-lg text-sidebar-foreground/70 transition-colors duration-fast ease-out hover:bg-sidebar-accent hover:text-sidebar-foreground ${
             collapsed ? "h-10 w-10 justify-center" : "h-9 w-full justify-start gap-3 px-3"
           }`}
         >
