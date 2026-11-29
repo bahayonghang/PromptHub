@@ -116,11 +116,11 @@ The Tailwind `--input` token still identifies a control border.
 | Field | `.airy-field` | One 160° gradient and three radial washes at 0.70 opacity. Expose at least 16px between and around sheets. |
 | Sheet | `.airy-sheet` | Floating 20px paper, a light edge, top inner highlight and one negative-spread shadow. Place sheets directly on the field. |
 | Well | `.airy-well` | Flat, borderless 16px inset. Add `.airy-well--input` or `.airy-well--output` for the semantic wash. |
-| Overlay | `.airy-overlay` | Raised surface. Modal, CloseDialog and ToastHost share a viewport budget of six. `useOverlayMaterials` adds `.airy-overlay--scroll` when the surface overlaps an overflowing scrollport behind it. |
+| Overlay | `.airy-overlay` | Menus use 16px corners and dialogs use 20px. Menus, dialogs and toasts share a viewport budget of six blurs. `useOverlayMaterials` enables blur only where a surface overlaps an overflowing scrollport behind it. A nested menu can blur the scrolling pane in its own dialog. |
 
 The application shell places the navigation and workspace sheets side by side.
-The transparent 36px drag region exposes the field above them. The horizontal
-gutter, side insets and bottom inset are 16px at both desktop and minimum width.
+The app name uses the full foreground color on the transparent 36px drag region.
+The horizontal gutter, side insets and bottom inset are 16px at both desktop and minimum width.
 The sidebar measures 236px expanded and 64px collapsed. Both states use the same
 input-wash pill for current destinations. The three legacy families keep their
 edge-to-edge layout.
@@ -138,8 +138,10 @@ Use `--airy-control-edge` for field, unchecked box, and off-switch boundaries.
 Keep their interiors transparent. Placeholders use the full-opacity muted ink.
 `--airy-control-fill` supplies the quieter fill for secondary controls. The
 `--airy-radius-*` scale covers checks, controls, wells, sheets, and pills.
-Shared controls use `src/styles/airy-controls.css`. Tags retain their hue in
-the dot and render their labels and counts in the foreground color. Pointer
+Shared controls use `src/styles/airy-controls.css`. An unselected tag uses a
+colored dot and foreground ink for its label and count. A selected library tag
+uses Sky input blue for all three. The active command-palette option uses an
+inset Sky marker while the search field retains keyboard focus. Pointer
 presses animate only the transform for 120ms with normal motion preferences.
 Opening a library card presses its surface. Copy and favorite press independently.
 The app clears pointer modality before handling keyboard input.
