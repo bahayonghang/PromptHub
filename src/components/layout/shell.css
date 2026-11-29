@@ -13,6 +13,10 @@
   height: var(--control-sm);
 }
 
+[data-theme-family="airy-glass"] span[data-tauri-drag-region] {
+  color: hsl(var(--foreground));
+}
+
 [data-theme-family="airy-glass"] .shell-sidebar :is(.shell-brand, .shell-footer, details) {
   border: 0;
 }

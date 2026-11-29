@@ -98,7 +98,8 @@ describe("Airy Glass shell", () => {
   let style: HTMLStyleElement;
   beforeEach(() => {
     style = document.createElement("style");
-    style.textContent = readFileSync("src/components/layout/shell.css", "utf8");
+    style.textContent = readFileSync("src/components/layout/shell.css", "utf8")
+      + readFileSync("src/styles/airy-controls.css", "utf8");
     document.head.append(style);
     document.documentElement.dataset.themeFamily = "airy-glass";
   });
@@ -154,5 +155,24 @@ describe("Airy Glass shell", () => {
 
     document.documentElement.dataset.themeFamily = "prompthub";
     expect(getComputedStyle(primary).backgroundColor).not.toContain("--airy-input-wash");
+  });
+
+  it("uses foreground for the title on the field and Sky for selected tag labels and counts", () => {
+    useAppStore.setState({ activeView: "prompts", sidebarCollapsed: false });
+    usePromptStore.setState({
+      tags: ["writing", "coding"],
+      filters: { ...DEFAULT_FILTERS, tags: ["writing"] },
+      libraryCounts: { views: {}, folders: {}, tags: { writing: 3, coding: 1 } },
+    });
+    const { container } = render(<AppShell />);
+    const title = container.querySelector("span[data-tauri-drag-region]")!;
+    expect(getComputedStyle(title).color).toBe("hsl(var(--foreground))");
+    const toolbar = within(screen.getByRole("toolbar", { name: "Tags" }));
+    for (const [name, count, selected] of [["writing", "3", true], ["coding", "1", false]] as const) {
+      const chip = toolbar.getByRole("button", { name: new RegExp(name) });
+      const expected = selected ? "var(--airy-input)" : "hsl(var(--foreground))";
+      expect(getComputedStyle(within(chip).getByText(name)).color).toBe(expected);
+      expect(getComputedStyle(within(chip).getByText(count)).color).toBe(expected);
+    }
   });
 });

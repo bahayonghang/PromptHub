@@ -49,6 +49,10 @@
   opacity: 1;
 }
 
+[data-theme-family="airy-glass"] [data-tag-chip][aria-pressed="true"] > span {
+  color: var(--airy-input);
+}
+
 [data-theme-family="airy-glass"] .airy-well {
   box-shadow: none;
 }
