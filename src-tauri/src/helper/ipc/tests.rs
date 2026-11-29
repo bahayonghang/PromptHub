@@ -30,20 +30,64 @@ fn incompatible_peer_and_lost_write_acknowledgement_never_replay_after_owner_exi
         "../../../../skills/prompthub/references/protocol-v1.json"
     ))
     .unwrap();
-    let request = &samples["actions"][1]["request"];
-    for (version, expected_exit, expected_code, expected_reason) in [
+    for (version, action, reply) in [
+        (protocol::VERSION + 1, "create", None),
+        (protocol::VERSION, "create", None),
+        (protocol::VERSION, "create", Some(json!({}))),
         (
-            protocol::VERSION + 1,
-            1,
-            "CAPABILITY_UNAVAILABLE",
-            "versionMismatch",
+            protocol::VERSION,
+            "create",
+            Some(json!({"id":"", "tags":[], "currentVersion":1})),
         ),
-        (protocol::VERSION, 2, "IO", "outcomeUnknown"),
+        (
+            protocol::VERSION,
+            "create",
+            Some(json!({"id":"some-id", "tags":[], "currentVersion":0})),
+        ),
+        (
+            protocol::VERSION,
+            "create",
+            Some(json!({"id":"some-id", "tags":[7], "currentVersion":1})),
+        ),
+        (
+            protocol::VERSION,
+            "create",
+            Some(json!({"id":"some-id", "tags":[], "currentVersion":1, "body":"unexpected"})),
+        ),
+        (
+            protocol::VERSION,
+            "tags.add",
+            Some(json!({"id":"another-id", "tags":["tag"], "currentVersion":2})),
+        ),
+        (
+            protocol::VERSION,
+            "tags.set",
+            Some(json!({"id":"another-id", "tags":["tag"], "currentVersion":2})),
+        ),
     ] {
+        let compatible = version == protocol::VERSION;
+        let (expected_exit, expected_code, expected_reason) = if compatible {
+            (2, "IO", "outcomeUnknown")
+        } else {
+            (1, "CAPABILITY_UNAVAILABLE", "versionMismatch")
+        };
         let dir = TempDir::new().unwrap();
         let root = dir.path();
         let state = state_from_base(root);
         run_startup(&state).unwrap();
+        let mut request = samples["actions"][1]["request"].clone();
+        if action != "create" {
+            let seed = execute_on_desktop(
+                &state,
+                protocol::read(request.to_string().as_bytes()).unwrap(),
+            )
+            .unwrap();
+            request["action"] = json!(action);
+            request["input"] = json!({"id": seed["id"], "tags":["tag"]});
+            if action == "tags.set" {
+                request["input"]["expectedVersion"] = json!(1);
+            }
+        }
         let runtime = Builder::new_current_thread().enable_all().build().unwrap();
         let mut peer = {
             let _entered = runtime.enter();
@@ -68,14 +112,14 @@ fn incompatible_peer_and_lost_write_acknowledgement_never_replay_after_owner_exi
             .stdin
             .take()
             .unwrap()
-            .write_all(&serde_json::to_vec(request).unwrap())
+            .write_all(&serde_json::to_vec(&request).unwrap())
             .unwrap();
         runtime.block_on(async {
             let mut stream = timeout(HANDSHAKE, peer.accept()).await.unwrap().unwrap();
             stream.write_all(MAGIC).await.unwrap();
             stream.write_u64(version).await.unwrap();
             stream.flush().await.unwrap();
-            if version == protocol::VERSION {
+            if compatible {
                 let bytes = read_frame(&mut stream).await.unwrap();
                 execute_on_desktop(&state, protocol::read(bytes.as_slice()).unwrap()).unwrap();
             } else {
@@ -86,12 +130,16 @@ fn incompatible_peer_and_lost_write_acknowledgement_never_replay_after_owner_exi
                     Ok(1)
                 ));
             }
+            if let Some(data) = &reply {
+                let bytes = serde_json::to_vec(&json!({"ok":true, "data":data})).unwrap();
+                write_frame(&mut stream, &bytes).await.unwrap();
+            }
             drop(peer);
             drop(state);
             // The offline route is now possible. Losing this stream after the
             // commit must return outcomeUnknown, even when the lock is free.
             #[cfg(windows)]
-            if version == protocol::VERSION {
+            if compatible && reply.is_none() {
                 stream.disconnect().unwrap();
             }
             drop(stream);

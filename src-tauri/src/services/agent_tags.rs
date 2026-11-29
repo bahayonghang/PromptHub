@@ -3,15 +3,15 @@
 use std::collections::HashSet;
 
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::error::AppError;
 use crate::models::{Prompt, PromptRevisionSource};
 use crate::services::{prompt, version};
 use crate::storage::{mapping::get_json_array, time::now_millis};
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WriteReceipt {
     pub id: String,
     pub current_version: i64,

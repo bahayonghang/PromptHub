@@ -19,6 +19,7 @@ use super::{
 };
 use crate::error::{AppError, CommandResult};
 use crate::ownership::RootIdentity;
+use crate::services::agent_tags::WriteReceipt;
 use crate::state::AppState;
 
 #[cfg(unix)]
@@ -73,11 +74,26 @@ struct Request<'a> {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Reply {
-    ok: bool,
-    data: Option<Value>,
-    error: Option<AppError>,
+#[serde(untagged, deny_unknown_fields)]
+enum Reply {
+    Success { ok: bool, data: Value },
+    Failure { ok: bool, error: AppError },
+}
+
+fn checked_data(action: &Action, data: Value) -> Result<Value, AppError> {
+    let target = match action {
+        Action::TagsAdd { id, .. } | Action::TagsSet { id, .. } => Some(id),
+        Action::Create { .. } => None,
+        _ => return Ok(data),
+    };
+    let receipt: WriteReceipt = serde_json::from_value(data).map_err(|_| lost_receipt(true))?;
+    if receipt.id.is_empty()
+        || receipt.current_version < 1
+        || target.is_some_and(|id| *id != receipt.id)
+    {
+        return Err(lost_receipt(true));
+    }
+    Ok(json!(receipt))
 }
 
 pub(super) fn forward(root: &RootIdentity, action: Action) -> Result<Value, AppError> {
@@ -131,16 +147,8 @@ async fn exchange(root: &RootIdentity, action: Action) -> Result<Value, AppError
     .map_err(|_| lost())?
     .map_err(|_| lost())?;
     match serde_json::from_slice(&reply).map_err(|_| lost())? {
-        Reply {
-            ok: true,
-            data: Some(data),
-            error: None,
-        } => Ok(data),
-        Reply {
-            ok: false,
-            data: None,
-            error: Some(error),
-        } => Err(error),
+        Reply::Success { ok: true, data } if !data.is_null() => checked_data(&action, data),
+        Reply::Failure { ok: false, error } => Err(error),
         _ => Err(lost()),
     }
 }

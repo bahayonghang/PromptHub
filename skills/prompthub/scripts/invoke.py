@@ -20,6 +20,9 @@ ACTION_FIELDS = {
 }
 
 
+MUTATIONS = {"create", "tags.add", "tags.set"}
+
+
 class DiscoveryError(Exception):
     pass
 
@@ -151,13 +154,13 @@ def valid_fields(action, payload):
 
 
 def missing_receipt(action):
-    if action in ("create", "tags.add", "tags.set"):
+    if action in MUTATIONS:
         return failure("IO", "Write outcome unconfirmed. Inspect the library and version history before any retry.",
                        "outcomeUnknown", 2)
     return failure("IO", "PromptHub did not return a complete response. Check the installation.")
 
 
-def run_helper(helper, request, action):
+def run_helper(helper, request, action, target_id=None):
     try:
         process = subprocess.run(
             [helper], input=request, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -172,27 +175,24 @@ def run_helper(helper, request, action):
     except (ValueError, RecursionError):
         return missing_receipt(action)
     if isinstance(reply, dict):
-        if reply.get("ok") is True and "data" in reply and process.returncode == 0:
+        if reply.get("ok") is True and reply.keys() == {"ok", "data"} and process.returncode == 0:
             data = reply["data"]
-            if action in ("create", "tags.add", "tags.set"):
+            if action in MUTATIONS:
                 if not (isinstance(data, dict) and set(data) == {"id", "currentVersion", "tags"}
                         and isinstance(data["id"], str) and data["id"]
+                        and (target_id is None or data["id"] == target_id)
                         and type(data["currentVersion"]) is int and data["currentVersion"] > 0
                         and isinstance(data["tags"], list) and all(isinstance(t, str) for t in data["tags"])):
                     return missing_receipt(action)
             return 0, reply
         error = reply.get("error")
-        if reply.get("ok") is False and isinstance(error, dict) and isinstance(error.get("code"), str) \
+        if reply.get("ok") is False and reply.keys() == {"ok", "error"} and isinstance(error, dict) and isinstance(error.get("code"), str) \
                 and isinstance(error.get("message"), str) and process.returncode == 1:
             return 1, reply
     return missing_receipt(action)
 
 
-def invoke(request):
-    try:
-        body = json.loads(request.decode("utf-8"))
-    except (ValueError, RecursionError):
-        return failure("VALIDATION", "Expected one UTF-8 JSON object.")
+def invoke(body, request):
     if not isinstance(body, dict) or not isinstance(body.get("action"), str):
         return failure("VALIDATION", "Expected a PromptHub request with an action.")
     version = body.get("protocolVersion")
@@ -224,19 +224,29 @@ def invoke(request):
         return version_mismatch()
     if action == "status":
         return 0, {"ok": True, "data": {k: data[k] for k in ("protocolVersion", "helperVersion", "mode")}}
-    return run_helper(helper, request, action)
+    return run_helper(helper, request, action, body["input"].get("id"))
+
+
+def run(request, output):
+    try:
+        body = json.loads(request.decode("utf-8"))
+    except (ValueError, RecursionError):
+        body = None
+        code, result = failure("VALIDATION", "Expected one UTF-8 JSON object.")
+    else:
+        code, result = invoke(body, request)
+    try:
+        output.write((json.dumps(result, ensure_ascii=False) + "\n").encode("utf-8"))
+        output.flush()
+    except OSError:
+        if output is sys.stdout.buffer:
+            # Avoid a second buffered flush at interpreter exit changing the code.
+            with open(os.devnull, "wb") as discard:
+                os.dup2(discard.fileno(), output.fileno())
+        if code == 0:
+            return 2 if body["action"] in MUTATIONS else 1
+    return code
 
 
 if __name__ == "__main__":
-    code, result = invoke(sys.stdin.buffer.read())
-    try:
-        sys.stdout.buffer.write((json.dumps(result, ensure_ascii=False) + "\n").encode("utf-8"))
-        sys.stdout.buffer.flush()
-    except OSError:
-        # Avoid a second buffered flush at interpreter exit changing the code.
-        with open(os.devnull, "wb") as discard:
-            os.dup2(discard.fileno(), sys.stdout.fileno())
-        if code == 0:
-            data = result["data"]
-            code = 2 if isinstance(data, dict) and set(data) == {"id", "currentVersion", "tags"} else 1
-    sys.exit(code)
+    sys.exit(run(sys.stdin.buffer.read(), sys.stdout.buffer))

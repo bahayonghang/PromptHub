@@ -1,4 +1,5 @@
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -24,6 +25,11 @@ class InvocationTests(unittest.TestCase):
         "title": "标题", "userPrompt": 'first\n"@@Title" {{x}}', "tags": ["写作"],
     }}, ensure_ascii=False).encode()
 
+    def invoke(self, wire):
+        output = io.BytesIO()
+        code = launcher.run(wire, output)
+        return code, json.loads(output.getvalue())
+
     def child(self, data):
         return subprocess.CompletedProcess([], 0, json.dumps({"ok": True, "data": data}).encode())
 
@@ -44,7 +50,7 @@ class InvocationTests(unittest.TestCase):
                  mock.patch.object(subprocess, "run", side_effect=[self.child(self.status),
                                    self.child(case["response"]["data"])]) as run:
                 wire = json.dumps(request).encode()
-                self.assertEqual(launcher.invoke(wire), (case["exitCode"], case["response"]))
+                self.assertEqual(self.invoke(wire), (case["exitCode"], case["response"]))
                 self.assertEqual(run.call_args.kwargs["input"], wire)
 
     def test_get_rejects_incompatible_versions_and_invalid_fields_before_discovery(self):
@@ -52,7 +58,7 @@ class InvocationTests(unittest.TestCase):
                                         (1, {"id": "id", "dataPath": "elsewhere"}, "VALIDATION")):
             with self.subTest(version=version, payload=payload), mock.patch.object(subprocess, "run") as run:
                 request = {"protocolVersion": version, "action": "get", "input": payload}
-                code, response = launcher.invoke(json.dumps(request).encode())
+                code, response = self.invoke(json.dumps(request).encode())
                 self.assertEqual((code, response["error"]["code"]), (1, error))
                 if version == 2:
                     self.assertEqual(response["error"]["details"]["reason"], "versionMismatch")
@@ -62,7 +68,7 @@ class InvocationTests(unittest.TestCase):
         receipt = {"id": "a", "tags": ["写作"], "currentVersion": 1}
         with mock.patch.object(launcher, "installed_helper", return_value=Path("installed helper")), \
              mock.patch.object(subprocess, "run", side_effect=[self.child(self.status), self.child(receipt)]) as run:
-            code, response = launcher.invoke(self.request)
+            code, response = self.invoke(self.request)
         self.assertEqual((code, response), (0, {"ok": True, "data": receipt}))
         self.assertEqual([c.args[0] for c in run.call_args_list], [[Path("installed helper")]] * 2)
         self.assertEqual([json.loads(c.kwargs["input"])["action"] for c in run.call_args_list], ["status", "create"])
@@ -78,7 +84,7 @@ class InvocationTests(unittest.TestCase):
             with self.subTest(action=action, fields=list(payload)), \
                  mock.patch.object(launcher, "installed_helper", side_effect=AssertionError("unexpected discovery")):
                 wire = {"protocolVersion": 1, "action": action, "input": payload}
-                code, result = launcher.invoke(json.dumps(wire).encode())
+                code, result = self.invoke(json.dumps(wire).encode())
                 self.assertEqual((code, result["error"]["code"]), (1, "VALIDATION"))
                 self.assertNotIn("Synthetic text", json.dumps(result))
 
@@ -91,7 +97,7 @@ class InvocationTests(unittest.TestCase):
                  mock.patch.object(launcher, "mac_helper", return_value=Path("m")), \
                  mock.patch.object(launcher, "linux_helper", return_value=Path("l")), \
                  mock.patch.object(subprocess, "run", return_value=self.child(dict(self.status, protocolVersion=2))) as run:
-                code, response = launcher.invoke(self.request)
+                code, response = self.invoke(self.request)
                 self.assertEqual(code, 1)
                 self.assertEqual(response["error"]["details"]["reason"], "versionMismatch")
                 self.assertEqual(run.call_count, 1)
@@ -101,9 +107,39 @@ class InvocationTests(unittest.TestCase):
         for result in failed:
             with self.subTest(result=result), mock.patch.object(launcher, "installed_helper", return_value=Path("installed")), \
                  mock.patch.object(subprocess, "run", side_effect=[self.child(self.status), result]) as run:
-                code, response = launcher.invoke(self.request)
+                code, response = self.invoke(self.request)
                 self.assertEqual(code, 2)
                 self.assertEqual(response["error"]["details"]["reason"], "outcomeUnknown")
+                self.assertEqual(run.call_count, 2)
+
+    def test_broken_stdout_preserves_read_and_write_exit_semantics(self):
+        receipt = {"id": "target", "tags": [], "currentVersion": 1}
+        output = mock.Mock()
+        output.flush.side_effect = OSError("closed")
+        for action in ("status", "create", "tags.add", "tags.set"):
+            payload = {"id": "target", "tags": []}
+            if action == "status":
+                payload = {}
+            elif action == "tags.set":
+                payload["expectedVersion"] = 1
+            elif action == "create":
+                payload = {"title": "test", "userPrompt": "body"}
+            wire = json.dumps({"protocolVersion": 1, "action": action, "input": payload}).encode()
+            with self.subTest(action=action), mock.patch.object(launcher, "installed_helper", return_value=Path("installed")), \
+                 mock.patch.object(subprocess, "run", side_effect=[self.child(self.status), self.child(receipt)]):
+                self.assertEqual(launcher.run(wire, output), 1 if action == "status" else 2)
+
+    def test_receipt_for_another_prompt_is_unknown(self):
+        for action in ("tags.add", "tags.set"):
+            payload = {"id": "target", "tags": []}
+            if action == "tags.set":
+                payload["expectedVersion"] = 1
+            wire = json.dumps({"protocolVersion": 1, "action": action, "input": payload}).encode()
+            wrong = {"id": "another-id", "tags": [], "currentVersion": 1}
+            with self.subTest(action=action), mock.patch.object(launcher, "installed_helper", return_value=Path("installed")), \
+                 mock.patch.object(subprocess, "run", side_effect=[self.child(self.status), self.child(wrong)]) as run:
+                code, response = self.invoke(wire)
+                self.assertEqual((code, response["error"]["details"]["reason"]), (2, "outcomeUnknown"))
                 self.assertEqual(run.call_count, 2)
 
     def test_helper_release_must_match_before_dispatch(self):
@@ -111,7 +147,7 @@ class InvocationTests(unittest.TestCase):
             with self.subTest(version=version), \
                  mock.patch.object(launcher, "installed_helper", return_value=Path("selected")), \
                  mock.patch.object(subprocess, "run", return_value=self.child(dict(self.status, helperVersion=version))) as run:
-                code, response = launcher.invoke(self.request)
+                code, response = self.invoke(self.request)
                 self.assertEqual(code, 1)
                 self.assertEqual(response["error"]["details"]["reason"], "versionMismatch")
                 self.assertEqual(run.call_count, 1)

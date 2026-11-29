@@ -102,7 +102,10 @@ existing tags and their order. Replace requires the just-confirmed
 `CONFLICT` and asks the caller to reread. A change in values or order updates
 the tag list and appends one immutable revision in that transaction. An exact
 match retains the current revision. The ID, version and actual tags in the
-receipt come from the transaction and are returned after commit.
+receipt come from the transaction and are returned after commit. Both the
+console and the skill require a nonempty ID, a positive integer version and
+an array of strings. Tag receipts must identify the requested prompt. A
+malformed success receipt after dispatch is an unconfirmed write (exit 2).
 
 Desktop editors omit unchanged tags from their update patch and take the
 saved tag list from the response. An explicit desktop tag edit still replaces
