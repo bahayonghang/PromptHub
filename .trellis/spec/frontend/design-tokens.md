@@ -112,11 +112,15 @@ The Tailwind `--input` token still identifies a control border.
 | Field | `.airy-field` | One 160° gradient and three radial washes at 0.70 opacity. Expose at least 16px between and around sheets. |
 | Sheet | `.airy-sheet` | Floating 20px paper, a light edge, top inner highlight and one negative-spread shadow. Place sheets directly on the field. |
 | Well | `.airy-well` | Flat, borderless 16px inset. Add `.airy-well--input` or `.airy-well--output` for the semantic wash. |
-| Overlay | `.airy-overlay` | Raised surface. Add `.airy-overlay--scroll` only above scrolling content, with at most six blurred surfaces per viewport. |
+| Overlay | `.airy-overlay` | Raised surface. Modal, CloseDialog and ToastHost share a viewport budget of six. `useOverlayMaterials` adds `.airy-overlay--scroll` when the surface overlaps an overflowing scrollport behind it. |
 
 Use `--airy-control-edge` for field, unchecked box, and off-switch boundaries.
 `--airy-control-fill` supplies the quieter fill for secondary controls. The
 `--airy-radius-*` scale covers checks, controls, wells, sheets, and pills.
+Shared controls use `src/styles/airy-controls.css`. Tags retain their hue in
+the dot and render their labels and counts in the foreground color. Pointer
+presses animate only the transform for 120ms with normal motion preferences.
+The app clears pointer modality before handling keyboard input.
 Sheets and overlays switch to the same 0.96 fill and disable blur on reduced
 transparency, increased contrast, or missing backdrop-filter support. The
 generated Sky colourway and its measured contrast tables live in [DESIGN.md](../../../DESIGN.md).

@@ -23,7 +23,7 @@ export function Panel({ children, title, actions, flush = false, className = "" 
   return (
     <section
       className={cn(
-        "rounded-lg border border-border bg-card text-card-foreground shadow-hairline",
+        "airy-well rounded-lg border border-border bg-card text-card-foreground shadow-hairline",
         className,
       )}
     >

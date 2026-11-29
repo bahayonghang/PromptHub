@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n, { ensureBundle } from "../../runtime/i18n";
 import { AppShell } from "./AppShell";
+import App from "../../App";
 import { useAppStore } from "../../store/appStore";
 import { useSystemStore } from "../../features/system/systemStore";
 import { DEFAULT_FILTERS, usePromptStore } from "../../features/prompts/promptStore";
@@ -30,6 +31,17 @@ afterEach(() => {
 });
 
 describe("AppShell view composition (task 09-10-dashboard-stats)", () => {
+  it("allows press motion for pointer input and clears it before a keyboard activation", () => {
+    useAppStore.setState({ initialize: async () => () => {} });
+    render(<App />);
+    const nav = screen.getByRole("navigation", { name: "Primary navigation" });
+    const button = within(nav).getByRole("button", { name: "Prompts" });
+    fireEvent.pointerDown(button);
+    expect(document.documentElement.hasAttribute("data-pointer-input")).toBe(true);
+    fireEvent.keyDown(button, { key: " " });
+    expect(document.documentElement.hasAttribute("data-pointer-input")).toBe(false);
+  });
+
   it("mounts the prompt library rail only on the prompts view", () => {
     useAppStore.setState({ activeView: "prompts" });
     render(<AppShell />);

@@ -27,7 +27,7 @@ export interface TagProps {
 }
 
 const BASE =
-  "inline-flex max-w-full shrink-0 items-center gap-1 rounded-sm border px-1.5 " +
+  "airy-tag inline-flex max-w-full shrink-0 items-center gap-1 rounded-sm border px-1.5 " +
   "text-meta leading-none h-5";
 
 /**
@@ -50,7 +50,7 @@ export function Tag({
   ...rest
 }: TagProps) {
   const tone = plain
-    ? "border-transparent bg-surface-inset text-muted-foreground"
+    ? "airy-tag--plain border-transparent bg-surface-inset text-muted-foreground"
     : tagClasses(name, pressed);
 
   const content = (

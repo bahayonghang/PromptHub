@@ -36,7 +36,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
   return (
     <div
       className={cn(
-        "flex items-center gap-1.5 rounded-md border bg-surface-inset px-2.5",
+        "airy-control flex items-center gap-1.5 rounded-md border bg-surface-inset px-2.5",
         "transition-colors duration-fast ease-out",
         "focus-within:border-ring/70 focus-within:bg-card",
         size === "lg" ? "h-control-lg" : "h-control-md",

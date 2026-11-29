@@ -9,6 +9,19 @@ function App() {
   const initialize = useAppStore((state) => state.initialize);
 
   useEffect(() => {
+    const root = document.documentElement;
+    const pointer = () => root.toggleAttribute("data-pointer-input", true);
+    const keyboard = () => root.removeAttribute("data-pointer-input");
+    document.addEventListener("pointerdown", pointer, true);
+    document.addEventListener("keydown", keyboard, true);
+    return () => {
+      document.removeEventListener("pointerdown", pointer, true);
+      document.removeEventListener("keydown", keyboard, true);
+      keyboard();
+    };
+  }, []);
+
+  useEffect(() => {
     // Bootstrap app-level state (readiness + fatal init failures) through the
     // Runtime_Bridge (Req 3.1 / 23.3). The store owns all backend access.
     let cancelled = false;

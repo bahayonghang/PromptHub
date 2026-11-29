@@ -27,7 +27,7 @@ export interface IconButtonProps
  * drift apart.
  */
 const BASE =
-  "inline-flex shrink-0 items-center justify-center rounded-sm " +
+  "airy-button inline-flex shrink-0 items-center justify-center rounded-sm " +
   "transition-colors duration-fast ease-out " +
   "disabled:pointer-events-none disabled:opacity-50";
 
@@ -63,6 +63,7 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(
     return (
       <button
         ref={ref}
+        data-variant={variant}
         type={type}
         aria-label={label}
         title={label}

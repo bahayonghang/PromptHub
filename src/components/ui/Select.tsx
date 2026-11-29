@@ -49,7 +49,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
   return (
     <div
       className={cn(
-        "relative inline-flex items-center gap-1.5 rounded-md border border-input bg-card pl-2.5 pr-2",
+        "airy-control relative inline-flex items-center gap-1.5 rounded-md border border-input bg-card pl-2.5 pr-2",
         "shadow-hairline transition-colors duration-fast ease-out",
         "focus-within:border-ring/70",
         !disabled && "hover:border-border-strong hover:bg-state-hover",

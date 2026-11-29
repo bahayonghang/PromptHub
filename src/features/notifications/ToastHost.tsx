@@ -5,6 +5,7 @@ import type { ToastTone } from "./toastStore";
 
 import { IconButton } from "../../components/ui";
 import { cn } from "../../components/ui/cn";
+import { useOverlayMaterials } from "../../components/ui/useOverlayMaterials";
 
 /**
  * Tone drives the accent bar, the glyph, and the glyph colour together, so a
@@ -20,6 +21,7 @@ export function ToastHost() {
   const { t } = useTranslation();
   const toasts = useToastStore((state) => state.toasts);
   const dismiss = useToastStore((state) => state.dismiss);
+  useOverlayMaterials(toasts.length > 0);
 
   return (
     <div
@@ -35,7 +37,7 @@ export function ToastHost() {
           <div
             key={toast.id}
             className={cn(
-              "toast-item pointer-events-auto relative flex items-start gap-2.5",
+              "airy-overlay toast-item pointer-events-auto relative flex items-start gap-2.5",
               "overflow-hidden rounded-md border border-border bg-card py-2 pl-3.5 pr-2",
               "text-body text-card-foreground shadow-md",
             )}

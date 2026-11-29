@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { useOverlayMaterials } from "./useOverlayMaterials";
 
 export interface ModalProps {
   open: boolean;
@@ -64,6 +65,7 @@ export function Modal({
   const dialogRef = useRef<HTMLDivElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
   const stackId = useRef<number | null>(null);
+  useOverlayMaterials(open);
 
   useEffect(() => {
     if (!open) return;
@@ -127,7 +129,7 @@ export function Modal({
 
   return createPortal(
     <div
-      className={`fixed inset-0 z-40 flex items-center justify-center bg-scrim/55 p-4 backdrop-blur-[2px] ${scrimClassName}`}
+      className={`airy-scrim fixed inset-0 z-40 flex items-center justify-center bg-scrim/55 p-4 backdrop-blur-[2px] ${scrimClassName}`}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -139,7 +141,7 @@ export function Modal({
         aria-labelledby={headingId}
         tabIndex={-1}
         onKeyDown={onKeyDown}
-        className={`prompt-detail-modal max-h-[min(90vh,56rem)] w-[min(1180px,100%)] overflow-hidden rounded-lg border border-border bg-card text-card-foreground shadow-lg outline-none ${className}`}
+        className={`airy-overlay prompt-detail-modal max-h-[min(90vh,56rem)] w-[min(1180px,100%)] overflow-hidden rounded-lg border border-border bg-card text-card-foreground shadow-lg outline-none ${className}`}
       >
         <h2 id={headingId} className="sr-only">
           {title}

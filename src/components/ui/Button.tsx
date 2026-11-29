@@ -32,7 +32,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
  * inside a form never submits it by accident.
  */
 const BASE =
-  "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md font-medium " +
+  "airy-button inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md font-medium " +
   "whitespace-nowrap transition-colors duration-fast ease-out " +
   "disabled:pointer-events-none disabled:opacity-50";
 
@@ -70,6 +70,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   return (
     <button
       ref={ref}
+      data-variant={variant}
       type={type}
       className={cn(BASE, VARIANTS[variant], SIZES[size], block && "w-full", className)}
       {...rest}

@@ -1,0 +1,153 @@
+[data-theme-family="airy-glass"] .airy-scrim {
+  background: hsl(var(--scrim) / 0.15);
+  backdrop-filter: none;
+}
+
+[data-theme-family="airy-glass"] :is(.airy-scrim, .airy-overlay) {
+  transition-property: none;
+}
+
+[data-theme-family="airy-glass"] .toast-item {
+  border-radius: var(--airy-radius-well);
+}
+
+[data-theme-family="airy-glass"] :is(.airy-button, .airy-tag) {
+  border: 0;
+  border-radius: var(--airy-radius-pill);
+  box-shadow: none;
+}
+
+[data-theme-family="airy-glass"] .airy-button[data-variant="primary"] {
+  background-color: var(--airy-input);
+  color: hsl(var(--primary-foreground));
+}
+
+[data-theme-family="airy-glass"] :is(.airy-button[data-variant="secondary"], .airy-button[data-variant="bordered"], .airy-tag--plain) {
+  background-color: var(--airy-control-fill);
+  color: hsl(var(--foreground));
+}
+
+[data-theme-family="airy-glass"] .airy-button:is([data-variant="secondary"], [data-variant="bordered"]):hover {
+  background-color: hsl(var(--state-hover));
+}
+
+[data-theme-family="airy-glass"] .airy-button[data-variant="primary"]:hover {
+  background-color: color-mix(in srgb, var(--airy-input) 90%, hsl(var(--foreground)));
+}
+
+[data-theme-family="airy-glass"] .airy-tag[aria-pressed="true"] {
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+[data-theme-family="airy-glass"] .airy-tag {
+  background-color: var(--airy-control-fill);
+}
+
+[data-theme-family="airy-glass"] .airy-tag > span {
+  color: hsl(var(--foreground));
+  opacity: 1;
+}
+
+[data-theme-family="airy-glass"] .airy-well {
+  box-shadow: none;
+}
+
+[data-theme-family="airy-glass"] .airy-well > header {
+  border: 0;
+}
+
+[data-theme-family="airy-glass"] .airy-control {
+  background: var(--airy-control-fill);
+  background-clip: padding-box;
+  border: 1px solid var(--airy-control-edge);
+  border-radius: var(--airy-radius-control);
+  box-shadow: none;
+}
+
+[data-theme-family="airy-glass"] .airy-control:is([aria-invalid="true"], :has(> input[aria-invalid="true"])) {
+  border-color: hsl(var(--destructive));
+}
+
+[data-theme-family="airy-glass"] .airy-control:has(> input[type="checkbox"]) {
+  display: contents;
+}
+
+[data-theme-family="airy-glass"] input[type="checkbox"] {
+  appearance: none;
+  display: inline-grid;
+  place-content: center;
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  border: 1px solid var(--airy-control-edge);
+  border-radius: var(--airy-radius-check);
+  background: transparent;
+}
+
+[data-theme-family="airy-glass"] input[type="checkbox"]:checked {
+  background: var(--airy-input);
+  border-color: var(--airy-input);
+}
+
+[data-theme-family="airy-glass"] input[type="checkbox"]:checked::before {
+  content: "";
+  width: 0.6rem;
+  height: 0.35rem;
+  border-left: 2px solid hsl(var(--primary-foreground));
+  border-bottom: 2px solid hsl(var(--primary-foreground));
+  transform: translateY(-1px) rotate(-45deg);
+}
+
+@media (forced-colors: active) {
+  [data-theme-family="airy-glass"] input[type="checkbox"] {
+    appearance: auto;
+  }
+  [data-theme-family="airy-glass"] input[type="checkbox"]:checked::before {
+    content: none;
+  }
+}
+
+[data-theme-family="airy-glass"] [role="switch"] {
+  background: var(--airy-control-fill);
+  background-clip: padding-box;
+  border: 1px solid var(--airy-control-edge);
+  border-radius: var(--airy-radius-pill);
+}
+
+[data-theme-family="airy-glass"] [role="switch"]:not([aria-checked="true"]) > span {
+  background-color: hsl(var(--muted-foreground));
+}
+
+[data-theme-family="airy-glass"] [role="switch"][aria-checked="true"] {
+  background-color: var(--airy-input);
+  border-color: var(--airy-input);
+}
+
+[data-theme-family="airy-glass"] [role="switch"][aria-checked="true"] > span {
+  background-color: hsl(var(--primary-foreground));
+}
+
+[data-theme-family="airy-glass"] :where(a, button, input, select, textarea, summary, [tabindex], [role="button"]):focus-visible,
+[data-theme-family="airy-glass"] .airy-control:has(> :is(input:not([type="checkbox"]), select):focus-visible) {
+  outline: 2px solid var(--airy-input);
+  outline-offset: 2px;
+}
+
+[data-theme-family="airy-glass"] .airy-control > :is(input:not([type="checkbox"]), select):focus-visible {
+  outline: none;
+}
+
+[data-theme-family="airy-glass"] [data-command-palette-input]:focus-visible {
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-theme-family="airy-glass"][data-pointer-input] :is(button, [role="button"], .airy-control, input[type="checkbox"]) {
+    transition: transform var(--dur-fast) var(--ease-out);
+  }
+
+  [data-theme-family="airy-glass"][data-pointer-input] :is(button, [role="button"], .airy-control, input[type="checkbox"]):not(:disabled, [aria-disabled="true"], :has(> :disabled)):active {
+    transform: scale(0.98);
+  }
+}

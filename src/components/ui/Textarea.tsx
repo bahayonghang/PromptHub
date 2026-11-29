@@ -39,7 +39,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
         ref={ref}
         aria-invalid={invalid || undefined}
         className={cn(
-          "w-full rounded-md border bg-surface-inset",
+          "airy-control w-full rounded-md border bg-surface-inset",
           size === "lg" ? "px-3 py-2 text-body" : "px-2.5 py-1.5 text-label",
           resizable ? "resize-y" : "resize-none",
           "text-foreground outline-none",
