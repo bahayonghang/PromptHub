@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { toggleColorMode } from "../features/settings/settingsStore";
 import { usePromptStore } from "../features/prompts/promptStore";
 import { usePaletteStore } from "../features/prompts/paletteStore";
+import { useSystemStore } from "../features/system/systemStore";
 import { SHORTCUT_BINDINGS, matchesBinding } from "./bindings";
 import { isTypingTarget, platformModifier } from "./platform";
 
@@ -17,7 +18,7 @@ export function useGlobalShortcuts(): void {
         if (!matchesBinding(event, binding, modifier.isMatch(event))) continue;
         if (typing && !binding.allowWhileTyping && !paletteInput) return;
         event.preventDefault();
-        runBinding(binding.id);
+        if (!useSystemStore.getState().closeDialogOpen) runBinding(binding.id);
         return;
       }
     };

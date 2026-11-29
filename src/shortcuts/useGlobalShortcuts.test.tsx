@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n, { ensureBundle } from "../runtime/i18n";
 import { useGlobalShortcuts } from "./useGlobalShortcuts";
 import { usePaletteStore } from "../features/prompts/paletteStore";
 import { usePromptStore } from "../features/prompts/promptStore";
 import { CommandPalette } from "../features/prompts/components/CommandPalette";
+import { CloseDialog } from "../features/system/components/CloseDialog";
+import { useSystemStore } from "../features/system/systemStore";
 
 vi.mock("../features/prompts/api", async () => {
   const actual = await vi.importActual<typeof import("../features/prompts/api")>(
@@ -38,11 +40,38 @@ beforeEach(async () => {
 
 afterEach(() => {
   cleanup();
+  useSystemStore.setState({ closeDialogOpen: false });
   usePaletteStore.setState({ open: false });
   usePromptStore.getState().registerDetailActions(null);
 });
 
 describe("useGlobalShortcuts", () => {
+  it("keeps focus in the window-close decision and restores palette shortcuts after Escape", async () => {
+    render(<>
+      <Host />
+      <button type="button">Library</button>
+      <CloseDialog />
+      <CommandPalette />
+    </>);
+    const library = screen.getByRole("button", { name: "Library" });
+    library.focus();
+    act(() => useSystemStore.setState({ closeDialogOpen: true }));
+    const keep = screen.getByRole("button", { name: "Keep running" });
+    await waitFor(() => expect(document.activeElement).toBe(keep));
+    const shortcut = { key: "k", ctrlKey: true, metaKey: true };
+    fireEvent.keyDown(keep, shortcut);
+    expect(screen.queryByRole("combobox")).toBeNull();
+    fireEvent.keyDown(keep, { key: "Tab", shiftKey: true });
+    const exit = screen.getByRole("button", { name: "Exit" });
+    expect(document.activeElement).toBe(exit);
+    fireEvent.keyDown(exit, { key: "Escape" });
+    expect(screen.queryByRole("button", { name: "Keep running" })).toBeNull();
+    expect(document.activeElement).toBe(library);
+    fireEvent.keyDown(library, shortcut);
+    const search = screen.getByRole("combobox", { name: "Search prompts and actions" });
+    await waitFor(() => expect(document.activeElement).toBe(search));
+  });
+
   it("toggles the palette on modifier+K and ignores it while typing", () => {
     render(<Host />);
     fireKey("k", { ctrlKey: true, metaKey: true });
