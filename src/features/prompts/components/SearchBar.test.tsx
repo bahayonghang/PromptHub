@@ -5,6 +5,8 @@ import i18n, { ensureBundle } from "../../../runtime/i18n";
 import { DEFAULT_FILTERS, usePromptStore } from "../promptStore";
 import { FilterChips } from "./FilterChips";
 import { LibraryToolbar } from "./LibraryToolbar";
+// @ts-expect-error - Node file APIs are available in Vitest.
+import { readFileSync } from "node:fs";
 
 const initial = usePromptStore.getState();
 
@@ -42,6 +44,21 @@ afterEach(() => {
 });
 
 describe("LibraryToolbar", () => {
+  it("keeps the view switch and its hit areas the same height as search in Airy Glass", () => {
+    render(<div data-theme-family="airy-glass">
+      <style>{readFileSync("src/styles/airy-views.css", "utf8")}</style>
+      <LibraryToolbar />
+    </div>);
+    const search = screen.getByRole("searchbox").parentElement!;
+    const group = screen.getByRole("group", { name: "Library layout" });
+    expect(getComputedStyle(search).height).toBe("var(--control-md)");
+    expect(getComputedStyle(group).height).toBe(getComputedStyle(search).height);
+    expect(getComputedStyle(group).paddingBlock).toBe("0");
+    for (const button of group.querySelectorAll("button")) {
+      expect(getComputedStyle(button).height).toBe(getComputedStyle(search).height);
+    }
+  });
+
   it("exposes sort controls and a result count on the keyword field", () => {
     render(<LibraryToolbar />);
     expect(screen.getByRole("searchbox", { name: "Search prompts..." })).toBeTruthy();

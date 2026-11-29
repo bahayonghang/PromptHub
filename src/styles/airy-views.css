@@ -45,6 +45,11 @@
   align-items: center;
 }
 
+[data-theme-family="airy-glass"] .library-toolbar .airy-segmented {
+  height: var(--control-md);
+  padding-block: 0;
+}
+
 [data-theme-family="airy-glass"] .airy-segmented > button {
   display: flex;
   height: var(--control-md);
