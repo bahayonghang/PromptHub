@@ -119,6 +119,15 @@ class HarnessContractTests(unittest.TestCase):
         self.write(".trellis/tasks/fixture/runtime/package/CLAUDE.md", "@broken.md\n")
         self.assertEqual(self.errors(), [])
 
+    def test_missing_directories_only_pass_when_git_ignores_the_reference(self) -> None:
+        self.write("docs/harness-workflows.md", (
+            f"Local adapters live in {TICK}.agents/{TICK} and [tools](../.codex/#tools).\n"
+            "Read [rules](../policies/).\n"
+        ))
+        self.assertEqual(self.errors(), [
+            "docs/harness-workflows.md: documented repository path is missing: ../policies/",
+        ])
+
     def test_command_examples_templates_and_external_links_are_excluded(self) -> None:
         self.write("docs/harness-workflows.md", (
             f"Read {TICK}prd.md{TICK} in the selected task.\n"

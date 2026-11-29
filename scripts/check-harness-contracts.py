@@ -61,12 +61,14 @@ def references(text: str) -> list[tuple[str, bool]]:
     return result
 
 
-def path_candidates(root: Path, source: Path, token: str, markdown_link: bool) -> list[Path]:
+def reference_path(token: str, markdown_link: bool) -> str:
     token = unquote(token.strip().split("#", 1)[0])
+    return token.strip("<>").split(' "', 1)[0] if markdown_link else token
+
+
+def path_candidates(root: Path, source: Path, token: str, markdown_link: bool) -> list[Path]:
     if not token or re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", token) or token.startswith(("@", "//")):
         return []
-    if markdown_link:
-        token = token.strip("<>").split(' "', 1)[0]
     if any(char in token for char in "*{}<>\n\t") or (not markdown_link and " " in token):
         return []
     path = Path(token)
@@ -120,10 +122,11 @@ def check_contracts(root: Path) -> list[str]:
             if not source.with_name("AGENTS.md").is_file():
                 errors.append(f"{relative.as_posix()}: sibling AGENTS.md is missing")
 
-    pending: list[tuple[Path, str, list[Path]]] = []
+    pending: list[tuple[Path, str, list[str]]] = []
     for relative, content in texts.items():
         for token, is_link in references(content):
-            candidates = path_candidates(root, root / relative, token, is_link)
+            target = reference_path(token, is_link)
+            candidates = path_candidates(root, root / relative, target, is_link)
             if not candidates:
                 continue
             local = []
@@ -141,14 +144,17 @@ def check_contracts(root: Path) -> list[str]:
                     for path in local
                 ):
                     continue
-                pending.append((relative, token, local))
+                # Git needs the trailing slash to match directory-only ignore
+                # rules when a fresh checkout has no such directory on disk.
+                suffix = "/" if target.endswith("/") else ""
+                pending.append((relative, token, [path.as_posix() + suffix for path in local]))
 
-    names = sorted({path.as_posix() for _, _, paths in pending for path in paths})
+    names = sorted({path for _, _, paths in pending for path in paths})
     ignored = set()
     if names:
         ignored = set(git(root, "check-ignore", "--stdin", "-z", input_text="\0".join(names) + "\0").stdout.split("\0"))
     for relative, token, candidates in pending:
-        if any(path.as_posix() in ignored or (root / path).exists() for path in candidates):
+        if any(path in ignored or (root / path).exists() for path in candidates):
             continue
         errors.append(f"{relative.as_posix()}: documented repository path is missing: {token}")
     return sorted(set(errors))
