@@ -63,12 +63,16 @@
     "appearance": {
       "themeFamily": "Theme-Familie",
       "themeFamilyHint": "Wähle die Palette unabhängig vom hellen, dunklen oder Systemmodus.",
+      "skyPaletteHint": "Die auf Kontrast geprüfte Himmelblau-Palette legt die Akzentfarben fest. Bei einem Themenwechsel gilt wieder deine gespeicherte Akzentfarbe.",
+      "specimenOutput": "Beispielausgabe",
       "familyOption": {
+        "airy-glass": "Leichtes Milchglas",
         "prompthub": "PromptHub",
         "catppuccin": "Catppuccin",
         "claude": "Claude"
       },
       "familyDescription": {
+        "airy-glass": "Lichtdurchlässige Flächen auf sanftblauem Grund",
         "prompthub": "Helle und dunkle Paletten der Neugestaltung 2026",
         "catppuccin": "Offizielle Paletten Latte, Frappé, Macchiato und Mocha",
         "claude": "Warme, fokussierte helle und dunkle Paletten"

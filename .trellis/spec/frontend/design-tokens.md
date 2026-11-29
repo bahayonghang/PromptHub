@@ -95,6 +95,10 @@ An install with no saved family uses `airy-glass`, system mode, and Blue as its
 stored accent default. An explicit family takes precedence over the legacy
 `flavor` migration. In Airy Glass the Sky colourway supplies input and output.
 The controller preserves the stored accent for use in the other three families.
+Appearance settings show the Sky palette explanation in place of the accent
+picker. The family swatches display both Sky modes simultaneously, while the
+material specimen inherits the active mode and uses the live sheet, well,
+input and output colors.
 
 The interface first tries local Figtree and Noto Sans SC, then the locale and
 platform fallbacks. Custom stacks keep their order. Titles use weight 600.

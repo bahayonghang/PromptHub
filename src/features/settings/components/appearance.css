@@ -1,0 +1,31 @@
+.sky-mode-swatch {
+  background: linear-gradient(155deg, var(--airy-field-start) 55%, var(--airy-input) 56%);
+}
+
+.appearance-accent-swatch {
+  background-color: var(--swatch-light);
+}
+
+.dark .appearance-accent-swatch {
+  background-color: var(--swatch-dark);
+}
+
+/* Draw a material sample inside the preview without adding a workspace sheet. */
+.sky-specimen {
+  position: relative;
+  isolation: isolate;
+  background: var(--airy-field);
+  border-radius: var(--airy-radius-well);
+  padding: calc(1rem + var(--density-padding));
+}
+
+.sky-specimen::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 1rem;
+  background: var(--airy-sheet);
+  border: 1px solid var(--airy-sheet-edge);
+  border-radius: var(--airy-radius-sheet);
+  box-shadow: var(--airy-sheet-highlight), var(--airy-sheet-shadow);
+}

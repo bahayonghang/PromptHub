@@ -75,6 +75,53 @@ describe("AppearancePanel", () => {
     expect(screen.queryByRole("combobox", { name: "Catppuccin dark variant" })).toBeNull();
   });
 
+  it("keeps each selected font visible when the system font list omits it", async () => {
+    useSettingsStore.setState({ settings: { ...baseSettings, interfaceFontStack: null } });
+    render(<AppearancePanel />);
+
+    const primary: HTMLSelectElement = screen.getByRole("combobox", { name: "Primary font" });
+    await waitFor(() => expect(within(primary).getByRole("option", { name: "Arial" })).toBeTruthy());
+    expect(primary.value).toBe("Figtree");
+    const fallback: HTMLSelectElement = screen.getByRole("combobox", { name: "Fallback 1" });
+    expect(fallback.value).toBe("Noto Sans SC");
+  });
+
+  it("uses Sky in Airy Glass and restores the saved accent in each legacy family", async () => {
+    let saved: Settings = { ...baseSettings, accentColor: "Peach" };
+    const update = vi.fn(async (patch: SettingsPatch) => {
+      saved = { ...saved, ...patch };
+      return saved;
+    });
+    useSettingsStore.setState({ settings: saved, api: makeApi(update) });
+    render(<AppearancePanel />);
+
+    const families = within(screen.getByRole("group", { name: "Theme family" }));
+    const modes = within(screen.getByRole("group", { name: "Color mode" }));
+    const sky = families.getByRole("button", { name: /Airy Glass/ });
+    expect(families.getAllByRole("button")[0]).toBe(sky);
+    fireEvent.click(sky);
+    await waitFor(() => expect(saved.themeFamily).toBe("airy-glass"));
+    fireEvent.click(modes.getByRole("button", { name: "Light" }));
+    await waitFor(() => expect(saved.theme).toBe("light"));
+    expect(sky.getAttribute("aria-pressed")).toBe("true");
+
+    for (const family of ["PromptHub", "Catppuccin", "Claude"]) {
+      expect(screen.queryByRole("group", { name: "Accent color" })).toBeNull();
+      expect(screen.getByText(/contrast-tested Sky palette/)).toBeTruthy();
+      expect(screen.queryByRole("combobox", { name: "Catppuccin dark variant" })).toBeNull();
+      fireEvent.click(families.getByRole("button", { name: new RegExp(family) }));
+      const accents = within(screen.getByRole("group", { name: "Accent color" }));
+      expect(accents.getAllByRole("button")).toHaveLength(15);
+      expect(accents.getByRole("button", { name: "Peach" }).getAttribute("aria-pressed")).toBe("true");
+      expect(screen.queryByText(/contrast-tested Sky palette/)).toBeNull();
+      await waitFor(() => expect(saved.themeFamily).toBe(family.toLowerCase()));
+      fireEvent.click(sky);
+      await waitFor(() => expect(saved.themeFamily).toBe("airy-glass"));
+    }
+    expect(saved.accentColor).toBe("Peach");
+    for (const [patch] of update.mock.calls) expect(patch).not.toHaveProperty("accentColor");
+  });
+
   it("persists through the settings store and adopts the returned canonical settings", async () => {
     const update = vi.fn(async (patch: SettingsPatch) => ({
       ...baseSettings,

@@ -1675,12 +1675,16 @@
     "appearance": {
       "themeFamily": "Theme family",
       "themeFamilyHint": "Choose a palette family independently from light, dark, or system mode.",
+      "skyPaletteHint": "The contrast-tested Sky palette sets the accent colors. Your saved accent returns when you switch themes.",
+      "specimenOutput": "Sample output",
       "familyOption": {
+        "airy-glass": "Airy Glass",
         "prompthub": "PromptHub",
         "catppuccin": "Catppuccin",
         "claude": "Claude"
       },
       "familyDescription": {
+        "airy-glass": "Translucent sheets on a soft blue field",
         "prompthub": "Light and dark palettes from the 2026 redesign",
         "catppuccin": "Official Latte, Frappé, Macchiato, and Mocha palettes",
         "claude": "Warm, focused light and dark palettes"

@@ -63,12 +63,16 @@
     "appearance": {
       "themeFamily": "Familia de tema",
       "themeFamilyHint": "Elige la paleta independientemente del modo claro, oscuro o del sistema.",
+      "skyPaletteHint": "La paleta Cielo, de contraste verificado, fija los colores de acento. Al cambiar de tema, se recupera el color de acento guardado.",
+      "specimenOutput": "Ejemplo de salida",
       "familyOption": {
+        "airy-glass": "Cristal ligero",
         "prompthub": "PromptHub",
         "catppuccin": "Catppuccin",
         "claude": "Claude"
       },
       "familyDescription": {
+        "airy-glass": "Láminas translúcidas sobre un fondo azul suave",
         "prompthub": "Paletas clara y oscura del rediseño de 2026",
         "catppuccin": "Paletas oficiales Latte, Frappé, Macchiato y Mocha",
         "claude": "Paletas claras y oscuras cálidas y enfocadas"

@@ -1,38 +1,47 @@
 import { useTranslation } from "react-i18next";
 import { SparklesIcon } from "lucide-react";
+import { Button } from "../../../components/ui";
+import { cn } from "../../../components/ui/cn";
+import "./appearance.css";
 
-/**
- * Live preview specimen (Req 8). Renders a display-level text sample (using
- * `--font-display`), a body-level text sample (using `--font-body`), and an
- * accent-using interactive control. The active base/flavor/accent/fonts/density
- * are scoped to this card's own container via a dedicated controller, so the
- * preview is correct even if mounted outside the document root.
- */
-export function SpecimenCard() {
+/** The specimen inherits the live document palette, fonts and density (Req 8). */
+export function SpecimenCard({ airyGlass }: { airyGlass: boolean }) {
   const { t } = useTranslation();
 
   return (
     <div
       data-testid="specimen-card"
-      className="density-gap flex flex-col rounded-md border border-border bg-card density-p text-card-foreground"
+      className={cn(
+        "density-gap flex flex-col text-card-foreground",
+        airyGlass ? "sky-specimen" : "density-p rounded-md border border-border bg-card",
+      )}
     >
       <p data-testid="specimen-display" className="text-lg font-semibold text-foreground">
         {t("settingsView.appearance.specimenDisplay")}
       </p>
-      <p data-testid="specimen-body" className="text-body text-muted-foreground">
-        {t("settingsView.appearance.specimenBody")}
-      </p>
-      <p className="text-body text-muted-foreground">
-        {t("settingsView.appearance.specimenMultilingual")}
-      </p>
-      <button
-        type="button"
-        data-testid="specimen-action"
-        className="inline-flex w-fit items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-body font-medium text-primary-foreground"
-      >
-        <SparklesIcon className="h-4 w-4" aria-hidden="true" />
-        {t("settingsView.appearance.specimenAction")}
-      </button>
+      <div className={airyGlass ? "airy-well density-p flex flex-col gap-1" : "contents"}>
+        <p data-testid="specimen-body" className="text-body text-muted-foreground">
+          {t("settingsView.appearance.specimenBody")}
+        </p>
+        <p className="text-body text-muted-foreground">
+          {t("settingsView.appearance.specimenMultilingual")}
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          variant="primary"
+          size="lg"
+          data-testid="specimen-action"
+          leadingIcon={<SparklesIcon className="h-4 w-4" aria-hidden="true" />}
+        >
+          {t("settingsView.appearance.specimenAction")}
+        </Button>
+        {airyGlass && (
+          <p className="airy-well airy-well--output px-3 py-2 text-body font-medium text-accent-alt">
+            {t("settingsView.appearance.specimenOutput")}
+          </p>
+        )}
+      </div>
     </div>
   );
 }

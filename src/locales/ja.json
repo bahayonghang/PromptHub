@@ -63,12 +63,16 @@
     "appearance": {
       "themeFamily": "テーマファミリー",
       "themeFamilyHint": "配色ファミリーとライト、ダーク、システムモードを個別に設定します。",
+      "skyPaletteHint": "アクセントカラーには、コントラストを確認したスカイパレットを使用します。他のテーマに切り替えると、保存済みのアクセントカラーに戻ります。",
+      "specimenOutput": "出力例",
       "familyOption": {
+        "airy-glass": "エアリーガラス",
         "prompthub": "PromptHub",
         "catppuccin": "Catppuccin",
         "claude": "Claude"
       },
       "familyDescription": {
+        "airy-glass": "淡いブルーに浮かぶ半透明のシート",
         "prompthub": "2026年再設計のライトとダークのパレット",
         "catppuccin": "公式の Latte、Frappé、Macchiato、Mocha パレット",
         "claude": "温かく集中しやすいライト・ダークパレット"
