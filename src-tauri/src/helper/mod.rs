@@ -2,6 +2,7 @@
 
 mod offline;
 pub mod protocol;
+pub(crate) mod reads;
 
 use std::collections::HashSet;
 use std::io::{Read, Write};
@@ -11,6 +12,7 @@ use rusqlite::Connection;
 use serde_json::{json, Value};
 
 use crate::error::{AppError, CommandResult};
+use crate::models::SearchQuery;
 use crate::ownership;
 use crate::services::prompt;
 use protocol::Action;
@@ -41,29 +43,17 @@ fn create(conn: &Connection, input: prompt::PromptCreate) -> Result<Value, AppEr
 }
 
 fn dispatch(action: Action) -> Result<Value, AppError> {
-    let input = match action {
-        Action::Status {} => None,
+    match &action {
         Action::Create {
-            title,
-            user_prompt,
-            system_prompt,
-            tags,
-        } => {
-            if title.trim().is_empty() || user_prompt.trim().is_empty() {
-                return Err(AppError::validation(
-                    "A non-empty title and userPrompt are required.",
-                ));
-            }
-            Some(prompt::PromptCreate {
-                title,
-                user_prompt,
-                system_prompt,
-                tags: Some(normalize_tags(tags)),
-                ..Default::default()
-            })
+            title, user_prompt, ..
+        } if title.trim().is_empty() || user_prompt.trim().is_empty() => {
+            return Err(AppError::validation(
+                "A non-empty title and userPrompt are required.",
+            ));
         }
-        _ => return Err(unavailable()),
-    };
+        Action::TagsAdd { .. } | Action::TagsSet { .. } => return Err(unavailable()),
+        _ => {}
+    }
     let base = ownership::helper_base()?;
     let _owner = ownership::try_acquire(&base)?.ok_or_else(|| {
         AppError::capability_unavailable(
@@ -71,12 +61,46 @@ fn dispatch(action: Action) -> Result<Value, AppError> {
         )
         .with_details(json!({"reason": "desktopUnavailable"}))
     })?;
-    let db = offline::inspect(&base)?;
-    match input {
-        Some(input) => create(&offline::open_writer(&db)?, input),
-        None => Ok(json!({
+    let (db, reader) = offline::inspect(&base)?;
+    match action {
+        Action::Status {} => Ok(json!({
             "protocolVersion": protocol::VERSION, "helperVersion": env!("CARGO_PKG_VERSION"), "mode": "offline"
         })),
+        Action::Create {
+            title,
+            user_prompt,
+            system_prompt,
+            tags,
+        } => {
+            drop(reader);
+            create(
+                &offline::open_writer(&db)?,
+                prompt::PromptCreate {
+                    title,
+                    user_prompt,
+                    system_prompt,
+                    tags: Some(normalize_tags(tags)),
+                    ..Default::default()
+                },
+            )
+        }
+        Action::Search {
+            keyword,
+            tags,
+            limit,
+            offset,
+        } => reads::search(
+            &reader,
+            SearchQuery {
+                keyword,
+                tags,
+                limit,
+                offset,
+                ..Default::default()
+            },
+        ),
+        Action::Get { id } => reads::get(&reader, &id),
+        _ => Err(unavailable()),
     }
 }
 

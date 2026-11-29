@@ -9,10 +9,8 @@ import sys
 # This skill ships together with the desktop release that supplies the helper.
 HELPER_VERSION = "1.0.0"
 
-# Remove the query entries when #15 ships and the tag entries when #16 ships.
-# These declarations reject unavailable requests without probing a library or
-# sending a write to an unchecked installation. Search fields are optional.
-DEFERRED_FIELDS = {
+# Check read and tag input before probing the selected library.
+ACTION_FIELDS = {
     "search": {"keyword", "tags", "limit", "offset"},
     "get": {"id"},
     "tags.add": {"id", "tags"},
@@ -128,8 +126,8 @@ def version_mismatch():
     return failure("CAPABILITY_UNAVAILABLE", "Update PromptHub Desktop and its skill together.", "versionMismatch")
 
 
-def deferred_action(action, payload):
-    fields = DEFERRED_FIELDS[action]
+def valid_fields(action, payload):
+    fields = ACTION_FIELDS[action]
     valid = payload.keys() <= fields if action == "search" else payload.keys() == fields
     for key, value in payload.items():
         if action == "search" and value is None:
@@ -142,9 +140,7 @@ def deferred_action(action, payload):
             valid = valid and type(value) is int and 0 <= value < 2**32
         elif key == "expectedVersion":
             valid = valid and type(value) is int and -(2**63) <= value < 2**63
-    if not valid:
-        return failure("VALIDATION", "Invalid input for the requested protocol v1 action.")
-    return failure("CAPABILITY_UNAVAILABLE", "This action requires a later release of PromptHub Desktop and its skill.")
+    return valid
 
 
 def missing_receipt(action):
@@ -200,9 +196,11 @@ def invoke(request):
     action = body["action"]
     if body.keys() != {"protocolVersion", "action", "input"} or not isinstance(body["input"], dict):
         return failure("VALIDATION", "Expected protocolVersion, action and an input object.")
-    if action in DEFERRED_FIELDS:
-        return deferred_action(action, body["input"])
-    if action not in ("status", "create"):
+    if action in ACTION_FIELDS and not valid_fields(action, body["input"]):
+        return failure("VALIDATION", "Invalid input for the requested protocol v1 action.")
+    if action in ("tags.add", "tags.set"):
+        return failure("CAPABILITY_UNAVAILABLE", "This action requires a later release of PromptHub Desktop and its skill.")
+    if action not in ("status", "create", "search", "get"):
         return failure("VALIDATION", "Unknown protocol v1 action.")
     try:
         helper = installed_helper()

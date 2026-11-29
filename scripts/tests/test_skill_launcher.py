@@ -37,7 +37,7 @@ class InvocationTests(unittest.TestCase):
         cases = json.loads((LAUNCHER.parents[1] / "references/protocol-v1.json").read_text(encoding="utf-8"))
         for example in cases["actions"]:
             request = example["request"]
-            if request["action"] in ("status", "create"):
+            if request["action"] in ("status", "create", "search", "get"):
                 continue
             with self.subTest(action=request["action"]), \
                  mock.patch.object(launcher, "installed_helper", return_value=Path("installed")), \
@@ -47,7 +47,21 @@ class InvocationTests(unittest.TestCase):
                 self.assertEqual((code, response["error"]["code"]), (1, "CAPABILITY_UNAVAILABLE"))
                 run.assert_not_called()
 
-    def test_deferred_actions_preserve_protocol_and_input_errors(self):
+    def test_search_and_get_reach_the_installed_helper(self):
+        cases = json.loads((LAUNCHER.parents[1] / "references/protocol-v1.json").read_text(encoding="utf-8"))
+        for case in cases["actions"]:
+            request = case["request"]
+            if request["action"] not in ("search", "get"):
+                continue
+            with self.subTest(action=request["action"]), \
+                 mock.patch.object(launcher, "installed_helper", return_value=Path("installed")), \
+                 mock.patch.object(subprocess, "run", side_effect=[self.child(self.status),
+                                   self.child(case["response"]["data"])]) as run:
+                wire = json.dumps(request).encode()
+                self.assertEqual(launcher.invoke(wire), (case["exitCode"], case["response"]))
+                self.assertEqual(run.call_args.kwargs["input"], wire)
+
+    def test_get_rejects_incompatible_versions_and_invalid_fields_before_discovery(self):
         for version, payload, error in ((2, {}, "CAPABILITY_UNAVAILABLE"), (1, {}, "VALIDATION"),
                                         (1, {"id": "id", "dataPath": "elsewhere"}, "VALIDATION")):
             with self.subTest(version=version, payload=payload), mock.patch.object(subprocess, "run") as run:

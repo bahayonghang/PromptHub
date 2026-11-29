@@ -15,6 +15,8 @@ use tempfile::TempDir;
 
 #[path = "helper_offline/contract_examples.rs"]
 mod contract_examples;
+#[path = "helper_offline/reads.rs"]
+mod reads;
 
 fn initialize(base: &Path) {
     let paths = startup::resolve_runtime_paths(base);
@@ -179,6 +181,15 @@ fn read_only_inspection_honors_committed_schema_changes_still_in_the_wal() {
     let original_wal = fs::read(copy.join("prompthub.db-wal")).unwrap();
     let (code, status) = invoke(incomplete.path(), &request("status", json!({})));
     assert_eq!(code, 0, "{status}");
+    let (code, found) = invoke(
+        incomplete.path(),
+        &request("search", json!({"keyword":"Committed"})),
+    );
+    assert_eq!(code, 0, "{found}");
+    assert_eq!(found["data"]["items"][0]["id"], seed.id);
+    let (code, retrieved) = invoke(incomplete.path(), &request("get", json!({"id":seed.id})));
+    assert_eq!(code, 0, "{retrieved}");
+    assert_eq!(retrieved["data"]["userPrompt"], "fixture");
     assert!(!copy.join("prompthub.db-shm").exists());
     assert_eq!(fs::read(copy.join("prompthub.db")).unwrap(), original_db);
     assert_eq!(

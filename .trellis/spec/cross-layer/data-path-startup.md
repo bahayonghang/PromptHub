@@ -51,8 +51,10 @@ a replacement default database. Preserve the structured startup error.
 
 [Spec #12](https://github.com/bahayonghang/PromptHub/issues/12) owns the agreed
 six-action v1 protocol. Its first delivery, [#13](https://github.com/bahayonghang/PromptHub/issues/13),
-owns offline `status` and `create`. Online forwarding, reads and tag updates
-have separate acceptance tickets. [#17](https://github.com/bahayonghang/PromptHub/issues/17)
+owns offline `status` and `create`. [#15](https://github.com/bahayonghang/PromptHub/issues/15)
+adds offline `search` and `get` through the validated read-only connection.
+See [prompt library foundations](prompt-library-foundations.md) for visibility and readback.
+Online forwarding and tag updates have separate acceptance tickets. [#17](https://github.com/bahayonghang/PromptHub/issues/17)
 requires one real agent host, Codex, in both desktop modes. Native desktop,
 tray and focus evidence is also required. Other agent hosts are outside the
 acceptance scope.

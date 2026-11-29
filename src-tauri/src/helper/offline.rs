@@ -58,7 +58,7 @@ fn nonempty_file(path: &Path) -> Result<bool, AppError> {
     }
 }
 
-fn inspect_database(db: &Path) -> Result<(), AppError> {
+fn open_reader(db: &Path) -> Result<Connection, AppError> {
     let journal = db.with_file_name(format!("{}-journal", data_path::DATABASE_FILE_NAME));
     if nonempty_file(&journal)? {
         // SQLite clears the first byte when committing a PERSIST journal.
@@ -88,7 +88,7 @@ fn inspect_database(db: &Path) -> Result<(), AppError> {
         reader
             .pragma_update(None, "locking_mode", "EXCLUSIVE")
             .map_err(|_| invalid_library())?;
-        return validate_schema(&reader);
+        return Ok(reader);
     }
     // Even a read-only open of a clean WAL-mode database can create an empty
     // WAL. Immutable mode is safe here because no committed WAL is pending.
@@ -98,15 +98,14 @@ fn inspect_database(db: &Path) -> Result<(), AppError> {
         Some(host) => format!("file:////{host}{}?immutable=1", uri.path()),
         None => format!("{uri}?immutable=1"),
     };
-    let reader = Connection::open_with_flags(
+    Connection::open_with_flags(
         uri.as_str(),
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
     )
-    .map_err(|_| invalid_library())?;
-    validate_schema(&reader)
+    .map_err(|_| invalid_library())
 }
 
-pub(super) fn inspect(base: &Path) -> Result<PathBuf, AppError> {
+pub(super) fn inspect(base: &Path) -> Result<(PathBuf, Connection), AppError> {
     let dir = data_path::selected_directory(base)
         .map_err(|err| {
             AppError::new(
@@ -121,7 +120,8 @@ pub(super) fn inspect(base: &Path) -> Result<PathBuf, AppError> {
     if !metadata.is_file() || metadata.len() == 0 {
         return Err(invalid_library());
     }
-    inspect_database(&db)?;
+    let reader = open_reader(&db)?;
+    validate_schema(&reader)?;
     if metadata.permissions().readonly() {
         return Err(not_writable());
     }
@@ -131,7 +131,7 @@ pub(super) fn inspect(base: &Path) -> Result<PathBuf, AppError> {
         .open(&db)
         .map_err(|_| not_writable())?;
     check_directory_access(&dir)?;
-    Ok(db)
+    Ok((db, reader))
 }
 
 fn validate_schema(reader: &Connection) -> Result<(), AppError> {

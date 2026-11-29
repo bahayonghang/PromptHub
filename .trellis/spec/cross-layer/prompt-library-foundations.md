@@ -49,6 +49,15 @@ references, version 7 adds evaluation test sets, and version 8 adds
 
 - `PromptPage` contains `items`, `total`, `limit`, `offset`, and `hasMore`.
   Ordering always uses prompt id as a stable secondary key.
+- Helper `search` applies `is_private = 0` before counting, ordering and paging
+  the result. It reuses FTS and exact conjunctive tag filters and returns only
+  id, title, tags and current version for each item. Desktop `prompt.search`
+  keeps its existing `SearchQuery` and presents private library cards according
+  to the desktop lock state.
+- Helper `get` uses the same non-private scope regardless of desktop lock state.
+  Private and absent IDs return the same `NOT_FOUND`. A successful read returns
+  the stored system/user text and ordered messages with literal references and
+  placeholders. Reads leave usage and revision history unchanged.
 - `PromptVersion` snapshots title, description, type, system/user prompts,
   variables, tags, folder, media references, favorite/pinned/private flags,
   source, notes, AI response, provenance, parent revision, and timestamp.

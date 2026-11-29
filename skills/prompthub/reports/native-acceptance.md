@@ -34,3 +34,11 @@ The native window captures show the [filtered library](evidence/ubuntu13-library
 The controlled transaction race, malformed libraries, crash behavior and strict preflight cases are also executable in [the Rust integration fixtures](../../../src-tauri/tests/helper_offline.rs) and [the cross-process ownership fixture](../../../src-tauri/tests/root_ownership.rs).
 
 This receipt covers Debian installation and native Ubuntu desktop behavior on a virtual X11 display. Windows and macOS installers, AppImage execution and online tray requests were unverified in this run. The Codex host invocation is covered separately by #17.
+
+## Windows offline search and readback (#15)
+
+On 2026-11-29, a clean copy of the skill ran from an unrelated temporary directory on Windows 11 with the 1.0.0 debug helper in an isolated fixture installation. Both `PROMPTHUB_TEST_INSTALL_ROOT` and `PROMPTHUB_TEST_APP_DATA_ROOT` pointed into the disposable fixture. The launcher sent UTF-8 JSON on stdin. No desktop was open for that root.
+
+Five synthetic prompts occupied alternating public and private positions. A page size of two returned two items and then one. Both pages reported a total of three, with `hasMore` true and then false. The two prompts titled **Duplicate** retained distinct IDs, `2da7c274-72c5-4475-9581-8194a5811611` and `e683649c-9701-452e-8697-7f717a9210a5`. Combining the keyword with both exact tags returned the first ID. A private-only tag returned zero matches. Reading the first ID preserved the multiline system and user text, leading and trailing spaces, placeholder and literal reference. Reading a known private ID and an absent ID returned identical `NOT_FOUND` envelopes. The database digest remained unchanged across reads and the launcher emitted no stderr.
+
+The [offline helper fixture](../../../src-tauri/tests/helper_offline/reads.rs) also checks encrypted private rows, ordered messages, resolved references, exact tag boundaries and usage/history counters. The [shared read tests](../../../src-tauri/src/helper/reads.rs) compare the helper with the locked and unlocked desktop card projection. This Windows run used a simulated installation directory. It covers the CLI read path; native desktop and Codex interaction have separate acceptance.

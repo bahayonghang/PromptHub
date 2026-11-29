@@ -322,6 +322,18 @@ pub fn get(conn: &Connection, id: &str) -> Result<Prompt, AppError> {
         .ok_or_else(|| AppError::not_found(format!("prompt `{id}` not found")))
 }
 
+/// The helper cannot distinguish a private row from a missing id.
+pub(crate) fn get_non_private(conn: &Connection, id: &str) -> Result<Prompt, AppError> {
+    conn.query_row(
+        "SELECT * FROM prompts WHERE id = ?1 AND is_private = 0",
+        [id],
+        prompt_from_row,
+    )
+    .optional()
+    .map_err(|_| AppError::internal("PromptHub could not read this prompt."))?
+    .ok_or_else(|| AppError::not_found("Prompt not found."))
+}
+
 /// Returns all stored prompts (Req 6.3), or an empty vector when none exist.
 ///
 /// Ordered by creation time ascending for a stable, intuitive listing.
@@ -1046,6 +1058,19 @@ fn sort_direction(order: SortOrder) -> &'static str {
 /// All values are bound as SQL parameters; only the `ORDER BY` column/direction
 /// (from a closed whitelist) are assembled into the statement text.
 pub fn search(conn: &Connection, query: SearchQuery) -> Result<PromptPage, AppError> {
+    search_scoped(conn, query, SearchScope::Desktop)
+}
+
+pub(crate) enum SearchScope {
+    Desktop,
+    NonPrivate,
+}
+
+pub(crate) fn search_scoped(
+    conn: &Connection,
+    query: SearchQuery,
+    scope: SearchScope,
+) -> Result<PromptPage, AppError> {
     let match_expr = query.keyword.as_deref().and_then(build_fts_match);
     let has_keyword = match_expr.is_some();
 
@@ -1060,6 +1085,9 @@ pub fn search(conn: &Connection, query: SearchQuery) -> Result<PromptPage, AppEr
     let mut clauses: Vec<&str> = Vec::new();
     let mut params: Vec<rusqlite::types::Value> = Vec::new();
 
+    if matches!(scope, SearchScope::NonPrivate) {
+        clauses.push("prompts.is_private = 0");
+    }
     if let Some(expr) = match_expr {
         clauses.push("prompts_fts MATCH ?");
         params.push(rusqlite::types::Value::Text(expr));
