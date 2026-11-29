@@ -79,6 +79,12 @@ fn source_wire(source: PromptRevisionSource) -> &'static str {
     }
 }
 
+pub(crate) const INSERT_VERSION: &str = "INSERT INTO prompt_versions \
+     (id,prompt_id,version,system_prompt,user_prompt,messages,variables,title,description,prompt_type,\
+      type_definition_id,type_definition_name,type_definition_base_kind,tags,folder_id,images,videos,\
+      is_favorite,is_pinned,is_private,source,notes,note,ai_response,source_action,parent_revision_id,created_at) \
+     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27)";
+
 /// Appends a complete immutable snapshot. The caller owns the surrounding
 /// transaction when this is part of a prompt mutation.
 pub(crate) fn append_snapshot(
@@ -113,11 +119,7 @@ pub(crate) fn append_snapshot(
         .transpose()?;
 
     conn.execute(
-        "INSERT INTO prompt_versions \
-         (id,prompt_id,version,system_prompt,user_prompt,messages,variables,title,description,prompt_type,\
-          type_definition_id,type_definition_name,type_definition_base_kind,tags,folder_id,images,videos,\
-          is_favorite,is_pinned,is_private,source,notes,note,ai_response,source_action,parent_revision_id,created_at) \
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27)",
+        INSERT_VERSION,
         params![
             id,
             prompt.id,

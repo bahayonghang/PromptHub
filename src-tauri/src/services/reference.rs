@@ -224,6 +224,10 @@ pub fn resolve_and_store(
     Ok(())
 }
 
+pub(crate) const INSERT_REFERENCE: &str = "INSERT INTO prompt_references \
+     (id, source_prompt_id, target_prompt_id, token_title, resolution, created_at) \
+     VALUES (?1,?2,?3,?4,?5,?6)";
+
 fn insert_row(
     tx: &Transaction<'_>,
     source_prompt_id: &str,
@@ -233,9 +237,7 @@ fn insert_row(
     created_at: i64,
 ) -> Result<(), AppError> {
     tx.execute(
-        "INSERT INTO prompt_references \
-         (id, source_prompt_id, target_prompt_id, token_title, resolution, created_at) \
-         VALUES (?1,?2,?3,?4,?5,?6)",
+        INSERT_REFERENCE,
         params![
             uuid::Uuid::new_v4().to_string(),
             source_prompt_id,

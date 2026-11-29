@@ -6,6 +6,7 @@
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:5173",
     "beforeBuildCommand": "npm run build",
+    "beforeBundleCommand": "node scripts/stage-helper.mjs",
     "frontendDist": "../dist"
   },
   "app": {
@@ -28,6 +29,7 @@
   },
   "bundle": {
     "active": true,
+    "externalBin": ["target/sidecars/prompthub-helper"],
     "targets": ["nsis", "msi", "app", "dmg", "appimage", "deb"],
     "createUpdaterArtifacts": false,
     "category": "Productivity",

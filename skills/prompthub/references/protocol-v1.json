@@ -1,0 +1,189 @@
+{
+  "protocolVersion": 1,
+  "actions": [
+    {
+      "request": {
+        "protocolVersion": 1,
+        "action": "status",
+        "input": {}
+      },
+      "exitCode": 0,
+      "response": {
+        "ok": true,
+        "data": {
+          "protocolVersion": 1,
+          "helperVersion": "1.0.0",
+          "mode": "offline"
+        }
+      }
+    },
+    {
+      "request": {
+        "protocolVersion": 1,
+        "action": "create",
+        "input": {
+          "title": "Writing sample",
+          "userPrompt": "Draft a {{topic}} outline.",
+          "tags": [
+            "writing"
+          ]
+        }
+      },
+      "exitCode": 0,
+      "response": {
+        "ok": true,
+        "data": {
+          "id": "ed14893b-59ae-448e-a72c-ddf34eb10c77",
+          "currentVersion": 1,
+          "tags": [
+            "writing"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "protocolVersion": 1,
+        "action": "search",
+        "input": {
+          "keyword": "Writing",
+          "tags": [
+            "writing"
+          ],
+          "limit": 50,
+          "offset": 0
+        }
+      },
+      "exitCode": 0,
+      "response": {
+        "ok": true,
+        "data": {
+          "items": [
+            {
+              "id": "ed14893b-59ae-448e-a72c-ddf34eb10c77",
+              "title": "Writing sample",
+              "tags": [
+                "writing"
+              ],
+              "currentVersion": 1
+            }
+          ],
+          "total": 1,
+          "limit": 50,
+          "offset": 0,
+          "hasMore": false
+        }
+      }
+    },
+    {
+      "request": {
+        "protocolVersion": 1,
+        "action": "get",
+        "input": {
+          "id": "ed14893b-59ae-448e-a72c-ddf34eb10c77"
+        }
+      },
+      "exitCode": 0,
+      "response": {
+        "ok": true,
+        "data": {
+          "id": "ed14893b-59ae-448e-a72c-ddf34eb10c77",
+          "title": "Writing sample",
+          "promptType": "text",
+          "systemPrompt": null,
+          "userPrompt": "Draft a {{topic}} outline.",
+          "messages": [],
+          "tags": [
+            "writing"
+          ],
+          "currentVersion": 1
+        }
+      }
+    },
+    {
+      "request": {
+        "protocolVersion": 1,
+        "action": "tags.add",
+        "input": {
+          "id": "ed14893b-59ae-448e-a72c-ddf34eb10c77",
+          "tags": [
+            "review"
+          ]
+        }
+      },
+      "exitCode": 0,
+      "response": {
+        "ok": true,
+        "data": {
+          "id": "ed14893b-59ae-448e-a72c-ddf34eb10c77",
+          "tags": [
+            "writing",
+            "review"
+          ],
+          "currentVersion": 2
+        }
+      }
+    },
+    {
+      "request": {
+        "protocolVersion": 1,
+        "action": "tags.set",
+        "input": {
+          "id": "ed14893b-59ae-448e-a72c-ddf34eb10c77",
+          "tags": [],
+          "expectedVersion": 2
+        }
+      },
+      "exitCode": 0,
+      "response": {
+        "ok": true,
+        "data": {
+          "id": "ed14893b-59ae-448e-a72c-ddf34eb10c77",
+          "tags": [],
+          "currentVersion": 3
+        }
+      }
+    }
+  ],
+  "errors": [
+    {
+      "exitCode": 1,
+      "response": {
+        "ok": false,
+        "error": {
+          "code": "CAPABILITY_UNAVAILABLE",
+          "message": "Install a compatible version of PromptHub Desktop.",
+          "details": {
+            "reason": "versionMismatch"
+          }
+        }
+      }
+    },
+    {
+      "exitCode": 1,
+      "response": {
+        "ok": false,
+        "error": {
+          "code": "CAPABILITY_UNAVAILABLE",
+          "message": "The desktop owns this library and could not be reached.",
+          "details": {
+            "reason": "desktopUnavailable"
+          }
+        }
+      }
+    },
+    {
+      "exitCode": 2,
+      "response": {
+        "ok": false,
+        "error": {
+          "code": "IO",
+          "message": "Check the library before attempting another write.",
+          "details": {
+            "reason": "outcomeUnknown"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -120,6 +120,9 @@ struct Admission {
 struct OperationGate {
     admission: Mutex<Admission>,
     changed: Condvar,
+    // AppState drops its pool before this gate; every outstanding command also
+    // retains the gate until after its own database handle has been dropped.
+    _owner: Option<crate::ownership::Ownership>,
 }
 
 impl Default for OperationGate {
@@ -130,6 +133,7 @@ impl Default for OperationGate {
                 active: 0,
             }),
             changed: Condvar::new(),
+            _owner: None,
         }
     }
 }
@@ -222,22 +226,32 @@ pub struct AppState {
 impl AppState {
     /// Creates a new, not-yet-ready state with the given runtime paths.
     pub fn new(paths: RuntimePaths) -> Self {
+        let config = paths.data.join("data-path.json");
+        Self::with_config_path(paths, config)
+    }
+
+    pub fn with_config_path(paths: RuntimePaths, config_path: PathBuf) -> Self {
+        Self::with_root_owner(paths, config_path, None)
+    }
+
+    pub(crate) fn with_root_owner(
+        paths: RuntimePaths,
+        config_path: PathBuf,
+        owner: Option<crate::ownership::Ownership>,
+    ) -> Self {
         Self {
             pool: Mutex::new(None),
-            config_path: paths.data.join("data-path.json"),
-            operations: Arc::new(OperationGate::default()),
+            config_path,
+            operations: Arc::new(OperationGate {
+                _owner: owner,
+                ..OperationGate::default()
+            }),
             paths,
             encryption: Mutex::new(EncryptionState::default()),
             requests: Mutex::new(HashMap::new()),
             ready: AtomicBool::new(false),
             init_error: Mutex::new(None),
         }
-    }
-
-    pub fn with_config_path(paths: RuntimePaths, config_path: PathBuf) -> Self {
-        let mut state = Self::new(paths);
-        state.config_path = config_path;
-        state
     }
 
     pub fn admit(&self, write: bool) -> Result<OperationLease, AppError> {

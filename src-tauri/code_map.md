@@ -24,6 +24,9 @@ everything the original Electron main process did.
 - `src/lib.rs` — `run()`: plugin registration, startup sequence, and the
   authoritative `invoke_handler![...]` command registry.
 - `src/main.rs` — binary entry; calls `prompthub_lib::run()`.
+- `src/bin/prompthub-helper.rs` — console entry for versioned JSON requests.
+- `src/helper/` — helper protocol, offline database checks and dispatch.
+- `src/ownership/` — application data root identity and cross-process ownership.
 - `src/error.rs` — `AppError`, `ErrorCode`, and the `CommandResult<T>` envelope.
 - `src/logging.rs` — append-only `prompthub.log` under `RuntimePaths.log`.
 - `src/state.rs` — `AppState` (pool, runtime paths, encryption, request registry,

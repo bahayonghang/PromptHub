@@ -560,3 +560,20 @@ Completed approved audit repairs, independent review, local work commits, and ad
 ### Next Steps
 
 - Seven dependency warnings, parser-lineage uncertainty, authenticated/native acceptance and hosted CI remain open; no push, PR or release performed.
+
+
+## Session 19: Spec 12 local helper contracts approved
+<!-- trellis-session: v=3 fp=e205586bf8c2dd65 -->
+
+**Date**: 2026-11-29
+**Task**: Spec 12 local helper contracts approved
+**Branch**: `codex/prompthub-skill-13`
+
+### Summary
+
+TKR-01 through TKR-07 were approved and synchronized across GitHub issues 12–17. The parent uses enhancement and the final human acceptance ticket requires dual-host and native evidence. The first implementation slice is offline creation.
+Topics: [.trellis/spec/cross-layer/data-path-startup.md](../../spec/cross-layer/data-path-startup.md)
+
+### Git Commits
+
+(No associated commits)

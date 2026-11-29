@@ -112,8 +112,9 @@ for one backend test.
 
 ## Scope
 
-This rewrite does not migrate old Electron data. CLI and Web variants are out of
-scope for this repository.
+This rewrite does not migrate old Electron data. The desktop distribution owns
+the limited local helper used by `skills/prompthub/`. General-purpose CLI and
+Web products remain outside the scope of this repository.
 
 ## Agent skills
 

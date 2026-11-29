@@ -9,6 +9,8 @@ commands, and safety constraints live in `AGENTS.md`.
   Runtime Bridge. See `src/code_map.md`.
 - `src-tauri/` — Rust/Tauri backend; start here for commands, services, storage,
   and the SQLite schema. See `src-tauri/code_map.md`.
+- `skills/prompthub/SKILL.md` — agent instructions for finding and invoking the
+  installed desktop helper from outside a checkout.
 - `docs/harness-workflows.md` — five-harness discovery, Trellis reconstruction,
   native capability limits, and verification evidence. Application rules stay
   in `AGENTS.md`.

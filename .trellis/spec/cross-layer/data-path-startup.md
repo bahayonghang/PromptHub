@@ -47,6 +47,28 @@ The pointer contains camelCase `dataPath` and `updatedAt`. Only a missing pointe
 selects the default layout. An invalid or unreadable pointer must not initialize
 a replacement default database. Preserve the structured startup error.
 
+### Local desktop helper
+
+[Spec #12](https://github.com/bahayonghang/PromptHub/issues/12) owns the agreed
+six-action v1 protocol. Its first delivery, [#13](https://github.com/bahayonghang/PromptHub/issues/13),
+owns offline `status` and `create`. Online forwarding, reads and tag updates
+have separate acceptance tickets. Real host and tray evidence belongs to #17.
+
+The desktop and helper take the same per-user OS lock before resolving the
+startup pointer and release it after their last database handle closes. The
+lock identity follows the canonical application data root across data moves.
+The lock and local endpoint live outside the data, backup and migration trees.
+With `PROMPTHUB_TEST_APP_DATA_ROOT`, both processes use the same prepared
+absolute root and isolated desktop instance identity. Without it the desktop
+uses the platform application data directory and its ordinary single instance.
+
+Offline opening requires an existing writable PromptHub database, a valid
+identity and integrity check, the current schema version, and working prompt,
+version, reference and FTS tables. Apply these checks to both default and
+custom paths before mutation. First-run initialization, migration, FTS setup
+and evaluation recovery belong to desktop startup. Do not create a replacement
+database on a failed offline open.
+
 Admission states are `Running`, `Quiescing`, `PendingRestart`, and `FailedClosed`.
 
 1. Enter `Quiescing` atomically before draining. Reject new content operations.
@@ -116,7 +138,8 @@ Admission states are `Running`, `Quiescing`, `PendingRestart`, and `FailedClosed
 - Frontend: existing settings-store restart and error behavior stays compatible.
 - Required aggregate gate: `just ci` on supported Node/Rust versions. Fixture
   tests do not establish native restart, crash/power-loss durability,
-  external-process locking, or fresh authenticated harness acceptance.
+  or fresh authenticated harness acceptance. Check OS ownership with two
+  independent processes, including a contender after abnormal owner exit.
 
 ## 7. Failure Pattern and Required Pattern
 

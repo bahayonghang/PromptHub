@@ -50,9 +50,10 @@ tauri-build:
 install: tauri-build
     const { existsSync, readdirSync, statSync } = require("node:fs");
     const { basename, join, resolve } = require("node:path");
-    const { spawnSync } = require("node:child_process");
+    const { execFileSync, spawnSync } = require("node:child_process");
 
-    const bundleRoot = resolve("src-tauri", "target", "release", "bundle");
+    const metadata = JSON.parse(execFileSync("cargo", ["metadata", "--manifest-path", "src-tauri/Cargo.toml", "--format-version", "1", "--no-deps"], { encoding: "utf8" }));
+    const bundleRoot = resolve(metadata.target_directory, "release", "bundle");
 
     function newestEntry(directory, predicate) {
       if (!existsSync(directory)) return null;
@@ -114,7 +115,11 @@ test:
 
 # Backend unit + property tests.
 test-rust:
-    cargo test --locked --manifest-path {{manifest}}
+    cargo test --locked --manifest-path {{manifest}} --features helper-bin
+
+# Standalone skill discovery, compatibility and write receipt handling.
+test-skill:
+    python -B -X utf8 -m unittest discover -s scripts/tests
 
 # Deterministic Trellis adapter, phase, and instruction regression tests.
 test-harness:
@@ -144,9 +149,9 @@ fmt-check:
 
 # Lint Rust code; warnings fail the build.
 clippy:
-    cargo clippy --locked --manifest-path {{manifest}} --all-targets -- -D warnings
+    cargo clippy --locked --manifest-path {{manifest}} --features helper-bin --all-targets -- -D warnings
 
 # --- CI ---
 
 # Full deterministic gate; online audits run in separate security jobs.
-ci: test-harness check-harness test-timezones build test fmt-check clippy test-rust
+ci: test-harness check-harness test-skill test-timezones build test fmt-check clippy test-rust

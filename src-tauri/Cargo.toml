@@ -1,5 +1,6 @@
 [package]
 name = "prompthub"
+default-run = "prompthub"
 version = "1.0.0"
 description = "PromptHub Desktop"
 authors = ["PromptHub"]
@@ -14,10 +15,22 @@ rust-version = "1.90"
 name = "prompthub_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[[bin]]
+name = "prompthub-helper"
+path = "src/bin/prompthub-helper.rs"
+required-features = ["helper-bin"]
+
+[features]
+helper-bin = []
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+serde_json = "1"
 
 [dependencies]
+dirs = "7"
+dunce = "1"
+tempfile = "3"
 tauri = { version = "2", features = ["tray-icon"] }
 # Window_Manager (Requirement 20): the OS-integration plugins behind the
 # window/shortcut/notification glue. `tauri-plugin-global-shortcut` registers the
@@ -116,8 +129,13 @@ open = "5"
 # fonts. Default features are enabled to include `memmap2`-backed loading.
 fontdb = "0.24"
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
+
 [dev-dependencies]
-tempfile = "3"
 # Property-based testing (Property 1: persistence/serialization round-trip).
 proptest = "1.5"
 

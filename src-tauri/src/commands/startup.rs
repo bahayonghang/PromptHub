@@ -43,11 +43,28 @@ pub use crate::services::data_path::{database_path, ensure_directories, resolve_
 
 /// Construct state without initializing a database after an invalid selection.
 pub fn state_from_base(base: &std::path::Path) -> AppState {
+    let acquire = || {
+        std::fs::create_dir_all(base)
+            .map_err(|e| AppError::io(format!("Cannot create application-data root: {e}")))?;
+        crate::ownership::try_acquire(base)?.ok_or_else(|| {
+            AppError::conflict(
+                "Another PromptHub process owns this library. Reopen PromptHub after it finishes.",
+            )
+        })
+    };
+    let owner = match acquire() {
+        Ok(owner) => owner,
+        Err(error) => {
+            let state = AppState::default();
+            state.set_init_error(error);
+            return state;
+        }
+    };
     let config = data_path::bootstrap_config_path(base);
     match data_path::resolve_startup_paths(base) {
-        Ok(paths) => AppState::with_config_path(paths, config),
+        Ok(paths) => AppState::with_root_owner(paths, config, Some(owner)),
         Err(error) => {
-            let state = AppState::with_config_path(resolve_runtime_paths(base), config);
+            let state = AppState::with_root_owner(resolve_runtime_paths(base), config, Some(owner));
             state.set_init_error(error);
             state
         }
@@ -416,6 +433,7 @@ mod tests {
         assert!(run_startup(&state).is_err());
         assert!(!missing.exists());
         assert!(!database_path(&state.paths).exists());
+        drop(state);
         std::fs::remove_file(&config).unwrap();
         std::fs::create_dir(&config).unwrap();
         let state = state_from_base(tmp.path());

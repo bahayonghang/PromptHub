@@ -1,0 +1,158 @@
+import importlib.util
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import tomllib
+import unittest
+from unittest import mock
+
+
+ROOT = Path(__file__).resolve().parents[2]
+LAUNCHER = ROOT / "skills" / "prompthub" / "scripts" / "invoke.py"
+spec = importlib.util.spec_from_file_location("prompthub_invoke", LAUNCHER)
+launcher = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(launcher)
+
+
+class InvocationTests(unittest.TestCase):
+    status = {"protocolVersion": 1, "helperVersion": "1.0.0", "mode": "offline"}
+    request = json.dumps({"protocolVersion": 1, "action": "create", "input": {
+        "title": "标题", "userPrompt": 'first\n"@@Title" {{x}}', "tags": ["写作"],
+    }}, ensure_ascii=False).encode()
+
+    def child(self, data):
+        return subprocess.CompletedProcess([], 0, json.dumps({"ok": True, "data": data}).encode())
+
+    def test_skill_release_matches_the_shipped_helper_and_bundle(self):
+        manifest = tomllib.loads((ROOT / "src-tauri/Cargo.toml").read_text(encoding="utf-8"))
+        config = json.loads((ROOT / "src-tauri/tauri.conf.json").read_text(encoding="utf-8"))
+        self.assertEqual(launcher.HELPER_VERSION, manifest["package"]["version"])
+        self.assertEqual(launcher.HELPER_VERSION, config["version"])
+
+    def test_compatible_helper_receives_original_utf8_once_via_stdin(self):
+        receipt = {"id": "a", "tags": ["写作"], "currentVersion": 1}
+        with mock.patch.object(launcher, "installed_helper", return_value=Path("installed helper")), \
+             mock.patch.object(subprocess, "run", side_effect=[self.child(self.status), self.child(receipt)]) as run:
+            code, response = launcher.invoke(self.request)
+        self.assertEqual((code, response), (0, {"ok": True, "data": receipt}))
+        self.assertEqual([c.args[0] for c in run.call_args_list], [[Path("installed helper")]] * 2)
+        self.assertEqual([json.loads(c.kwargs["input"])["action"] for c in run.call_args_list], ["status", "create"])
+        self.assertEqual(run.call_args.kwargs["input"], self.request)
+
+    def test_mismatched_selected_helper_reports_upgrade_without_writing(self):
+        for platform in ("win32", "darwin", "linux"):
+            with self.subTest(platform=platform), \
+                 mock.patch.dict(os.environ, {"HOME": str(ROOT), "USERPROFILE": str(ROOT)}, clear=True), \
+                 mock.patch.object(sys, "platform", platform), \
+                 mock.patch.object(launcher, "windows_helper", return_value=Path("w")), \
+                 mock.patch.object(launcher, "mac_helper", return_value=Path("m")), \
+                 mock.patch.object(launcher, "linux_helper", return_value=Path("l")), \
+                 mock.patch.object(subprocess, "run", return_value=self.child(dict(self.status, protocolVersion=2))) as run:
+                code, response = launcher.invoke(self.request)
+                self.assertEqual(code, 1)
+                self.assertEqual(response["error"]["details"]["reason"], "versionMismatch")
+                self.assertEqual(run.call_count, 1)
+
+    def test_lost_or_malformed_write_receipt_is_unknown_and_never_replayed(self):
+        failed = [subprocess.CompletedProcess([], 0, b"{"), self.child({}), subprocess.TimeoutExpired("", 1)]
+        for result in failed:
+            with self.subTest(result=result), mock.patch.object(launcher, "installed_helper", return_value=Path("installed")), \
+                 mock.patch.object(subprocess, "run", side_effect=[self.child(self.status), result]) as run:
+                code, response = launcher.invoke(self.request)
+                self.assertEqual(code, 2)
+                self.assertEqual(response["error"]["details"]["reason"], "outcomeUnknown")
+                self.assertEqual(run.call_count, 2)
+
+    def test_helper_release_must_match_before_dispatch(self):
+        for version in ("0.1.0", "1.0.1", "junk", None):
+            with self.subTest(version=version), \
+                 mock.patch.object(launcher, "installed_helper", return_value=Path("selected")), \
+                 mock.patch.object(subprocess, "run", return_value=self.child(dict(self.status, helperVersion=version))) as run:
+                code, response = launcher.invoke(self.request)
+                self.assertEqual(code, 1)
+                self.assertEqual(response["error"]["details"]["reason"], "versionMismatch")
+                self.assertEqual(run.call_count, 1)
+
+    def test_copied_skill_invokes_from_an_unrelated_cwd_without_falling_back(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            package = base / "installed skills/prompthub"
+            shutil.copytree(LAUNCHER.parents[1], package)
+            cwd = base / "unrelated"
+            cwd.mkdir()
+            result = subprocess.run(
+                [sys.executable, package / "scripts/invoke.py"], cwd=cwd, capture_output=True, input=self.request,
+                env=dict(os.environ, PROMPTHUB_TEST_INSTALL_ROOT=str(base / "missing helper")),
+            )
+            self.assertEqual(result.stderr, b"")
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(json.loads(result.stdout)["error"]["code"], "CAPABILITY_UNAVAILABLE")
+
+
+class DiscoveryTests(unittest.TestCase):
+    def test_registry_selection_handles_quoted_nsis_and_msi_in_both_scopes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            for scope in ("user", "machine"):
+                folder = base / scope
+                folder.mkdir()
+                (folder / "prompthub-helper.exe").touch(mode=0o700)
+            for user_kind, machine_kind in (("PromptHub", "{product-guid}"), ("{product-guid}", "PromptHub")):
+                def entries(scope):
+                    key = user_kind if scope == "user" else machine_kind
+                    location = str(base / scope)
+                    return [(key, "PromptHub", "prompthub", f'"{location}"' if key == "PromptHub" else location)]
+                self.assertEqual(launcher.windows_helper(entries), base / "user/prompthub-helper.exe")
+                self.assertEqual(
+                    launcher.windows_helper(lambda scope: [] if scope == "user" else entries(scope)),
+                    base / "machine/prompthub-helper.exe",
+                )
+            (base / "user/prompthub-helper.exe").unlink()
+            with self.assertRaisesRegex(launcher.DiscoveryError, "install"):
+                launcher.windows_helper(entries)
+
+    def test_linux_prefers_the_registered_persistent_appimage_helper(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            system = base / "usr/bin"
+            system.mkdir(parents=True)
+            (system / "prompthub").touch()
+            deb_helper = system / "prompthub-helper"
+            deb_helper.touch(mode=0o700)
+            self.assertEqual(launcher.linux_helper(base, system), deb_helper)
+            install = base / "prompthub-appimage"
+            install.mkdir()
+            image = base / "PromptHub.AppImage"
+            image.touch()
+            (install / "image-path").write_bytes(bytes(image))
+            with self.assertRaisesRegex(launcher.DiscoveryError, "install"):
+                launcher.linux_helper(base, system)
+            persistent = install / "prompthub-helper"
+            persistent.touch(mode=0o700)
+            self.assertEqual(launcher.linux_helper(base, system), persistent)
+            image.unlink()
+            with self.assertRaisesRegex(launcher.DiscoveryError, "AppImage"):
+                launcher.linux_helper(base, system)
+
+    def test_mac_user_install_takes_priority_even_when_damaged(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            user = base / "home"
+            system = base / "root"
+            app = Path("Applications/PromptHub.app/Contents/MacOS")
+            user_install = user / app
+            machine_install = system / app
+            machine_install.mkdir(parents=True)
+            machine_helper = machine_install / "prompthub-helper"
+            machine_helper.touch(mode=0o700)
+            self.assertEqual(launcher.mac_helper(user, system), machine_helper)
+            user_install.mkdir(parents=True)
+            with self.assertRaisesRegex(launcher.DiscoveryError, "install"):
+                launcher.mac_helper(user, system)
+            user_helper = user_install / "prompthub-helper"
+            user_helper.touch(mode=0o700)
+            self.assertEqual(launcher.mac_helper(user, system), user_helper)

@@ -189,7 +189,7 @@ PromptHub/
 - **Runtime Bridge**: all frontend backend calls and event subscriptions go through `src/runtime`; components never import `@tauri-apps/api` directly. The bridge also exposes a capability descriptor and short-circuits calls to unavailable capabilities with a structured error.
 - **Storage Engine**: a Rust-native persistence layer using bundled SQLite (with FTS5) and an r2d2 connection pool, with timestamps normalized to UTC milliseconds / ISO 8601.
 
-> Note: this rewrite is **not** data-compatible with the old Electron build and provides no migration; the storage layer was redesigned for performance. The CLI and web variants are out of scope for this repository.
+> The redesigned storage layer does not migrate data from the Electron build. The desktop installer provides the local helper used by the [PromptHub skill](skills/prompthub/SKILL.md). General-purpose CLI and web products are outside this repository's scope.
 
 ## Agent Workflows
 

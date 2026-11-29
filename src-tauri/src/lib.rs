@@ -7,9 +7,13 @@
 )]
 
 pub mod error;
+pub mod helper;
 pub mod logging;
+pub mod ownership;
 pub mod state;
 
+#[cfg(target_os = "linux")]
+mod appimage_install;
 pub mod commands;
 pub mod models;
 pub mod services;
@@ -39,14 +43,21 @@ const EVENT_CAPABILITY_DEGRADED: &str = "app:capability-degraded";
 /// per-user application-data location (Requirement 23.2). The five runtime
 /// subdirectories are resolved by the Data_Path_Manager so the resolved set
 /// matches the Window_Manager's `get_runtime_paths` report (Req 20.9).
-fn build_app_state<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> AppState {
-    match app.path().app_data_dir() {
+fn build_app_state<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    isolated: Option<std::path::PathBuf>,
+) -> AppState {
+    match ownership::app_base(isolated, || {
+        app.path().app_data_dir().map_err(|error| {
+            crate::error::AppError::io(format!(
+                "failed to resolve platform application-data directory: {error}"
+            ))
+        })
+    }) {
         Ok(base) => commands::startup::state_from_base(&base),
         Err(error) => {
             let state = AppState::default();
-            state.set_init_error(crate::error::AppError::io(format!(
-                "failed to resolve platform application-data directory: {error}"
-            )));
+            state.set_init_error(error);
             state
         }
     }
@@ -76,6 +87,21 @@ fn announce_capability_degradations<R: tauri::Runtime>(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let mut context = tauri::generate_context!();
+    // The native single-instance plugin registers before setup on every OS.
+    // Select its identity first, so an isolated launch never focuses another root.
+    let isolated = match ownership::isolated_base().and_then(|base| {
+        if let Some(root) = &base {
+            context.config_mut().identifier = ownership::isolated_instance_id(root)?;
+        }
+        Ok(base)
+    }) {
+        Ok(base) => base,
+        Err(error) => {
+            eprintln!("PromptHub startup failed: {error}");
+            return;
+        }
+    };
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             commands::window::show_main_window(app);
@@ -89,14 +115,18 @@ pub fn run() {
         // `tauri.conf.json` (task 24.1). The plugin owns the signed
         // check/download/install transport (24.2–24.5).
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .setup(|app| {
+        .setup(move |app| {
             // Startup sequence (task 17.2): resolve data path -> ensure dirs ->
             // open pool + schema -> set ready -> (window is created from the
             // tauri.conf.json config). On failure the `ready` gate stays closed,
             // the fatal error is recorded on the state, and an `app:init-failed`
             // event is emitted so the Frontend can show a fatal error surface
             // (Requirements 4.6, 4.7, 23.1, 23.3).
-            let state = build_app_state(app.handle());
+            let state = build_app_state(app.handle(), isolated);
+            #[cfg(target_os = "linux")]
+            if let Err(error) = appimage_install::register() {
+                eprintln!("PromptHub AppImage helper registration failed: {error}");
+            }
             if state.paths.log.is_absolute() {
                 crate::logging::init(&state.paths.log);
             }
@@ -285,6 +315,6 @@ pub fn run() {
             commands::updater::updater_download,
             commands::updater::updater_install
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running tauri application");
 }

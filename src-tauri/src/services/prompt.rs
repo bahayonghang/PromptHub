@@ -210,6 +210,12 @@ fn validate_messages(messages: &[PromptMessage]) -> Result<(), AppError> {
     Ok(())
 }
 
+pub(crate) const INSERT_PROMPT: &str = "INSERT INTO prompts \
+     (id, title, description, prompt_type, type_definition_id, system_prompt, user_prompt, messages, variables, tags, \
+      folder_id, images, videos, is_favorite, is_pinned, is_private, current_version, usage_count, \
+      source, notes, last_ai_response, created_at, updated_at) \
+     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23)";
+
 /// Creates a prompt and returns the stored record (Req 6.1, 6.6, 6.7).
 ///
 /// Validates non-empty `title`/`userPrompt` (Req 6.13) and the optional
@@ -264,11 +270,7 @@ pub fn create_inner(
         .unchecked_transaction()
         .map_err(|e| db_err("failed to begin create-prompt transaction", e))?;
     tx.execute(
-        "INSERT INTO prompts \
-         (id, title, description, prompt_type, type_definition_id, system_prompt, user_prompt, messages, variables, tags, \
-          folder_id, images, videos, is_favorite, is_pinned, is_private, current_version, usage_count, \
-          source, notes, last_ai_response, created_at, updated_at) \
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23)",
+        INSERT_PROMPT,
         params![
             id,
             input.title,
@@ -305,9 +307,10 @@ pub fn create_inner(
         None,
     )?;
     crate::services::reference::resolve_and_store(&tx, &id, &scan)?;
+    let saved = get(&tx, &id)?;
     tx.commit()
         .map_err(|e| db_err("failed to commit create-prompt transaction", e))?;
-    get(conn, &id)
+    Ok(saved)
 }
 
 /// Fetches a prompt by identifier (Req 6.2), returning `NOT_FOUND` when absent

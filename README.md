@@ -189,7 +189,7 @@ PromptHub/
 - **运行时桥接层（Runtime Bridge）**：前端所有后端调用与事件订阅都经过 `src/runtime`，组件不直接依赖 `@tauri-apps/api`。桥接层还提供能力描述符（capability descriptor），对不可用能力的调用直接短路返回错误。
 - **存储引擎（Storage Engine）**：Rust 原生持久化层，使用 bundled SQLite（含 FTS5）与 r2d2 连接池，时间戳统一以 UTC 毫秒 / ISO 8601 表示。
 
-> 说明：本次重写**不**兼容旧 Electron 版本的数据，也不提供迁移；存储层为性能重新设计。CLI 与 Web 变体不在本仓库范围内。
+> 本次重写重新设计了存储层，不提供旧 Electron 数据迁移。桌面安装包配套的本地助手供 [PromptHub 技能](skills/prompthub/SKILL.md) 调用；通用 CLI 和 Web 产品仍在仓库范围之外。
 
 ## 开发与 harness 指引
 

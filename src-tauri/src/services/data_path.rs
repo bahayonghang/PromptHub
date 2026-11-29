@@ -190,7 +190,13 @@ struct DataPathConfig {
 fn read_configured_path(config_path: &Path) -> Result<Option<PathBuf>, AppError> {
     let raw = match fs::read_to_string(config_path) {
         Ok(raw) => raw,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e)
+            if e.kind() == std::io::ErrorKind::NotFound
+                && fs::symlink_metadata(config_path)
+                    .is_err_and(|stat| stat.kind() == std::io::ErrorKind::NotFound) =>
+        {
+            return Ok(None)
+        }
         Err(e) => {
             return Err(AppError::io(format!(
                 "failed to read data-path config: {e}"
@@ -214,17 +220,23 @@ pub fn bootstrap_config_path(base: &Path) -> PathBuf {
 
 /// Resolve the pointer before any database creation or migration.
 pub fn resolve_startup_paths(base: &Path) -> Result<RuntimePaths, AppError> {
+    let mut paths = resolve_runtime_paths(base);
+    if let Some(selected) = selected_directory(base)? {
+        validate_usable_directory(&selected)?;
+        paths.data = selected;
+    }
+    Ok(paths)
+}
+
+/// Read only the stable pointer. Desktop startup and an offline owner apply
+/// different schema and initialization policies after selecting the same path.
+pub(crate) fn selected_directory(base: &Path) -> Result<Option<PathBuf>, AppError> {
     if !base.is_absolute() {
         return Err(AppError::validation(
             "platform application-data directory must be absolute",
         ));
     }
-    let mut paths = resolve_runtime_paths(base);
-    if let Some(selected) = read_configured_path(&bootstrap_config_path(base))? {
-        validate_usable_directory(&selected)?;
-        paths.data = selected;
-    }
-    Ok(paths)
+    read_configured_path(&bootstrap_config_path(base))
 }
 
 /// Validate identity, version and integrity with SQLite read-only flags.
@@ -246,6 +258,10 @@ pub fn validate_database_directory(dir: &Path) -> Result<(), AppError> {
     let conn =
         rusqlite::Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
             .map_err(|e| AppError::validation(format!("failed to read selected database: {e}")))?;
+    validate_database(&conn)
+}
+
+pub(crate) fn validate_database(conn: &rusqlite::Connection) -> Result<(), AppError> {
     let version: i64 = conn
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .map_err(|e| AppError::validation(format!("invalid selected database: {e}")))?;
