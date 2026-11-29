@@ -1,5 +1,6 @@
 //! Versioned, one-request console entry point for the local agent skill.
 
+pub mod ipc;
 mod offline;
 pub mod protocol;
 
@@ -28,8 +29,7 @@ fn unavailable() -> AppError {
     AppError::capability_unavailable("This action requires a later version of PromptHub Desktop.")
 }
 
-/// Both the local owner and a future admitted desktop handler use these domain
-/// operations; a receipt contains only data read inside the committed mutation.
+/// The receipt contains only data read inside the committed mutation.
 fn create(conn: &Connection, input: prompt::PromptCreate) -> Result<Value, AppError> {
     let prompt = prompt::create(conn, input).map_err(|error| {
         AppError::new(
@@ -40,44 +40,52 @@ fn create(conn: &Connection, input: prompt::PromptCreate) -> Result<Value, AppEr
     Ok(json!({"id": prompt.id, "currentVersion": prompt.current_version, "tags": prompt.tags}))
 }
 
-fn dispatch(action: Action) -> Result<Value, AppError> {
-    let input = match action {
-        Action::Status {} => None,
+fn status(mode: &str) -> Value {
+    json!({"protocolVersion": protocol::VERSION, "helperVersion": env!("CARGO_PKG_VERSION"), "mode": mode})
+}
+
+fn execute_on_connection(conn: &Connection, action: Action, mode: &str) -> Result<Value, AppError> {
+    match action {
+        Action::Status {} => Ok(status(mode)),
         Action::Create {
             title,
             user_prompt,
             system_prompt,
             tags,
-        } => {
-            if title.trim().is_empty() || user_prompt.trim().is_empty() {
-                return Err(AppError::validation(
-                    "A non-empty title and userPrompt are required.",
-                ));
-            }
-            Some(prompt::PromptCreate {
+        } => create(
+            conn,
+            prompt::PromptCreate {
                 title,
                 user_prompt,
                 system_prompt,
                 tags: Some(normalize_tags(tags)),
                 ..Default::default()
-            })
-        }
-        _ => return Err(unavailable()),
-    };
-    let base = ownership::helper_base()?;
-    let _owner = ownership::try_acquire(&base)?.ok_or_else(|| {
-        AppError::capability_unavailable(
-            "PromptHub is busy. Try again after the desktop app and helper have exited.",
-        )
-        .with_details(json!({"reason": "desktopUnavailable"}))
-    })?;
-    let db = offline::inspect(&base)?;
-    match input {
-        Some(input) => create(&offline::open_writer(&db)?, input),
-        None => Ok(json!({
-            "protocolVersion": protocol::VERSION, "helperVersion": env!("CARGO_PKG_VERSION"), "mode": "offline"
-        })),
+            },
+        ),
+        _ => Err(unavailable()),
     }
+}
+
+fn execute_on_desktop(state: &crate::state::AppState, action: Action) -> Result<Value, AppError> {
+    let conn = if action.is_mutation() {
+        crate::commands::conn(state)?
+    } else {
+        crate::commands::read_conn(state)?
+    };
+    execute_on_connection(&conn, action, "online")
+}
+
+fn dispatch(action: Action) -> Result<Value, AppError> {
+    let base = ownership::helper_base()?;
+    let root = ownership::RootIdentity::resolve(&base)?;
+    let Some(_owner) = root.try_acquire()? else {
+        return ipc::forward(&root, action);
+    };
+    let db = offline::inspect(&base)?;
+    if matches!(action, Action::Status {}) {
+        return Ok(status("offline"));
+    }
+    execute_on_connection(&offline::open_writer(&db)?, action, "offline")
 }
 
 /// Process exactly one request. A lost success receipt for a committed write
@@ -85,13 +93,18 @@ fn dispatch(action: Action) -> Result<Value, AppError> {
 pub fn run(input: impl Read, mut output: impl Write) -> ExitCode {
     let mut writing = false;
     let result = protocol::read(input).and_then(|action| {
-        writing = matches!(action, Action::Create { .. });
+        writing = action.is_mutation();
         dispatch(action)
     });
     let success = result.is_ok();
+    let unknown = result
+        .as_ref()
+        .err()
+        .and_then(|e| e.details.as_ref())
+        .is_some_and(|details| details["reason"] == "outcomeUnknown");
     let envelope = CommandResult::from(result);
     if serde_json::to_writer(&mut output, &envelope).is_err() || output.flush().is_err() {
-        return if success && writing {
+        return if (success && writing) || unknown {
             ExitCode::from(2)
         } else {
             ExitCode::FAILURE
@@ -99,6 +112,8 @@ pub fn run(input: impl Read, mut output: impl Write) -> ExitCode {
     }
     if success {
         ExitCode::SUCCESS
+    } else if unknown {
+        ExitCode::from(2)
     } else {
         ExitCode::FAILURE
     }

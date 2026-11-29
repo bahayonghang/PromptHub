@@ -105,7 +105,7 @@ pub async fn sync_backup_restore<R: tauri::Runtime>(
     )
 }
 
-fn restore_backup(state: &AppState, id: &str) -> Result<RestoreResult, AppError> {
+pub fn restore_backup(state: &AppState, id: &str) -> Result<RestoreResult, AppError> {
     super::data_path::replace_active(state, || {
         sync::backup_restore_for_handoff(&state.paths.data, &state.paths.backup, id)
     })

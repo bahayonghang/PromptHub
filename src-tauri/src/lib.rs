@@ -132,6 +132,14 @@ pub fn run() {
             }
             app.manage(state);
             app.manage(commands::CommandRuntimeState::default());
+            if app.state::<AppState>().root_owner().is_some() {
+                match helper::ipc::DesktopEndpoint::start_managed(app.handle().clone()) {
+                    Ok(endpoint) => {
+                        app.manage(endpoint);
+                    }
+                    Err(error) => eprintln!("PromptHub local helper unavailable: {error}"),
+                }
+            }
 
             let mut tray_language = String::from("en");
             let mut stored_close_action: Option<String> = None;
@@ -315,6 +323,13 @@ pub fn run() {
             commands::updater::updater_download,
             commands::updater::updater_install
         ])
-        .run(context)
-        .expect("error while running tauri application");
+        .build(context)
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                if let Some(endpoint) = app.try_state::<helper::ipc::DesktopEndpoint>() {
+                    endpoint.shutdown();
+                }
+            }
+        });
 }

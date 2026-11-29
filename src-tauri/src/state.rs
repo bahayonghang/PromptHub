@@ -122,7 +122,7 @@ struct OperationGate {
     changed: Condvar,
     // AppState drops its pool before this gate; every outstanding command also
     // retains the gate until after its own database handle has been dropped.
-    _owner: Option<crate::ownership::Ownership>,
+    owner: Option<crate::ownership::Ownership>,
 }
 
 impl Default for OperationGate {
@@ -133,7 +133,7 @@ impl Default for OperationGate {
                 active: 0,
             }),
             changed: Condvar::new(),
-            _owner: None,
+            owner: None,
         }
     }
 }
@@ -243,7 +243,7 @@ impl AppState {
             pool: Mutex::new(None),
             config_path,
             operations: Arc::new(OperationGate {
-                _owner: owner,
+                owner,
                 ..OperationGate::default()
             }),
             paths,
@@ -252,6 +252,10 @@ impl AppState {
             ready: AtomicBool::new(false),
             init_error: Mutex::new(None),
         }
+    }
+
+    pub(crate) fn root_owner(&self) -> Option<&crate::ownership::Ownership> {
+        self.operations.owner.as_ref()
     }
 
     pub fn admit(&self, write: bool) -> Result<OperationLease, AppError> {
