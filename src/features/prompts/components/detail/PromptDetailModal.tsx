@@ -40,6 +40,7 @@ import {
   recordCopiedPromptUsage,
 } from "../CopyPromptButton";
 import {
+  applySavedTags,
   canSubmitDraft,
   draftSnapshot,
   isChatMode,
@@ -85,7 +86,7 @@ export interface PromptDetailModalProps {
   onSave: (
     id: string,
     patch: ReturnType<typeof toUpdatePatch>,
-  ) => Promise<unknown>;
+  ) => Promise<Prompt | null>;
   onCreateFolder: (input: CreateFolderInput) => Promise<Folder | null>;
   onCreatePromptType: (
     input: CreatePromptTypeInput,
@@ -257,7 +258,8 @@ export function PromptDetailModal({
     if (!prompt) return { ok: false, errors: {} };
     const saved = await onSave(prompt.id, toUpdatePatch(draft));
     if (!saved) return { ok: false, errors: {} };
-    setBaseline(draftSnapshot(draft));
+    setDraft((current) => applySavedTags(current, draft, saved.tags));
+    setBaseline(draftSnapshot({ ...draft, tags: saved.tags }));
     useToastStore.getState().push({
       message: t("promptsView.toast.saved"),
       tone: "success",

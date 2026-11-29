@@ -9,14 +9,12 @@ import sys
 # This skill ships together with the desktop release that supplies the helper.
 HELPER_VERSION = "1.0.0"
 
-# Remove the query entries when #15 ships and the tag entries when #16 ships.
+# Remove the query entries when #15 ships.
 # These declarations reject unavailable requests without probing a library or
 # sending a write to an unchecked installation. Search fields are optional.
 DEFERRED_FIELDS = {
     "search": {"keyword", "tags", "limit", "offset"},
     "get": {"id"},
-    "tags.add": {"id", "tags"},
-    "tags.set": {"id", "tags", "expectedVersion"},
 }
 
 
@@ -140,8 +138,6 @@ def deferred_action(action, payload):
             valid = valid and isinstance(value, list) and all(isinstance(tag, str) for tag in value)
         elif key in ("limit", "offset"):
             valid = valid and type(value) is int and 0 <= value < 2**32
-        elif key == "expectedVersion":
-            valid = valid and type(value) is int and -(2**63) <= value < 2**63
     if not valid:
         return failure("VALIDATION", "Invalid input for the requested protocol v1 action.")
     return failure("CAPABILITY_UNAVAILABLE", "This action requires a later release of PromptHub Desktop and its skill.")
@@ -202,7 +198,7 @@ def invoke(request):
         return failure("VALIDATION", "Expected protocolVersion, action and an input object.")
     if action in DEFERRED_FIELDS:
         return deferred_action(action, body["input"])
-    if action not in ("status", "create"):
+    if action not in ("status", "create", "tags.add", "tags.set"):
         return failure("VALIDATION", "Unknown protocol v1 action.")
     try:
         helper = installed_helper()

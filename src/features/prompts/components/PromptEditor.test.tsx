@@ -229,9 +229,9 @@ describe("PromptEditor inline folder creation", () => {
     expect(onSave.mock.calls[0][1]).toMatchObject({
       title: "Saved title",
       userPrompt: "Saved body",
-      tags: ["saved-tag"],
       folderId: "created",
     });
+    expect(onSave.mock.calls[0][1]).not.toHaveProperty("tags");
   });
 
   it("rejects empty and overlong names through the pointer and keyboard paths", () => {

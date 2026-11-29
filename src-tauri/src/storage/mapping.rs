@@ -49,7 +49,10 @@ fn parse_enum<T: DeserializeOwned>(s: &str) -> Result<T, serde_json::Error> {
 }
 
 /// Reads a JSON TEXT column into a `Vec` (NULL/empty -> empty vec).
-fn get_json_array<T: DeserializeOwned>(row: &Row<'_>, col: &str) -> rusqlite::Result<Vec<T>> {
+pub(crate) fn get_json_array<T: DeserializeOwned>(
+    row: &Row<'_>,
+    col: &str,
+) -> rusqlite::Result<Vec<T>> {
     let raw: Option<String> = row.get(col)?;
     parse_json_array(raw.as_deref()).map_err(conversion_err)
 }

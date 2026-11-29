@@ -37,7 +37,7 @@ class InvocationTests(unittest.TestCase):
         cases = json.loads((LAUNCHER.parents[1] / "references/protocol-v1.json").read_text(encoding="utf-8"))
         for example in cases["actions"]:
             request = example["request"]
-            if request["action"] in ("status", "create"):
+            if request["action"] not in ("search", "get"):
                 continue
             with self.subTest(action=request["action"]), \
                  mock.patch.object(launcher, "installed_helper", return_value=Path("installed")), \
@@ -46,6 +46,21 @@ class InvocationTests(unittest.TestCase):
                 code, response = launcher.invoke(json.dumps(request).encode())
                 self.assertEqual((code, response["error"]["code"]), (1, "CAPABILITY_UNAVAILABLE"))
                 run.assert_not_called()
+
+    def test_tag_requests_reach_the_compatible_helper_and_return_its_receipt(self):
+        cases = json.loads((LAUNCHER.parents[1] / "references/protocol-v1.json").read_text(encoding="utf-8"))
+        for example in cases["actions"]:
+            action = example["request"]["action"]
+            if action not in ("tags.add", "tags.set"):
+                continue
+            wire = json.dumps(example["request"]).encode()
+            with self.subTest(action=action), \
+                 mock.patch.object(launcher, "installed_helper", return_value=Path("installed")), \
+                 mock.patch.object(subprocess, "run", side_effect=[
+                     self.child(self.status), self.child(example["response"]["data"])
+                 ]) as run:
+                self.assertEqual(launcher.invoke(wire), (0, example["response"]))
+                self.assertEqual(run.call_args.kwargs["input"], wire)
 
     def test_deferred_actions_preserve_protocol_and_input_errors(self):
         for version, payload, error in ((2, {}, "CAPABILITY_UNAVAILABLE"), (1, {}, "VALIDATION"),

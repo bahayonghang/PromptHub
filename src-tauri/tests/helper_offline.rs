@@ -15,6 +15,8 @@ use tempfile::TempDir;
 
 #[path = "helper_offline/contract_examples.rs"]
 mod contract_examples;
+#[path = "helper_offline/tag_edits.rs"]
+mod tag_edits;
 
 fn initialize(base: &Path) {
     let paths = startup::resolve_runtime_paths(base);

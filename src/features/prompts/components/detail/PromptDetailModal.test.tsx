@@ -125,8 +125,10 @@ describe("PromptDetailModal", () => {
     expect(document.activeElement).toBe(title);
   });
 
-  it("saves with the same update payload as the inline editor", async () => {
-    const onSave = vi.fn(async () => savedPrompt());
+  it("omits unchanged tags so a title edit preserves concurrent tag writes", async () => {
+    const onSave = vi.fn<PromptDetailModalProps["onSave"]>()
+      .mockResolvedValueOnce({ ...savedPrompt(), tags: ["saved-tag", "agent-tag"] })
+      .mockResolvedValueOnce({ ...savedPrompt(), tags: ["saved-tag"] });
     render(
       <PromptDetailModal
         open
@@ -161,9 +163,13 @@ describe("PromptDetailModal", () => {
       expect.objectContaining({
         title: "Renamed",
         userPrompt: "Saved body",
-        tags: ["saved-tag"],
       }),
     );
+    expect(onSave.mock.calls[0][1]).not.toHaveProperty("tags");
+    fireEvent.click(await screen.findByRole("button", { name: /remove.*agent-tag/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
+    expect(onSave.mock.calls[1][1].tags).toEqual(["saved-tag"]);
   });
 
   it("keeps the overlay open when save validation fails", async () => {

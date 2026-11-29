@@ -36,7 +36,7 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 use crate::error::AppError;
@@ -361,8 +361,11 @@ pub fn update_inner(
         None => None,
     };
 
-    // NOT_FOUND when the prompt does not exist; also the base for preserved fields.
-    let existing = get(conn, id)?;
+    // Read omitted fields under the write lock so a desktop body save preserves
+    // tags committed by another writer while this save was waiting.
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
+        .map_err(|e| db_err("failed to begin update-prompt transaction", e))?;
+    let existing = get(&tx, id)?;
 
     let title = patch.title.unwrap_or_else(|| existing.title.clone());
     let description = patch.description.or_else(|| existing.description.clone());
@@ -370,7 +373,7 @@ pub fn update_inner(
         .type_definition_id
         .unwrap_or_else(|| existing.type_definition_id.clone());
     let (prompt_type, type_definition_id) = resolve_prompt_type_reference(
-        conn,
+        &tx,
         new_prompt_type,
         type_definition_id,
         existing.prompt_type,
@@ -428,9 +431,6 @@ pub fn update_inner(
     }
 
     let now = now_millis();
-    let tx = conn
-        .unchecked_transaction()
-        .map_err(|e| db_err("failed to begin update-prompt transaction", e))?;
     tx.execute(
         "UPDATE prompts SET \
          title=?1, description=?2, prompt_type=?3, type_definition_id=?4, system_prompt=?5, user_prompt=?6, messages=?7, \

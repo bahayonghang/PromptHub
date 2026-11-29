@@ -14,6 +14,7 @@ import type {
 import { setPreferredChatMode } from "../definitionMode";
 import { syncVariables } from "../promptText";
 import {
+  applySavedTags,
   canSubmitDraft,
   isChatMode,
   titleIsValid,
@@ -35,7 +36,7 @@ interface PromptEditorProps {
   promptTypeDefinitions: PromptTypeDefinition[];
   knownTags: string[];
   onCreate: (input: CreatePromptInput) => void;
-  onSave: (id: string, patch: UpdatePromptInput) => void;
+  onSave: (id: string, patch: UpdatePromptInput) => void | Promise<Prompt | null | void>;
   onCancelCreate: () => void;
   onCreateFolder: (input: CreateFolderInput) => Promise<Folder | null>;
   onCreatePromptType: (
@@ -141,12 +142,13 @@ export function PromptEditor({
     setTagInput("");
   };
 
-  const submit = () => {
+  const submit = async () => {
     if (!canSubmitDraft(draft)) return;
     if (creating) {
       onCreate(toCreateInput(draft));
     } else if (prompt) {
-      onSave(prompt.id, toUpdatePatch(draft));
+      const saved = await onSave(prompt.id, toUpdatePatch(draft));
+      if (saved) setDraft((current) => applySavedTags(current, draft, saved.tags));
     }
   };
 

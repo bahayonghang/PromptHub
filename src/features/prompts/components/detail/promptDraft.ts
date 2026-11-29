@@ -24,6 +24,7 @@ export interface PromptDraft {
   messages: PromptMessage[];
   variables: Variable[];
   tags: string[];
+  savedTags: string[];
   images: string[];
   videos: string[];
   source: string;
@@ -49,6 +50,7 @@ export function toDraft(prompt: Prompt | null): PromptDraft {
           : [],
     variables: prompt?.variables ?? [],
     tags: prompt?.tags ?? [],
+    savedTags: prompt?.tags ?? [],
     images: prompt?.images ?? [],
     videos: prompt?.videos ?? [],
     source: prompt?.source ?? "",
@@ -113,7 +115,7 @@ export function toCreateInput(draft: PromptDraft): CreatePromptInput {
   };
 }
 
-export function toUpdatePatch(draft: PromptDraft): UpdatePromptInput {
+function updateFields(draft: PromptDraft): UpdatePromptInput {
   const textFields = textFieldsFromDraft(draft);
   return {
     title: draft.title.trim(),
@@ -134,6 +136,31 @@ export function toUpdatePatch(draft: PromptDraft): UpdatePromptInput {
   };
 }
 
+export function toUpdatePatch(draft: PromptDraft): UpdatePromptInput {
+  const patch = updateFields(draft);
+  if (
+    draft.tags.length === draft.savedTags.length &&
+    draft.tags.every((tag, index) => tag === draft.savedTags[index])
+  ) {
+    delete patch.tags;
+  }
+  return patch;
+}
+
+/** Refresh the saved tags while retaining tag edits made during the save. */
+export function applySavedTags(
+  current: PromptDraft,
+  submitted: PromptDraft,
+  tags: string[],
+): PromptDraft {
+  if (current.savedTags !== submitted.savedTags) return current;
+  return {
+    ...current,
+    tags: current.tags === submitted.tags ? tags : current.tags,
+    savedTags: tags,
+  };
+}
+
 export function draftSnapshot(draft: PromptDraft): string {
-  return JSON.stringify(toUpdatePatch(draft));
+  return JSON.stringify(updateFields(draft));
 }

@@ -3,7 +3,6 @@
 mod offline;
 pub mod protocol;
 
-use std::collections::HashSet;
 use std::io::{Read, Write};
 use std::process::ExitCode;
 
@@ -12,17 +11,8 @@ use serde_json::{json, Value};
 
 use crate::error::{AppError, CommandResult};
 use crate::ownership;
-use crate::services::prompt;
+use crate::services::{agent_tags, prompt};
 use protocol::Action;
-
-fn normalize_tags(tags: Vec<String>) -> Vec<String> {
-    let mut seen = HashSet::new();
-    tags.iter()
-        .map(|tag| tag.trim())
-        .filter(|tag| !tag.is_empty() && seen.insert(*tag))
-        .map(str::to_owned)
-        .collect()
-}
 
 fn unavailable() -> AppError {
     AppError::capability_unavailable("This action requires a later version of PromptHub Desktop.")
@@ -37,33 +27,21 @@ fn create(conn: &Connection, input: prompt::PromptCreate) -> Result<Value, AppEr
             "PromptHub could not save the prompt. Check the library in PromptHub Desktop.",
         )
     })?;
-    Ok(json!({"id": prompt.id, "currentVersion": prompt.current_version, "tags": prompt.tags}))
+    Ok(json!(agent_tags::WriteReceipt::from(prompt)))
 }
 
 fn dispatch(action: Action) -> Result<Value, AppError> {
-    let input = match action {
-        Action::Status {} => None,
+    match &action {
         Action::Create {
-            title,
-            user_prompt,
-            system_prompt,
-            tags,
-        } => {
-            if title.trim().is_empty() || user_prompt.trim().is_empty() {
-                return Err(AppError::validation(
-                    "A non-empty title and userPrompt are required.",
-                ));
-            }
-            Some(prompt::PromptCreate {
-                title,
-                user_prompt,
-                system_prompt,
-                tags: Some(normalize_tags(tags)),
-                ..Default::default()
-            })
+            title, user_prompt, ..
+        } if title.trim().is_empty() || user_prompt.trim().is_empty() => {
+            return Err(AppError::validation(
+                "A non-empty title and userPrompt are required.",
+            ));
         }
-        _ => return Err(unavailable()),
-    };
+        Action::Search { .. } | Action::Get { .. } => return Err(unavailable()),
+        _ => {}
+    }
     let base = ownership::helper_base()?;
     let _owner = ownership::try_acquire(&base)?.ok_or_else(|| {
         AppError::capability_unavailable(
@@ -72,20 +50,53 @@ fn dispatch(action: Action) -> Result<Value, AppError> {
         .with_details(json!({"reason": "desktopUnavailable"}))
     })?;
     let db = offline::inspect(&base)?;
-    match input {
-        Some(input) => create(&offline::open_writer(&db)?, input),
-        None => Ok(json!({
+    match action {
+        Action::Status {} => Ok(json!({
             "protocolVersion": protocol::VERSION, "helperVersion": env!("CARGO_PKG_VERSION"), "mode": "offline"
         })),
+        Action::Create {
+            title,
+            user_prompt,
+            system_prompt,
+            tags,
+        } => create(
+            &offline::open_writer(&db)?,
+            prompt::PromptCreate {
+                title,
+                user_prompt,
+                system_prompt,
+                tags: Some(agent_tags::normalize_tags(&tags)),
+                ..Default::default()
+            },
+        ),
+        Action::TagsAdd { id, tags } => Ok(json!(agent_tags::add(
+            &offline::open_writer(&db)?,
+            &id,
+            &tags
+        )?)),
+        Action::TagsSet {
+            id,
+            tags,
+            expected_version,
+        } => Ok(json!(agent_tags::set(
+            &offline::open_writer(&db)?,
+            &id,
+            &tags,
+            expected_version
+        )?)),
+        Action::Search { .. } | Action::Get { .. } => Err(unavailable()),
     }
 }
 
 /// Process exactly one request. A lost success receipt for a committed write
-/// tells the caller to verify the library before attempting another create.
+/// tells the caller to verify the library before attempting another write.
 pub fn run(input: impl Read, mut output: impl Write) -> ExitCode {
     let mut writing = false;
     let result = protocol::read(input).and_then(|action| {
-        writing = matches!(action, Action::Create { .. });
+        writing = matches!(
+            action,
+            Action::Create { .. } | Action::TagsAdd { .. } | Action::TagsSet { .. }
+        );
         dispatch(action)
     });
     let success = result.is_ok();
