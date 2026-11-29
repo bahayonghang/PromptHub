@@ -19,6 +19,30 @@ function overlap(a: DOMRect, b: DOMRect) {
     Math.min(a.bottom, b.bottom, window.innerHeight) > Math.max(a.top, b.top, 0);
 }
 
+type Layer = { node: Element; zIndex: number };
+
+// A popup's z-index orders it within its dialog, while the scrim orders the
+// whole dialog against sibling dialogs and toasts. Keep both levels.
+function layerPath(surface: Element): Layer[] {
+  const path: Layer[] = [];
+  for (let node: Element | null = surface; node; node = node.parentElement) {
+    const zIndex = parseInt(getComputedStyle(node).zIndex, 10);
+    if (Number.isFinite(zIndex) || node.classList.contains("airy-overlay")) {
+      path.push({ node, zIndex: Number.isFinite(zIndex) ? zIndex : 0 });
+    }
+  }
+  return path.reverse();
+}
+
+function compareLayers(a: Layer[], b: Layer[]) {
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    if (a[i].node === b[i].node) continue;
+    if (a[i].zIndex !== b[i].zIndex) return a[i].zIndex - b[i].zIndex;
+    return a[i].node.compareDocumentPosition(b[i].node) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
+  }
+  return a.length - b.length;
+}
+
 function watchSurfaces() {
   const surfaces = document.getElementsByClassName("airy-overlay");
   // Live class collections only visit known scrollports, including the editor's
@@ -53,11 +77,8 @@ function watchSurfaces() {
       owner: node.closest(".airy-overlay"),
       rect: node.getBoundingClientRect(),
     }));
-    // DOM order breaks ties for dialogs in the same stacking layer. Toasts
-    // and the window-close scrim have a higher z-index than regular dialogs.
-    const depth = (node: Element) => Number(getComputedStyle(node.parentElement!).zIndex) || 0;
-    const ordered = layers.map(node => ({ node, depth: depth(node) }));
-    ordered.sort((a, b) => a.depth - b.depth);
+    const ordered = layers.map(node => ({ node, path: layerPath(node) }));
+    ordered.sort((a, b) => compareLayers(a.path, b.path));
     const above = new Set<Element>();
     let budget = 6;
     const blurred = new Set<Element>();

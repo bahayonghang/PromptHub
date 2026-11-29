@@ -51,6 +51,34 @@ it("blurs only over an intersecting scrollport behind the dialog, and updates on
   await waitFor(() => expect(dialog.classList.contains("airy-overlay--scroll")).toBe(false));
 });
 
+it("blurs a nested menu over its own dialog's scrollport but never over a higher dialog", async () => {
+  document.documentElement.dataset.themeFamily = "airy-glass";
+  render(<>
+    <Modal open title="Prompt" onClose={() => {}}>
+      <div><div role="menu" className="airy-overlay" style={{ position: "absolute", zIndex: 100 }}>More actions</div></div>
+      <div className="overflow-y-auto" style={{ overflowY: "auto" }}>Metadata</div>
+    </Modal>
+    <Modal open title="Confirmation" onClose={() => {}}>
+      <div className="overflow-y-auto" style={{ overflowY: "auto" }}>Confirmation options</div>
+    </Modal>
+  </>);
+  const [detail, confirmation] = screen.getAllByRole("dialog");
+  detail.parentElement!.style.zIndex = "40";
+  confirmation.parentElement!.style.zIndex = "50";
+  const menu = screen.getByRole("menu");
+  for (const layer of [detail, menu, confirmation]) dimensions(layer, 0, 70, 70);
+  const metadata = screen.getByText("Metadata");
+  const options = screen.getByText("Confirmation options");
+  dimensions(metadata, 0, 70, 210);
+  dimensions(options, 0, 70, 210);
+  fireEvent(window, new Event("resize"));
+  await waitFor(() => expect(menu.classList.contains("airy-overlay--scroll")).toBe(true));
+  expect(detail.classList.contains("airy-overlay--scroll")).toBe(false);
+  dimensions(metadata, 0, 70, 70);
+  fireEvent(window, new Event("resize"));
+  await waitFor(() => expect(menu.classList.contains("airy-overlay--scroll")).toBe(false));
+});
+
 it("shares six blur slots across dialogs, the window-close sheet and every individual toast", async () => {
   document.documentElement.dataset.themeFamily = "airy-glass";
   useSystemStore.setState({ closeDialogOpen: true });
