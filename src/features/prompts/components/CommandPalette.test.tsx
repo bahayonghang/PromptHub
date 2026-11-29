@@ -60,6 +60,22 @@ afterEach(() => {
 });
 
 describe("CommandPalette", () => {
+  it("reveals the last keyboard option while keeping focus on the search field", async () => {
+    render(<CommandPalette />);
+    await screen.findByText("Off page prompt");
+    const options = screen.getAllByRole("option");
+    const last = options[options.length - 1];
+    last.scrollIntoView = vi.fn();
+    const search = screen.getByRole("combobox");
+    search.focus();
+    for (let index = 1; index < options.length; index++) {
+      fireEvent.keyDown(search, { key: "ArrowDown" });
+    }
+    expect(search.getAttribute("aria-activedescendant")).toBe(last.id);
+    expect(document.activeElement).toBe(search);
+    expect(last.scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+  });
+
   it("finds a prompt that is not on the current library page", async () => {
     render(<CommandPalette />);
     await waitFor(() =>

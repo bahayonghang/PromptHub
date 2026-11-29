@@ -130,15 +130,22 @@ export function CommandPalette() {
   };
 
   const activeId = rows[activeIndex]?.id ?? "";
+  const activeOptionId = activeId ? `palette-row-${activeId}` : undefined;
+
+  useEffect(() => {
+    if (open && activeOptionId) {
+      document.getElementById(activeOptionId)?.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [open, activeOptionId]);
 
   return (
     <Modal
       open={open}
       title={t("promptsView.library.commandPalette")}
       onClose={() => setOpen(false)}
-      className="max-h-[min(28rem,80vh)] w-[min(32rem,100%)]"
+      className="command-palette max-h-[min(28rem,80vh)] w-[min(32rem,100%)]"
     >
-      <div className="flex flex-col">
+      <div className="command-palette-content flex flex-col">
         <input
           value={query}
           data-command-palette-input=""
@@ -148,7 +155,7 @@ export function CommandPalette() {
           role="combobox"
           aria-expanded
           aria-controls="command-palette-list"
-          aria-activedescendant={activeId ? `palette-row-${activeId}` : undefined}
+          aria-activedescendant={activeOptionId}
           onKeyDown={(event) => {
             if (event.key === "ArrowDown") {
               event.preventDefault();

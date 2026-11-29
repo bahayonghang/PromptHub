@@ -58,7 +58,7 @@
 }
 
 [data-theme-family="airy-glass"] .airy-control {
-  background: var(--airy-control-fill);
+  background: transparent;
   background-clip: padding-box;
   border: 1px solid var(--airy-control-edge);
   border-radius: var(--airy-radius-control);
@@ -109,7 +109,7 @@
 }
 
 [data-theme-family="airy-glass"] [role="switch"] {
-  background: var(--airy-control-fill);
+  background: transparent;
   background-clip: padding-box;
   border: 1px solid var(--airy-control-edge);
   border-radius: var(--airy-radius-pill);
@@ -140,6 +140,24 @@
 
 [data-theme-family="airy-glass"] [data-command-palette-input]:focus-visible {
   outline-offset: -2px;
+}
+
+[data-theme-family="airy-glass"] :is(input, textarea)::placeholder {
+  color: hsl(var(--muted-foreground));
+  opacity: 1;
+}
+
+[data-theme-family="airy-glass"] .command-palette {
+  padding: 0.375rem;
+}
+
+[data-theme-family="airy-glass"] .command-palette-content {
+  overflow: hidden;
+  border-radius: var(--airy-radius-well);
+}
+
+[data-theme-family="airy-glass"] .command-palette:not(.airy-overlay--scroll) .command-palette-content {
+  background: hsl(var(--popover));
 }
 
 @media (prefers-reduced-motion: no-preference) {

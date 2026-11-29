@@ -27,11 +27,6 @@
   padding-inline-end: 0.25rem;
 }
 
-[data-theme-family="airy-glass"] :is(.prompt-workspace, .prompt-detail, .settings-content) :is(input, textarea)::placeholder {
-  color: hsl(var(--muted-foreground));
-  opacity: 1;
-}
-
 [data-theme-family="airy-glass"] .library-result-count {
   position: static;
   flex: none;

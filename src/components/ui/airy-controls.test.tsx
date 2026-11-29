@@ -26,6 +26,7 @@ it("gives each form field its own boundary and keeps a checked switch distinguis
     <Select aria-label="Sort" options={[]} />
     <Input type="checkbox" aria-label="Private" />
     <Switch label="Enabled" checked onChange={() => {}} />
+    <Switch label="Off" checked={false} onChange={() => {}} />
   </>);
   const title = screen.getByRole("textbox", { name: "Title" });
   const body = screen.getByRole("textbox", { name: "Body" });
@@ -33,11 +34,13 @@ it("gives each form field its own boundary and keeps a checked switch distinguis
   for (const field of [title.parentElement!, body, sort.parentElement!]) {
     expect(getComputedStyle(field).borderRadius).toBe("var(--airy-radius-control)");
     expect(getComputedStyle(field).border).toBe("1px solid var(--airy-control-edge)");
+    expect(getComputedStyle(field).background).toBe("rgba(0, 0, 0, 0)");
   }
   const check = screen.getByRole("checkbox");
   expect(getComputedStyle(check).borderRadius).toBe("var(--airy-radius-check)");
   expect(getComputedStyle(check.parentElement!).display).toBe("contents");
-  expect(getComputedStyle(screen.getByRole("switch")).backgroundColor).toBe("var(--airy-input)");
+  expect(getComputedStyle(screen.getByRole("switch", { name: "Enabled" })).backgroundColor).toBe("var(--airy-input)");
+  expect(getComputedStyle(screen.getByRole("switch", { name: "Off" })).background).toBe("rgba(0, 0, 0, 0)");
 });
 
 it("rounds shared buttons and tags only in Airy Glass and renders panels as wells", () => {

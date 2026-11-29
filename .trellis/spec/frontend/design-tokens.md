@@ -135,6 +135,7 @@ output use separate named regions and their corresponding semantic washes.
 View-specific rules live in `src/styles/airy-views.css`.
 
 Use `--airy-control-edge` for field, unchecked box, and off-switch boundaries.
+Keep their interiors transparent. Placeholders use the full-opacity muted ink.
 `--airy-control-fill` supplies the quieter fill for secondary controls. The
 `--airy-radius-*` scale covers checks, controls, wells, sheets, and pills.
 Shared controls use `src/styles/airy-controls.css`. Tags retain their hue in
@@ -144,5 +145,7 @@ Opening a library card presses its surface. Copy and favorite press independentl
 The app clears pointer modality before handling keyboard input.
 Sheets and overlays switch to the same 0.96 fill and disable blur on reduced
 transparency, increased contrast, forced colors, or missing backdrop-filter support.
-In forced colors the browser supplies the system focus outline color. The
+In forced colors the browser supplies the system focus outline color. Over a
+stationary view, the palette keeps an opaque backing directly below the
+search field and results so underlying labels cannot show through. The
 generated Sky colourway and its measured contrast tables live in [DESIGN.md](../../../DESIGN.md).
