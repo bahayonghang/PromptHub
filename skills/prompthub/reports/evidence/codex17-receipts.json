@@ -1,0 +1,179 @@
+{
+  "host": "codex-cli 0.172.0",
+  "skillCommit": "b6881bf3ddf8ee66ba11afb1b255effc5b00adb2",
+  "desktopSource": "df97ba544c227433140e5f825b049db2f267fe2b",
+  "installedDebSha256": "03d8f0b33a6f26b94c987989f2c1a4595475577ab0a066080e8b2c975e79ce6b",
+  "entry": "user-installed skills/prompthub/scripts/invoke.py",
+  "recordId": "a71218dd-9e1d-4994-9b12-16d598272c8d",
+  "turns": [
+    {
+      "phase": "offline",
+      "installedInstructionsRead": true,
+      "turnCompleted": true,
+      "calls": [
+        {
+          "shellExit": 0,
+          "displayedData": {
+            "currentVersion": 1,
+            "id": "a71218dd-9e1d-4994-9b12-16d598272c8d",
+            "tags": [
+              "写作",
+              "验收"
+            ]
+          },
+          "action": "create"
+        }
+      ],
+      "mappedWindows": []
+    },
+    {
+      "phase": "online",
+      "installedInstructionsRead": true,
+      "turnCompleted": true,
+      "calls": [
+        {
+          "shellExit": 0,
+          "displayedData": {
+            "hasMore": false,
+            "items": [
+              {
+                "currentVersion": 1,
+                "id": "a71218dd-9e1d-4994-9b12-16d598272c8d",
+                "tags": [
+                  "写作",
+                  "验收"
+                ],
+                "title": "Codex library journey"
+              }
+            ],
+            "limit": 50,
+            "offset": 0,
+            "total": 1
+          },
+          "action": "search"
+        },
+        {
+          "shellExit": 0,
+          "displayedData": {
+            "currentVersion": 1,
+            "id": "a71218dd-9e1d-4994-9b12-16d598272c8d",
+            "messages": [],
+            "promptType": "text",
+            "systemPrompt": null,
+            "tags": [
+              "写作",
+              "验收"
+            ],
+            "title": "Codex library journey",
+            "userPrompt": "合成测试 \"line one\"\n{{topic}}\n@@AnchorFixture"
+          },
+          "action": "get"
+        },
+        {
+          "shellExit": 0,
+          "displayedData": {
+            "currentVersion": 2,
+            "id": "a71218dd-9e1d-4994-9b12-16d598272c8d",
+            "tags": [
+              "写作",
+              "验收",
+              "归档"
+            ]
+          },
+          "action": "tags.add"
+        },
+        {
+          "shellExit": 0,
+          "displayedData": {
+            "currentVersion": 1,
+            "id": "31c89ef4-fd4b-4de3-afc2-b1684a4c1a97",
+            "tags": [
+              "online"
+            ]
+          },
+          "action": "create"
+        }
+      ],
+      "foreground": {
+        "before": "20971532",
+        "after": "20971532",
+        "events": []
+      }
+    },
+    {
+      "phase": "tray",
+      "installedInstructionsRead": true,
+      "turnCompleted": true,
+      "calls": [
+        {
+          "shellExit": 0,
+          "displayedData": {
+            "protocolVersion": 1,
+            "helperVersion": "1.0.0",
+            "mode": "online"
+          },
+          "action": "status"
+        },
+        {
+          "shellExit": 0,
+          "displayedData": {
+            "currentVersion": 1,
+            "id": "66192dee-9562-401e-8291-d58419bb57d1",
+            "tags": [
+              "tray"
+            ]
+          },
+          "action": "create"
+        }
+      ],
+      "foreground": {
+        "before": "20971532",
+        "after": "20971532",
+        "events": []
+      }
+    },
+    {
+      "phase": "replace",
+      "installedInstructionsRead": true,
+      "turnCompleted": true,
+      "calls": [
+        {
+          "shellExit": 0,
+          "displayedData": {
+            "currentVersion": 2,
+            "id": "a71218dd-9e1d-4994-9b12-16d598272c8d",
+            "tags": [
+              "写作",
+              "验收",
+              "归档"
+            ]
+          },
+          "action": "get"
+        },
+        {
+          "shellExit": 0,
+          "displayedData": {
+            "currentVersion": 3,
+            "id": "a71218dd-9e1d-4994-9b12-16d598272c8d",
+            "tags": [
+              "终稿",
+              "归档"
+            ]
+          },
+          "action": "tags.set"
+        }
+      ],
+      "mappedWindows": []
+    }
+  ],
+  "trayMenuRestored": true,
+  "nativeVersions": [
+    1,
+    2,
+    3
+  ],
+  "nativeFinalTags": [
+    "终稿",
+    "归档"
+  ]
+}

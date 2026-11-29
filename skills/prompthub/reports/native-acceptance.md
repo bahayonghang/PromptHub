@@ -1,5 +1,32 @@
 # Native acceptance
 
+## Real Codex and native desktop acceptance (#17)
+
+**Passed on 2026-11-29.** Four real, authenticated Codex CLI 0.172.0 turns used the installed skill in a fresh, unprivileged Ubuntu 24.04.5 amd64 account. The account ran Codex in a directory outside the checkout with the host machine's drives hidden. Python 3 launched the installed `/usr/bin/prompthub-helper`; Cargo was absent from the command path. The installation override was unset, and the desktop and Codex shared one temporary application-data root. The guest used Xvfb, Openbox, WebKitGTK and an Xfce system tray.
+
+The skill came from Git archive `b6881bf3ddf8ee66ba11afb1b255effc5b00adb2`, installed under the standard user discovery directory `~/.agents/skills/prompthub`. The SHA-256 digests of SKILL.md and the launcher were `b6096ed08056e24c36575954cd499cf0bdfd053ed48c4f566cd93c72bfd055e3` and `7b4b8e39d0b3491b5a187446e6e2156fbbd1d8e8a11f9b70553f9648591cab87`. The subsequent permission note in `9710f07` changed only README.md. The package manager verified the desktop and helper from the 1.0.0 deb at `df97ba544c227433140e5f825b049db2f267fe2b`, artifact SHA-256 `03d8f0b33a6f26b94c987989f2c1a4595475577ab0a066080e8b2c975e79ce6b`.
+
+### Codex turns
+
+Each request used natural language, and each turn read the installed SKILL.md. The [sanitized command receipts](evidence/codex17-receipts.json) contain the observed launcher data, exit codes, foreground events and the final native versions. Only synthetic fixture data is present. In the last turn Codex printed a projection of the read response before the conditional write.
+
+| State and request | Observed result |
+| --- | --- |
+| Desktop fully exited. Save three literal lines with 写作 and 验收. | Codex created `a71218dd-9e1d-4994-9b12-16d598272c8d` once at v1. No window mapped. The [reopened detail](evidence/codex17-initial-detail.webp) contained the quotes, newlines, `{{topic}}`, literal `@@AnchorFixture` and both tags. [History](evidence/codex17-initial-history.webp) showed one initial version. |
+| Window open. Find by keyword and both tags, read by ID, append 归档, then create a separate record. | Search returned one matching summary. Codex read the same ID and exact body, appended 归档 at v2 and created `31c89ef4-fd4b-4de3-afc2-b1684a4c1a97` at v1. The three original lines remained unchanged. |
+| Window hidden via **Minimize to tray**. Create a second independent record. | Installed status returned `online`. Codex created `66192dee-9562-401e-8291-d58419bb57d1` at v1. In both the open-window and tray turns the foreground witness kept X11 ID 20971532, with zero focus changes or new top-level maps. [The hidden desktop](evidence/codex17-tray.webp) stayed unmapped until **Show PromptHub** was invoked on the registered tray item. The [restored library](evidence/codex17-online-library.webp) displayed all three records. |
+| Desktop fully exited again. Replace tags with 终稿 and 归档. | Codex read v2 and sent `tags.set` with `expectedVersion: 2`, producing v3 on the same ID. No window mapped. The [tag-filtered library](evidence/codex17-final-library.webp) showed a single match. [Final detail](evidence/codex17-final-detail.webp) retained the exact body and tag order, and [history](evidence/codex17-final-history.webp) contained v1, v2 and v3. |
+
+### Permissions, production default and coverage
+
+The default network-disabled Codex workspace sandbox returned `desktopUnavailable` before sending an online request. A socket allowlist alone also returned the known refusal. The online turns used an authorized temporary workspace profile with command networking enabled in the isolated guest. This setting can grant wider network access. The offline turns used the standard workspace filesystem sandbox. The [package troubleshooting guide](../README.md) documents this condition.
+
+The same installed deb also passed a separate default-root regression in a disposable Linux account. With `PROMPTHUB_TEST_APP_DATA_ROOT` unset, the desktop used its XDG application-data directory. A second launch for a different root left the minimized default window hidden, and a normal default-root launch restored it. The installed helper saved default-root fixture `d67c9dba-3f4f-4087-9f81-068cca1f99c2` at v1.
+
+The fixed Qiaomu tools at `2f4427576423ad8f0934b296c27c9d9de0da5bf8` validated the package and produced the [21-case trigger report](trigger-eval.json) and [portable Skill IR](skill-ir.json). On the integrated runtime baseline `63143fb`, `just ci` passed (613 Rust tests, one credential-gated smoke test ignored). The final reviewed HEAD, final CI and commit receipts are recorded on [Spec #12](https://github.com/bahayonghang/PromptHub/issues/12).
+
+**UNVERIFIED** on Windows and macOS: installed Codex-to-native-GUI workflows. The AppImage runtime was also unverified. Windows backend, launcher and cross-process behavior have separate evidence below. The approved host acceptance scope is Codex.
+
 ## Ubuntu installed desktop, online routing and tray focus (#14)
 
 On 2026-11-29 the disposable Ubuntu 24.04.5 amd64 guest installed a fresh Debian package built from `4a51b299074f56e800b1aa115a052fda9ef086d2`. The 1.0.0 package SHA-256 was `1840ce3222625c1c33dd22ef94f8a7914ae39596d5420046607030de57f01686`. Package verification identified the installed `/usr/bin/prompthub` and `/usr/bin/prompthub-helper`. The skill launcher ran outside the source tree with the installation override unset. The desktop ran under WebKitGTK, Openbox and an Xfce panel on a private X11 display.
