@@ -226,3 +226,22 @@ describe("PromptHub token format", () => {
     expect(css).not.toMatch(/ibm-plex-mono-latin-4(?:00|500)-normal\.woff"/);
   });
 });
+
+describe("Airy Glass Sky materials", () => {
+  const family = '[data-theme-family="airy-glass"]';
+
+  it("provides matching light and dark materials with the verified Sky input/output pair", () => {
+    const light = tokenMap(ruleBody(css, family));
+    const dark = tokenMap(ruleBody(css, `.dark${family}`));
+    expect([...dark.keys()].sort()).toEqual([...light.keys()].sort());
+    for (const material of ["--airy-field-start", "--airy-field-end", "--airy-sheet", "--airy-overlay",
+      "--airy-solid", "--airy-well", "--airy-input-wash", "--airy-output-wash", "--airy-control-edge",
+      "--airy-sheet-shadow", "--airy-overlay-shadow"]) {
+      expect(light.has(material), material).toBe(true);
+    }
+    expect(light.get("--primary")).toBe("208.138 70.048% 40.588%");
+    expect(dark.get("--primary")).toBe("210.24 100% 75.49%");
+    expect(light.get("--accent-alt")).toBe("136.438 42.69% 33.529%");
+    expect(dark.get("--accent-alt")).toBe("133.412 48.023% 65.294%");
+  });
+});

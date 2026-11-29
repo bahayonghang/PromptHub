@@ -27,12 +27,12 @@ const DARK_CLASS = "dark";
  * The theme applied before settings load and whenever a stored selection is
  * missing or unrecognized (Requirement 22.5).
  */
-export const DEFAULT_THEME: ThemeMode = "dark";
+export const DEFAULT_THEME: ThemeMode = "system";
 
 /** The set of valid theme modes, used to validate values coming from settings. */
 const THEME_MODES: readonly ThemeMode[] = ["light", "dark", "system"];
 
-/** Narrows an arbitrary value to a {@link ThemeMode}, defaulting to dark (22.5). */
+/** Narrows an arbitrary value to a {@link ThemeMode}, defaulting to system (22.5). */
 export function normalizeThemeMode(value: unknown): ThemeMode {
   return THEME_MODES.includes(value as ThemeMode) ? (value as ThemeMode) : DEFAULT_THEME;
 }
@@ -159,7 +159,7 @@ export function applyTheme(mode: ThemeMode): void {
 type Invoke = RuntimeBridge["invoke"];
 
 /**
- * Reads the persisted theme selection from Settings, defaulting to dark when no
+ * Reads the persisted theme selection from Settings, defaulting to system when no
  * (valid) selection exists (Requirement 22.5). Never throws on a missing/odd
  * value; it normalizes to {@link DEFAULT_THEME}.
  */
@@ -179,7 +179,7 @@ export async function saveThemeMode(invoke: Invoke, mode: ThemeMode): Promise<vo
 
 /**
  * Startup hook: load the persisted theme and apply it (Requirement 22.5). If the
- * settings read fails, the default (dark) theme is applied so the UI is never
+ * settings read fails, the system theme is applied so the UI is never
  * left unthemed. Returns the applied mode.
  */
 export async function initializeTheme(

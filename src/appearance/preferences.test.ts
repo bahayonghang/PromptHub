@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  THEME_FAMILIES,
   createPreferenceAppearanceController,
   normalizeAppearancePreferences,
   normalizeInterfaceFontStack,
@@ -102,12 +103,14 @@ describe("interface font fallback", () => {
   });
 });
 
-describe("PromptHub family defaults", () => {
-  it("resolves empty settings to PromptHub Dark", () => {
+describe("theme family defaults", () => {
+  it("starts with Airy Glass and follows the OS when no family was saved", () => {
     const preferences = normalizeAppearancePreferences({});
-    expect(preferences.themeFamily).toBe("prompthub");
-    expect(preferences.accentColor).toBe("Violet");
-    expect(preferences.interfaceFontStack).toEqual(["Noto Sans SC", "System"]);
+    expect(THEME_FAMILIES).toEqual(["airy-glass", "prompthub", "catppuccin", "claude"]);
+    expect(preferences.themeFamily).toBe("airy-glass");
+    expect(preferences.theme).toBe("system");
+    expect(preferences.accentColor).toBe("Blue");
+    expect(preferences.interfaceFontStack).toEqual(["Figtree", "Noto Sans SC", "System"]);
 
     const fake = makeRoot();
     const controller = createPreferenceAppearanceController({
@@ -116,8 +119,47 @@ describe("PromptHub family defaults", () => {
       platform: "windows",
     });
     controller.apply(preferences, "en");
-    expect(controller.effectiveVariant()).toBe("PromptHub Dark");
+    expect(controller.effectiveVariant()).toBe("Airy Glass Dark");
     expect(fake.classes.has("dark")).toBe(true);
+  });
+
+  it.each(["prompthub", "catppuccin", "claude"])("honors an explicit %s family over a legacy flavor", (family) => {
+    const preferences = normalizeAppearancePreferences({
+      themeFamily: family, flavor: "Mocha", theme: "light", accentColor: "Pink",
+    });
+    expect(preferences).toMatchObject({
+      themeFamily: family, theme: "light", accentColor: "Pink",
+    });
+  });
+
+  it("restores the saved accent after Sky follows a system change", () => {
+    const fake = makeRoot();
+    const media = makeMediaQuery(false);
+    const controller = createPreferenceAppearanceController({
+      root: fake.root,
+      matchMedia: () => media.query,
+      platform: "windows",
+    });
+    const legacy = normalizeAppearancePreferences({
+      themeFamily: "claude", theme: "light", accentColor: "Pink",
+    });
+    controller.apply(legacy, "en");
+    const pink = fake.variables.get("--primary");
+    expect(pink).toBe("316 73% 69%");
+
+    controller.apply({ ...legacy, theme: "system", themeFamily: "airy-glass" }, "en");
+    expect(fake.variables.get("--primary")).toBe("");
+    expect(fake.attributes.get("data-theme-family")).toBe("airy-glass");
+    expect(fake.attributes.get("data-theme-variant")).toBe("Airy Glass Light");
+    media.emit(true);
+    expect(fake.classes.has("dark")).toBe(true);
+    expect(fake.attributes.get("data-theme-variant")).toBe("Airy Glass Dark");
+    expect(controller.current().accentColor).toBe("Pink");
+
+    controller.apply(legacy, "en");
+    expect(fake.variables.get("--primary")).toBe(pink);
+    expect(fake.classes.has("dark")).toBe(false);
+    expect(fake.attributes.get("data-theme-family")).toBe("claude");
   });
 
   it("keeps a stored Catppuccin mocha preference", () => {

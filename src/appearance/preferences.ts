@@ -1,8 +1,10 @@
 import type { Settings } from "../features/settings/types";
 import type { SupportedLocale } from "../runtime/i18n";
+import { DEFAULT_THEME, isDarkMode, type ThemeMode } from "../theme";
 import {
   ACCENT_COLORS,
   ACCENT_PALETTE,
+  ACCENT_TOKENS,
   DEFAULT_ACCENT,
   DEFAULT_DENSITY,
   DEFAULT_FONT_SCALE,
@@ -10,16 +12,18 @@ import {
   DENSITY_RHYTHM,
   FLAVOR_BASE,
   FLAVOR_OVERRIDES,
+  FLAVOR_PALETTE_TOKENS,
   FONT_SCALE_PERCENT,
   FONT_SCALES,
   type AccentColor,
   type Density,
   type Flavor,
   type FontScale,
+  type ThemeVariant,
 } from "./index";
 
-export type ColorMode = "light" | "dark" | "system";
-export type ThemeFamily = "prompthub" | "catppuccin" | "claude";
+export type ColorMode = ThemeMode;
+export type ThemeFamily = "airy-glass" | "prompthub" | "catppuccin" | "claude";
 export type CatppuccinDarkVariant = "frappe" | "macchiato" | "mocha";
 export type HostPlatform = "windows" | "macos" | "linux";
 
@@ -34,16 +38,18 @@ export interface AppearancePreferences {
 }
 
 export const COLOR_MODES: readonly ColorMode[] = ["light", "dark", "system"];
-export const THEME_FAMILIES: readonly ThemeFamily[] = ["prompthub", "catppuccin", "claude"];
+export const THEME_FAMILIES: readonly ThemeFamily[] = ["airy-glass", "prompthub", "catppuccin", "claude"];
 export const CATPPUCCIN_DARK_VARIANTS: readonly CatppuccinDarkVariant[] = [
   "frappe",
   "macchiato",
   "mocha",
 ];
 export const MAX_INTERFACE_FONT_FAMILIES = 4;
-export const DEFAULT_THEME_FAMILY: ThemeFamily = "prompthub";
-export const DEFAULT_COLOR_MODE: ColorMode = "dark";
+export const DEFAULT_THEME_FAMILY: ThemeFamily = "airy-glass";
+export const DEFAULT_COLOR_MODE: ColorMode = DEFAULT_THEME;
 export const DEFAULT_CATPPUCCIN_DARK_VARIANT: CatppuccinDarkVariant = "mocha";
+
+const DEFAULT_INTERFACE_FONT_STACK = ["Figtree", "Noto Sans SC", "System"];
 
 const LEGACY_FLAVOR_MIGRATION: Record<
   Flavor,
@@ -80,7 +86,7 @@ export function normalizeInterfaceFontStack(
       ? [legacyBodyFont]
       : typeof legacyDisplayFont === "string" && legacyDisplayFont.trim() !== ""
         ? [legacyDisplayFont]
-        : ["Noto Sans SC", "System"];
+        : DEFAULT_INTERFACE_FONT_STACK;
   const result: string[] = [];
   const seen = new Set<string>();
 
@@ -96,7 +102,7 @@ export function normalizeInterfaceFontStack(
     if (result.length === MAX_INTERFACE_FONT_FAMILIES) break;
   }
 
-  return result.length > 0 ? result : ["Noto Sans SC", "System"];
+  return result.length > 0 ? result : [...DEFAULT_INTERFACE_FONT_STACK];
 }
 
 export function normalizeAppearancePreferences(raw: Partial<Settings>): AppearancePreferences {
@@ -132,10 +138,11 @@ export function normalizeAppearancePreferences(raw: Partial<Settings>): Appearan
 export function resolveThemeVariant(
   preferences: AppearancePreferences,
   systemPrefersDark: boolean,
-): Flavor {
-  const dark =
-    preferences.theme === "dark" ||
-    (preferences.theme === "system" && systemPrefersDark);
+): ThemeVariant {
+  const dark = isDarkMode(preferences.theme, systemPrefersDark);
+  if (preferences.themeFamily === "airy-glass") {
+    return dark ? "Airy Glass Dark" : "Airy Glass Light";
+  }
   if (preferences.themeFamily === "prompthub") {
     return dark ? "PromptHub Dark" : "PromptHub Light";
   }
@@ -229,7 +236,7 @@ export interface PreferenceAppearanceDeps {
 export interface PreferenceAppearanceController {
   apply(preferences: AppearancePreferences, locale: SupportedLocale): void;
   current(): AppearancePreferences;
-  effectiveVariant(): Flavor;
+  effectiveVariant(): ThemeVariant;
   dispose(): void;
 }
 
@@ -258,8 +265,15 @@ export function createPreferenceAppearanceController(
     const dark = FLAVOR_BASE[variant] === "dark";
     if (dark) root.classList.add("dark");
     else root.classList.remove("dark");
-    setVars(FLAVOR_OVERRIDES[variant]);
-    setVars(ACCENT_PALETTE[dark ? "dark" : "light"][preferences.accentColor]);
+    if (variant === "Airy Glass Light" || variant === "Airy Glass Dark") {
+      // Release legacy inline overrides so the stylesheet owns the complete Sky pair.
+      for (const token of [...FLAVOR_PALETTE_TOKENS, ...ACCENT_TOKENS]) {
+        root.style.setProperty(token, "");
+      }
+    } else {
+      setVars(FLAVOR_OVERRIDES[variant]);
+      setVars(ACCENT_PALETTE[dark ? "dark" : "light"][preferences.accentColor]);
+    }
     root.style.setProperty(
       "--font-interface",
       resolveInterfaceFontStack(preferences.interfaceFontStack, locale, platform),

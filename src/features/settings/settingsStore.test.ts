@@ -221,6 +221,18 @@ describe("settings store (Req 3.1, 15, 17, 19)", () => {
     expect(useSettingsStore.getState().preferenceStatus.language).toBe("saved");
   });
 
+  it("preserves a legacy flavor's effective mode on the first appearance edit", async () => {
+    const stored = makeSettings({ flavor: "Latte", theme: "dark", accentColor: "Pink" });
+    const update = vi.fn(async (patch: Partial<Settings>) => ({ ...stored, ...patch }));
+    resetStore(makeApi({ updateSettings: update }));
+    useSettingsStore.setState({ settings: stored, preferenceRuntime: makePreferenceRuntime() });
+
+    await useSettingsStore.getState().setPreference("fontScale", "Large");
+    expect(useSettingsStore.getState().settings).toMatchObject({
+      theme: "light", themeFamily: "catppuccin", accentColor: "Pink", fontScale: "Large",
+    });
+  });
+
   it("keeps a failed appearance preview and retries the pending preference", async () => {
     const canonical = makeSettings({
       themeFamily: "claude",

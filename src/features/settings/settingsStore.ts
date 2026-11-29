@@ -105,7 +105,9 @@ function preferencePatch(
   const normalizedValue =
     key === "interfaceFontStack" ? normalizeInterfaceFontStack(value) : value;
   return {
-    themeFamily: current.themeFamily ?? migrated.themeFamily,
+    // Saving the family ends flavor-based migration, including its effective mode.
+    ...(current.theme !== migrated.theme ? { theme: migrated.theme } : {}),
+    themeFamily: migrated.themeFamily,
     catppuccinDarkVariant:
       current.catppuccinDarkVariant ?? migrated.catppuccinDarkVariant,
     interfaceFontStack: current.interfaceFontStack ?? migrated.interfaceFontStack,

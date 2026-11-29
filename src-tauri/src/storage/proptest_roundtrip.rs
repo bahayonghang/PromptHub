@@ -331,6 +331,12 @@ fn security_settings() -> impl Strategy<Value = SecuritySettings> {
 fn settings_strategy() -> impl Strategy<Value = Settings> {
     let g1 = (
         prop_oneof![Just("light"), Just("dark"), Just("system")],
+        proptest::option::of(proptest::sample::select(vec![
+            "airy-glass",
+            "prompthub",
+            "catppuccin",
+            "claude",
+        ])),
         prop_oneof![
             Just("en"),
             Just("zh"),
@@ -371,7 +377,15 @@ fn settings_strategy() -> impl Strategy<Value = Settings> {
 
     (g1, g2, g3).prop_map(
         |(
-            (theme, language, auto_save, tag_filter_mode, prompt_tag_catalog, default_folder_id),
+            (
+                theme,
+                theme_family,
+                language,
+                auto_save,
+                tag_filter_mode,
+                prompt_tag_catalog,
+                default_folder_id,
+            ),
             (
                 background_image_file_name,
                 background_image_opacity,
@@ -390,6 +404,7 @@ fn settings_strategy() -> impl Strategy<Value = Settings> {
             ),
         )| Settings {
             theme: theme.to_string(),
+            theme_family: theme_family.map(String::from),
             language: language.to_string(),
             auto_save,
             tag_filter_mode: tag_filter_mode.map(String::from),
@@ -407,7 +422,7 @@ fn settings_strategy() -> impl Strategy<Value = Settings> {
             github_token,
             security,
             close_action: close_action.map(String::from),
-            // Appearance fields are not exercised by this round-trip; default them.
+            // The service property tests exercise the remaining appearance fields.
             ..Default::default()
         },
     )

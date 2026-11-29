@@ -1,18 +1,20 @@
 # Design Tokens
 
-PromptHub paints through CSS custom properties. Values that represent color are
+PromptHub paints through CSS custom properties. The 43 core Tailwind color tokens use
 channel-only HSL triplets (`H S% L%`) so Tailwind alpha utilities such as
 `bg-primary/20` resolve to `hsl(var(--primary) / 0.2)`. Do not write a hex
-string or an `hsl()` wrapper into a color token.
+string or an `hsl()` wrapper into a core color token.
 
 Theme switching is a `.dark` class on `document.documentElement`. Do not add a
 `data-theme` attribute as the paint switch.
 
 ## Ownership
 
-The appearance controller in `src/appearance/preferences.ts` overrides **21**
-tokens at runtime as inline styles on the root. Inline styles beat `@layer
-base`, so those 21 values always come from the active flavor and accent:
+For PromptHub, Catppuccin, and Claude, the appearance controller in
+`src/appearance/preferences.ts` sets **21** inline colors on the root.
+Entering Airy Glass clears these overrides so the paired Sky rules in
+`src/styles/globals.css` can paint every role. Switching back reapplies the
+saved accent and legacy flavor.
 
 | Source | Tokens | Count |
 | ------ | ------ | ----- |
@@ -89,8 +91,32 @@ legacy utilities follow the live interface stack.
 
 ## Default appearance
 
-A new or unset install uses `themeFamily: "prompthub"`, color mode `dark`, and
-accent `Violet`. A stored `themeFamily` of `catppuccin` or `claude` is kept.
+An install with no saved family uses `airy-glass`, system mode, and Blue as its
+stored accent default. An explicit family takes precedence over the legacy
+`flavor` migration. In Airy Glass the Sky colourway supplies input and output.
+The controller preserves the stored accent for use in the other three families.
 
-`Noto Sans SC` is the first default interface family when the OS has it. It is
-not bundled. `IBM Plex Mono` is bundled (latin 400 and 500).
+The interface first tries local Figtree and Noto Sans SC, then the locale and
+platform fallbacks. Custom stacks keep their order. Titles use weight 600.
+Prompt source, code, and diffs use bundled IBM Plex Mono (Latin 400 and 500).
+
+## Airy Glass materials
+
+`data-theme-family="airy-glass"` activates these classes and full CSS paint values.
+The Sky triplets for `--primary` and `--accent-alt` supply input blue and output
+green. Use `--airy-input` and `--airy-output` where a complete CSS color is needed.
+The Tailwind `--input` token still identifies a control border.
+
+| Layer | Class | Composition |
+| --- | --- | --- |
+| Field | `.airy-field` | One 160° gradient and three radial washes at 0.70 opacity. Expose at least 16px between and around sheets. |
+| Sheet | `.airy-sheet` | Floating 20px paper, a light edge, top inner highlight and one negative-spread shadow. Place sheets directly on the field. |
+| Well | `.airy-well` | Flat, borderless 16px inset. Add `.airy-well--input` or `.airy-well--output` for the semantic wash. |
+| Overlay | `.airy-overlay` | Raised surface. Add `.airy-overlay--scroll` only above scrolling content, with at most six blurred surfaces per viewport. |
+
+Use `--airy-control-edge` for field, unchecked box, and off-switch boundaries.
+`--airy-control-fill` supplies the quieter fill for secondary controls. The
+`--airy-radius-*` scale covers checks, controls, wells, sheets, and pills.
+Sheets and overlays switch to the same 0.96 fill and disable blur on reduced
+transparency, increased contrast, or missing backdrop-filter support. The
+generated Sky colourway and its measured contrast tables live in [DESIGN.md](../../../DESIGN.md).

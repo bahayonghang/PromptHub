@@ -64,7 +64,7 @@ describe("startApplication", () => {
       mount,
     });
 
-    const defaults = { theme: "dark", language: "en", autoSave: true };
+    const defaults = { theme: "system", language: "en", autoSave: true };
     expect(applyAppearance).toHaveBeenCalledWith(defaults, "en");
     expect(hydrateSettings).toHaveBeenCalledWith(defaults);
     expect(mount).toHaveBeenCalledOnce();

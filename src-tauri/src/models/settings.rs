@@ -21,7 +21,7 @@ pub struct Settings {
     /// Theme flavor name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub flavor: Option<String>,
-    /// Named theme family: `catppuccin` | `claude`.
+    /// Named theme family: `airy-glass` | `prompthub` | `catppuccin` | `claude`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub theme_family: Option<String>,
     /// Catppuccin dark variant: `frappe` | `macchiato` | `mocha`.

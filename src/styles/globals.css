@@ -31,7 +31,7 @@
  * (see src/theme/index.ts), which re-points these variables and repaints every
  * view without a restart (Requirement 22.2).
  *
- * Ownership: `src/appearance/preferences.ts` overrides 21 of these tokens at
+ * Ownership: for legacy families, `src/appearance/preferences.ts` overrides 21 tokens at
  * runtime (16 flavor surface/text/border tokens plus 5 accent tokens). This
  * file owns the remaining tokens — status, diff, elevation, radius, the extra
  * greys the flavor swatch set cannot carry, and font/density defaults.
@@ -53,7 +53,7 @@
     --font-scale: 1;
     --font-display: var(--font-interface);
     --font-body: var(--font-interface);
-    --font-interface: ui-sans-serif, system-ui, sans-serif;
+    --font-interface: "Figtree", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
     --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     --density-padding: 0.625rem;
     --density-gap: 1rem;
@@ -171,7 +171,7 @@
     --font-scale: 1;
     --font-display: var(--font-interface);
     --font-body: var(--font-interface);
-    --font-interface: ui-sans-serif, system-ui, sans-serif;
+    --font-interface: "Figtree", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
     --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     --density-padding: 0.625rem;
     --density-gap: 1rem;
@@ -328,6 +328,181 @@
   .density-gap {
     gap: var(--density-gap, 1rem);
   }
+}
+
+/* Airy Glass Sky. The controller clears legacy inline colors on entry. */
+[data-theme-family="airy-glass"] {
+  --background: 211.304 100% 95.49%;
+  --foreground: 207.273 23.404% 18.431%;
+  --card: 0 0% 100%;
+  --card-foreground: 207.273 23.404% 18.431%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 207.273 23.404% 18.431%;
+  --surface-inset: 200 23.077% 94.902%;
+  --primary: 208.138 70.048% 40.588%;
+  --primary-foreground: 0 0% 100%;
+  --ring: 208.138 70.048% 40.588%;
+  --accent: 210 100% 96.078%;
+  --accent-foreground: 208.138 70.048% 40.588%;
+  --secondary: 200 23.077% 94.902%;
+  --secondary-foreground: 207.273 23.404% 18.431%;
+  --muted: 200 23.077% 94.902%;
+  --muted-foreground: 205.385 12.381% 41.176%;
+  --muted-foreground-subtle: 205.385 12.381% 41.176%;
+  --accent-alt: 136.438 42.69% 33.529%;
+  --success: 136.438 42.69% 33.529%;
+  --diff-added: 136.438 42.69% 33.529%;
+  --border: 201.429 17.073% 83.922%;
+  --border-strong: 206.667 12.162% 70.98%;
+  --input: 207 8.772% 55.294%;
+  --sidebar: 0 0% 100%;
+  --sidebar-foreground: 207.273 23.404% 18.431%;
+  --sidebar-accent: 210 100% 96.078%;
+  --sidebar-border: 201.429 17.073% 83.922%;
+  --state-hover: 200 31.579% 92.549%;
+  --state-selected: 210 100% 96.078%;
+  --state-pressed: 206.897 59.184% 90.392%;
+
+  --airy-field-start: hsl(var(--background));
+  --airy-field-end: #E5F3E7;
+  --airy-blob-start: rgb(210 231 254 / 0.70);
+  --airy-blob-end: rgb(202 229 206 / 0.70);
+  --airy-blob-mid: rgb(214 237 238 / 0.70);
+  --airy-sheet: var(--airy-solid-fill, rgba(255,255,255,0.62));
+  --airy-overlay: var(--airy-solid-fill, rgba(255,255,255,0.82));
+  --airy-solid: rgba(255,255,255,0.96);
+  --airy-sheet-edge: rgba(255,255,255,0.70);
+  --airy-well: rgba(36,48,58,0.04);
+  --airy-input-wash: hsl(var(--accent));
+  --airy-output-wash: #EBF8EC;
+  --airy-control-fill: rgba(36,48,58,0.08);
+  --airy-control-edge: rgba(36,48,58,0.54);
+  --airy-sheet-highlight: inset 0 1px 0 rgba(255,255,255,0.55);
+  --airy-sheet-shadow: 0 12px 40px -16px rgba(30,60,90,0.14);
+  --airy-overlay-highlight: inset 0 1px 0 rgba(255,255,255,0.65);
+  --airy-overlay-shadow: 0 24px 64px -24px rgba(30,60,90,0.22);
+}
+
+.dark[data-theme-family="airy-glass"] {
+  --background: 210 30.769% 10.196%;
+  --foreground: 210 33.333% 92.941%;
+  --card: 213 26.316% 14.902%;
+  --card-foreground: 210 33.333% 92.941%;
+  --popover: 212.727 26.829% 16.078%;
+  --popover-foreground: 210 33.333% 92.941%;
+  --surface-inset: 210 20% 17.647%;
+  --primary: 210.24 100% 75.49%;
+  --primary-foreground: 213 26.316% 14.902%;
+  --ring: 210.24 100% 75.49%;
+  --accent: 210.968 30.693% 19.804%;
+  --accent-foreground: 210.24 100% 75.49%;
+  --secondary: 210 20% 17.647%;
+  --secondary-foreground: 210 33.333% 92.941%;
+  --muted: 210 20% 17.647%;
+  --muted-foreground: 212.308 16.456% 69.02%;
+  --muted-foreground-subtle: 212.308 16.456% 69.02%;
+  --accent-alt: 133.412 48.023% 65.294%;
+  --success: 133.412 48.023% 65.294%;
+  --diff-added: 133.412 48.023% 65.294%;
+  --border: 210 18.462% 25.49%;
+  --border-strong: 209.091 17.838% 36.275%;
+  --input: 213.333 7.143% 50.588%;
+  --sidebar: 213 26.316% 14.902%;
+  --sidebar-foreground: 210 33.333% 92.941%;
+  --sidebar-accent: 210.968 30.693% 19.804%;
+  --sidebar-border: 210 18.462% 25.49%;
+  --state-hover: 210 22.807% 22.353%;
+  --state-selected: 210.968 30.693% 19.804%;
+  --state-pressed: 210.857 24.823% 27.647%;
+
+  --airy-field-start: hsl(var(--background));
+  --airy-field-end: #0B1F10;
+  --airy-blob-start: rgb(27 43 60 / 0.70);
+  --airy-blob-end: rgb(5 54 22 / 0.70);
+  --airy-blob-mid: rgb(6 41 43 / 0.70);
+  --airy-sheet: var(--airy-solid-fill, rgba(28,37,48,0.60));
+  --airy-overlay: var(--airy-solid-fill, rgba(30,40,52,0.84));
+  --airy-solid: rgba(28,37,48,0.96);
+  --airy-sheet-edge: rgba(255,255,255,0.08);
+  --airy-well: rgba(231,237,243,0.04);
+  --airy-input-wash: hsl(var(--accent));
+  --airy-output-wash: #233527;
+  --airy-control-fill: rgba(231,237,243,0.08);
+  --airy-control-edge: rgba(255,255,255,0.36);
+  --airy-sheet-highlight: inset 0 1px 0 rgba(255,255,255,0.06);
+  --airy-sheet-shadow: 0 12px 40px -16px rgba(0,0,0,0.45);
+  --airy-overlay-highlight: inset 0 1px 0 rgba(255,255,255,0.08);
+  --airy-overlay-shadow: 0 24px 64px -24px rgba(0,0,0,0.60);
+}
+
+[data-theme-family="airy-glass"] {
+  --airy-input: hsl(var(--primary));
+  --airy-output: hsl(var(--accent-alt));
+  --airy-radius-check: 4px;
+  --airy-radius-control: 12px;
+  --airy-radius-well: 16px;
+  --airy-radius-sheet: 20px;
+  --airy-radius-pill: 999px;
+  --airy-overlay-filter: blur(20px) saturate(1.15);
+  --airy-field:
+    radial-gradient(42vw 40vh at 12% 6%, var(--airy-blob-start), transparent 70%),
+    radial-gradient(45vw 38vh at 92% 96%, var(--airy-blob-end), transparent 70%),
+    radial-gradient(34vw 32vh at 82% 10%, var(--airy-blob-mid), transparent 70%),
+    linear-gradient(160deg, var(--airy-field-start), var(--airy-field-end));
+}
+
+[data-theme-family="airy-glass"] .airy-field {
+  background: var(--airy-field);
+}
+
+[data-theme-family="airy-glass"] .airy-sheet {
+  background: var(--airy-sheet);
+  border: 1px solid var(--airy-sheet-edge);
+  border-radius: var(--airy-radius-sheet);
+  box-shadow: var(--airy-sheet-highlight), var(--airy-sheet-shadow);
+}
+
+[data-theme-family="airy-glass"] .airy-well {
+  background: var(--airy-well);
+  border: 0;
+  border-radius: var(--airy-radius-well);
+}
+
+[data-theme-family="airy-glass"] .airy-well--input {
+  background: var(--airy-input-wash);
+}
+
+[data-theme-family="airy-glass"] .airy-well--output {
+  background: var(--airy-output-wash);
+}
+
+[data-theme-family="airy-glass"] .airy-overlay {
+  background: var(--airy-overlay);
+  border: 1px solid var(--airy-sheet-edge);
+  border-radius: var(--airy-radius-sheet);
+  box-shadow: var(--airy-overlay-highlight), var(--airy-overlay-shadow);
+}
+
+[data-theme-family="airy-glass"] .airy-overlay--scroll {
+  backdrop-filter: var(--airy-overlay-filter);
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  [data-theme-family="airy-glass"] {
+    --airy-solid-fill: var(--airy-solid);
+    --airy-overlay-filter: none;
+  }
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  [data-theme-family="airy-glass"] {
+    --airy-solid-fill: var(--airy-solid);
+    --airy-overlay-filter: none;
+  }
+}
+
+[data-theme-family="airy-glass"] :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: 600;
 }
 
 .prompt-workspace {

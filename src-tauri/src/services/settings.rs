@@ -11,7 +11,7 @@
 //! ## Defaults (19.1)
 //!
 //! [`get`] returns the stored settings, or [`defaults`] when nothing has been
-//! persisted yet. The defaults match the Frontend's expectations: the dark theme
+//! persisted yet. The defaults match the Frontend's expectations: system color mode
 //! (Requirement 22.5), English UI (Requirement 21.5), and auto-save enabled.
 //!
 //! ## Partial update (19.2)
@@ -47,11 +47,11 @@ const MAX_FONT_FAMILY_LENGTH: usize = 128;
 
 /// Default settings returned when nothing has been persisted yet (19.1).
 ///
-/// The dark theme (22.5) and English UI (21.5) match the Frontend's startup
+/// System color mode (22.5) and English UI (21.5) match the Frontend's startup
 /// fallbacks; auto-save defaults on. All optional fields default to absent.
 fn defaults() -> Settings {
     Settings {
-        theme: "dark".to_string(),
+        theme: "system".to_string(),
         language: "en".to_string(),
         auto_save: true,
         ..Settings::default()
@@ -293,7 +293,8 @@ mod tests {
     fn get_returns_defaults_when_nothing_stored() {
         let conn = conn();
         let settings = get(&conn).unwrap();
-        assert_eq!(settings.theme, "dark");
+        assert_eq!(settings.theme, "system");
+        assert!(settings.theme_family.is_none());
         assert_eq!(settings.language, "en");
         assert!(settings.auto_save);
         assert!(settings.sync.is_none());
@@ -502,6 +503,7 @@ mod tests {
         #[test]
         fn partial_settings_updates_are_isolated(
             theme in proptest::sample::select(vec!["light", "dark", "system"]),
+            family in proptest::sample::select(vec!["airy-glass", "prompthub", "catppuccin", "claude"]),
             language in proptest::sample::select(vec!["en", "zh", "zh-TW", "ja", "fr", "de", "es"]),
             auto_save in any::<bool>(),
             prior in appearance_subset(),
@@ -512,6 +514,7 @@ mod tests {
             // Persist arbitrary prior settings (non-appearance + a subset of appearance).
             let mut prior_obj = serde_json::Map::new();
             prior_obj.insert("theme".to_string(), Value::String(theme.to_string()));
+            prior_obj.insert("themeFamily".to_string(), Value::String(family.to_string()));
             prior_obj.insert("language".to_string(), Value::String(language.to_string()));
             prior_obj.insert("autoSave".to_string(), Value::Bool(auto_save));
             for (i, field) in prior.iter().enumerate() {
@@ -532,6 +535,7 @@ mod tests {
 
             // Non-appearance fields are untouched by the appearance patch.
             prop_assert_eq!(result.theme.as_str(), theme);
+            prop_assert_eq!(result.theme_family.as_deref(), Some(family));
             prop_assert_eq!(result.language.as_str(), language);
             prop_assert_eq!(result.auto_save, auto_save);
 
@@ -546,7 +550,10 @@ mod tests {
             }
 
             // The returned settings equal the stored settings.
-            prop_assert_eq!(appearance_of(&get(&conn).unwrap()), got);
+            let stored = get(&conn).unwrap();
+            prop_assert_eq!(appearance_of(&stored), got);
+            prop_assert_eq!(stored.theme, theme);
+            prop_assert_eq!(stored.theme_family.as_deref(), Some(family));
         }
     }
 
@@ -647,21 +654,29 @@ mod tests {
             &json!({
                 "language": "ja",
                 "themeFamily": "catppuccin",
+                "theme": "light",
+                "accentColor": "Pink",
                 "catppuccinDarkVariant": "macchiato",
                 "interfaceFontStack": ["Inter", "Yu Gothic UI"]
             }),
         )
         .unwrap();
 
-        let result = update(&conn, &enc(), &json!({ "themeFamily": "claude" })).unwrap();
+        let result = update(&conn, &enc(), &json!({ "themeFamily": "airy-glass" })).unwrap();
         assert_eq!(result.language, "ja");
-        assert_eq!(result.theme_family.as_deref(), Some("claude"));
+        assert_eq!(result.theme_family.as_deref(), Some("airy-glass"));
+        assert_eq!(result.theme, "light");
+        assert_eq!(result.accent_color.as_deref(), Some("Pink"));
         assert_eq!(result.catppuccin_dark_variant.as_deref(), Some("macchiato"));
         assert_eq!(
             result.interface_font_stack.as_deref(),
             Some(["Inter".to_string(), "Yu Gothic UI".to_string()].as_slice())
         );
-        assert_eq!(get(&conn).unwrap(), result);
+        let switched = update(&conn, &enc(), &json!({ "theme": "system" })).unwrap();
+        assert_eq!(switched.theme_family.as_deref(), Some("airy-glass"));
+        assert_eq!(switched.accent_color.as_deref(), Some("Pink"));
+        assert_eq!(switched.theme, "system");
+        assert_eq!(get(&conn).unwrap(), switched);
     }
 
     #[test]

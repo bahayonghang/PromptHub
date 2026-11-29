@@ -50,13 +50,13 @@ describe("normalizeThemeMode (Req 22.5)", () => {
     expect(normalizeThemeMode("system")).toBe("system");
   });
 
-  it("defaults unknown/missing values to dark", () => {
-    expect(normalizeThemeMode(undefined)).toBe("dark");
-    expect(normalizeThemeMode(null)).toBe("dark");
-    expect(normalizeThemeMode("")).toBe("dark");
-    expect(normalizeThemeMode("solarized")).toBe("dark");
-    expect(normalizeThemeMode(42)).toBe("dark");
-    expect(DEFAULT_THEME).toBe("dark");
+  it("defaults unknown/missing values to system", () => {
+    expect(normalizeThemeMode(undefined)).toBe("system");
+    expect(normalizeThemeMode(null)).toBe("system");
+    expect(normalizeThemeMode("")).toBe("system");
+    expect(normalizeThemeMode("solarized")).toBe("system");
+    expect(normalizeThemeMode(42)).toBe("system");
+    expect(DEFAULT_THEME).toBe("system");
   });
 });
 
@@ -167,22 +167,22 @@ describe("initializeTheme (Req 22.5)", () => {
     expect(invoke).toHaveBeenCalledWith("settings.get");
   });
 
-  it("defaults to dark when settings carry no valid theme", async () => {
+  it("defaults to system when settings carry no valid theme", async () => {
     const invoke = vi.fn(async () => ({}));
     const { controller, applied } = controllerWithSpy();
     const mode = await initializeTheme(invoke as never, controller);
-    expect(mode).toBe("dark");
-    expect(applied).toEqual(["dark"]);
+    expect(mode).toBe("system");
+    expect(applied).toEqual(["system"]);
   });
 
-  it("falls back to dark when the settings read fails", async () => {
+  it("falls back to system when the settings read fails", async () => {
     const invoke = vi.fn(async () => {
       throw new Error("backend unavailable");
     });
     const { controller, applied } = controllerWithSpy();
     const mode = await initializeTheme(invoke as never, controller);
-    expect(mode).toBe("dark");
-    expect(applied).toEqual(["dark"]);
+    expect(mode).toBe("system");
+    expect(applied).toEqual(["system"]);
   });
 });
 

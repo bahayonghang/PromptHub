@@ -1,4 +1,4 @@
-import { applyAppearancePreferences } from "./appearance/preferences";
+import { applyAppearancePreferences, DEFAULT_COLOR_MODE } from "./appearance/preferences";
 import { settingsApi } from "./features/settings/api";
 import { useSettingsStore } from "./features/settings/settingsStore";
 import type { Settings } from "./features/settings/types";
@@ -13,7 +13,7 @@ export interface ApplicationStartDeps {
 }
 
 export const DEFAULT_BOOTSTRAP_SETTINGS: Settings = {
-  theme: "dark",
+  theme: DEFAULT_COLOR_MODE,
   language: "en",
   autoSave: true,
 };

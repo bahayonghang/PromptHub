@@ -30,6 +30,8 @@ export type Flavor =
   | "PromptHub Light"
   | "PromptHub Dark";
 
+export type ThemeVariant = Flavor | "Airy Glass Light" | "Airy Glass Dark";
+
 /** Named accent color (Req 3.1). */
 export type AccentColor =
   | "Rosewater"
@@ -114,7 +116,7 @@ export const FONT_SCALES: readonly FontScale[] = ["Small", "Default", "Large", "
 
 export const DENSITIES: readonly Density[] = ["Compact", "Default", "Comfortable"];
 
-export const DEFAULT_ACCENT: AccentColor = "Violet";
+export const DEFAULT_ACCENT: AccentColor = "Blue";
 export const DEFAULT_FONT: FontFamilyName = "System";
 export const DEFAULT_FONT_SCALE: FontScale = "Default";
 export const DEFAULT_DENSITY: Density = "Default";
@@ -127,8 +129,10 @@ export const FONT_SCALE_PERCENT: Record<FontScale, number> = {
   "Extra Large": 125,
 };
 
-/** Maps each flavor to its light/dark base; total over the six flavors (Req 2.2). */
-export const FLAVOR_BASE: Record<Flavor, AppearanceBase> = {
+/** Maps each theme variant to its light/dark base (Req 2.2). */
+export const FLAVOR_BASE: Record<ThemeVariant, AppearanceBase> = {
+  "Airy Glass Light": "light",
+  "Airy Glass Dark": "dark",
   Latte: "light",
   Frappé: "dark",
   Macchiato: "dark",
