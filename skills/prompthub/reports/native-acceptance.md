@@ -1,0 +1,36 @@
+# Native acceptance
+
+## Ubuntu installed desktop and offline helper (#13)
+
+**Passed on 2026-11-29.** An independent Ubuntu 24.04.5 LTS amd64 guest ran the installed GTK desktop and its bundled console helper. The release sources came from Git archive `ab07ff373a373ac705efe6d8203398ab8f0b3ca1`. Node 24.22.3, Rust 1.100.1 and the repository lockfiles built `PromptHub_1.0.0_amd64.deb` with `npm run tauri build -- --bundles deb`. Its SHA-256 was `20bf253ef04fb76b930abbffb14c8d42bab4d9b25827963ac024f56d7d1479a1`.
+
+`dpkg -i` installed `prompt-hub 1.0.0 amd64`. Package verification passed for the installed files, including `/usr/bin/prompthub` and `/usr/bin/prompthub-helper`. A clean copy of the skill ran from outside the checkout with `PROMPTHUB_TEST_INSTALL_ROOT` unset. The desktop used WebKitGTK 2.52.6 on a private Xvfb display with Openbox and a session D-Bus inside WSL2.
+
+| Check | Observation |
+| --- | --- |
+| Offline write | The desktop initialized root A and exited completely. The skill reported `offline` and returned ID `a944e930-6d19-407e-b89d-e7da344d3acb`, version 1 and tags `["写作","审校"]`. An X11 map-event listener observed zero newly mapped top-level windows across status and both creates. No desktop or tray process remained. |
+| Native readback | The reopened library found **Offline acceptance** through the 写作 tag and keyword `Offline` after a nonmatching search returned no record. Detail showed both tags, the exact multilingual system and user text, and the literal placeholder. History showed **v1 · Created**. The outgoing reference resolved to **AnchorFixture**, ID `a2111470-c922-4f85-8458-5408ca04bad0`. A read-only check matched the receipt ID and first revision. |
+| Invalid requests | Missing body, an unexpected database-path field and an unknown action returned `VALIDATION`. The root retained two prompts and two versions. While A was open the helper returned `CAPABILITY_UNAVAILABLE / desktopUnavailable` for a write. |
+| Root isolation and focus | With only desktop B open, a helper write to A left B's active X11 window unchanged and B contained zero matching records. With both native windows open, two secondary launches restored B and A respectively. A second default-root launch also restored its window while an isolated window held focus. |
+| Path selection | The stable pointer selected a separate, initialized database while the old default database remained present. Receipt `9b726a30-11e9-4c39-8b6e-a1916efbd896` occurred once in the selected database, zero times in the old database, and appeared after desktop restart. Making the selected database read-only returned `IO` with an unchanged file digest. The disposable user's platform-default directory also accepted a write with the data-root override unset. |
+| Owner termination | The running desktop held a lock file owned by its UID with mode `0600` inside its mode-`0700` runtime directory. After SIGKILL of that identified fixture desktop, the installed helper acquired ownership, saved `d88155a2-4980-4edd-84b3-828c4a6b9dcb` and produced one initial version. |
+| Committed WAL | An initialized fixture had a main file at version 9999, its current version 8 committed to a nonempty WAL, and no SHM. With an unavailable temporary directory, installed `status` succeeded, preserved both file digests and created no SHM. A subsequent create succeeded at version 1. |
+
+The native window captures show the [filtered library](evidence/ubuntu13-library.webp), [prompt detail](evidence/ubuntu13-detail.webp), [initial version](evidence/ubuntu13-history.webp) and [outgoing reference](evidence/ubuntu13-references.webp).
+
+### Repeat the fixture
+
+1. In a disposable Ubuntu desktop account, build the named revision with `npm ci` and `npm run tauri build -- --bundles deb`. Install the resulting deb with `sudo dpkg -i`, copy `skills/prompthub` to an independent directory, then change to a temporary working directory. Leave `PROMPTHUB_TEST_INSTALL_ROOT` unset throughout.
+2. Create two absolute temporary directories A and B. Launch `env PROMPTHUB_TEST_APP_DATA_ROOT="$A" /usr/bin/prompthub`, allow the library to initialize, and fully quit. Confirm that `pgrep -x prompthub` finds no process. Set `PROMPTHUB_TEST_APP_DATA_ROOT="$A"` only for calls that should target A.
+3. Send one JSON object on stdin per invocation of `python3 "$SKILL/scripts/invoke.py"`. Create **AnchorFixture** first, then send the following request. Compare the returned ID, tags and current version with the native results.
+
+   ```json
+   {"protocolVersion":1,"action":"create","input":{"title":"Offline acceptance","systemPrompt":"合成系统","userPrompt":"中文 \"first line\"\n{{topic}}\n@@AnchorFixture","tags":[" 写作 ","审校","写作"]}}
+   ```
+
+4. Reopen A, select 写作, search for `Offline`, and open the record. Inspect its Content, Version history and References tabs. Close A, launch B and record `xdotool getactivewindow` before and after an offline write to A. Open both and launch each root a second time to verify focus restoration. Repeat default-root startup with the override unset in the disposable account.
+5. To repeat the selected-path check, use SQLite backup to copy a fully closed synthetic library into a separate directory. Write its absolute directory as `dataPath` with an `updatedAt` string to A's `data/data-path.json`. Keep A's original database. Create another synthetic record through the skill, query both databases read-only by receipt ID, and reopen A.
+
+The controlled transaction race, malformed libraries, crash behavior and strict preflight cases are also executable in [the Rust integration fixtures](../../../src-tauri/tests/helper_offline.rs) and [the cross-process ownership fixture](../../../src-tauri/tests/root_ownership.rs).
+
+This receipt covers Debian installation and native Ubuntu desktop behavior on a virtual X11 display. Windows and macOS installers, AppImage execution and online tray requests were unverified in this run. The Codex host invocation is covered separately by #17.

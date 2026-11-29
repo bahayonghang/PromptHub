@@ -577,3 +577,20 @@ Topics: [.trellis/spec/cross-layer/data-path-startup.md](../../spec/cross-layer/
 ### Git Commits
 
 (No associated commits)
+
+
+## Session 20: Codex-only host acceptance for Spec 12
+<!-- trellis-session: v=3 fp=04be9a3a612328f1 -->
+
+**Date**: 2026-11-29
+**Task**: Codex-only host acceptance for Spec 12
+**Branch**: `codex/prompthub-skill-13`
+
+### Summary
+
+The user narrowed native host acceptance to Codex. It must operate one synthetic record with the desktop running and fully exited. Desktop, tray, focus, protocol, and concurrency checks still apply. Other agent hosts do not require installation or verification.
+Topics: [.trellis/spec/cross-layer/data-path-startup.md](../../spec/cross-layer/data-path-startup.md)
+
+### Git Commits
+
+(No associated commits)

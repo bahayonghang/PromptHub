@@ -52,7 +52,10 @@ a replacement default database. Preserve the structured startup error.
 [Spec #12](https://github.com/bahayonghang/PromptHub/issues/12) owns the agreed
 six-action v1 protocol. Its first delivery, [#13](https://github.com/bahayonghang/PromptHub/issues/13),
 owns offline `status` and `create`. Online forwarding, reads and tag updates
-have separate acceptance tickets. Real host and tray evidence belongs to #17.
+have separate acceptance tickets. [#17](https://github.com/bahayonghang/PromptHub/issues/17)
+requires one real agent host, Codex, in both desktop modes. Native desktop,
+tray and focus evidence is also required. Other agent hosts are outside the
+acceptance scope.
 
 The desktop and helper take the same per-user OS lock before resolving the
 startup pointer and release it after their last database handle closes. The

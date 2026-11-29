@@ -217,13 +217,14 @@ fn inspection_leaves_rollback_recovery_to_desktop_and_accepts_a_cold_persist_jou
     writer
         .execute_batch(
             "PRAGMA journal_mode=PERSIST;
-             CREATE TABLE spill_fixture(contents BLOB);
-             INSERT INTO spill_fixture VALUES(zeroblob(16000));
-             PRAGMA cache_size=1;
+             PRAGMA synchronous=FULL;
+             CREATE TABLE spill_fixture(value INTEGER);
+             INSERT INTO spill_fixture VALUES(1);
              BEGIN IMMEDIATE;
-             UPDATE spill_fixture SET contents=randomblob(16000);",
+             UPDATE spill_fixture SET value=2;",
         )
         .unwrap();
+    writer.cache_flush().unwrap();
     let crashed = TempDir::new().unwrap();
     let crashed_data = crashed.path().join("data");
     fs::create_dir(&crashed_data).unwrap();

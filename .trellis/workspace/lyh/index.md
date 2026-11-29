@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 19
+- **Total Sessions**: 20
 - **Last Active**: 2026-11-29
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~579 | Active |
+| `journal-1.md` | ~596 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 20 | 2026-11-29 | Codex-only host acceptance for Spec 12 | - | `codex/prompthub-skill-13` |
 | 19 | 2026-11-29 | Spec 12 local helper contracts approved | - | `codex/prompthub-skill-13` |
 | 18 | 2026-09-30 | Five-harness audit repairs and local delivery | `6c8e22c18069da729c4216ac1cb89913ea2e23ab`, `aab0f84f4a821db559a9df34d78649ca81e59853`, `b35503b098aa0663ddafcf548337556b6a994f60`, `acccf110974c1c2c9280912ee7f432e061ba0f4b`, `49a99ac57a9a0c64a8ebbadda6b250a54698e07f` | `dev` |
 | 17 | 2026-09-04 | 详情弹层内容 tab 双栏工作台 | `83724df` | `dev` |
