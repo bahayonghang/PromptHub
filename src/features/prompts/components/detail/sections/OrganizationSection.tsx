@@ -4,7 +4,7 @@ import type { CreateFolderInput, Folder } from "../../../types";
 import type { PromptDraft } from "../promptDraft";
 import { FolderPicker } from "../FolderPicker";
 
-import { IconButton, Input, tagClasses } from "../../../../../components/ui";
+import { Input, Tag } from "../../../../../components/ui";
 
 export interface OrganizationSectionProps {
   draft: PromptDraft;
@@ -62,22 +62,16 @@ export function OrganizationSection({
           {draft.tags.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {draft.tags.map((tag) => (
-                <span
+                <button
                   key={tag}
-                  className={`flex items-center gap-1 rounded-sm border px-1.5 h-5 text-meta ${tagClasses(tag, false)}`}
+                  type="button"
+                  className="inline-flex rounded-full disabled:opacity-50"
+                  aria-label={t("promptsView.chrome.removeChip", { label: tag })}
+                  disabled={readOnly}
+                  onClick={() => onChange({ tags: draft.tags.filter((item) => item !== tag) })}
                 >
-                  {tag}
-                  <IconButton
-                    label={t("common.cancel")}
-                    icon={<XIcon className="h-3 w-3" aria-hidden="true" />}
-                    disabled={readOnly}
-                    onClick={() =>
-                      onChange({
-                        tags: draft.tags.filter((item) => item !== tag),
-                      })
-                    }
-                  />
-                </span>
+                  <Tag name={tag} icon={<XIcon className="h-3 w-3" aria-hidden="true" />} />
+                </button>
               ))}
             </div>
           )}
@@ -106,7 +100,7 @@ export function OrganizationSection({
               type="button"
               disabled={readOnly}
               onClick={() => onAddTag(tagInput)}
-              className="flex min-h-9 shrink-0 items-center justify-center gap-1 rounded-md border border-input px-3 text-body text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
+              className="airy-choice flex min-h-9 shrink-0 items-center justify-center gap-1 rounded-md border border-input px-3 text-body text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
             >
               <PlusIcon className="h-4 w-4" aria-hidden="true" />
               {t("promptsView.editor.addTag")}

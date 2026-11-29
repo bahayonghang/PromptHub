@@ -125,6 +125,15 @@ The sidebar measures 236px expanded and 64px collapsed. Both states use the same
 input-wash pill for current destinations. The three legacy families keep their
 edge-to-edge layout.
 
+The core views share the sheet provided by the shell. In the library, the
+toolbar and compact list respond to the workspace width, including when the
+sidebar is expanded. All sort actions and the full update date stay available.
+Dashboard totals use tabular figures. Settings groups use wells within a
+bounded reading column. Inside prompt detail, source text, variables and
+revision differences use the local mono stack. Evaluation input and model
+output use separate named regions and their corresponding semantic washes.
+View-specific rules live in `src/styles/airy-views.css`.
+
 Use `--airy-control-edge` for field, unchecked box, and off-switch boundaries.
 `--airy-control-fill` supplies the quieter fill for secondary controls. The
 `--airy-radius-*` scale covers checks, controls, wells, sheets, and pills.

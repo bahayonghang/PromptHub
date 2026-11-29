@@ -18,8 +18,8 @@ export function OutputPane({
   const { t } = useTranslation();
 
   return (
-    <section className="grid min-h-0 grid-rows-2">
-      <div className="min-w-0 overflow-y-auto border-b border-border p-4">
+    <div className="evaluation-output grid min-h-0 grid-rows-2">
+      <section aria-label={t("evaluation.renderedInput")} className="airy-well airy-well--input min-w-0 overflow-y-auto border-b border-border p-4">
         <h3 className="mb-2 text-label font-semibold text-foreground">
           {t("evaluation.renderedInput")}
         </h3>
@@ -30,7 +30,7 @@ export function OutputPane({
                 <span className="text-meta uppercase tracking-wide text-muted-foreground">
                   {message.role}
                 </span>
-                <pre className="min-w-0 whitespace-pre-wrap break-words font-sans text-foreground">
+                <pre className="airy-prompt-text min-w-0 whitespace-pre-wrap break-words font-sans text-foreground">
                   {message.content}
                 </pre>
               </div>
@@ -39,9 +39,14 @@ export function OutputPane({
         ) : (
           <EmptyHint>{t("evaluation.previewEmpty")}</EmptyHint>
         )}
-      </div>
+      </section>
 
-      <div className="min-w-0 overflow-y-auto p-4" aria-live="polite" aria-busy={streaming}>
+      <section
+        aria-label={t("evaluation.output")}
+        aria-live="polite"
+        aria-busy={streaming}
+        className="airy-well airy-well--output min-w-0 overflow-y-auto p-4"
+      >
         <h3 className="mb-2 flex items-center gap-2 text-label font-semibold text-foreground">
           {t("evaluation.output")}
           {streaming && (
@@ -55,7 +60,7 @@ export function OutputPane({
         ) : (
           <EmptyHint>{t("evaluation.outputEmpty")}</EmptyHint>
         )}
-      </div>
-    </section>
+      </section>
+    </div>
   );
 }

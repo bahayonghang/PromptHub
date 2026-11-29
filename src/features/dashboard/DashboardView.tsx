@@ -83,7 +83,7 @@ export function DashboardView() {
   return (
     <div className="dashboard-workspace flex h-full min-h-0 w-full flex-col overflow-hidden">
       <header className="flex h-control-lg shrink-0 items-center justify-between gap-2 border-b border-border px-4">
-        <h1 className="truncate text-title">{t("dashboardView.title")}</h1>
+        <h1 id="dashboard-heading" className="truncate text-title">{t("dashboardView.title")}</h1>
         <IconButton
           label={t("dashboardView.refresh")}
           icon={<RefreshCwIcon className="h-4 w-4" aria-hidden="true" />}
@@ -119,7 +119,12 @@ export function DashboardView() {
           }
         />
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div
+          role="region"
+          aria-labelledby="dashboard-heading"
+          tabIndex={0}
+          className="dashboard-scroll min-h-0 flex-1 overflow-y-auto"
+        >
           <StatStrip totals={stats.totals} />
           <div className="dashboard-workspace__grid grid grid-cols-1 gap-3 p-3">
             <UsageLeaderboard entries={stats.usageTop} />

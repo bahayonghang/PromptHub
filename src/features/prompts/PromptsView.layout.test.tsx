@@ -154,6 +154,15 @@ describe("PromptsView responsive workspace", () => {
     ).toBe("Unpublished draft");
   });
 
+  it("names and removes a single tag in the editor", async () => {
+    render(<PromptsView />);
+    fireEvent.click(screen.getByRole("button", { name: "Release notes" }));
+    const remove = await screen.findByRole("button", { name: "Remove writing" });
+    fireEvent.click(remove);
+    expect(screen.queryByRole("button", { name: "Remove writing" })).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Title" })).toBeTruthy();
+  });
+
   it("leaves create mode when a library prompt is selected", async () => {
     render(<PromptsView />);
     fireEvent.click(screen.getByRole("button", { name: "New Prompt" }));

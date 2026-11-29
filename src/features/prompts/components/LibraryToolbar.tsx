@@ -1,9 +1,9 @@
 import { useTranslation } from "react-i18next";
-import { LayoutGridIcon, LayoutListIcon, SearchIcon } from "lucide-react";
+import { ArrowDownWideNarrowIcon, ArrowUpNarrowWideIcon, CheckCheckIcon, LayoutGridIcon, LayoutListIcon, SearchIcon } from "lucide-react";
 import { usePromptStore, type LibraryViewMode } from "../promptStore";
 import type { SortField, SortOrder } from "../types";
 
-import { IconButton, Select} from "../../../components/ui";
+import { IconButton, Select } from "../../../components/ui";
 
 const SORT_FIELDS: { value: SortField; labelKey: string }[] = [
   { value: "updatedAt", labelKey: "promptsView.sortUpdated" },
@@ -29,9 +29,11 @@ export function LibraryToolbar() {
 
   const setMode = (next: LibraryViewMode) => setViewMode(next);
 
+  const OrderIcon = filters.sortOrder === "desc" ? ArrowDownWideNarrowIcon : ArrowUpNarrowWideIcon;
+
   return (
-    <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-3">
-        <label className="relative min-w-0 flex-1">
+    <div className="library-toolbar flex h-10 shrink-0 items-center gap-2 border-b border-border px-3">
+        <label className="library-search airy-control relative min-w-0 flex-1">
           <SearchIcon
             className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
             aria-hidden="true"
@@ -45,13 +47,14 @@ export function LibraryToolbar() {
             className="h-control-md w-full rounded-md border border-input bg-background py-1 pl-7 pr-16 text-body text-foreground outline-none"
           />
           <span
-            className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 font-mono text-meta tabular-nums text-muted-foreground-subtle"
+            className="library-result-count pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 font-mono text-meta tabular-nums text-muted-foreground-subtle"
             aria-live="polite"
           >
             {countLabel}
           </span>
         </label>
         <Select
+          wrapperClassName="library-sort-field"
           value={filters.sortBy}
           aria-label={t("promptsView.sortBy")}
           onChange={(event) => void setFilters({ sortBy: event.target.value as SortField })}
@@ -63,6 +66,9 @@ export function LibraryToolbar() {
           ))}
         </Select>
         <Select
+          wrapperClassName="library-sort-order"
+          leading={<OrderIcon className="h-4 w-4" aria-hidden="true" />}
+          title={t(filters.sortOrder === "desc" ? "promptsView.sortDesc" : "promptsView.sortAsc")}
           value={filters.sortOrder}
           aria-label={t("promptsView.sortDirection")}
           onChange={(event) => void setFilters({ sortOrder: event.target.value as SortOrder })}
@@ -70,7 +76,7 @@ export function LibraryToolbar() {
           <option value="desc">{t("promptsView.sortDesc")}</option>
           <option value="asc">{t("promptsView.sortAsc")}</option>
         </Select>
-        <div className="inline-flex rounded-md border border-input p-0.5" role="group" aria-label={t("promptsView.chrome.viewMode")}>
+        <div className="airy-segmented inline-flex rounded-md border border-input p-0.5" role="group" aria-label={t("promptsView.chrome.viewMode")}>
           <IconButton
             label={t("promptsView.chrome.viewList")}
             icon={<LayoutListIcon className="h-3.5 w-3.5" aria-hidden="true" />}
@@ -92,16 +98,18 @@ export function LibraryToolbar() {
         </div>
         <button
           type="button"
+          title={t("promptsView.chrome.batchToggle")}
           aria-pressed={batchMode}
           aria-label={t("promptsView.chrome.batchToggle")}
           onClick={() => setBatchMode(!batchMode)}
-          className={`h-control-md rounded-md border px-2 text-label ${
+          className={`library-batch-toggle airy-choice h-control-md rounded-md border px-2 text-label ${
             batchMode
               ? "border-primary bg-state-selected text-foreground"
               : "border-input text-muted-foreground hover:bg-accent hover:text-foreground"
           }`}
         >
-          {t("promptsView.chrome.batchToggle")}
+          <CheckCheckIcon className="hidden h-4 w-4" aria-hidden="true" />
+          <span>{t("promptsView.chrome.batchToggle")}</span>
         </button>
         <span className="sr-only" aria-live="polite">
           {batchMode ? t("promptsView.chrome.batchOn") : t("promptsView.chrome.batchOff")}

@@ -128,9 +128,9 @@ export function MatrixSetupPanel(props: MatrixSetupPanelProps) {
   const casesInvalid = testCases.some((testCase) => !testCase.inputsValid);
 
   return (
-    <div className="grid max-h-80 shrink-0 grid-cols-1 overflow-y-auto border-b border-border lg:max-h-none lg:grid-cols-3 lg:overflow-visible">
+    <div className="matrix-setup evaluation-layout grid max-h-80 shrink-0 grid-cols-1 overflow-y-auto border-b border-border lg:max-h-none lg:grid-cols-3 lg:overflow-visible">
       {/* Test set */}
-      <section className="flex flex-col gap-2 border-r border-border p-3">
+      <section className="airy-well airy-well--input flex flex-col gap-2 border-r border-border p-3">
         <PanelHeading
           action={
             <IconButton
@@ -245,7 +245,7 @@ export function MatrixSetupPanel(props: MatrixSetupPanelProps) {
       </section>
 
       {/* Evaluators */}
-      <section className="flex flex-col gap-2 border-r border-border p-3">
+      <section className="airy-well airy-well--input flex flex-col gap-2 border-r border-border p-3">
         <PanelHeading>{t("evaluation.evaluators")}</PanelHeading>
         <div className="flex max-h-20 flex-wrap gap-x-3 gap-y-1 overflow-y-auto">
           {evaluators.map((evaluator) => (
@@ -304,7 +304,7 @@ export function MatrixSetupPanel(props: MatrixSetupPanelProps) {
       </section>
 
       {/* Scope */}
-      <section className="flex flex-col gap-2 p-3">
+      <section className="airy-well airy-well--input flex flex-col gap-2 p-3">
         <PanelHeading>{t("evaluation.matrixScope")}</PanelHeading>
         <div className="grid grid-cols-1 gap-2 xl:grid-cols-2">
           <div className="max-h-24 space-y-1 overflow-y-auto">
@@ -348,7 +348,7 @@ export function MatrixSetupPanel(props: MatrixSetupPanelProps) {
             </Button>
           )}
           {progress && (
-            <span aria-live="polite" className="text-label tabular-nums text-muted-foreground">
+            <span aria-live="polite" className="evaluation-progress text-label tabular-nums text-muted-foreground">
               {progress.completed}/{progress.total}
             </span>
           )}

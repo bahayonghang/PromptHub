@@ -68,14 +68,14 @@ export function PromptList({
       aria-label={loading ? t("promptsView.loading") : undefined}
       aria-busy={loading || undefined}
     >
-      <table className="w-full table-fixed border-collapse text-left">
+      <table className="library-table w-full table-fixed border-collapse text-left">
         <thead className="sticky top-0 z-10 bg-background">
           <tr className="border-b border-border text-meta font-medium text-muted-foreground-subtle">
             {batchMode && <th className="w-10 px-3 py-2">{t("promptsView.items.columns.select")}</th>}
             <th className="min-w-0 px-3 py-2">{t("promptsView.items.columns.title")}</th>
             <th className="w-[22%] min-w-0 px-3 py-2">{t("promptsView.items.columns.tags")}</th>
             <th className="w-[12%] min-w-0 px-3 py-2">{t("promptsView.items.columns.type")}</th>
-            <th className="w-[12%] min-w-0 px-3 py-2">{t("promptsView.items.columns.updated")}</th>
+            <th className="library-date-cell w-[12%] min-w-0 px-3 py-2">{t("promptsView.items.columns.updated")}</th>
             <th className="w-12 px-3 py-2">
               <span className="sr-only">{t("promptsView.favorite")}</span>
             </th>
@@ -114,13 +114,14 @@ export function PromptList({
             return (
               <tr
                 key={item.id}
+                data-selected={selected || (batchMode && checked) || undefined}
                 className={cn(
                   "group border-b border-border text-body transition-colors duration-fast ease-out",
                   selected ? "bg-state-selected" : "hover:bg-state-hover",
                 )}
               >
                 {batchMode && (
-                  <td className="min-w-0 px-3 py-2 align-middle">
+                  <td className="library-check-cell min-w-0 px-3 py-2 align-middle">
                     <input
                       type="checkbox"
                       checked={checked}
@@ -130,7 +131,7 @@ export function PromptList({
                     />
                   </td>
                 )}
-                <td className="relative min-w-0 px-3 py-2 align-middle">
+                <td className="library-title-cell relative min-w-0 px-3 py-2 align-middle">
                   {selected && (
                     <span
                       aria-hidden="true"
@@ -156,7 +157,7 @@ export function PromptList({
                       onKeyDown={(event) => activateSelect(event, item.id, onSelect)}
                       className="min-w-0 flex-1 cursor-pointer text-left"
                     >
-                      <div className="flex min-w-0 items-center gap-1.5 font-medium text-foreground">
+                      <div className="library-item-title flex min-w-0 items-center gap-1.5 font-medium text-foreground">
                         {item.isPinned && (
                           <span className="inline-flex items-center gap-0.5 rounded-sm bg-muted px-1 text-micro text-muted-foreground">
                             <PinIcon className="h-3 w-3" aria-hidden="true" />
@@ -185,7 +186,7 @@ export function PromptList({
                     </div>
                   </div>
                 </td>
-                <td className="min-w-0 px-3 py-2 align-middle">
+                <td className="library-tags-cell min-w-0 px-3 py-2 align-middle">
                   <div className="flex flex-wrap gap-1">
                     {item.tags.map((tag) => (
                       <Tag key={tag} name={tag} />
@@ -197,16 +198,16 @@ export function PromptList({
                     )}
                   </div>
                 </td>
-                <td className="min-w-0 truncate px-3 py-2 align-middle text-label">
+                <td className="library-type-cell min-w-0 truncate px-3 py-2 align-middle text-label">
                   <span className="inline-flex items-center gap-1">
                     <TypeBadge kind={item.typeKind} />
                     <span className="truncate">{item.typeLabel}</span>
                   </span>
                 </td>
-                <td className="min-w-0 truncate px-3 py-2 align-middle font-mono text-label tabular-nums text-muted-foreground-subtle">
+                <td className="library-date-cell min-w-0 truncate px-3 py-2 align-middle font-mono text-label tabular-nums text-muted-foreground-subtle">
                   {item.updatedLabel}
                 </td>
-                <td className="px-3 py-2 align-middle">
+                <td className="library-favorite-cell px-3 py-2 align-middle">
                   <div
                     className={cn(
                       "flex justify-end transition-opacity duration-fast ease-out",

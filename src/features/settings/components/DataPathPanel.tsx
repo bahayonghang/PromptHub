@@ -66,7 +66,7 @@ export function DataPathPanel({
   return (
     <div className="flex flex-col gap-6">
       {/* Active path + restart indicator */}
-      <section className="flex flex-col gap-3">
+      <section className="settings-group airy-well flex flex-col gap-3">
         <div className="flex items-start gap-3 rounded-md border border-border p-4">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
             <HardDriveIcon className="h-5 w-5" aria-hidden="true" />
@@ -98,7 +98,7 @@ export function DataPathPanel({
       </section>
 
       {/* Change data path: target input + preview */}
-      <section className="flex flex-col gap-3">
+      <section className="settings-group airy-well flex flex-col gap-3">
         <div className="flex flex-col gap-0.5">
           <h3 className="text-body font-medium text-foreground">
             {t("settingsView.dataPath.changeTitle")}
@@ -196,7 +196,7 @@ export function DataPathPanel({
       </section>
 
       {/* Recovery */}
-      <section className="flex flex-col gap-3">
+      <section className="settings-group airy-well flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex flex-col gap-0.5">
             <h3 className="text-body font-medium text-foreground">

@@ -23,6 +23,7 @@ export function WindowBehaviorPanel() {
     <div className="flex flex-col gap-6">
       {/* Close action (Req 20.4) */}
       <SettingRow
+        className="settings-group airy-well"
         title={t("systemView.window.closeActionTitle")}
         hint={t("systemView.window.closeActionHint")}
         layout="stacked"
@@ -35,7 +36,7 @@ export function WindowBehaviorPanel() {
                 type="button"
                 aria-pressed={closeAction === action}
                 onClick={() => void setCloseAction(action)}
-                className={`rounded-md border px-4 py-2 text-body transition-colors duration-fast ease-out ${
+                className={`airy-choice rounded-md border px-4 py-2 text-body transition-colors duration-fast ease-out ${
                   closeAction === action
                     ? "border-primary bg-state-selected text-foreground"
                     : "border-input text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -50,6 +51,7 @@ export function WindowBehaviorPanel() {
 
       {/* Auto-launch (Req 20.5) */}
       <SettingRow
+        className="settings-group airy-well"
         title={t("systemView.window.autoLaunch")}
         hint={t("systemView.window.autoLaunchHint")}
       >

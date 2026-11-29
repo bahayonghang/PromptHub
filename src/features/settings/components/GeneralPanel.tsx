@@ -39,6 +39,7 @@ export function GeneralPanel({
   return (
     <div className="flex flex-col gap-6">
       <SettingRow
+        className="settings-group airy-well"
         title={t("settingsView.general.language")}
         hint={t("settingsView.general.languageHint")}
         layout="stacked"
@@ -69,6 +70,7 @@ export function GeneralPanel({
       </SettingRow>
 
       <SettingRow
+        className="settings-group airy-well"
         title={t("settingsView.general.autoSave")}
         hint={t("settingsView.general.autoSaveHint")}
       >
@@ -84,6 +86,7 @@ export function GeneralPanel({
       </SettingRow>
 
       <SettingRow
+        className="settings-group airy-well"
         title={t("settingsView.general.launchAtStartup")}
         hint={t("settingsView.general.launchAtStartupHint")}
       >

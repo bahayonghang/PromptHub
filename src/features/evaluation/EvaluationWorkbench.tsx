@@ -203,7 +203,7 @@ export function EvaluationWorkbench({ prompt, versions }: EvaluationWorkbenchPro
   ];
 
   return (
-    <div className="flex h-full min-w-0 flex-col bg-background">
+    <div className="evaluation-workbench flex h-full min-w-0 flex-col bg-background">
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4">
         <div
           className="flex items-center gap-1"
@@ -244,7 +244,7 @@ export function EvaluationWorkbench({ prompt, versions }: EvaluationWorkbenchPro
       )}
 
       {tab === "playground" && (
-        <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[minmax(18rem,0.9fr)_minmax(20rem,1.1fr)] lg:overflow-hidden">
+        <div className="evaluation-layout grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[minmax(18rem,0.9fr)_minmax(20rem,1.1fr)] lg:overflow-hidden">
           <PlaygroundPanel
             versions={versions}
             profiles={profiles}
@@ -371,7 +371,7 @@ export function EvaluationWorkbench({ prompt, versions }: EvaluationWorkbenchPro
             progress={progress}
           />
 
-          <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_20rem] lg:overflow-hidden">
+          <div className="matrix-results evaluation-layout grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_20rem] lg:overflow-hidden">
             <MatrixGrid
               matrix={selectedMatrix}
               testSet={testSets.find((set) => set.id === testSetId)}

@@ -50,7 +50,7 @@ export function HistoryPanel({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="grid shrink-0 grid-cols-1 gap-2 border-b border-border p-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="airy-well airy-well--input grid shrink-0 grid-cols-1 gap-2 border-b border-border p-3 sm:grid-cols-2 lg:grid-cols-4">
         <Select
           value={status}
           onChange={(event) => onStatusChange(event.target.value)}
@@ -98,8 +98,8 @@ export function HistoryPanel({
         />
       </div>
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_18rem] lg:overflow-hidden">
-        <div className="min-w-0 overflow-auto">
+      <div className="evaluation-layout grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_18rem] lg:overflow-hidden">
+        <div className="airy-well min-w-0 overflow-auto">
           {runs.length === 0 ? (
             <EmptyState title={t("evaluation.noRuns")} />
           ) : (
@@ -155,7 +155,7 @@ export function HistoryPanel({
           )}
         </div>
 
-        <aside className="min-w-0 overflow-y-auto border-t border-border p-3 lg:border-l lg:border-t-0">
+        <aside className="airy-well min-w-0 overflow-y-auto border-t border-border p-3 lg:border-l lg:border-t-0">
           <PanelHeading
             action={
               selectedMatrix && (

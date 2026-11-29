@@ -23,7 +23,7 @@ export function VariableEditor({ variables, onChange }: VariableEditorProps) {
 
   const labelClass = "text-label font-medium text-muted-foreground";
   const cellClass =
-    "rounded-md border border-input bg-background px-2 py-1 text-label text-foreground outline-none";
+    "airy-control rounded-md border border-input bg-background px-2 py-1 text-label text-foreground outline-none";
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -35,9 +35,9 @@ export function VariableEditor({ variables, onChange }: VariableEditorProps) {
           {variables.map((variable) => (
             <li
               key={variable.name}
-              className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-card p-2"
+              className="airy-well flex flex-wrap items-center gap-2 rounded-md border border-border bg-card p-2"
             >
-              <code className="rounded-sm bg-muted px-1.5 py-0.5 text-label text-foreground">
+              <code className="airy-prompt-text rounded-sm bg-muted px-1.5 py-0.5 text-label text-foreground">
                 {`{{${variable.name}}}`}
               </code>
               <Select
@@ -59,7 +59,7 @@ export function VariableEditor({ variables, onChange }: VariableEditorProps) {
                 value={variable.label ?? ""}
                 placeholder={t("promptsView.editor.variableLabelPlaceholder")}
                 onChange={(e) => patch(variable.name, { label: e.target.value })}
-                className={`${cellClass} min-w-0 flex-1`}
+                className={`${cellClass} airy-prompt-text min-w-0 flex-1`}
               />
               <input
                 aria-label={t("promptsView.editor.variableDefault")}
@@ -68,7 +68,7 @@ export function VariableEditor({ variables, onChange }: VariableEditorProps) {
                 onChange={(e) =>
                   patch(variable.name, { defaultValue: e.target.value })
                 }
-                className={`${cellClass} min-w-0 flex-1`}
+                className={`${cellClass} airy-prompt-text min-w-0 flex-1`}
               />
               <label className="flex items-center gap-1 text-label text-foreground">
                 <input

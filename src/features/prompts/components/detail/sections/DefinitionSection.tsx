@@ -91,7 +91,7 @@ export function DefinitionSection({
         <div
           role="group"
           aria-label={t("evaluation.definitionMode")}
-          className="flex rounded-md border border-input p-0.5"
+          className="airy-segmented flex rounded-md border border-input p-0.5"
         >
             <button
               type="button"
@@ -130,7 +130,7 @@ export function DefinitionSection({
             {draft.messages.map((message, index) => (
               <div
                 key={`${index}-${message.role}`}
-                className="prompt-editor__message grid grid-cols-1 items-start gap-2 border-b border-border py-3 last:border-b-0"
+                className="prompt-editor__message airy-well grid grid-cols-1 items-start gap-2 border-b border-border py-3 last:border-b-0"
               >
                 <Select
                   value={message.role}
@@ -235,7 +235,7 @@ export function DefinitionSection({
                   { role: "user", content: "" },
                 ])
               }
-              className="flex min-h-8 w-fit items-center gap-1.5 rounded-md border border-input px-2.5 text-label text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
+              className="airy-choice flex min-h-8 w-fit items-center gap-1.5 rounded-md border border-input px-2.5 text-label text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
             >
               <PlusIcon className="h-3.5 w-3.5" aria-hidden="true" />
               {t("evaluation.addMessage")}
@@ -249,6 +249,7 @@ export function DefinitionSection({
               </label>
               <Textarea
                 id="prompt-system"
+                  className="airy-prompt-text"
                 value={draft.systemPrompt}
                 placeholder={t("promptsView.editor.systemPromptPlaceholder")}
                 disabled={readOnly}
@@ -288,7 +289,7 @@ export function DefinitionSection({
         />
 
         {draft.variables.length > 0 && (
-          <div className="flex flex-col gap-3 border-y border-border bg-muted/30 py-3">
+          <div className="prompt-preview airy-well flex flex-col gap-3 border-y border-border bg-muted/30 py-3">
             <span className={labelClass}>
               {t("promptsView.editor.preview")}
             </span>
@@ -306,11 +307,11 @@ export function DefinitionSection({
                       [variable.name]: e.target.value,
                     })
                   }
-                  className="rounded-md border border-input bg-background px-2 py-2 text-label text-foreground outline-none"
+                  className="airy-control airy-prompt-text rounded-md border border-input bg-background px-2 py-2 text-label text-foreground outline-none"
                 />
               ))}
             </div>
-            <pre className="max-w-full whitespace-pre-wrap break-words bg-muted px-3 py-2 text-label text-foreground">
+            <pre className="airy-prompt-text max-w-full whitespace-pre-wrap break-words bg-muted px-3 py-2 text-label text-foreground">
               {previewText}
             </pre>
           </div>

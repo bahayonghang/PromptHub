@@ -59,7 +59,7 @@ export function PlaygroundPanel({
   const { t } = useTranslation();
 
   return (
-    <section className="overflow-y-auto border-r border-border p-4">
+    <section className="airy-well airy-well--input overflow-y-auto border-r border-border p-4">
       <div className="grid grid-cols-2 gap-3">
         <Field label={t("evaluation.revision")}>
           <Select
@@ -184,6 +184,7 @@ export function PlaygroundPanel({
             label={`${variable.label || variable.name}${variable.required ? " *" : ""}`}
           >
             <Input
+              className="airy-prompt-text"
               value={inputs[variable.name] ?? variable.defaultValue ?? ""}
               onChange={(event) => onInputChange(variable.name, event.target.value)}
             />

@@ -54,7 +54,7 @@ function WeekSparkline({ title, daily }: { title: string; daily: number[] }) {
       aria-label={t("dashboardView.leaderboard.weekAria", { title, count: total })}
       viewBox={`0 0 ${SPARK_W} ${SPARK_H}`}
       preserveAspectRatio="none"
-      className="h-4 w-16 text-primary/70"
+      className="dashboard-spark h-4 w-16 text-primary/70"
     >
       <line
         x1={0}
@@ -91,7 +91,7 @@ export function UsageLeaderboard({ entries }: UsageLeaderboardProps) {
   const max = entries.reduce((top, entry) => Math.max(top, entry.usageCount), 0);
 
   return (
-    <Panel title={t("dashboardView.leaderboard.title")} flush className="min-w-0">
+    <Panel title={t("dashboardView.leaderboard.title")} flush className="dashboard-leaderboard min-w-0">
       {entries.length === 0 ? (
         <EmptyHint className="p-3">{t("dashboardView.leaderboard.empty")}</EmptyHint>
       ) : (
@@ -110,7 +110,7 @@ export function UsageLeaderboard({ entries }: UsageLeaderboardProps) {
               <th scope="col" className="w-20 px-2 py-1.5 text-meta font-medium text-muted-foreground-subtle">
                 {t("dashboardView.leaderboard.week")}
               </th>
-              <th scope="col" className="w-2/5 px-3 py-1.5 text-meta font-medium text-muted-foreground-subtle">
+              <th scope="col" className="dashboard-usage-column w-2/5 px-3 py-1.5 text-meta font-medium text-muted-foreground-subtle">
                 {t("dashboardView.leaderboard.usage")}
               </th>
             </tr>
@@ -126,7 +126,7 @@ export function UsageLeaderboard({ entries }: UsageLeaderboardProps) {
                   <td className="px-3 py-2 font-mono text-meta tabular-nums text-muted-foreground-subtle">
                     {index + 1}
                   </td>
-                  <td className="max-w-0 truncate px-2 py-2 text-body text-foreground">
+                  <td title={title} className="max-w-0 truncate px-2 py-2 text-body text-foreground">
                     {title}
                   </td>
                   <td className="px-2 py-2">

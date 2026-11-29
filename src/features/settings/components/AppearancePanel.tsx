@@ -42,7 +42,7 @@ const labelClass = "text-body font-medium text-foreground";
 const selectClass =
   "w-full rounded-md border border-input bg-background px-3 py-2 text-body text-foreground outline-none disabled:cursor-not-allowed disabled:opacity-50";
 const optionClass =
-  "rounded-md border px-3 py-2 text-body transition-colors duration-fast ease-out disabled:cursor-not-allowed disabled:opacity-50";
+  "airy-choice rounded-md border px-3 py-2 text-body transition-colors duration-fast ease-out disabled:cursor-not-allowed disabled:opacity-50";
 
 function Section({
   icon: Icon,
@@ -56,7 +56,7 @@ function Section({
   children: ReactNode;
 }) {
   return (
-    <section className="flex flex-col gap-2.5">
+    <section className="settings-group airy-well flex flex-col gap-2.5">
       <div className="flex flex-col gap-0.5">
         <h3 className={`flex items-center gap-2 ${labelClass}`}>
           <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -138,7 +138,7 @@ export function AppearancePanel() {
         hint={t("settingsView.appearance.themeFamilyHint")}
       >
         <div
-          className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+          className="appearance-families grid grid-cols-1 gap-2 sm:grid-cols-2"
           role="group"
           aria-label={t("settingsView.appearance.themeFamily")}
         >
@@ -151,7 +151,7 @@ export function AppearancePanel() {
                 aria-pressed={selected}
                 disabled={saving("themeFamily")}
                 onClick={() => save("themeFamily", family)}
-                className={`flex min-h-14 items-center gap-3 rounded-md border px-3 py-2.5 text-left transition-colors duration-fast ease-out ${
+                className={`appearance-family airy-choice flex min-h-14 items-center gap-3 rounded-md border px-3 py-2.5 text-left transition-colors duration-fast ease-out ${
                   selected
                     ? "border-primary bg-state-selected text-foreground"
                     : "border-input text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -188,7 +188,7 @@ export function AppearancePanel() {
 
       <Section icon={MonitorIcon} label={t("settingsView.appearance.colorMode")}>
         <div
-          className="inline-flex w-fit max-w-full rounded-md border border-input bg-muted/40 p-1"
+          className="airy-segmented inline-flex w-fit max-w-full rounded-md border border-input bg-muted/40 p-1"
           role="group"
           aria-label={t("settingsView.appearance.colorMode")}
         >

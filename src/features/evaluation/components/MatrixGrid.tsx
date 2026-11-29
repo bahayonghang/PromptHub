@@ -39,7 +39,7 @@ export function MatrixGrid({
   }
 
   return (
-    <div className="min-w-0 overflow-auto">
+    <div className="airy-well min-w-0 overflow-auto">
       <table className="w-full border-separate border-spacing-0 text-label">
         <thead className="sticky top-0 z-10 bg-card">
           <tr>
@@ -81,7 +81,7 @@ export function MatrixGrid({
                         type="button"
                         aria-pressed={selected}
                         onClick={() => onToggleCompare(cell.id)}
-                        className={`flex w-full items-center gap-2 rounded-md border px-2 py-1.5 text-left transition-colors duration-fast ease-out ${
+                        className={`airy-choice flex w-full items-center gap-2 rounded-md border px-2 py-1.5 text-left transition-colors duration-fast ease-out ${
                           selected
                             ? "border-primary bg-state-selected"
                             : "border-input hover:border-border-strong hover:bg-state-hover"

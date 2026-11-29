@@ -36,7 +36,7 @@ export function NotificationsPanel() {
   };
 
   return (
-    <section className="flex flex-col gap-3">
+    <section className="settings-group airy-well flex flex-col gap-3">
       <div className="flex flex-col gap-0.5">
         <h3 className={labelClass}>{t("systemView.notifications.title")}</h3>
         <p className={hintClass}>{t("systemView.notifications.hint")}</p>

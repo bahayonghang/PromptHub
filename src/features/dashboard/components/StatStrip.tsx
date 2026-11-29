@@ -8,8 +8,8 @@ export interface StatStripProps {
 
 /**
  * The compact readout strip at the top of the Dashboard (Direction contract,
- * FIRST VIEWPORT): prompts, favorites, versions, and total usage as hairline-
- * separated label/value pairs with tabular mono figures. A readout, not a
+ * FIRST VIEWPORT): prompts, favorites, versions, and total usage as grouped
+ * label/value pairs with tabular mono figures. A readout, not a
  * metric card wall — no cards, no deltas, no decoration.
  */
 export function StatStrip({ totals }: StatStripProps) {
@@ -23,9 +23,8 @@ export function StatStrip({ totals }: StatStripProps) {
   ];
 
   return (
-    <section
-      aria-label={t("dashboardView.title")}
-      className="flex h-[38px] shrink-0 items-stretch overflow-x-auto border-b border-border"
+    <dl
+      className="dashboard-stats airy-well flex h-[38px] shrink-0 items-stretch overflow-x-auto border-b border-border"
     >
       {items.map((item, index) => (
         <div
@@ -35,14 +34,14 @@ export function StatStrip({ totals }: StatStripProps) {
             index > 0 && "border-l border-border",
           )}
         >
-          <span className="whitespace-nowrap text-meta text-muted-foreground-subtle">
+          <dt className="whitespace-nowrap text-meta text-muted-foreground-subtle">
             {item.label}
-          </span>
-          <span className="font-mono text-body tabular-nums text-foreground">
+          </dt>
+          <dd className="font-mono text-body tabular-nums text-foreground">
             {item.value}
-          </span>
+          </dd>
         </div>
       ))}
-    </section>
+    </dl>
   );
 }

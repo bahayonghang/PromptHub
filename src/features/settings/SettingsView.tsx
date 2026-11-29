@@ -91,7 +91,7 @@ export function SettingsView() {
   }, [load]);
 
   return (
-    <div className="flex h-full w-full">
+    <div className="settings-workspace flex h-full w-full">
       {/* Section rail */}
       <nav
         aria-label={t("settingsView.title")}
@@ -128,7 +128,7 @@ export function SettingsView() {
       </nav>
 
       {/* Active section */}
-      <section className="flex min-w-0 flex-1 flex-col">
+      <section aria-labelledby="settings-panel-heading" className="flex min-w-0 flex-1 flex-col">
         {restartRequired && (
           <Banner
             tone="info"
@@ -140,7 +140,10 @@ export function SettingsView() {
         {error && <Banner tone="danger">{error}</Banner>}
 
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-[42rem] p-4 sm:p-6">
+          <div className="settings-content mx-auto w-full max-w-[42rem] p-4 sm:p-6">
+          <h2 className="settings-panel-title sr-only" id="settings-panel-heading">
+            {t(`settingsView.sections.${section}`)}
+          </h2>
           {section === "appearance" && <AppearancePanel />}
           {section === "general" && (
             <GeneralPanel

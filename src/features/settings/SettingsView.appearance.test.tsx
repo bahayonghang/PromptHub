@@ -45,6 +45,16 @@ describe("SettingsView appearance and general sections", () => {
     expect(screen.getByRole("switch", { name: "Auto save" })).toBeTruthy();
   });
 
+  it("names each active panel for navigation when the settings rail is collapsed", () => {
+    render(<SettingsView />);
+    for (const name of ["General", "Appearance", "Security", "Sync & Backup", "Data Directory", "System & Updates"]) {
+      const control = screen.getByRole("button", { name });
+      fireEvent.click(control);
+      expect(control.getAttribute("aria-current")).toBe("page");
+      expect(screen.getByRole("region", { name })).toBeTruthy();
+    }
+  });
+
   it("switches to the new Appearance controls and replaces General", () => {
     render(<SettingsView />);
     fireEvent.click(screen.getByRole("button", { name: "Appearance" }));

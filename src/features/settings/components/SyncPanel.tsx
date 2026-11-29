@@ -151,7 +151,7 @@ export function SyncPanel({
   return (
     <div className="flex flex-col gap-8">
       {/* WebDAV */}
-      <section className="flex flex-col gap-3">
+      <section className="settings-group airy-well flex flex-col gap-3">
         <h3 className="flex items-center gap-2 text-body font-medium text-foreground">
           <CloudIcon className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
           {t("settingsView.sync.webdav.title")}
@@ -214,7 +214,7 @@ export function SyncPanel({
       </section>
 
       {/* S3 */}
-      <section className="flex flex-col gap-3">
+      <section className="settings-group airy-well flex flex-col gap-3">
         <h3 className="flex items-center gap-2 text-body font-medium text-foreground">
           <DatabaseIcon className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
           {t("settingsView.sync.s3.title")}
@@ -300,7 +300,7 @@ export function SyncPanel({
       </section>
 
       {/* Export */}
-      <section className="flex flex-col gap-3">
+      <section className="settings-group airy-well flex flex-col gap-3">
         <div className="flex flex-col gap-0.5">
           <h3 className="text-body font-medium text-foreground">
             {t("settingsView.sync.export.title")}
@@ -341,7 +341,7 @@ export function SyncPanel({
       </section>
 
       {/* Backups */}
-      <section className="flex flex-col gap-3">
+      <section className="settings-group airy-well flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex flex-col gap-0.5">
             <h3 className="text-body font-medium text-foreground">

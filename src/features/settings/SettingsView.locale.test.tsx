@@ -51,7 +51,7 @@ describe("live settings localization", () => {
     render(<AppShell />);
 
     expect(screen.getAllByText("Settings").length).toBeGreaterThan(0);
-    expect(screen.getByText("General")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "General" })).toBeTruthy();
     expect(screen.getByText("Auto save")).toBeTruthy();
 
     fireEvent.change(screen.getByRole("combobox", { name: "Language" }), {
@@ -60,7 +60,7 @@ describe("live settings localization", () => {
 
     await waitFor(() => {
       expect(screen.getAllByText("设置").length).toBeGreaterThan(0);
-      expect(screen.getByText("通用")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "通用" })).toBeTruthy();
       expect(screen.getByText("自动保存")).toBeTruthy();
     });
     expect(document.documentElement.lang).toBe("zh");

@@ -50,7 +50,7 @@ export function RuntimeInfoPanel() {
   const hintClass = "text-label text-muted-foreground";
 
   return (
-    <section className="flex flex-col gap-4">
+    <section className="settings-group airy-well flex flex-col gap-4">
       <div className="flex flex-col gap-0.5">
         <h3 className={labelClass}>{t("systemView.paths.title")}</h3>
         <p className={hintClass}>

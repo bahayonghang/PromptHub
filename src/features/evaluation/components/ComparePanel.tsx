@@ -33,7 +33,7 @@ export function ComparePanel({
   const { t } = useTranslation();
 
   return (
-    <aside className="min-w-0 overflow-y-auto border-t border-border p-3 lg:border-l lg:border-t-0">
+    <aside className="airy-well min-w-0 overflow-y-auto border-t border-border p-3 lg:border-l lg:border-t-0">
       <PanelHeading>{t("evaluation.compare")}</PanelHeading>
       {cells.length === 0 && (
         <EmptyHint className="mt-2">{t("evaluation.compareEmpty")}</EmptyHint>
@@ -54,7 +54,7 @@ export function ComparePanel({
               )}
             </div>
 
-            <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md bg-surface-inset p-2 font-sans text-label text-foreground">
+            <pre className="airy-well airy-well--output mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md bg-surface-inset p-2 font-sans text-label text-foreground">
               {cell.promptRunId
                 ? runById.get(cell.promptRunId)?.output ?? cell.error ?? "—"
                 : cell.error ?? "—"}

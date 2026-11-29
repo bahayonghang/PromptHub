@@ -50,7 +50,7 @@ export function VersionHistory({
   };
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="version-history flex h-full flex-col">
       <div className="flex items-center gap-2 border-b border-border px-3 py-2">
         <HistoryIcon className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
         <span className="text-body font-semibold text-foreground">
@@ -58,7 +58,7 @@ export function VersionHistory({
         </span>
       </div>
 
-      <div className="flex flex-col gap-1.5 border-b border-border p-3">
+      <div className="airy-well flex flex-col gap-1.5 border-b border-border p-3">
         <Textarea
           value={note}
           placeholder={t("promptsView.history.notePlaceholder")}
@@ -76,7 +76,7 @@ export function VersionHistory({
           type="button"
           onClick={saveVersion}
           disabled={noteTooLong}
-          className="flex items-center justify-center gap-1.5 rounded-md border border-input px-3 py-1.5 text-label font-medium text-foreground hover:bg-accent disabled:opacity-50"
+          className="airy-choice version-save flex items-center justify-center gap-1.5 rounded-md border border-input px-3 py-1.5 text-label font-medium text-foreground hover:bg-accent disabled:opacity-50"
         >
           <SaveIcon className="h-3.5 w-3.5" aria-hidden="true" />
           {t("promptsView.history.saveVersion")}
@@ -98,7 +98,7 @@ export function VersionHistory({
             );
             const expanded = expandedId === version.id;
             return (
-            <li key={version.id} className="border-b border-border px-2 py-2 last:border-b-0">
+            <li key={version.id} className="airy-well border-b border-border px-2 py-2 last:border-b-0">
               <div className="flex items-center gap-1">
                 <button
                   type="button"
@@ -146,9 +146,9 @@ export function VersionHistory({
                               ? t("evaluation.messages")
                               : t(`promptsView.history.fields.${entry.field}`)}
                           </dt>
-                          <dd className="grid grid-cols-2 gap-2 text-label text-muted-foreground">
-                            <span className="break-words">{entry.revisionValue}</span>
-                            <span className="break-words">{entry.currentValue}</span>
+                          <dd className="version-diff airy-prompt-text grid grid-cols-2 gap-2 text-label text-muted-foreground">
+                            <del className="break-words no-underline">{entry.revisionValue}</del>
+                            <ins className="break-words no-underline">{entry.currentValue}</ins>
                           </dd>
                         </div>
                       ))}

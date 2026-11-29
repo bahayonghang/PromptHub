@@ -48,7 +48,7 @@ export function TrendChart({ points }: TrendChartProps) {
             aria-label={t("dashboardView.trend.ariaLabel")}
             viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
             preserveAspectRatio="none"
-            className="h-24 w-full text-primary/70"
+            className="dashboard-trend h-24 w-full text-primary/70"
           >
             <line
               x1={0}

@@ -92,6 +92,13 @@ describe("DashboardView", () => {
     expect(screen.getByText("128")).toBeTruthy();
   });
 
+  it("exposes a named keyboard scroll region for the statistics", () => {
+    renderWithStats(makeStats());
+    const region = screen.getByRole("region", { name: "Dashboard" });
+    expect(region.tabIndex).toBe(0);
+    expect(region.contains(screen.getByText("Most used"))).toBe(true);
+  });
+
   it("renders the usage leaderboard with rank, title, type chip, and count", () => {
     renderWithStats(makeStats());
     expect(screen.getByText("Most used")).toBeTruthy();

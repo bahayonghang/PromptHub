@@ -230,7 +230,7 @@ export function PromptsView() {
             />
           )}
         </div>
-        <div className="flex h-10 shrink-0 items-center justify-between border-t border-border px-2">
+        <div className="library-footer flex h-10 shrink-0 items-center justify-between border-t border-border px-2">
           <span className="text-label tabular-nums text-muted-foreground">
             {t("promptsView.pagination.summary", {
               from: total === 0 ? 0 : offset + 1,

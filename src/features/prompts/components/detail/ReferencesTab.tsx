@@ -53,7 +53,7 @@ function OutgoingRow({
       )}
       <div className="min-w-0">
         <div className="truncate text-foreground">{title}</div>
-        <div className="text-label text-muted-foreground">@@{item.tokenTitle}@@</div>
+        <div className="airy-prompt-text text-label text-muted-foreground">@@{item.tokenTitle}@@</div>
         {reason && <div className="text-label text-muted-foreground">{reason}</div>}
       </div>
     </li>
@@ -69,7 +69,7 @@ function IncomingRow({ item }: { item: IncomingReference }) {
       />
       <div className="min-w-0">
         <div className="truncate text-foreground">{item.sourceTitle}</div>
-        <div className="text-label text-muted-foreground">@@{item.tokenTitle}@@</div>
+        <div className="airy-prompt-text text-label text-muted-foreground">@@{item.tokenTitle}@@</div>
       </div>
     </li>
   );
@@ -102,7 +102,7 @@ export function ReferencesTab({
 
   return (
     <div className="flex h-full flex-col gap-6 overflow-y-auto p-4">
-      <section aria-labelledby="prompt-refs-outgoing">
+      <section className="reference-group airy-well" aria-labelledby="prompt-refs-outgoing">
         <h3
           id="prompt-refs-outgoing"
           className="text-body font-semibold text-foreground"
@@ -124,7 +124,7 @@ export function ReferencesTab({
         )}
       </section>
 
-      <section aria-labelledby="prompt-refs-incoming">
+      <section className="reference-group airy-well" aria-labelledby="prompt-refs-incoming">
         <h3
           id="prompt-refs-incoming"
           className="text-body font-semibold text-foreground"
@@ -145,7 +145,7 @@ export function ReferencesTab({
         )}
       </section>
 
-      <section aria-labelledby="prompt-refs-picker">
+      <section className="reference-group airy-well" aria-labelledby="prompt-refs-picker">
         <h3
           id="prompt-refs-picker"
           className="text-body font-semibold text-foreground"
@@ -177,7 +177,7 @@ export function ReferencesTab({
               onInsert(`@@${target.title}@@`);
               setPickerId("");
             }}
-            className="rounded-md border border-input px-3 py-2 text-body text-foreground hover:bg-accent disabled:opacity-50"
+            className="airy-choice rounded-md border border-input px-3 py-2 text-body text-foreground hover:bg-accent disabled:opacity-50"
           >
             {t("promptsView.detail.insertReference")}
           </button>

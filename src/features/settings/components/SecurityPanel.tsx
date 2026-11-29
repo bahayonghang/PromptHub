@@ -106,7 +106,7 @@ export function SecurityPanel({
   return (
     <div className="flex flex-col gap-6">
       {/* Status */}
-      <section className="flex items-center gap-3 rounded-md border border-border p-4">
+      <section className="settings-group airy-well flex items-center gap-3 rounded-md border border-border p-4">
         <span
           className={`flex h-10 w-10 items-center justify-center rounded-full ${
             hasMasterPassword ? "bg-state-selected text-primary" : "bg-muted text-muted-foreground"
@@ -142,7 +142,7 @@ export function SecurityPanel({
 
       {/* Action area depends on the current state. */}
       {!hasMasterPassword ? (
-        <section className="flex flex-col gap-3">
+        <section className="settings-group airy-well flex flex-col gap-3">
           <h3 className="text-body font-medium text-foreground">
             {t("settingsView.security.setTitle")}
           </h3>
@@ -186,7 +186,7 @@ export function SecurityPanel({
           </button>
         </section>
       ) : isLocked ? (
-        <section className="flex flex-col gap-3">
+        <section className="settings-group airy-well flex flex-col gap-3">
           <h3 className="text-body font-medium text-foreground">
             {t("settingsView.security.unlockTitle")}
           </h3>
@@ -216,7 +216,7 @@ export function SecurityPanel({
           </button>
         </section>
       ) : (
-        <section className="flex flex-col gap-4">
+        <section className="settings-group airy-well flex flex-col gap-4">
           <button
             type="button"
             onClick={onLock}

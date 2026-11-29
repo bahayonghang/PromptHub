@@ -31,7 +31,7 @@ export function BatchToolbar({
   const [tag, setTag] = useState("");
 
   return (
-    <div className="flex flex-col gap-2 border-b border-border bg-muted/40 p-2">
+    <div className="library-batch airy-well flex flex-col gap-2 border-b border-border bg-muted/40 p-2">
       <div className="flex items-center gap-1 text-label text-muted-foreground">
         <span className="min-w-0 flex-1">
           {t("promptsView.batch.selected", { count: selectedCount })}
@@ -81,7 +81,7 @@ export function BatchToolbar({
           value={tag}
           onChange={(event) => setTag(event.target.value)}
           placeholder={t("promptsView.batch.tagPlaceholder")}
-          className="min-w-0 flex-1 rounded-sm border border-input bg-background px-2 py-1 text-label text-foreground"
+          className="airy-control min-w-0 flex-1 rounded-sm border border-input bg-background px-2 py-1 text-label text-foreground"
         />
         <IconButton
           label={t("promptsView.batch.addTag")}

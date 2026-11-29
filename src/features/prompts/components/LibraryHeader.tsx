@@ -40,7 +40,7 @@ export function LibraryHeader({ onCreate }: LibraryHeaderProps) {
   const subtitle = t("promptsView.chrome.subtitleCount", { count: total });
 
   return (
-    <div className="flex flex-col border-b border-border">
+    <div className="library-header flex flex-col border-b border-border">
       {/*
         Resting chrome budget (design plan §6.1 / §9): TitleBar 36 + this 36 +
         toolbar 40 = 112px. The import panel below is an explicit mode and is
@@ -95,7 +95,7 @@ export function LibraryHeader({ onCreate }: LibraryHeaderProps) {
             }}
             placeholder={t("promptsView.bundle.pathPlaceholder")}
             aria-label={t("promptsView.bundle.path")}
-            className="w-full rounded-sm border border-input bg-background px-2 py-1.5 text-label text-foreground"
+            className="airy-control w-full rounded-sm border border-input bg-background px-2 py-1.5 text-label text-foreground"
           />
           <div className="flex items-center gap-2">
             <Select

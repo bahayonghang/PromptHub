@@ -46,14 +46,14 @@ export function FilterChips() {
   if (chips.length === 0) return null;
 
   return (
-    <div className="flex flex-wrap items-center gap-1 border-b border-border px-3 py-2">
+    <div className="library-filters flex flex-wrap items-center gap-1 border-b border-border px-3 py-2">
       {chips.map((chip) => (
         <button
           key={chip.key}
           type="button"
           onClick={chip.onRemove}
           aria-label={t("promptsView.chrome.removeChip", { label: chip.label })}
-          className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-label text-foreground hover:bg-accent"
+          className="airy-choice inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-label text-foreground hover:bg-accent"
         >
           <span>{chip.label}</span>
           <XIcon className="h-3 w-3" aria-hidden="true" />

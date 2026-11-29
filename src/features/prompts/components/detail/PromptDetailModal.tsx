@@ -382,7 +382,7 @@ export function PromptDetailModal({
   return (
     <>
       <Modal open={open} title={title} onClose={requestClose}>
-        <div className="flex h-[min(90vh,56rem)] flex-col">
+        <div className="prompt-detail flex h-[min(90vh,56rem)] flex-col">
           <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-2">
             {!creating && prompt && (
               <CopyPromptButton
@@ -453,7 +453,7 @@ export function PromptDetailModal({
                   {menuOpen && (
                     <div
                       role="menu"
-                      className="absolute right-0 z-10 mt-1 w-40 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md"
+                      className="airy-overlay absolute right-0 z-10 mt-1 w-40 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md"
                     >
                       <button
                         type="button"

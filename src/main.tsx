@@ -5,6 +5,7 @@ import { applyAppearancePreferences } from "./appearance/preferences";
 import { DEFAULT_BOOTSTRAP_SETTINGS, startDefaultApplication } from "./bootstrap";
 import "./styles/globals.css";
 import "./styles/airy-controls.css";
+import "./styles/airy-views.css";
 
 // Paint one safe fallback synchronously; the same controller applies persisted
 // preferences before React mounts.

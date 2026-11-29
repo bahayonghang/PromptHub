@@ -60,7 +60,7 @@ export function PromptGrid({
 
   return (
     <ul
-      className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3 p-3"
+      className="library-grid grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3 p-3"
       role={loading ? "status" : undefined}
       aria-label={loading ? t("promptsView.loading") : undefined}
       aria-busy={loading || undefined}
@@ -68,7 +68,7 @@ export function PromptGrid({
       {loading
         ? Array.from({ length: SKELETON_CARDS }, (_, index) => (
             <li key={index}>
-              <article className="flex h-full flex-col gap-2 rounded-lg border border-border bg-card p-3 shadow-hairline">
+              <article className="airy-well flex h-full flex-col gap-2 rounded-lg border border-border bg-card p-3 shadow-hairline">
                 <Skeleton className="h-4 w-2/3" />
                 <Skeleton className="h-3 w-full" />
                 <Skeleton className="h-3 w-4/5" />
@@ -86,8 +86,9 @@ export function PromptGrid({
         return (
           <li key={item.id}>
             <article
+              data-selected={selected || (batchMode && checked) || undefined}
               className={cn(
-                "flex h-full flex-col gap-2 rounded-lg border bg-card p-3 shadow-hairline",
+                "airy-well flex h-full flex-col gap-2 rounded-lg border bg-card p-3 shadow-hairline",
                 "transition-colors duration-fast ease-out",
                 selected
                   ? "border-transparent ring-2 ring-primary/60 ring-offset-2 ring-offset-background"
@@ -159,7 +160,7 @@ export function PromptGrid({
                   )}
                 </div>
               )}
-              <div className="mt-auto flex items-center gap-1.5 text-meta text-muted-foreground-subtle">
+              <div className="library-grid-meta mt-auto flex items-center gap-1.5 text-meta text-muted-foreground-subtle">
                 <span className="inline-flex min-w-0 items-center gap-1 truncate">
                   <TypeBadge kind={item.typeKind} />
                   {item.typeLabel}
