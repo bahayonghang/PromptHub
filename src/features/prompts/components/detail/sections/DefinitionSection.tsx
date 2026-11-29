@@ -14,7 +14,7 @@ import { CopyPromptButton } from "../../CopyPromptButton";
 import { VariableEditor } from "../../VariableEditor";
 import type { PromptDraft } from "../promptDraft";
 
-import { Select, Textarea } from "../../../../../components/ui";
+import { Button, Select, Textarea } from "../../../../../components/ui";
 import { cn } from "../../../../../components/ui/cn";
 
 export interface DefinitionSectionProps {
@@ -226,8 +226,9 @@ export function DefinitionSection({
                 </div>
               </div>
             ))}
-            <button
-              type="button"
+            <Button
+              className="w-fit"
+              leadingIcon={<PlusIcon className="h-3.5 w-3.5" aria-hidden="true" />}
               disabled={readOnly}
               onClick={() =>
                 onUpdateMessages([
@@ -235,11 +236,9 @@ export function DefinitionSection({
                   { role: "user", content: "" },
                 ])
               }
-              className="airy-choice flex min-h-8 w-fit items-center gap-1.5 rounded-md border border-input px-2.5 text-label text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
             >
-              <PlusIcon className="h-3.5 w-3.5" aria-hidden="true" />
               {t("evaluation.addMessage")}
-            </button>
+            </Button>
           </div>
         ) : (
           <>

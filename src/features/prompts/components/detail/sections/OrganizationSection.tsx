@@ -4,7 +4,7 @@ import type { CreateFolderInput, Folder } from "../../../types";
 import type { PromptDraft } from "../promptDraft";
 import { FolderPicker } from "../FolderPicker";
 
-import { Input, Tag } from "../../../../../components/ui";
+import { Button, Input, Tag } from "../../../../../components/ui";
 
 export interface OrganizationSectionProps {
   draft: PromptDraft;
@@ -96,15 +96,14 @@ export function OrganizationSection({
                 <option key={tag} value={tag} />
               ))}
             </datalist>
-            <button
-              type="button"
+            <Button
+              size="lg"
+              leadingIcon={<PlusIcon className="h-4 w-4" aria-hidden="true" />}
               disabled={readOnly}
               onClick={() => onAddTag(tagInput)}
-              className="airy-choice flex min-h-9 shrink-0 items-center justify-center gap-1 rounded-md border border-input px-3 text-body text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
             >
-              <PlusIcon className="h-4 w-4" aria-hidden="true" />
               {t("promptsView.editor.addTag")}
-            </button>
+            </Button>
           </div>
         </div>
       </div>

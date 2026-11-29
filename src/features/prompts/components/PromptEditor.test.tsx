@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n, { ensureBundle } from "../../../runtime/i18n";
 import { resetPreferredChatModeForTests, setPreferredChatMode } from "../definitionMode";
@@ -361,6 +361,22 @@ describe("PromptEditor inline prompt type creation", () => {
 });
 
 describe("PromptEditor create chat default and copy", () => {
+  it("adds draft messages and tags with secondary actions", () => {
+    renderEditor();
+    const addMessage = screen.getByRole("button", { name: "Add message" });
+    const organization = within(screen.getByRole("region", { name: "Organization" }));
+    const addTag = organization.getByRole("button", { name: "Add" });
+    expect(addMessage.dataset.variant).toBe("secondary");
+    expect(addTag.dataset.variant).toBe("secondary");
+    fireEvent.click(addMessage);
+    expect(screen.getByLabelText("Content for message 2")).toBeTruthy();
+    fireEvent.change(organization.getByPlaceholderText("Add a tag and press Enter"), {
+      target: { value: "writing" },
+    });
+    fireEvent.click(addTag);
+    expect(organization.getByRole("button", { name: "Remove writing" })).toBeTruthy();
+  });
+
   it("opens a create draft in chat mode with one empty user message", () => {
     renderEditor();
     expect(screen.getByRole("button", { name: "Chat" }).getAttribute("aria-pressed")).toBe(
