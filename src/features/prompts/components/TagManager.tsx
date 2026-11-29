@@ -30,7 +30,7 @@ export function TagManager({ tags, onRename, onDelete }: TagManagerProps) {
                   value={value}
                   onChange={(event) => setValue(event.target.value)}
                   aria-label={t("promptsView.tags.renameValue")}
-                  className="min-w-0 flex-1 rounded-sm border border-input bg-background px-2 py-1 text-label text-foreground"
+                  className="airy-control min-w-0 flex-1 rounded-sm border border-input bg-background px-2 py-1 text-label text-foreground"
                 />
                 <IconButton
                   label={t("common.save")}

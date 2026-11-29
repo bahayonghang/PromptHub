@@ -194,7 +194,7 @@ export function FolderTree({
                   setRenameValue("");
                 }
               }}
-              className="min-w-0 flex-1 rounded-sm border border-input bg-background px-1 py-0.5 text-body text-foreground outline-none"
+              className="airy-control min-w-0 flex-1 rounded-sm border border-input bg-background px-1 py-0.5 text-body text-foreground outline-none"
             />
           ) : (
             <>
@@ -268,7 +268,7 @@ export function FolderTree({
                   setCreatingUnder(undefined);
                 }
               }}
-              className="my-1 w-[calc(100%-0.5rem)] rounded-sm border border-input bg-background px-1.5 py-0.5 text-body text-foreground outline-none"
+              className="airy-control my-1 w-[calc(100%-0.5rem)] rounded-sm border border-input bg-background px-1.5 py-0.5 text-body text-foreground outline-none"
             />
           </div>
         )}
@@ -347,7 +347,7 @@ export function FolderTree({
                   setCreatingUnder(undefined);
                 }
               }}
-              className="my-1 w-full rounded-sm border border-input bg-background px-1.5 py-1 text-body text-foreground outline-none"
+              className="airy-control my-1 w-full rounded-sm border border-input bg-background px-1.5 py-1 text-body text-foreground outline-none"
             />
           </li>
         )}

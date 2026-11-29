@@ -63,7 +63,7 @@ export function MediaRefList({ label, kind, refs, onChange }: MediaRefListProps)
               add();
             }
           }}
-          className="w-full rounded-md border border-input bg-background px-2 py-1 text-label text-foreground outline-none"
+          className="airy-control w-full rounded-md border border-input bg-background px-2 py-1 text-label text-foreground outline-none"
         />
         <IconButton
           label={kind === "image" ? t("promptsView.editor.addImage") : t("promptsView.editor.addVideo")}

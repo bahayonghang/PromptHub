@@ -5,6 +5,8 @@ import i18n, { ensureBundle } from "../../../runtime/i18n";
 import { DEFAULT_FILTERS, usePromptStore } from "../promptStore";
 import type { Folder } from "../types";
 import { PromptLibraryNav } from "./PromptLibraryNav";
+// @ts-expect-error - Node file APIs are available in Vitest.
+import { readFileSync } from "node:fs";
 
 const initialStore = usePromptStore.getState();
 
@@ -91,6 +93,35 @@ describe("PromptLibraryNav", () => {
   it("keeps tag management reachable under the cloud", () => {
     render(<PromptLibraryNav />);
     expect(screen.getByText("Manage tags")).toBeTruthy();
+  });
+
+  it("gives inline folder and tag editors the Airy field boundary only in Airy Glass", () => {
+    const { container } = render(<div data-theme-family="airy-glass">
+      <style>{readFileSync("src/styles/airy-controls.css", "utf8")}</style>
+      <PromptLibraryNav />
+    </div>);
+    const family = container.firstElementChild!;
+    const checkField = (field: HTMLElement) => {
+      expect(getComputedStyle(field).border).toBe("1px solid var(--airy-control-edge)");
+      expect(getComputedStyle(field).borderRadius).toBe("var(--airy-radius-control)");
+      family.setAttribute("data-theme-family", "claude");
+      expect(getComputedStyle(field).borderRadius).not.toBe("var(--airy-radius-control)");
+      family.setAttribute("data-theme-family", "airy-glass");
+    };
+    const [newRoot, newChild] = screen.getAllByRole("button", { name: "New Folder" });
+    for (const button of [newRoot, newChild]) {
+      fireEvent.click(button);
+      const field = screen.getByPlaceholderText("Folder name");
+      checkField(field);
+      fireEvent.keyDown(field, { key: "Escape" });
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Rename folder" }));
+    const rename = screen.getByDisplayValue("Shipping");
+    checkField(rename);
+    fireEvent.keyDown(rename, { key: "Escape" });
+    fireEvent.click(screen.getByText("Manage tags"));
+    fireEvent.click(screen.getAllByRole("button", { name: "Rename tag" })[0]);
+    checkField(screen.getByRole("textbox", { name: "New tag name" }));
   });
 
   it("drops uppercase group titles and collapses the tag cloud", () => {
