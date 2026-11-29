@@ -61,6 +61,28 @@ afterEach(() => {
 });
 
 describe("PromptDetailModal", () => {
+  it("uses the smaller Airy radius for the actions menu inside a dialog", () => {
+    const style = document.createElement("style");
+    const globals = readFileSync("src/styles/globals.css", "utf8");
+    // The material rules follow Tailwind's build-time layers.
+    style.textContent = globals.slice(globals.indexOf('[data-theme-family="airy-glass"] {'));
+    document.head.append(style);
+    document.documentElement.dataset.themeFamily = "airy-glass";
+    try {
+      renderSavedModal();
+      fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+      const menu = screen.getByRole("menu");
+      const dialog = screen.getByRole("dialog");
+      expect(getComputedStyle(dialog).borderRadius).toBe("var(--airy-radius-sheet)");
+      expect(getComputedStyle(menu).borderRadius).toBe("var(--airy-radius-well)");
+      document.documentElement.dataset.themeFamily = "claude";
+      expect(getComputedStyle(menu).borderRadius).not.toBe("var(--airy-radius-well)");
+    } finally {
+      style.remove();
+      delete document.documentElement.dataset.themeFamily;
+    }
+  });
+
   it("keeps focus on the new Prompt title while typing", async () => {
     render(
       <PromptDetailModal

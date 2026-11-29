@@ -487,6 +487,10 @@
   box-shadow: var(--airy-overlay-highlight), var(--airy-overlay-shadow);
 }
 
+[data-theme-family="airy-glass"] .airy-overlay[role="menu"] {
+  border-radius: var(--airy-radius-well);
+}
+
 [data-theme-family="airy-glass"] .airy-overlay--scroll {
   backdrop-filter: var(--airy-overlay-filter);
 }
