@@ -108,10 +108,15 @@ export function UpdaterPanel() {
 
           {phase === "downloading" && (
             <div className="flex flex-col gap-1">
-              <div className="h-2 w-full overflow-hidden rounded-full bg-input">
+              <div
+                role="progressbar"
+                aria-label={t("systemView.updater.downloading")}
+                aria-valuenow={percent ?? undefined}
+                className="h-2 w-full overflow-hidden rounded-full bg-input"
+              >
                 <div
-                  className="h-full bg-primary transition-[width] duration-base ease-spring"
-                  style={{ width: `${percent ?? 0}%` }}
+                  className="h-full origin-left bg-primary transition-transform duration-base ease-out"
+                  style={{ transform: `scaleX(${(percent ?? 0) / 100})` }}
                 />
               </div>
               <p className={hintClass} role="status">

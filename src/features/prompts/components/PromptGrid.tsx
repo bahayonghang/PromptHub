@@ -120,7 +120,7 @@ export function PromptGrid({
                   aria-current={selected ? "true" : undefined}
                   onClick={() => onSelect(item.id)}
                   onKeyDown={(event) => activateSelect(event, item.id, onSelect)}
-                  className="min-w-0 flex-1 cursor-pointer text-left"
+                  className="library-card-title min-w-0 flex-1 cursor-pointer text-left"
                 >
                   <div className="flex items-center gap-1.5">
                     {item.isPinned && (

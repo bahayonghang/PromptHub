@@ -140,7 +140,9 @@ Use `--airy-control-edge` for field, unchecked box, and off-switch boundaries.
 Shared controls use `src/styles/airy-controls.css`. Tags retain their hue in
 the dot and render their labels and counts in the foreground color. Pointer
 presses animate only the transform for 120ms with normal motion preferences.
+Opening a library card presses its surface. Copy and favorite press independently.
 The app clears pointer modality before handling keyboard input.
 Sheets and overlays switch to the same 0.96 fill and disable blur on reduced
-transparency, increased contrast, or missing backdrop-filter support. The
+transparency, increased contrast, forced colors, or missing backdrop-filter support.
+In forced colors the browser supplies the system focus outline color. The
 generated Sky colourway and its measured contrast tables live in [DESIGN.md](../../../DESIGN.md).

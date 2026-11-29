@@ -57,25 +57,8 @@
   border-radius: var(--airy-radius-pill);
 }
 
-[data-theme-family="airy-glass"] .library-search input {
-  min-width: 0;
-  height: 100%;
-  flex: 1;
-  border: 0;
-  background: transparent;
-  padding-inline-end: 0.25rem;
-}
-
-[data-theme-family="airy-glass"] :is(.prompt-workspace, .prompt-detail, .settings-content) :is(input, textarea)::placeholder {
-  color: hsl(var(--muted-foreground));
-  opacity: 1;
-}
-
-[data-theme-family="airy-glass"] .library-result-count {
-  position: static;
-  flex: none;
-  padding-inline-end: 0.625rem;
-  transform: none;
+[data-theme-family="airy-glass"] :is(.airy-choice, .airy-segmented > button, .appearance-family .text-muted-foreground) {
+  color: hsl(var(--foreground));
 }
 
 [data-theme-family="airy-glass"] :is(.airy-choice, .airy-segmented > button):not(:disabled):hover {

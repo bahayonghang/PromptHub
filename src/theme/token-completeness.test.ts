@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fc from "fast-check";
+import { contrast } from "./contrast.test-utils";
 // @ts-expect-error - node types are not installed in this frontend project; the
 // modules are available at runtime under Vitest's Node environment.
 import { readFileSync } from "node:fs";
@@ -229,6 +230,17 @@ describe("PromptHub token format", () => {
 
 describe("Airy Glass Sky materials", () => {
   const family = '[data-theme-family="airy-glass"]';
+
+  it.each([
+    ["light", family, lightValues],
+    ["dark", `.dark${family}`, darkValues],
+  ] as const)("keeps error labels and destructive actions legible in %s mode", (_, selector, base) => {
+    const tokens = new Map([...base, ...tokenMap(ruleBody(css, selector))]);
+    const error = tokens.get("--destructive")!;
+    for (const surface of ["--surface-inset", "--state-hover", "--destructive-foreground"]) {
+      expect(contrast(error, tokens.get(surface)!), surface).toBeGreaterThanOrEqual(4.5);
+    }
+  });
 
   it("provides matching light and dark materials with the verified Sky input/output pair", () => {
     const light = tokenMap(ruleBody(css, family));

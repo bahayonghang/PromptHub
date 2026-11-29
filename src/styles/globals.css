@@ -351,6 +351,8 @@
   --muted-foreground-subtle: 205.385 12.381% 41.176%;
   --accent-alt: 136.438 42.69% 33.529%;
   --success: 136.438 42.69% 33.529%;
+  --destructive: 352 58% 40%;
+  --destructive-foreground: 0 0% 100%;
   --diff-added: 136.438 42.69% 33.529%;
   --border: 201.429 17.073% 83.922%;
   --border-strong: 206.667 12.162% 70.98%;
@@ -403,6 +405,8 @@
   --muted-foreground-subtle: 212.308 16.456% 69.02%;
   --accent-alt: 133.412 48.023% 65.294%;
   --success: 133.412 48.023% 65.294%;
+  --destructive: 352 67% 72%;
+  --destructive-foreground: 213 26.316% 14.902%;
   --diff-added: 133.412 48.023% 65.294%;
   --border: 210 18.462% 25.49%;
   --border-strong: 209.091 17.838% 36.275%;
@@ -487,7 +491,7 @@
   backdrop-filter: var(--airy-overlay-filter);
 }
 
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
   [data-theme-family="airy-glass"] {
     --airy-solid-fill: var(--airy-solid);
     --airy-overlay-filter: none;

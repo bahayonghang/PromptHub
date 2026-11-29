@@ -143,11 +143,13 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  [data-theme-family="airy-glass"][data-pointer-input] :is(button, [role="button"], .airy-control, input[type="checkbox"]) {
+  [data-theme-family="airy-glass"][data-pointer-input] :is(button, [role="button"], [role="option"], .airy-control, input[type="checkbox"], .library-grid article) {
     transition: transform var(--dur-fast) var(--ease-out);
   }
 
-  [data-theme-family="airy-glass"][data-pointer-input] :is(button, [role="button"], .airy-control, input[type="checkbox"]):not(:disabled, [aria-disabled="true"], :has(> :disabled)):active {
+  /* The card responds to its title action. Copy, favorite and selection press independently. */
+  [data-theme-family="airy-glass"][data-pointer-input] .library-grid article:has(.library-card-title:active),
+  [data-theme-family="airy-glass"][data-pointer-input] :is(button, [role="button"], [role="option"], .airy-control, input[type="checkbox"]):not(.library-card-title, :disabled, [aria-disabled="true"], :has(> :disabled)):active {
     transform: scale(0.98);
   }
 }
