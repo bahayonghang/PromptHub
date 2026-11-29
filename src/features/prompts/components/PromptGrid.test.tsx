@@ -110,6 +110,7 @@ describe("PromptGrid", () => {
     expect(article?.className).toContain("ring-primary/60");
     expect(article?.className).not.toContain("border-primary");
     expect(container.querySelector(".mt-auto")?.textContent).toContain("·");
+    expect(screen.getByText("Usage: 0")).toBeTruthy();
     expect(container.querySelector(".min-h-10")).toBeTruthy();
   });
 

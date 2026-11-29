@@ -101,6 +101,14 @@
   font-weight: 600;
 }
 
+[data-theme-family="airy-glass"] .library-card-title h3 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
 [data-theme-family="airy-glass"] .library-grid article:hover {
   background-color: hsl(var(--state-hover));
 }

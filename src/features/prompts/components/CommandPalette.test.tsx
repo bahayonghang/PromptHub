@@ -76,12 +76,14 @@ describe("CommandPalette", () => {
     expect(last.scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
   });
 
-  it("finds a prompt that is not on the current library page", async () => {
+  it("shows an off-page prompt's usage and keeps keyboard hints on actions", async () => {
     render(<CommandPalette />);
     await waitFor(() =>
       expect(screen.getByText("Off page prompt")).toBeTruthy(),
     );
     expect(usePromptStore.getState().prompts).toEqual([]);
+    expect(screen.getByText("Usage: 3").closest("kbd")).toBeNull();
+    expect(screen.getByRole("option", { name: /new prompt/i }).querySelector("kbd")).toBeTruthy();
   });
 
   it("calls requestSelectPrompt for a prompt row", async () => {

@@ -166,7 +166,7 @@ export function PromptGrid({
                   {item.typeLabel}
                 </span>
                 <span aria-hidden="true">·</span>
-                <span className="tabular-nums">{item.usageCount}</span>
+                <span className="tabular-nums">{t("promptsView.items.usageCount", { count: item.usageCount })}</span>
                 <span aria-hidden="true">·</span>
                 <span>{item.updatedLabel}</span>
                 <span className="ml-auto rounded-sm bg-muted px-1.5 py-0.5 font-mono tabular-nums text-foreground">

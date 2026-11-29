@@ -191,9 +191,9 @@ export function CommandPalette() {
                 key={row.id}
                 id={`palette-row-${row.id}`}
                 label={row.prompt.title}
-                hint={
+                usage={
                   row.prompt.usageCount > 0
-                    ? String(row.prompt.usageCount)
+                    ? t("promptsView.items.usageCount", { count: row.prompt.usageCount })
                     : undefined
                 }
                 active={row.id === activeId}
@@ -210,7 +210,7 @@ export function CommandPalette() {
                 key={row.id}
                 id={`palette-row-${row.id}`}
                 label={row.label}
-                hint={row.hint}
+                shortcut={row.hint}
                 active={row.id === activeId}
                 onClick={() => void activate(row)}
               />
@@ -227,13 +227,15 @@ export function CommandPalette() {
 function PaletteOption({
   id,
   label,
-  hint,
+  shortcut,
+  usage,
   active,
   onClick,
 }: {
   id: string;
   label: string;
-  hint?: string;
+  shortcut?: string;
+  usage?: string;
   active: boolean;
   onClick: () => void;
 }) {
@@ -249,8 +251,9 @@ function PaletteOption({
       }`}
     >
       <span className="truncate">{label}</span>
-      {hint && (
-        <kbd className="font-mono text-meta text-muted-foreground">{hint}</kbd>
+      {usage && <span className="shrink-0 text-meta tabular-nums text-muted-foreground">{usage}</span>}
+      {shortcut && (
+        <kbd className="font-mono text-meta text-muted-foreground">{shortcut}</kbd>
       )}
     </div>
   );
