@@ -16,6 +16,7 @@
 import { create } from "zustand";
 import {
   applyAppearancePreferences,
+  getPreferenceAppearanceController,
   normalizeAppearancePreferences,
   normalizeInterfaceFontStack,
 } from "../../appearance/preferences";
@@ -73,6 +74,11 @@ export const PREFERENCE_KEYS = [
 
 export type PreferenceKey = (typeof PREFERENCE_KEYS)[number];
 export type PreferenceValue = string | string[];
+
+export function toggleColorMode() {
+  const mode = getPreferenceAppearanceController().effectiveMode();
+  return useSettingsStore.getState().setPreference("theme", mode === "dark" ? "light" : "dark");
+}
 export type PreferenceSaveStatus = "idle" | "saving" | "saved" | "unsaved";
 export type SystemFontsStatus = "idle" | "loading" | "ready" | "empty" | "error";
 

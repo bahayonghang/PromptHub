@@ -237,6 +237,8 @@ export interface PreferenceAppearanceController {
   apply(preferences: AppearancePreferences, locale: SupportedLocale): void;
   current(): AppearancePreferences;
   effectiveVariant(): ThemeVariant;
+  effectiveMode(): "light" | "dark";
+  subscribe(listener: () => void): () => void;
   dispose(): void;
 }
 
@@ -249,6 +251,7 @@ export function createPreferenceAppearanceController(
   let preferences = normalizeAppearancePreferences({});
   let locale: SupportedLocale = "en";
   let variant = resolveThemeVariant(preferences, true);
+  const listeners = new Set<() => void>();
   let mediaQuery: PreferenceMediaQuery | null = null;
   let mediaListener: ((event: { matches: boolean }) => void) | null = null;
 
@@ -261,6 +264,7 @@ export function createPreferenceAppearanceController(
     mediaListener = null;
   };
   const paint = (systemPrefersDark: boolean) => {
+    const previousMode = FLAVOR_BASE[variant];
     variant = resolveThemeVariant(preferences, systemPrefersDark);
     const dark = FLAVOR_BASE[variant] === "dark";
     if (dark) root.classList.add("dark");
@@ -286,6 +290,9 @@ export function createPreferenceAppearanceController(
     root.setAttribute("data-theme-variant", variant);
     root.setAttribute("data-color-mode", preferences.theme);
     root.setAttribute("lang", locale);
+    if (FLAVOR_BASE[variant] !== previousMode) {
+      for (const listener of listeners) listener();
+    }
   };
 
   return {
@@ -304,6 +311,11 @@ export function createPreferenceAppearanceController(
     },
     current: () => ({ ...preferences, interfaceFontStack: [...preferences.interfaceFontStack] }),
     effectiveVariant: () => variant,
+    effectiveMode: () => FLAVOR_BASE[variant],
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
     dispose: detach,
   };
 }

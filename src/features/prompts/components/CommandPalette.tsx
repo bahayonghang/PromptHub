@@ -5,7 +5,7 @@ import { Modal } from "../../../components/ui/Modal";
 import { promptApi } from "../api";
 import { usePromptStore } from "../promptStore";
 import { usePaletteStore } from "../paletteStore";
-import { useSettingsStore } from "../../settings/settingsStore";
+import { toggleColorMode } from "../../settings/settingsStore";
 import type { PromptListItem } from "../types";
 import { formatBinding, SHORTCUT_BINDINGS } from "../../../shortcuts/bindings";
 import { platformModifier } from "../../../shortcuts/platform";
@@ -117,14 +117,7 @@ export function CommandPalette() {
       return;
     }
     if (row.id === "theme") {
-      const theme = useSettingsStore.getState().settings?.theme ?? "dark";
-      const isDark =
-        theme === "dark" ||
-        (theme === "system" &&
-          document.documentElement.classList.contains("dark"));
-      void useSettingsStore
-        .getState()
-        .setPreference("theme", isDark ? "light" : "dark");
+      void toggleColorMode();
       setOpen(false);
     }
   };

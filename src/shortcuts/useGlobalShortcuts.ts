@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useSettingsStore } from "../features/settings/settingsStore";
+import { toggleColorMode } from "../features/settings/settingsStore";
 import { usePromptStore } from "../features/prompts/promptStore";
 import { usePaletteStore } from "../features/prompts/paletteStore";
 import { SHORTCUT_BINDINGS, matchesBinding } from "./bindings";
@@ -36,14 +36,7 @@ function runBinding(id: (typeof SHORTCUT_BINDINGS)[number]["id"]): void {
     return;
   }
   if (id === "toggleTheme") {
-    const settings = useSettingsStore.getState().settings;
-    const current = settings?.theme ?? "dark";
-    const isDark =
-      current === "dark" ||
-      (current === "system" &&
-        typeof document !== "undefined" &&
-        document.documentElement.classList.contains("dark"));
-    void useSettingsStore.getState().setPreference("theme", isDark ? "light" : "dark");
+    void toggleColorMode();
     return;
   }
   const actions = usePromptStore.getState().detailActions;

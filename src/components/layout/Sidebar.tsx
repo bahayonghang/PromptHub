@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import {
@@ -9,7 +9,8 @@ import {
   SunIcon,
 } from "lucide-react";
 import { useAppStore, type AppView } from "../../store/appStore";
-import { useSettingsStore } from "../../features/settings/settingsStore";
+import { toggleColorMode } from "../../features/settings/settingsStore";
+import { getPreferenceAppearanceController } from "../../appearance/preferences";
 import { FOOTER_NAV, PRIMARY_NAV, type NavEntry } from "./navigation";
 import { formatBinding, SHORTCUT_BINDINGS } from "../../shortcuts/bindings";
 import { platformModifier } from "../../shortcuts/platform";
@@ -49,10 +50,6 @@ function NavButton({ entry, active, collapsed, onSelect }: NavButtonProps) {
   );
 }
 
-function paintedModeIsDark(): boolean {
-  return typeof document !== "undefined" && document.documentElement.classList.contains("dark");
-}
-
 /**
  * The application navigation sidebar (Req 22.3). Holds the product mark, a
  * library slot, collapse control, theme toggle, and settings. All text comes
@@ -70,11 +67,11 @@ export function Sidebar({
   const setActiveView = useAppStore((state) => state.setActiveView);
   const collapsed = useAppStore((state) => state.sidebarCollapsed);
   const toggleSidebar = useAppStore((state) => state.toggleSidebar);
-  const theme = useSettingsStore((state) => state.settings?.theme);
-  const setPreference = useSettingsStore((state) => state.setPreference);
+  const appearance = getPreferenceAppearanceController();
+  const mode = useSyncExternalStore(appearance.subscribe, appearance.effectiveMode);
 
   const toggleLabel = collapsed ? t("shell.expandSidebar") : t("shell.collapseSidebar");
-  const isDark = theme === "system" ? paintedModeIsDark() : theme !== "light";
+  const isDark = mode === "dark";
   const themeLabel = isDark
     ? t("promptsView.library.themeToLight")
     : t("promptsView.library.themeToDark");
@@ -91,11 +88,6 @@ export function Sidebar({
     } else {
       toggleSidebar();
     }
-  };
-
-  const toggleTheme = () => {
-    const next = isDark ? "light" : "dark";
-    void setPreference("theme", next);
   };
 
   return (
@@ -179,7 +171,7 @@ export function Sidebar({
       <div className="shell-footer mt-auto flex flex-col gap-1 border-t border-sidebar-border p-2">
         <button
           type="button"
-          onClick={toggleTheme}
+          onClick={() => void toggleColorMode()}
           title={themeLabel}
           aria-label={themeLabel}
           className={`shell-action flex items-center rounded-lg text-sidebar-foreground/70 transition-colors duration-fast ease-out hover:bg-sidebar-accent hover:text-sidebar-foreground ${
