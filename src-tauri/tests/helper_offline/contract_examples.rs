@@ -23,28 +23,23 @@ fn packaged_v1_examples_use_the_real_helper_dispatcher() {
     let mut created_id = Value::Null;
     for case in actions {
         let mut request = case["request"].clone();
-        if request["action"] == "get" {
+        let mut expected = case["response"].clone();
+        if request["input"].get("id").is_some() {
             request["input"]["id"] = created_id.clone();
+            expected["data"]["id"] = created_id.clone();
         }
         let (exit, response) = invoke(root.path(), &request);
-        let mut expected = case["response"].clone();
         match request["action"].as_str().unwrap() {
             "status" => expected["data"]["helperVersion"] = json!(env!("CARGO_PKG_VERSION")),
             "create" => {
                 let id = response["data"]["id"].as_str().unwrap();
                 assert!(uuid::Uuid::parse_str(id).is_ok());
+                expected["data"]["id"] = json!(id);
                 created_id = json!(id);
-                expected["data"]["id"] = created_id.clone();
             }
             "search" => expected["data"]["items"][0]["id"] = created_id.clone(),
-            "get" => expected["data"]["id"] = created_id.clone(),
-            _ => {
-                // These v1 requests are recognized before their delivery tickets land.
-                assert_eq!(exit, 1);
-                assert_eq!(response["ok"], false);
-                assert_eq!(response["error"]["code"], "CAPABILITY_UNAVAILABLE");
-                continue;
-            }
+            "get" | "tags.add" | "tags.set" => {}
+            other => panic!("unexpected example action {other}"),
         }
         assert_eq!(json!(exit), case["exitCode"]);
         assert_eq!(response, expected);

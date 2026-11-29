@@ -92,7 +92,7 @@ pub async fn data_path_apply_change<R: tauri::Runtime>(
     )
 }
 
-fn apply_change(
+pub fn apply_change(
     state: &AppState,
     runtime: &CommandRuntimeState,
     target: &std::path::Path,
@@ -244,7 +244,7 @@ pub async fn data_path_recovery_apply<R: tauri::Runtime>(
     )
 }
 
-fn recover(
+pub fn recover(
     state: &AppState,
     runtime: &CommandRuntimeState,
     source: &std::path::Path,

@@ -51,10 +51,12 @@ a replacement default database. Preserve the structured startup error.
 
 [Spec #12](https://github.com/bahayonghang/PromptHub/issues/12) owns the agreed
 six-action v1 protocol. Its first delivery, [#13](https://github.com/bahayonghang/PromptHub/issues/13),
-owns offline `status` and `create`. [#15](https://github.com/bahayonghang/PromptHub/issues/15)
-adds offline `search` and `get` through the validated read-only connection.
-See [prompt library foundations](prompt-library-foundations.md) for visibility and readback.
-Online forwarding and tag updates have separate acceptance tickets. [#17](https://github.com/bahayonghang/PromptHub/issues/17)
+owns offline `status` and `create`. [#14](https://github.com/bahayonghang/PromptHub/issues/14)
+adds online routing through the same domain dispatcher. [#15](https://github.com/bahayonghang/PromptHub/issues/15)
+adds non-private search and readback in both modes. Offline reads reuse the
+validated read-only WAL-aware connection. See [prompt library foundations](prompt-library-foundations.md).
+[#16](https://github.com/bahayonghang/PromptHub/issues/16)
+adds `tags.add` and `tags.set` in both modes. [#17](https://github.com/bahayonghang/PromptHub/issues/17)
 requires one real agent host, Codex, in both desktop modes. Native desktop,
 tray and focus evidence is also required. Other agent hosts are outside the
 acceptance scope.
@@ -67,12 +69,45 @@ With `PROMPTHUB_TEST_APP_DATA_ROOT`, both processes use the same prepared
 absolute root and isolated desktop instance identity. Without it the desktop
 uses the platform application data directory and its ordinary single instance.
 
+When the root is owned, the helper connects once to the owner's local endpoint.
+Windows uses a local-only named pipe with a protected current-user SID DACL and
+checks its owner before sending data. Unix uses a domain socket in the verified
+0700 runtime directory and checks the peer UID at both ends. The desktop binds
+after acquiring the root and before storage initialization. Its listener uses
+the same readiness gate, `conn` for mutations and `read_conn` for reads.
+Ordinary desktop launches still use the native single-instance focus handler.
+The helper has no window operations.
+
+The desktop announces the protocol version before receiving the request. Each
+length-prefixed UTF-8 JSON frame is limited to 16 MiB. Only the v1 action enum
+is accepted. A version mismatch returns `CAPABILITY_UNAVAILABLE/versionMismatch`.
+An unavailable owner before sending returns `CAPABILITY_UNAVAILABLE/desktopUnavailable`.
+A missing or invalid acknowledgement after sending a write returns
+`IO/outcomeUnknown` and exit 2. Check by searching and reading the library.
+The helper never retries a dispatched request or switches routes on failure.
+
 Offline opening requires an existing writable PromptHub database, a valid
 identity and integrity check, the current schema version, and working prompt,
 version, reference and FTS tables. Apply these checks to both default and
 custom paths before mutation. First-run initialization, migration, FTS setup
 and evaluation recovery belong to desktop startup. Do not create a replacement
 database on a failed offline open.
+
+All three helper writes trim input tags, drop empty strings and keep the first
+occurrence of each exact tag in input order. A single-prompt tag edit takes a
+SQLite IMMEDIATE transaction before checking visibility, tags or version.
+Private and missing IDs return the same `NOT_FOUND` error. Append preserves
+existing tags and their order. Replace requires the just-confirmed
+`expectedVersion`, including for a clear or a no-op. A stale version returns
+`CONFLICT` and asks the caller to reread. A change in values or order updates
+the tag list and appends one immutable revision in that transaction. An exact
+match retains the current revision. The ID, version and actual tags in the
+receipt come from the transaction and are returned after commit.
+
+Desktop editors omit unchanged tags from their update patch and take the
+saved tag list from the response. An explicit desktop tag edit still replaces
+the list. Desktop partial updates read omitted fields under the write lock so
+a body or privacy save preserves tags committed by another writer.
 
 Admission states are `Running`, `Quiescing`, `PendingRestart`, and `FailedClosed`.
 

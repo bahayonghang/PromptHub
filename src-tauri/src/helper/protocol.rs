@@ -2,7 +2,7 @@
 
 use std::io::Read;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use crate::error::AppError;
@@ -17,7 +17,7 @@ struct Envelope {
     operation: Map<String, Value>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(
     tag = "action",
     content = "input",
@@ -54,6 +54,20 @@ pub enum Action {
     },
 }
 
+impl Action {
+    pub(super) fn is_mutation(&self) -> bool {
+        matches!(
+            self,
+            Self::Create { .. } | Self::TagsAdd { .. } | Self::TagsSet { .. }
+        )
+    }
+}
+
+pub(super) fn version_mismatch() -> AppError {
+    AppError::capability_unavailable("Update PromptHub Desktop and its skill to matching versions.")
+        .with_details(json!({"reason": "versionMismatch"}))
+}
+
 pub fn read(input: impl Read) -> Result<Action, AppError> {
     // Serde errors may quote user-controlled fields, including prompt bodies.
     let envelope: Envelope = serde_json::from_reader(input).map_err(|_| {
@@ -62,10 +76,7 @@ pub fn read(input: impl Read) -> Result<Action, AppError> {
         )
     })?;
     if envelope.version != VERSION {
-        return Err(AppError::capability_unavailable(
-            "Update PromptHub Desktop and its skill to matching versions.",
-        )
-        .with_details(json!({"reason": "versionMismatch"})));
+        return Err(version_mismatch());
     }
     if !envelope
         .operation
@@ -74,7 +85,18 @@ pub fn read(input: impl Read) -> Result<Action, AppError> {
     {
         return Err(AppError::validation("The helper input must be an object."));
     }
-    serde_json::from_value(Value::Object(envelope.operation)).map_err(|_| {
+    let action = serde_json::from_value(Value::Object(envelope.operation)).map_err(|_| {
         AppError::validation("Unknown action or invalid input fields for protocol v1.")
-    })
+    })?;
+    if let Action::Create {
+        title, user_prompt, ..
+    } = &action
+    {
+        if title.trim().is_empty() || user_prompt.trim().is_empty() {
+            return Err(AppError::validation(
+                "A non-empty title and userPrompt are required.",
+            ));
+        }
+    }
+    Ok(action)
 }

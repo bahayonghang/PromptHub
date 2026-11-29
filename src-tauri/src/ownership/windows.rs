@@ -69,8 +69,11 @@ fn token_user_sid() -> io::Result<String> {
         .into_owned())
 }
 
-pub(super) fn try_acquire(user: &str, id: &str) -> io::Result<Option<Handle>> {
-    let acl = CString::new(format!("D:P(A;;GA;;;{user})")).expect("SID is ASCII");
+pub(crate) fn with_user_security<T>(
+    user: &str,
+    create: impl FnOnce(&mut SECURITY_ATTRIBUTES) -> io::Result<T>,
+) -> io::Result<T> {
+    let acl = CString::new(format!("O:{user}D:P(A;;GA;;;{user})")).expect("SID is ASCII");
     let mut descriptor = null_mut();
     if unsafe {
         ConvertStringSecurityDescriptorToSecurityDescriptorA(
@@ -84,22 +87,28 @@ pub(super) fn try_acquire(user: &str, id: &str) -> io::Result<Option<Handle>> {
         return Err(io::Error::last_os_error());
     }
     let descriptor = LocalMemory(NonNull::new(descriptor).expect("converted security descriptor"));
-    let attributes = SECURITY_ATTRIBUTES {
+    let mut attributes = SECURITY_ATTRIBUTES {
         nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
         lpSecurityDescriptor: descriptor.0.as_ptr(),
         bInheritHandle: 0,
     };
-    let name: Vec<u16> = format!("Global\\PromptHub.Database.{id}\0")
-        .encode_utf16()
-        .collect();
-    // Atomically create-or-open. Only the creator keeps its handle. This
-    // process-lifetime mutex works across threads and Windows logon sessions,
-    // and the kernel removes it when the last handle closes, including a crash.
-    let raw = unsafe { CreateMutexW(&attributes, 0, name.as_ptr()) };
-    if raw.is_null() {
-        return Err(io::Error::last_os_error());
-    }
-    let existing = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
-    let handle = unsafe { Handle::from_raw_handle(raw) };
-    Ok((!existing).then_some(handle))
+    create(&mut attributes)
+}
+
+pub(super) fn try_acquire(user: &str, id: &str) -> io::Result<Option<Handle>> {
+    with_user_security(user, |attributes| {
+        let name: Vec<u16> = format!("Global\\PromptHub.Database.{id}\0")
+            .encode_utf16()
+            .collect();
+        // Atomically create-or-open. Only the creator keeps its handle. This
+        // process-lifetime mutex works across threads and Windows logon sessions,
+        // and the kernel removes it when the last handle closes, including a crash.
+        let raw = unsafe { CreateMutexW(attributes, 0, name.as_ptr()) };
+        if raw.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let existing = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
+        let handle = unsafe { Handle::from_raw_handle(raw) };
+        Ok((!existing).then_some(handle))
+    })
 }

@@ -33,25 +33,11 @@ class InvocationTests(unittest.TestCase):
         self.assertEqual(launcher.HELPER_VERSION, manifest["package"]["version"])
         self.assertEqual(launcher.HELPER_VERSION, config["version"])
 
-    def test_deferred_actions_report_capability_before_any_database_or_write_dispatch(self):
-        cases = json.loads((LAUNCHER.parents[1] / "references/protocol-v1.json").read_text(encoding="utf-8"))
-        for example in cases["actions"]:
-            request = example["request"]
-            if request["action"] in ("status", "create", "search", "get"):
-                continue
-            with self.subTest(action=request["action"]), \
-                 mock.patch.object(launcher, "installed_helper", return_value=Path("installed")), \
-                 mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 1,
-                     b'{"ok":false,"error":{"code":"VALIDATION","message":"Initialize the library."}}')) as run:
-                code, response = launcher.invoke(json.dumps(request).encode())
-                self.assertEqual((code, response["error"]["code"]), (1, "CAPABILITY_UNAVAILABLE"))
-                run.assert_not_called()
-
-    def test_search_and_get_reach_the_installed_helper(self):
+    def test_packaged_actions_reach_the_compatible_installed_helper(self):
         cases = json.loads((LAUNCHER.parents[1] / "references/protocol-v1.json").read_text(encoding="utf-8"))
         for case in cases["actions"]:
             request = case["request"]
-            if request["action"] not in ("search", "get"):
+            if request["action"] == "status":
                 continue
             with self.subTest(action=request["action"]), \
                  mock.patch.object(launcher, "installed_helper", return_value=Path("installed")), \

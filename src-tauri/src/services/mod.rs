@@ -11,6 +11,7 @@
 //! Wave-5 services (created concurrently): the Prompt_Service (Req 6), the
 //! Folder_Service (Req 8), and the Security_Service (Req 15).
 
+pub mod agent_tags;
 pub mod ai;
 pub mod dashboard;
 pub mod data_path;

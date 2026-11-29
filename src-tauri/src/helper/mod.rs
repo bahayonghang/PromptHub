@@ -1,10 +1,10 @@
 //! Versioned, one-request console entry point for the local agent skill.
 
+pub mod ipc;
 mod offline;
 pub mod protocol;
 pub(crate) mod reads;
 
-use std::collections::HashSet;
 use std::io::{Read, Write};
 use std::process::ExitCode;
 
@@ -14,24 +14,10 @@ use serde_json::{json, Value};
 use crate::error::{AppError, CommandResult};
 use crate::models::SearchQuery;
 use crate::ownership;
-use crate::services::prompt;
+use crate::services::{agent_tags, prompt};
 use protocol::Action;
 
-fn normalize_tags(tags: Vec<String>) -> Vec<String> {
-    let mut seen = HashSet::new();
-    tags.iter()
-        .map(|tag| tag.trim())
-        .filter(|tag| !tag.is_empty() && seen.insert(*tag))
-        .map(str::to_owned)
-        .collect()
-}
-
-fn unavailable() -> AppError {
-    AppError::capability_unavailable("This action requires a later version of PromptHub Desktop.")
-}
-
-/// Both the local owner and a future admitted desktop handler use these domain
-/// operations; a receipt contains only data read inside the committed mutation.
+/// The receipt contains only data read inside the committed mutation.
 fn create(conn: &Connection, input: prompt::PromptCreate) -> Result<Value, AppError> {
     let prompt = prompt::create(conn, input).map_err(|error| {
         AppError::new(
@@ -39,58 +25,44 @@ fn create(conn: &Connection, input: prompt::PromptCreate) -> Result<Value, AppEr
             "PromptHub could not save the prompt. Check the library in PromptHub Desktop.",
         )
     })?;
-    Ok(json!({"id": prompt.id, "currentVersion": prompt.current_version, "tags": prompt.tags}))
+    Ok(json!(agent_tags::WriteReceipt::from(prompt)))
 }
 
-fn dispatch(action: Action) -> Result<Value, AppError> {
-    match &action {
-        Action::Create {
-            title, user_prompt, ..
-        } if title.trim().is_empty() || user_prompt.trim().is_empty() => {
-            return Err(AppError::validation(
-                "A non-empty title and userPrompt are required.",
-            ));
-        }
-        Action::TagsAdd { .. } | Action::TagsSet { .. } => return Err(unavailable()),
-        _ => {}
-    }
-    let base = ownership::helper_base()?;
-    let _owner = ownership::try_acquire(&base)?.ok_or_else(|| {
-        AppError::capability_unavailable(
-            "PromptHub is busy. Try again after the desktop app and helper have exited.",
-        )
-        .with_details(json!({"reason": "desktopUnavailable"}))
-    })?;
-    let (db, reader) = offline::inspect(&base)?;
+fn status(mode: &str) -> Value {
+    json!({"protocolVersion": protocol::VERSION, "helperVersion": env!("CARGO_PKG_VERSION"), "mode": mode})
+}
+
+fn execute_on_connection(conn: &Connection, action: Action, mode: &str) -> Result<Value, AppError> {
     match action {
-        Action::Status {} => Ok(json!({
-            "protocolVersion": protocol::VERSION, "helperVersion": env!("CARGO_PKG_VERSION"), "mode": "offline"
-        })),
+        Action::Status {} => Ok(status(mode)),
         Action::Create {
             title,
             user_prompt,
             system_prompt,
             tags,
-        } => {
-            drop(reader);
-            create(
-                &offline::open_writer(&db)?,
-                prompt::PromptCreate {
-                    title,
-                    user_prompt,
-                    system_prompt,
-                    tags: Some(normalize_tags(tags)),
-                    ..Default::default()
-                },
-            )
-        }
+        } => create(
+            conn,
+            prompt::PromptCreate {
+                title,
+                user_prompt,
+                system_prompt,
+                tags: Some(agent_tags::normalize_tags(&tags)),
+                ..Default::default()
+            },
+        ),
+        Action::TagsAdd { id, tags } => Ok(json!(agent_tags::add(conn, &id, &tags)?)),
+        Action::TagsSet {
+            id,
+            tags,
+            expected_version,
+        } => Ok(json!(agent_tags::set(conn, &id, &tags, expected_version)?)),
         Action::Search {
             keyword,
             tags,
             limit,
             offset,
         } => reads::search(
-            &reader,
+            conn,
             SearchQuery {
                 keyword,
                 tags,
@@ -99,23 +71,52 @@ fn dispatch(action: Action) -> Result<Value, AppError> {
                 ..Default::default()
             },
         ),
-        Action::Get { id } => reads::get(&reader, &id),
-        _ => Err(unavailable()),
+        Action::Get { id } => reads::get(conn, &id),
     }
 }
 
+fn execute_on_desktop(state: &crate::state::AppState, action: Action) -> Result<Value, AppError> {
+    let conn = if action.is_mutation() {
+        crate::commands::conn(state)?
+    } else {
+        crate::commands::read_conn(state)?
+    };
+    execute_on_connection(&conn, action, "online")
+}
+
+fn dispatch(action: Action) -> Result<Value, AppError> {
+    let base = ownership::helper_base()?;
+    let root = ownership::RootIdentity::resolve(&base)?;
+    let Some(_owner) = root.try_acquire()? else {
+        return ipc::forward(&root, action);
+    };
+    let (db, reader) = offline::inspect(&base)?;
+    let conn = if action.is_mutation() {
+        drop(reader);
+        offline::open_writer(&db)?
+    } else {
+        reader
+    };
+    execute_on_connection(&conn, action, "offline")
+}
+
 /// Process exactly one request. A lost success receipt for a committed write
-/// tells the caller to verify the library before attempting another create.
+/// tells the caller to verify the library before attempting another write.
 pub fn run(input: impl Read, mut output: impl Write) -> ExitCode {
     let mut writing = false;
     let result = protocol::read(input).and_then(|action| {
-        writing = matches!(action, Action::Create { .. });
+        writing = action.is_mutation();
         dispatch(action)
     });
     let success = result.is_ok();
+    let unknown = result
+        .as_ref()
+        .err()
+        .and_then(|e| e.details.as_ref())
+        .is_some_and(|details| details["reason"] == "outcomeUnknown");
     let envelope = CommandResult::from(result);
     if serde_json::to_writer(&mut output, &envelope).is_err() || output.flush().is_err() {
-        return if success && writing {
+        return if (success && writing) || unknown {
             ExitCode::from(2)
         } else {
             ExitCode::FAILURE
@@ -123,6 +124,8 @@ pub fn run(input: impl Read, mut output: impl Write) -> ExitCode {
     }
     if success {
         ExitCode::SUCCESS
+    } else if unknown {
+        ExitCode::from(2)
     } else {
         ExitCode::FAILURE
     }

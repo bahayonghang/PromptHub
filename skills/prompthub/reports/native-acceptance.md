@@ -1,5 +1,19 @@
 # Native acceptance
 
+## Ubuntu installed desktop, online routing and tray focus (#14)
+
+On 2026-11-29 the disposable Ubuntu 24.04.5 amd64 guest installed a fresh Debian package built from `4a51b299074f56e800b1aa115a052fda9ef086d2`. The 1.0.0 package SHA-256 was `1840ce3222625c1c33dd22ef94f8a7914ae39596d5420046607030de57f01686`. Package verification identified the installed `/usr/bin/prompthub` and `/usr/bin/prompthub-helper`. The skill launcher ran outside the source tree with the installation override unset. The desktop ran under WebKitGTK, Openbox and an Xfce panel on a private X11 display.
+
+| Desktop state | Installed create receipt | Native observation |
+| --- | --- | --- |
+| Main window visible | `28e9ab6b-cecf-4650-993c-94c455dca945`, v1, `["online","fixture"]` | FocusWitness remained the active window (X11 ID 20971532) throughout the call. The root listener observed zero activation changes and zero top-level maps. |
+| Minimized using the native close dialog | `333e2f85-f58c-40e9-81d4-79d77bed428b`, v1, same tags | PromptHub remained unmapped and registered as a tray item. FocusWitness kept X11 ID 20971532 with zero activation changes or maps. The registered tray menu's **Show PromptHub** action restored the window. |
+| Restored library | Both receipt IDs had exactly one version row | Refresh displayed both prompts and their normalized tags. See the [restored library](evidence/ubuntu14-online-library.webp) and [foreground window with PromptHub in the tray](evidence/ubuntu14-tray.webp). |
+
+The same release ran two more singleton checks. With root A minimized and a separate root B active, a normal launch of B kept A hidden. A normal launch of A restored A. Repeating with the root override unset restored the default instance while B remained separate. The default user data directory under `$XDG_DATA_HOME/com.prompthub.desktop` held one first revision of fixture `4c99b126-7588-42b3-8c48-e6be0d545bd4`. The isolated counterpart was `d0c264a6-152a-4f54-ac46-0f28209084fe`.
+
+On Windows the native helper processes and named pipe tests covered success, refusal before send, incompatible protocol, and lost write receipt. The AppState and real temporary SQLite fixtures exercised backup creation, restore, data-path recovery and return to the default path under ownership. A restart-pending write returned `CONFLICT`. The tests checked both old and selected libraries. The interactive window and tray observations above were made on Ubuntu.
+
 ## Ubuntu installed desktop and offline helper (#13)
 
 **Passed on 2026-11-29.** An independent Ubuntu 24.04.5 LTS amd64 guest ran the installed GTK desktop and its bundled console helper. The release sources came from Git archive `ab07ff373a373ac705efe6d8203398ab8f0b3ca1`. Node 24.22.3, Rust 1.100.1 and the repository lockfiles built `PromptHub_1.0.0_amd64.deb` with `npm run tauri build -- --bundles deb`. Its SHA-256 was `20bf253ef04fb76b930abbffb14c8d42bab4d9b25827963ac024f56d7d1479a1`.
@@ -41,4 +55,4 @@ On 2026-11-29, a clean copy of the skill ran from an unrelated temporary directo
 
 Five synthetic prompts occupied alternating public and private positions. A page size of two returned two items and then one. Both pages reported a total of three, with `hasMore` true and then false. The two prompts titled **Duplicate** retained distinct IDs, `2da7c274-72c5-4475-9581-8194a5811611` and `e683649c-9701-452e-8697-7f717a9210a5`. Combining the keyword with both exact tags returned the first ID. A private-only tag returned zero matches. Reading the first ID preserved the multiline system and user text, leading and trailing spaces, placeholder and literal reference. Reading a known private ID and an absent ID returned identical `NOT_FOUND` envelopes. The database digest remained unchanged across reads and the launcher emitted no stderr.
 
-The [offline helper fixture](../../../src-tauri/tests/helper_offline/reads.rs) also checks encrypted private rows, ordered messages, resolved references, exact tag boundaries and usage/history counters. The [shared read tests](../../../src-tauri/src/helper/reads.rs) compare the helper with the locked and unlocked desktop card projection. This Windows run used a simulated installation directory. It covers the CLI read path; native desktop and Codex interaction have separate acceptance.
+The [offline helper fixture](../../../src-tauri/tests/helper_offline/reads.rs) also checks encrypted private rows, ordered messages, resolved references, exact tag boundaries and usage/history counters. The [shared read tests](../../../src-tauri/src/helper/reads.rs) compare the helper with the locked and unlocked desktop card projection. This Windows CLI run used a simulated installation directory. Native desktop and Codex interaction are tracked in #17.

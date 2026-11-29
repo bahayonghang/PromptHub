@@ -8,14 +8,15 @@ use crate::error::AppError;
 
 #[cfg(unix)]
 #[path = "unix.rs"]
-mod platform;
+pub(crate) mod platform;
 #[cfg(windows)]
 #[path = "windows.rs"]
-mod platform;
+pub(crate) mod platform;
 
 #[derive(Debug)]
 pub struct Ownership {
     _handle: platform::Handle,
+    pub(crate) identity: RootIdentity,
 }
 
 pub(crate) fn isolated_base() -> Result<Option<PathBuf>, AppError> {
@@ -84,14 +85,37 @@ pub(crate) fn isolated_instance_id(base: &Path) -> Result<String, AppError> {
     ))
 }
 
-pub fn try_acquire(base: &Path) -> Result<Option<Ownership>, AppError> {
-    let user = platform::user_id()?;
-    let id = identity(base, &user)?;
-    platform::try_acquire(&user, &id)
-        .map(|handle| handle.map(|_handle| Ownership { _handle }))
-        .map_err(|error| {
-            AppError::io(format!(
-                "Cannot acquire PromptHub database ownership: {error}"
-            ))
+#[derive(Debug, Clone)]
+pub(crate) struct RootIdentity {
+    pub user: String,
+    pub id: String,
+}
+
+impl RootIdentity {
+    pub fn resolve(base: &Path) -> Result<Self, AppError> {
+        let user = platform::user_id()?;
+        Ok(Self {
+            id: identity(base, &user)?,
+            user,
         })
+    }
+
+    pub fn try_acquire(&self) -> Result<Option<Ownership>, AppError> {
+        platform::try_acquire(&self.user, &self.id)
+            .map(|handle| {
+                handle.map(|_handle| Ownership {
+                    _handle,
+                    identity: self.clone(),
+                })
+            })
+            .map_err(|error| {
+                AppError::io(format!(
+                    "Cannot acquire PromptHub database ownership: {error}"
+                ))
+            })
+    }
+}
+
+pub fn try_acquire(base: &Path) -> Result<Option<Ownership>, AppError> {
+    RootIdentity::resolve(base)?.try_acquire()
 }

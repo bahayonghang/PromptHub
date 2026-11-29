@@ -198,9 +198,7 @@ def invoke(request):
         return failure("VALIDATION", "Expected protocolVersion, action and an input object.")
     if action in ACTION_FIELDS and not valid_fields(action, body["input"]):
         return failure("VALIDATION", "Invalid input for the requested protocol v1 action.")
-    if action in ("tags.add", "tags.set"):
-        return failure("CAPABILITY_UNAVAILABLE", "This action requires a later release of PromptHub Desktop and its skill.")
-    if action not in ("status", "create", "search", "get"):
+    if action not in ("status", "create") and action not in ACTION_FIELDS:
         return failure("VALIDATION", "Unknown protocol v1 action.")
     try:
         helper = installed_helper()

@@ -18,7 +18,8 @@ use serde_json::Value;
 /// The string form (see [`ErrorCode::as_str`]) is the contract the Frontend
 /// branches on and must remain stable. Codes mirror the error taxonomy in the
 /// design document.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ErrorCode {
     /// Input failed a precondition (validation error).
     Validation,
@@ -81,7 +82,7 @@ impl fmt::Display for ErrorCode {
 
 /// A structured backend error carrying a stable [`ErrorCode`], a human-readable
 /// message, and optional structured details.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize)]
 pub struct AppError {
     /// Stable machine-readable code.
     pub code: ErrorCode,
