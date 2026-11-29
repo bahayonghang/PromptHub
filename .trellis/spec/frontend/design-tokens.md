@@ -118,6 +118,13 @@ The Tailwind `--input` token still identifies a control border.
 | Well | `.airy-well` | Flat, borderless 16px inset. Add `.airy-well--input` or `.airy-well--output` for the semantic wash. |
 | Overlay | `.airy-overlay` | Raised surface. Add `.airy-overlay--scroll` only above scrolling content, with at most six blurred surfaces per viewport. |
 
+The application shell places the navigation and workspace sheets side by side.
+The transparent 36px drag region exposes the field above them. The horizontal
+gutter, side insets and bottom inset are 16px at both desktop and minimum width.
+The sidebar measures 236px expanded and 64px collapsed. Both states use the same
+input-wash pill for current destinations. The three legacy families keep their
+edge-to-edge layout.
+
 Use `--airy-control-edge` for field, unchecked box, and off-switch boundaries.
 `--airy-control-fill` supplies the quieter fill for secondary controls. The
 `--airy-radius-*` scale covers checks, controls, wells, sheets, and pills.

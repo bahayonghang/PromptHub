@@ -153,7 +153,8 @@ export function FolderTree({
             handleDrop(node);
           }}
           style={{ paddingLeft: `${node.depth * 12 + 8}px` }}
-          className={`group relative flex h-control-md items-center gap-1 rounded-md pr-2 text-body transition-colors duration-fast ease-out ${
+          data-selected={isSelected}
+          className={`shell-action group relative flex h-control-md items-center gap-1 rounded-md pr-2 text-body transition-colors duration-fast ease-out ${
             isSelected
               ? "bg-state-selected text-foreground"
               : "text-muted-foreground hover:bg-state-hover hover:text-foreground"
@@ -162,7 +163,7 @@ export function FolderTree({
           {isSelected && (
             <span
               aria-hidden="true"
-              className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-primary"
+              className="library-selection-mark absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-primary"
             />
           )}
           <button
@@ -223,7 +224,7 @@ export function FolderTree({
                   </span>
                 )}
               </button>
-              <span className="hidden shrink-0 items-center gap-0.5 group-hover:flex">
+              <span className="hidden shrink-0 items-center gap-0.5 group-hover:flex group-focus-within:flex">
                 <IconButton
                   label={t("promptsView.newFolder")}
                   icon={<FolderPlusIcon className="h-3.5 w-3.5" aria-hidden="true" />}
@@ -307,7 +308,8 @@ export function FolderTree({
       <button
         type="button"
         onClick={() => onSelectFolder(null)}
-        className={`relative mx-1 flex h-control-md items-center gap-2 rounded-md px-2 text-left text-body transition-colors duration-fast ease-out ${
+        aria-pressed={selectedFolderId == null}
+        className={`shell-action relative mx-1 flex h-control-md items-center gap-2 rounded-md px-2 text-left text-body transition-colors duration-fast ease-out ${
           selectedFolderId == null
             ? "bg-state-selected text-foreground"
             : "text-muted-foreground hover:bg-state-hover hover:text-foreground"
@@ -316,7 +318,7 @@ export function FolderTree({
         {selectedFolderId == null && (
           <span
             aria-hidden="true"
-            className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-primary"
+            className="library-selection-mark absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-primary"
           />
         )}
         <FilesIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
