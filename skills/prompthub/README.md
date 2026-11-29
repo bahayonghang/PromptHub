@@ -39,10 +39,13 @@ For a mistaken tag edit, inspect that ID's version history, read its current tag
 | --- | --- |
 | Missing helper or `CAPABILITY_UNAVAILABLE/versionMismatch` | Repair the selected installation using its desktop installer. Install the matching skill, then check status from outside the checkout. |
 | Uninitialized library, bad startup pointer, or schema error | Open PromptHub Desktop, inspect its startup message and selected data directory, and initialize or upgrade there as applicable. Keep the original pointer and library intact. |
-| `desktopUnavailable` or a write refused during a data-directory change | Let the owning desktop finish startup or its pending restart. Check status again. The helper cannot take over a library whose owner is unreachable. |
+| `CAPABILITY_UNAVAILABLE/desktopUnavailable` | The helper could not reach the owning desktop before sending the request. Check whether it is starting or waiting for a restart, then use read-only `status` to verify the online route. On Linux also check the host's permission for local IPC (below). |
+| A write refused during a data-directory change | Let the desktop finish the change and its pending restart. Check status before requesting a write again. |
 | Stale version on replacement (`CONFLICT`) | Recheck the selected ID, its tags and version. Confirm the intended list against the new version. |
 | `NOT_FOUND` | The ID is unavailable in the accessible library. A private ID has the same result as a missing one. |
 | Exit 2, `IO/outcomeUnknown` | A write may have committed. Keep it unconfirmed, search read-only, then compare candidate IDs, tags, versions and desktop history. A duplicate title cannot settle the outcome. Do not resend automatically. |
+
+On Linux, Codex 0.172's network-disabled workspace sandbox also blocked the desktop's same-user Unix socket. Adding a socket allowlist alone still returned `desktopUnavailable`. In the isolated acceptance guest, a named profile kept workspace filesystem restrictions and enabled `network.enabled=true`; a read-only `status` then returned `online`. That setting can allow wider network access. Use it only in an isolated profile or controlled invocation where the user has authorized that scope. If IPC remains blocked, report the known pre-send failure and leave the write pending.
 
 ## Package evidence
 
