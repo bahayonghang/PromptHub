@@ -231,6 +231,15 @@ describe("PromptHub token format", () => {
 describe("Airy Glass Sky materials", () => {
   const family = '[data-theme-family="airy-glass"]';
 
+  it("keeps the favorite glyph above 3:1 on the rendered light grid well and list row", () => {
+    const light = new Map([...lightValues, ...tokenMap(ruleBody(css, family))]);
+    const favorite = light.get("--favorite")!;
+    // Sampled surfaces from the 800px review: RGB(235,242,243) and RGB(245,250,251).
+    for (const surface of ["187.5 25% 93.725%", "190 42.857% 97.255%"]) {
+      expect(contrast(favorite, surface)).toBeGreaterThanOrEqual(3);
+    }
+  });
+
   it.each([
     ["light", family, lightValues],
     ["dark", `.dark${family}`, darkValues],

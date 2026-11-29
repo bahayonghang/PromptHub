@@ -104,6 +104,24 @@ describe("PromptsView responsive workspace", () => {
     expect(screen.getByRole("button", { name: "Clear all" })).toBeTruthy();
   });
 
+  it("shows filled favorites and unfilled stars in both library layouts", () => {
+    usePromptStore.setState({
+      prompts: [prompt, { ...prompt, id: "favorite", isFavorite: true }],
+      total: 2,
+      viewMode: "list",
+    });
+    render(<PromptsView />);
+    for (const layout of ["Grid view", "List view"]) {
+      fireEvent.click(screen.getByRole("button", { name: layout }));
+      const filled = screen.getByRole("button", { name: "Remove from favorites", pressed: true }).querySelector("svg")!;
+      const outline = screen.getByRole("button", { name: "Favorite", pressed: false }).querySelector("svg")!;
+      expect(filled.classList.contains("fill-current")).toBe(true);
+      expect(filled.classList.contains("text-favorite")).toBe(true);
+      expect(outline.classList.contains("fill-current")).toBe(false);
+      expect(outline.getAttribute("fill")).toBe("none");
+    }
+  });
+
   it("keeps selection and filters when switching grid and list", async () => {
     usePromptStore.setState({
       viewMode: "list",

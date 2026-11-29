@@ -7,6 +7,8 @@ import { usePaletteStore } from "../paletteStore";
 import { usePromptStore } from "../promptStore";
 import { promptApi } from "../api";
 import type { Prompt } from "../types";
+// @ts-expect-error - Node file APIs are available in Vitest.
+import { readFileSync } from "node:fs";
 
 vi.mock("../api", async () => {
   const actual = await vi.importActual<typeof import("../api")>("../api");
@@ -57,14 +59,21 @@ beforeEach(async () => {
 afterEach(() => {
   cleanup();
   usePaletteStore.setState({ open: false });
+  delete document.documentElement.dataset.themeFamily;
 });
 
 describe("CommandPalette", () => {
   it("reveals the last keyboard option while keeping focus on the search field", async () => {
-    render(<CommandPalette />);
+    document.documentElement.dataset.themeFamily = "airy-glass";
+    render(<>
+      <style>{readFileSync("src/styles/airy-controls.css", "utf8")}</style>
+      <CommandPalette />
+    </>);
     await screen.findByText("Off page prompt");
     const options = screen.getAllByRole("option");
     const last = options[options.length - 1];
+    const marker = "3px solid var(--airy-input)";
+    expect(getComputedStyle(options[0]).borderInlineStart).toBe(marker);
     last.scrollIntoView = vi.fn();
     const search = screen.getByRole("combobox");
     search.focus();
@@ -72,6 +81,8 @@ describe("CommandPalette", () => {
       fireEvent.keyDown(search, { key: "ArrowDown" });
     }
     expect(search.getAttribute("aria-activedescendant")).toBe(last.id);
+    expect(getComputedStyle(last).borderInlineStart).toBe(marker);
+    expect(getComputedStyle(options[0]).borderInlineStart).not.toBe(marker);
     expect(document.activeElement).toBe(search);
     expect(last.scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
   });
