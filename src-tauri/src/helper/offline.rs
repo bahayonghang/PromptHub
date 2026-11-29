@@ -1,9 +1,10 @@
 //! Open only a desktop-initialized, current store. The caller holds its OS lock.
 
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{config::DbConfig, Connection, OpenFlags};
 
 use crate::error::AppError;
 use crate::services::{data_path, prompt, reference, version};
@@ -49,62 +50,48 @@ fn check_directory_access(dir: &Path) -> Result<(), AppError> {
     Ok(())
 }
 
-fn private_tempdir() -> std::io::Result<tempfile::TempDir> {
-    let mut builder = tempfile::Builder::new();
-    builder.prefix("prompthub-inspect-");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        builder
-            .permissions(fs::Permissions::from_mode(0o700))
-            .tempdir()
-    }
-    #[cfg(windows)]
-    {
-        let local =
-            dirs::data_local_dir().ok_or_else(|| std::io::Error::other("Missing user profile"))?;
-        builder.tempdir_in(local.join("Temp"))
+fn nonempty_file(path: &Path) -> Result<bool, AppError> {
+    match fs::metadata(path) {
+        Ok(metadata) if metadata.is_file() => Ok(metadata.len() != 0),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        _ => Err(invalid_library()),
     }
 }
 
 fn inspect_database(db: &Path) -> Result<(), AppError> {
-    let directory = db.parent().ok_or_else(invalid_library)?;
-    let mut journals = Vec::new();
-    for suffix in ["-wal", "-journal"] {
-        let sidecar = directory.join(format!("{}{suffix}", data_path::DATABASE_FILE_NAME));
-        match fs::metadata(&sidecar) {
-            Ok(metadata) if metadata.is_file() && metadata.len() > 0 => journals.push(sidecar),
-            Ok(metadata) if !metadata.is_file() => return Err(invalid_library()),
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                return Err(invalid_library())
-            }
-            _ => (),
+    let journal = db.with_file_name(format!("{}-journal", data_path::DATABASE_FILE_NAME));
+    if nonempty_file(&journal)? {
+        // SQLite clears the first byte when committing a PERSIST journal.
+        // A journal that may need rollback belongs to desktop recovery.
+        let mut first = [0u8; 1];
+        fs::File::open(journal)
+            .and_then(|mut file| file.read_exact(&mut first))
+            .map_err(|_| invalid_library())?;
+        if first[0] != 0 {
+            return Err(invalid_library());
         }
     }
-    // A read-only SQLite open can still create or change the WAL index. After
-    // an unclean exit the OS owner holds the entire file set stable. Read those
-    // files into a private directory and let SQLite see the committed journal
-    // there. Clean stores need no temporary copy.
-    if !journals.is_empty() {
-        let copy_error = |_| {
-            AppError::io(
-                "Check temporary disk space and open PromptHub Desktop to recover the library.",
-            )
-        };
-        let snapshot = private_tempdir().map_err(copy_error)?;
-        for source in std::iter::once(db).chain(journals.iter().map(PathBuf::as_path)) {
-            let name = source.file_name().ok_or_else(invalid_library)?;
-            let mut original = fs::File::open(source).map_err(copy_error)?;
-            let mut copy = fs::File::create_new(snapshot.path().join(name)).map_err(copy_error)?;
-            std::io::copy(&mut original, &mut copy).map_err(copy_error)?;
-        }
-        let reader = Connection::open_with_flags(
-            snapshot.path().join(data_path::DATABASE_FILE_NAME),
-            OpenFlags::SQLITE_OPEN_READ_ONLY,
-        )
-        .map_err(|_| invalid_library())?;
+    let wal = db.with_file_name(format!("{}-wal", data_path::DATABASE_FILE_NAME));
+    if nonempty_file(&wal)? {
+        // The caller owns the library for this entire operation. A no-lock VFS
+        // lets a read-only file handle enter exclusive mode before first access,
+        // so SQLite builds its WAL index in memory and leaves the SHM alone.
+        #[cfg(unix)]
+        const VFS: &str = "unix-none";
+        #[cfg(windows)]
+        const VFS: &str = "win32-none";
+        let reader = Connection::open_with_flags_and_vfs(db, OpenFlags::SQLITE_OPEN_READ_ONLY, VFS)
+            .map_err(|_| invalid_library())?;
+        reader
+            .set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)
+            .map_err(|_| invalid_library())?;
+        reader
+            .pragma_update(None, "locking_mode", "EXCLUSIVE")
+            .map_err(|_| invalid_library())?;
         return validate_schema(&reader);
     }
+    // Even a read-only open of a clean WAL-mode database can create an empty
+    // WAL. Immutable mode is safe here because no committed WAL is pending.
     let uri = url::Url::from_file_path(db).map_err(|_| invalid_library())?;
     let uri = match uri.host_str() {
         // SQLite accepts a UNC path as the URI path with an empty authority.
@@ -130,7 +117,8 @@ pub(super) fn inspect(base: &Path) -> Result<PathBuf, AppError> {
         .unwrap_or_else(|| data_path::resolve_runtime_paths(base).data);
     let db = dir.join(data_path::DATABASE_FILE_NAME);
     let metadata = fs::metadata(&db).map_err(|_| invalid_library())?;
-    if !metadata.is_file() {
+    // SQLite may remove an orphan WAL when opening a zero-length database.
+    if !metadata.is_file() || metadata.len() == 0 {
         return Err(invalid_library());
     }
     inspect_database(&db)?;
@@ -157,12 +145,10 @@ fn validate_schema(reader: &Connection) -> Result<(), AppError> {
         "SELECT (SELECT count(*) FROM pragma_table_list WHERE schema='main' AND
             ((type='table' AND name IN ('prompts','prompt_versions','prompt_references')) OR
              (type='virtual' AND name='prompts_fts'))) = 4 AND
-         (SELECT count(*) FROM sqlite_schema WHERE type='trigger' AND tbl_name='prompts' AND
-            name IN ('prompts_ai','prompts_ad','prompts_au')) = 3 AND
          (SELECT count(*) FROM prompts_fts_docsize) = (SELECT count(*) FROM prompts WHERE is_private=0)",
         [], |row| row.get(0)
     ).map_err(|_| invalid_library())?;
-    if !ready {
+    if !ready || !storage::fts::has_sync_triggers(reader).map_err(|_| invalid_library())? {
         return Err(invalid_library());
     }
     // Compile the same writes the service will use. Preparing on the read-only

@@ -9,6 +9,16 @@ import sys
 # This skill ships together with the desktop release that supplies the helper.
 HELPER_VERSION = "1.0.0"
 
+# Remove the query entries when #15 ships and the tag entries when #16 ships.
+# These declarations reject unavailable requests without probing a library or
+# sending a write to an unchecked installation. Search fields are optional.
+DEFERRED_FIELDS = {
+    "search": {"keyword", "tags", "limit", "offset"},
+    "get": {"id"},
+    "tags.add": {"id", "tags"},
+    "tags.set": {"id", "tags", "expectedVersion"},
+}
+
 
 class DiscoveryError(Exception):
     pass
@@ -42,6 +52,24 @@ def linux_helper(data_home, system_bin):
     raise DiscoveryError("Install the PromptHub deb or open your installed PromptHub AppImage once.")
 
 
+def registry_candidate(winreg, parent, key):
+    # The NSIS uninstall key itself identifies the product. MSI keys use GUIDs.
+    identified = key.casefold() == "prompthub"
+    try:
+        with winreg.OpenKey(parent, key) as entry:
+            name = winreg.QueryValueEx(entry, "DisplayName")[0]
+            if name != "PromptHub":
+                return None
+            identified = True
+            publisher = winreg.QueryValueEx(entry, "Publisher")[0]
+            if str(publisher).casefold() != "prompthub":
+                return None
+            return key, winreg.QueryValueEx(entry, "InstallLocation")[0]
+    except (PermissionError, FileNotFoundError):
+        # Keep a damaged matching install in its normal selection position.
+        return (key, "") if identified else None
+
+
 def registry_entries(scope):
     import winreg
 
@@ -49,32 +77,20 @@ def registry_entries(scope):
     uninstall = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"
     for view in (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY):
         try:
-            parent = winreg.OpenKey(hive, uninstall, access=winreg.KEY_READ | view)
-        except FileNotFoundError:
-            continue
-        with parent:
-            for index in range(winreg.QueryInfoKey(parent)[0]):
-                try:
+            with winreg.OpenKey(hive, uninstall, access=winreg.KEY_READ | view) as parent:
+                for index in range(winreg.QueryInfoKey(parent)[0]):
                     key = winreg.EnumKey(parent, index)
-                    with winreg.OpenKey(parent, key) as entry:
-                        def field(name):
-                            try:
-                                return winreg.QueryValueEx(entry, name)[0]
-                            except FileNotFoundError:
-                                return ""
-
-                        yield key, field("DisplayName"), field("Publisher"), field("InstallLocation")
-                except FileNotFoundError:
-                    continue
+                    candidate = registry_candidate(winreg, parent, key)
+                    if candidate is not None:
+                        yield candidate
+        except (PermissionError, FileNotFoundError):
+            continue
 
 
 def windows_helper(entries):
     for scope in ("user", "machine"):
         # NSIS uses a named uninstall key, MSI uses its product GUID.
-        matched = sorted(
-            (key, location) for key, name, publisher, location in entries(scope)
-            if name == "PromptHub" and str(publisher).casefold() == "prompthub"
-        )
+        matched = sorted(entries(scope))
         if matched:
             directory = Path(str(matched[0][1]).strip('"'))
             if not directory.is_absolute():
@@ -110,6 +126,25 @@ def failure(code, message, reason=None, exit_code=1):
 
 def version_mismatch():
     return failure("CAPABILITY_UNAVAILABLE", "Update PromptHub Desktop and its skill together.", "versionMismatch")
+
+
+def deferred_action(action, payload):
+    fields = DEFERRED_FIELDS[action]
+    valid = payload.keys() <= fields if action == "search" else payload.keys() == fields
+    for key, value in payload.items():
+        if action == "search" and value is None:
+            continue
+        if key in ("id", "keyword"):
+            valid = valid and isinstance(value, str)
+        elif key == "tags":
+            valid = valid and isinstance(value, list) and all(isinstance(tag, str) for tag in value)
+        elif key in ("limit", "offset"):
+            valid = valid and type(value) is int and 0 <= value < 2**32
+        elif key == "expectedVersion":
+            valid = valid and type(value) is int and -(2**63) <= value < 2**63
+    if not valid:
+        return failure("VALIDATION", "Invalid input for the requested protocol v1 action.")
+    return failure("CAPABILITY_UNAVAILABLE", "This action requires a later release of PromptHub Desktop and its skill.")
 
 
 def missing_receipt(action):
@@ -162,13 +197,19 @@ def invoke(request):
         return failure("VALIDATION", "Expected an unsigned integer protocolVersion.")
     if version != 1:
         return version_mismatch()
+    action = body["action"]
+    if body.keys() != {"protocolVersion", "action", "input"} or not isinstance(body["input"], dict):
+        return failure("VALIDATION", "Expected protocolVersion, action and an input object.")
+    if action in DEFERRED_FIELDS:
+        return deferred_action(action, body["input"])
+    if action not in ("status", "create"):
+        return failure("VALIDATION", "Unknown protocol v1 action.")
     try:
         helper = installed_helper()
     except DiscoveryError as error:
         return failure("CAPABILITY_UNAVAILABLE", str(error))
     except (OSError, RuntimeError):
         return failure("CAPABILITY_UNAVAILABLE", "Could not read the PromptHub installation registration.")
-    action = body["action"]
     probe = b'{"protocolVersion":1,"action":"status","input":{}}'
     code, status = run_helper(helper, request if action == "status" else probe, "status")
     if code:

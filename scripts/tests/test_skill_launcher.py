@@ -33,6 +33,31 @@ class InvocationTests(unittest.TestCase):
         self.assertEqual(launcher.HELPER_VERSION, manifest["package"]["version"])
         self.assertEqual(launcher.HELPER_VERSION, config["version"])
 
+    def test_deferred_actions_report_capability_before_any_database_or_write_dispatch(self):
+        cases = json.loads((LAUNCHER.parents[1] / "references/protocol-v1.json").read_text(encoding="utf-8"))
+        for example in cases["actions"]:
+            request = example["request"]
+            if request["action"] in ("status", "create"):
+                continue
+            with self.subTest(action=request["action"]), \
+                 mock.patch.object(launcher, "installed_helper", return_value=Path("installed")), \
+                 mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 1,
+                     b'{"ok":false,"error":{"code":"VALIDATION","message":"Initialize the library."}}')) as run:
+                code, response = launcher.invoke(json.dumps(request).encode())
+                self.assertEqual((code, response["error"]["code"]), (1, "CAPABILITY_UNAVAILABLE"))
+                run.assert_not_called()
+
+    def test_deferred_actions_preserve_protocol_and_input_errors(self):
+        for version, payload, error in ((2, {}, "CAPABILITY_UNAVAILABLE"), (1, {}, "VALIDATION"),
+                                        (1, {"id": "id", "dataPath": "elsewhere"}, "VALIDATION")):
+            with self.subTest(version=version, payload=payload), mock.patch.object(subprocess, "run") as run:
+                request = {"protocolVersion": version, "action": "get", "input": payload}
+                code, response = launcher.invoke(json.dumps(request).encode())
+                self.assertEqual((code, response["error"]["code"]), (1, error))
+                if version == 2:
+                    self.assertEqual(response["error"]["details"]["reason"], "versionMismatch")
+                run.assert_not_called()
+
     def test_compatible_helper_receives_original_utf8_once_via_stdin(self):
         receipt = {"id": "a", "tags": ["写作"], "currentVersion": 1}
         with mock.patch.object(launcher, "installed_helper", return_value=Path("installed helper")), \
@@ -94,6 +119,59 @@ class InvocationTests(unittest.TestCase):
 
 
 class DiscoveryTests(unittest.TestCase):
+    def discover_registry_fixture(self, views):
+        registry = mock.Mock(HKEY_CURRENT_USER="user", HKEY_LOCAL_MACHINE="machine", KEY_READ=0,
+                             KEY_WOW64_64KEY=64, KEY_WOW64_32KEY=32)
+
+        class Key(dict):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                pass
+
+        def opened(parent, key, access=None):
+            if access is None:
+                result = parent[key]
+            else:
+                result = views.get((parent, access), FileNotFoundError())
+            if isinstance(result, Exception):
+                raise result
+            return Key(result)
+
+        def value(entry, field):
+            result = entry.get(field, FileNotFoundError())
+            if isinstance(result, Exception):
+                raise result
+            return result, 1
+
+        registry.OpenKey.side_effect = opened
+        registry.QueryInfoKey.side_effect = lambda parent: (len(parent), 0, 0)
+        registry.EnumKey.side_effect = lambda parent, index: list(parent)[index]
+        registry.QueryValueEx.side_effect = value
+        with mock.patch.dict(sys.modules, {"winreg": registry}):
+            return launcher.windows_helper(launcher.registry_entries)
+
+    def test_registry_skips_unreadable_view_and_unrelated_subkeys(self):
+        with tempfile.TemporaryDirectory() as root:
+            expected = Path(root) / "prompthub-helper.exe"
+            expected.touch(mode=0o700)
+            views = {("user", 64): PermissionError(), ("user", 32): {
+                "protected": PermissionError(),
+                "another app": {"DisplayName": "Another app", "InstallLocation": PermissionError()},
+                "{product-guid}": {"DisplayName": "PromptHub", "Publisher": "prompthub", "InstallLocation": root},
+            }}
+            self.assertEqual(self.discover_registry_fixture(views), expected)
+
+    def test_unreadable_prompthub_registration_keeps_priority_over_machine_install(self):
+        with tempfile.TemporaryDirectory() as root:
+            (Path(root) / "prompthub-helper.exe").touch(mode=0o700)
+            machine = {"DisplayName": "PromptHub", "Publisher": "prompthub", "InstallLocation": root}
+            for key, entry in (("PromptHub", PermissionError()),
+                               ("{product-guid}", dict(machine, InstallLocation=PermissionError()))):
+                with self.subTest(key=key), self.assertRaisesRegex(launcher.DiscoveryError, "Repair"):
+                    self.discover_registry_fixture({("user", 64): {key: entry}, ("machine", 64): {"PromptHub": machine}})
+
     def test_registry_selection_handles_quoted_nsis_and_msi_in_both_scopes(self):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)
@@ -105,7 +183,7 @@ class DiscoveryTests(unittest.TestCase):
                 def entries(scope):
                     key = user_kind if scope == "user" else machine_kind
                     location = str(base / scope)
-                    return [(key, "PromptHub", "prompthub", f'"{location}"' if key == "PromptHub" else location)]
+                    return [(key, f'"{location}"' if key == "PromptHub" else location)]
                 self.assertEqual(launcher.windows_helper(entries), base / "user/prompthub-helper.exe")
                 self.assertEqual(
                     launcher.windows_helper(lambda scope: [] if scope == "user" else entries(scope)),

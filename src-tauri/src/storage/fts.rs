@@ -39,8 +39,8 @@
 //!
 //! [`init_fts`] is the standalone entry point and must be called once, on the
 //! same connection, immediately after [`crate::storage::init_schema`] has created
-//! the base `prompts` table (see `FTS_EXTENSION_POINT`). Table/trigger DDL uses
-//! `IF NOT EXISTS`, so repeating it is safe. After the virtual table exists, if
+//! the base `prompts` table (see `FTS_EXTENSION_POINT`). Initialization keeps
+//! the table and replaces its sync triggers. After the virtual table exists, if
 //! `prompts` has rows and the FTS row count does not match the non-private
 //! prompt count, non-private rows are inserted into the index. Private prompts
 //! stay out of FTS. Triggers keep the index in sync for later writes.
@@ -52,7 +52,7 @@ use crate::error::AppError;
 /// Creates the `prompts_fts` FTS5 virtual table and its sync triggers.
 ///
 /// Executes the DDL in a single transaction so the table and all three triggers
-/// are created atomically. Table/trigger statements are `IF NOT EXISTS`. When
+/// are created atomically. When
 /// `prompts` already has rows (schema upgrade of a non-empty library), a count
 /// mismatch against the FTS index rebuilds from `is_private = 0` rows only.
 ///
@@ -60,9 +60,32 @@ use crate::error::AppError;
 /// [`crate::storage::init_schema`], so the `prompts` table the triggers reference
 /// already exists.
 pub fn init_fts(conn: &Connection) -> Result<(), AppError> {
-    conn.execute_batch(FTS_SQL)
+    install_fts_schema(conn)
         .map_err(|e| AppError::internal(format!("failed to initialize FTS index: {e}")))?;
     rebuild_fts_if_stale(conn)
+}
+
+fn install_fts_schema(conn: &Connection) -> rusqlite::Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    tx.execute_batch(FTS_SETUP)?;
+    for trigger in SYNC_TRIGGERS {
+        tx.execute(trigger, [])?;
+    }
+    tx.commit()
+}
+
+/// Verify that the desktop's actual trigger programs will maintain this index.
+pub(crate) fn has_sync_triggers(conn: &Connection) -> rusqlite::Result<bool> {
+    let mut lookup = conn.prepare(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema
+         WHERE type='trigger' AND tbl_name='prompts' AND sql=?1)",
+    )?;
+    for trigger in SYNC_TRIGGERS {
+        if !lookup.query_row([trigger], |row| row.get::<_, bool>(0))? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Rebuilds `prompts_fts` from current non-private `prompts` when the index is
@@ -107,15 +130,7 @@ WHERE is_private = 0;
     Ok(())
 }
 
-/// The FTS5 virtual table plus the insert/delete/update sync triggers.
-///
-/// Transcribed from the design's Search_Engine schema and the reference
-/// `@prompthub/db` triggers. The delete/update triggers use FTS5's special
-/// `'delete'` command form required for external-content tables to remove the
-/// previously indexed row before the new values are inserted.
-const FTS_SQL: &str = r#"
-BEGIN;
-
+const FTS_SETUP: &str = r#"
 -- FTS5 mirror of prompts (external content), kept in sync by the triggers below.
 CREATE VIRTUAL TABLE IF NOT EXISTS prompts_fts USING fts5(
   title, description, system_prompt, user_prompt, tags,
@@ -125,24 +140,24 @@ CREATE VIRTUAL TABLE IF NOT EXISTS prompts_fts USING fts5(
 DROP TRIGGER IF EXISTS prompts_ai;
 DROP TRIGGER IF EXISTS prompts_ad;
 DROP TRIGGER IF EXISTS prompts_au;
+"#;
 
--- AFTER INSERT: index the new prompt row.
-CREATE TRIGGER prompts_ai AFTER INSERT ON prompts BEGIN
+// Keep these statements in the form SQLite stores in sqlite_schema.sql
+// (no trailing semicolon), so preflight checks the same programs we install.
+const SYNC_TRIGGERS: [&str; 3] = [
+    r#"CREATE TRIGGER prompts_ai AFTER INSERT ON prompts BEGIN
   INSERT INTO prompts_fts(rowid, title, description, system_prompt, user_prompt, tags)
   SELECT NEW.rowid, NEW.title, NEW.description, NEW.system_prompt, NEW.user_prompt, NEW.tags
   WHERE NEW.is_private = 0;
-END;
-
--- AFTER DELETE: remove the prompt row from the index (external-content 'delete').
-CREATE TRIGGER prompts_ad AFTER DELETE ON prompts BEGIN
+END"#,
+    // External-content FTS5 needs the old values to remove a document.
+    r#"CREATE TRIGGER prompts_ad AFTER DELETE ON prompts BEGIN
   INSERT INTO prompts_fts(prompts_fts, rowid, title, description, system_prompt, user_prompt, tags)
   SELECT 'delete', OLD.rowid, OLD.title, OLD.description, OLD.system_prompt, OLD.user_prompt, OLD.tags
   WHERE OLD.is_private = 0;
-END;
-
--- AFTER UPDATE: reindex only when indexed columns change. usage_count-only
--- updates (copy tracking) skip the FTS rewrite.
-CREATE TRIGGER prompts_au AFTER UPDATE ON prompts
+END"#,
+    // Skip the rewrite for usage-count-only updates (copy tracking).
+    r#"CREATE TRIGGER prompts_au AFTER UPDATE ON prompts
 WHEN NEW.title IS NOT OLD.title
   OR NEW.description IS NOT OLD.description
   OR NEW.system_prompt IS NOT OLD.system_prompt
@@ -156,10 +171,8 @@ BEGIN
   INSERT INTO prompts_fts(rowid, title, description, system_prompt, user_prompt, tags)
   SELECT NEW.rowid, NEW.title, NEW.description, NEW.system_prompt, NEW.user_prompt, NEW.tags
   WHERE NEW.is_private = 0;
-END;
-
-COMMIT;
-"#;
+END"#,
+];
 
 #[cfg(test)]
 mod tests {

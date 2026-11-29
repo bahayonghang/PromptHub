@@ -26,6 +26,8 @@ fn helper(base: &Path) -> Child {
     Command::new(env!("CARGO_BIN_EXE_prompthub-helper"))
         .current_dir(base)
         .env("PROMPTHUB_TEST_APP_DATA_ROOT", base)
+        // Offline inspection must work without space for a second library.
+        .env("TMPDIR", base.join("unavailable-temp-directory"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -132,9 +134,14 @@ fn read_only_inspection_honors_committed_schema_changes_still_in_the_wal() {
     writer.pragma_update(None, "wal_autocheckpoint", 0).unwrap();
     writer.pragma_update(None, "user_version", 9999).unwrap();
     assert!(fs::metadata(data.join("prompthub.db-wal")).unwrap().len() > 0);
+    let original_shm = fs::read(data.join("prompthub.db-shm")).unwrap();
     let (code, result) = invoke(root.path(), &request("status", json!({})));
     assert_eq!(code, 1, "{result}");
     assert_eq!(result["error"]["code"], "VALIDATION");
+    assert_eq!(
+        fs::read(data.join("prompthub.db-shm")).unwrap(),
+        original_shm
+    );
     assert_eq!(
         prompthub_lib::storage::schema_version(&writer).unwrap(),
         9999
@@ -168,9 +175,16 @@ fn read_only_inspection_honors_committed_schema_changes_still_in_the_wal() {
     )
     .unwrap();
     fs::copy(data.join("prompthub.db-wal"), copy.join("prompthub.db-wal")).unwrap();
+    let original_db = fs::read(copy.join("prompthub.db")).unwrap();
+    let original_wal = fs::read(copy.join("prompthub.db-wal")).unwrap();
     let (code, status) = invoke(incomplete.path(), &request("status", json!({})));
     assert_eq!(code, 0, "{status}");
     assert!(!copy.join("prompthub.db-shm").exists());
+    assert_eq!(fs::read(copy.join("prompthub.db")).unwrap(), original_db);
+    assert_eq!(
+        fs::read(copy.join("prompthub.db-wal")).unwrap(),
+        original_wal
+    );
     let (code, receipt) = invoke(
         incomplete.path(),
         &request(
@@ -190,6 +204,49 @@ fn read_only_inspection_honors_committed_schema_changes_still_in_the_wal() {
             .total,
         2
     );
+}
+
+#[test]
+fn inspection_leaves_rollback_recovery_to_desktop_and_accepts_a_cold_persist_journal() {
+    let root = TempDir::new().unwrap();
+    initialize(root.path());
+    let data = root.path().join("data");
+    let db = data.join(data_path::DATABASE_FILE_NAME);
+    let journal = data.join("prompthub.db-journal");
+    let writer = Connection::open(&db).unwrap();
+    writer
+        .execute_batch(
+            "PRAGMA journal_mode=PERSIST;
+             CREATE TABLE spill_fixture(contents BLOB);
+             INSERT INTO spill_fixture VALUES(zeroblob(16000));
+             PRAGMA cache_size=1;
+             BEGIN IMMEDIATE;
+             UPDATE spill_fixture SET contents=randomblob(16000);",
+        )
+        .unwrap();
+    let crashed = TempDir::new().unwrap();
+    let crashed_data = crashed.path().join("data");
+    fs::create_dir(&crashed_data).unwrap();
+    let crashed_db = crashed_data.join("prompthub.db");
+    let crashed_journal = crashed_data.join("prompthub.db-journal");
+    fs::copy(&db, &crashed_db).unwrap();
+    fs::copy(&journal, &crashed_journal).unwrap();
+    let before_db = fs::read(&crashed_db).unwrap();
+    let before_journal = fs::read(&crashed_journal).unwrap();
+    assert_ne!(before_journal[0], 0);
+    let (code, result) = invoke(crashed.path(), &request("status", json!({})));
+    assert_eq!(code, 1, "{result}");
+    assert_eq!(result["error"]["code"], "VALIDATION");
+    assert_eq!(fs::read(crashed_db).unwrap(), before_db);
+    assert_eq!(fs::read(crashed_journal).unwrap(), before_journal);
+
+    writer.execute_batch("ROLLBACK").unwrap();
+    drop(writer);
+    let cold = fs::read(&journal).unwrap();
+    assert_eq!(cold[0], 0);
+    let (code, result) = invoke(root.path(), &request("status", json!({})));
+    assert_eq!(code, 0, "{result}");
+    assert_eq!(fs::read(journal).unwrap(), cold);
 }
 
 #[test]
@@ -406,6 +463,7 @@ fn incomplete_foreign_future_and_readonly_databases_are_rejected_without_repair(
         "prompt_references",
         "malformed-references",
         "fts-trigger",
+        "noop-fts-trigger",
         "readonly",
         "corrupt",
     ] {
@@ -434,6 +492,13 @@ fn incomplete_foreign_future_and_readonly_databases_are_rejected_without_repair(
             "fts-trigger" => Connection::open(&db)
                 .unwrap()
                 .execute_batch("DROP TRIGGER prompts_ai")
+                .unwrap(),
+            "noop-fts-trigger" => Connection::open(&db)
+                .unwrap()
+                .execute_batch(
+                    "DROP TRIGGER prompts_ai;
+                     CREATE TRIGGER prompts_ai AFTER INSERT ON prompts BEGIN SELECT 1; END;",
+                )
                 .unwrap(),
             "malformed-references" => Connection::open(&db).unwrap()
                 .execute_batch("DROP TABLE prompt_references; CREATE TABLE prompt_references (source_prompt_id TEXT)")

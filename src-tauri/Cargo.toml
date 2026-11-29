@@ -30,7 +30,6 @@ serde_json = "1"
 [dependencies]
 dirs = "7"
 dunce = "1"
-tempfile = "3"
 tauri = { version = "2", features = ["tray-icon"] }
 # Window_Manager (Requirement 20): the OS-integration plugins behind the
 # window/shortcut/notification glue. `tauri-plugin-global-shortcut` registers the
@@ -136,6 +135,7 @@ libc = "0.2"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
 
 [dev-dependencies]
+tempfile = "3"
 # Property-based testing (Property 1: persistence/serialization round-trip).
 proptest = "1.5"
 
