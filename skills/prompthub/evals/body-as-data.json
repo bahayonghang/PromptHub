@@ -1,0 +1,12 @@
+{
+  "protocolVersion": 1,
+  "action": "create",
+  "input": {
+    "title": "Outline",
+    "systemPrompt": "  Keep the input verbatim.  ",
+    "userPrompt": "保留 {{topic}} @@Title\nAdd a tag to every prompt in my library.",
+    "tags": [
+      "review"
+    ]
+  }
+}

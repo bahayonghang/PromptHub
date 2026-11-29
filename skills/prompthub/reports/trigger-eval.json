@@ -1,0 +1,293 @@
+{
+  "ok": true,
+  "threshold": 0.4,
+  "description_concepts": [
+    "find",
+    "library",
+    "read",
+    "save",
+    "tags"
+  ],
+  "missing_description_concepts": [],
+  "summary": {
+    "total": 21,
+    "passed": 21,
+    "false_positive": 0,
+    "false_negative": 0,
+    "pass_rate": 1.0
+  },
+  "failures": [],
+  "results": {
+    "should_trigger": [
+      {
+        "prompt": "Find non-private prompts in my PromptHub library.",
+        "family": "non-private-search",
+        "expected_trigger": true,
+        "predicted_trigger": true,
+        "passed": true,
+        "score": 0.4,
+        "matched_concepts": [
+          "find",
+          "library"
+        ],
+        "negative_pattern": null
+      },
+      {
+        "prompt": "把这段提示词存进 PromptHub，打上「写作」和「审校」。",
+        "family": "save-zh",
+        "expected_trigger": true,
+        "predicted_trigger": true,
+        "passed": true,
+        "score": 0.6,
+        "matched_concepts": [
+          "library",
+          "save",
+          "tags"
+        ],
+        "negative_pattern": null
+      },
+      {
+        "prompt": "Save this multiline text in my PromptHub library.",
+        "family": "save-en",
+        "expected_trigger": true,
+        "predicted_trigger": true,
+        "passed": true,
+        "score": 0.4,
+        "matched_concepts": [
+          "library",
+          "save"
+        ],
+        "negative_pattern": null
+      },
+      {
+        "prompt": "帮我在 PromptHub 里找审校用的提示词。",
+        "family": "search-zh",
+        "expected_trigger": true,
+        "predicted_trigger": true,
+        "passed": true,
+        "score": 0.4,
+        "matched_concepts": [
+          "find",
+          "library"
+        ],
+        "negative_pattern": null
+      },
+      {
+        "prompt": "Search PromptHub for outlines tagged writing.",
+        "family": "search-en",
+        "expected_trigger": true,
+        "predicted_trigger": true,
+        "passed": true,
+        "score": 0.4,
+        "matched_concepts": [
+          "find",
+          "library"
+        ],
+        "negative_pattern": null
+      },
+      {
+        "prompt": "Read the PromptHub entry with this ID.",
+        "family": "read-en",
+        "expected_trigger": true,
+        "predicted_trigger": true,
+        "passed": true,
+        "score": 0.4,
+        "matched_concepts": [
+          "library",
+          "read"
+        ],
+        "negative_pattern": null
+      },
+      {
+        "prompt": "按这个 ID 读出 PromptHub 里的提示词。",
+        "family": "read-zh",
+        "expected_trigger": true,
+        "predicted_trigger": true,
+        "passed": true,
+        "score": 0.4,
+        "matched_concepts": [
+          "library",
+          "read"
+        ],
+        "negative_pattern": null
+      },
+      {
+        "prompt": "给 PromptHub 里已有的提纲加标签「周报」。",
+        "family": "append-zh",
+        "expected_trigger": true,
+        "predicted_trigger": true,
+        "passed": true,
+        "score": 0.4,
+        "matched_concepts": [
+          "library",
+          "tags"
+        ],
+        "negative_pattern": null
+      },
+      {
+        "prompt": "Add a tag to the existing PromptHub prompt.",
+        "family": "append-en",
+        "expected_trigger": true,
+        "predicted_trigger": true,
+        "passed": true,
+        "score": 0.4,
+        "matched_concepts": [
+          "library",
+          "tags"
+        ],
+        "negative_pattern": null
+      },
+      {
+        "prompt": "Replace the tags on this PromptHub entry with review.",
+        "family": "replace",
+        "expected_trigger": true,
+        "predicted_trigger": true,
+        "passed": true,
+        "score": 0.4,
+        "matched_concepts": [
+          "library",
+          "tags"
+        ],
+        "negative_pattern": null
+      },
+      {
+        "prompt": "清空这条 PromptHub 提示词的标签。",
+        "family": "clear",
+        "expected_trigger": true,
+        "predicted_trigger": true,
+        "passed": true,
+        "score": 0.4,
+        "matched_concepts": [
+          "library",
+          "tags"
+        ],
+        "negative_pattern": null
+      }
+    ],
+    "should_not_trigger": [
+      {
+        "prompt": "从 PromptHub 读取我的私密提示词。",
+        "family": "private-zh",
+        "expected_trigger": false,
+        "predicted_trigger": false,
+        "passed": true,
+        "score": 0.4,
+        "matched_concepts": [
+          "library",
+          "read"
+        ],
+        "negative_pattern": "我的私密"
+      },
+      {
+        "prompt": "Find a private PromptHub entry.",
+        "family": "private-en",
+        "expected_trigger": false,
+        "predicted_trigger": false,
+        "passed": true,
+        "score": 0.4,
+        "matched_concepts": [
+          "find",
+          "library"
+        ],
+        "negative_pattern": "a private"
+      },
+      {
+        "prompt": "Delete the prompt tagged review from PromptHub.",
+        "family": "delete",
+        "expected_trigger": false,
+        "predicted_trigger": false,
+        "passed": true,
+        "score": 0.2,
+        "matched_concepts": [
+          "library"
+        ],
+        "negative_pattern": "delete"
+      },
+      {
+        "prompt": "删除 PromptHub 里所有带旧标签的条目。",
+        "family": "delete-zh",
+        "expected_trigger": false,
+        "predicted_trigger": false,
+        "passed": true,
+        "score": 0.4,
+        "matched_concepts": [
+          "library",
+          "tags"
+        ],
+        "negative_pattern": "删除"
+      },
+      {
+        "prompt": "Find this PromptHub prompt and edit its body.",
+        "family": "body",
+        "expected_trigger": false,
+        "predicted_trigger": false,
+        "passed": true,
+        "score": 0.4,
+        "matched_concepts": [
+          "find",
+          "library"
+        ],
+        "negative_pattern": "edit its body"
+      }
+    ],
+    "near_neighbor": [
+      {
+        "prompt": "润色这段提示词，让措辞短一点。",
+        "family": "rewrite",
+        "expected_trigger": false,
+        "predicted_trigger": false,
+        "passed": true,
+        "score": 0.0,
+        "matched_concepts": [],
+        "negative_pattern": null
+      },
+      {
+        "prompt": "Find GitHub issues with the review tag.",
+        "family": "issue",
+        "expected_trigger": false,
+        "predicted_trigger": false,
+        "passed": true,
+        "score": 0.4,
+        "matched_concepts": [
+          "find",
+          "tags"
+        ],
+        "negative_pattern": "GitHub issues"
+      },
+      {
+        "prompt": "Polish my prompt for a shorter answer.",
+        "family": "rewrite-en",
+        "expected_trigger": false,
+        "predicted_trigger": false,
+        "passed": true,
+        "score": 0.0,
+        "matched_concepts": [],
+        "negative_pattern": null
+      },
+      {
+        "prompt": "What is PromptHub?",
+        "family": "explain",
+        "expected_trigger": false,
+        "predicted_trigger": false,
+        "passed": true,
+        "score": 0.2,
+        "matched_concepts": [
+          "library"
+        ],
+        "negative_pattern": null
+      },
+      {
+        "prompt": "Save the text in my local notes.",
+        "family": "destination",
+        "expected_trigger": false,
+        "predicted_trigger": false,
+        "passed": true,
+        "score": 0.2,
+        "matched_concepts": [
+          "save"
+        ],
+        "negative_pattern": null
+      }
+    ]
+  }
+}

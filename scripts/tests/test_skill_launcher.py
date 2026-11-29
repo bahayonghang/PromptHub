@@ -68,6 +68,20 @@ class InvocationTests(unittest.TestCase):
         self.assertEqual([json.loads(c.kwargs["input"])["action"] for c in run.call_args_list], ["status", "create"])
         self.assertEqual(run.call_args.kwargs["input"], self.request)
 
+    def test_out_of_scope_create_and_status_are_rejected_before_discovery(self):
+        fields = {"title": "Outline", "userPrompt": "Synthetic text"}
+        for action, payload in [
+            ("create", dict(fields, isPrivate=True)),
+            ("create", dict(fields, dataPath="different-library")),
+            ("status", {"appDataRoot": "different-library"}),
+        ]:
+            with self.subTest(action=action, fields=list(payload)), \
+                 mock.patch.object(launcher, "installed_helper", side_effect=AssertionError("unexpected discovery")):
+                wire = {"protocolVersion": 1, "action": action, "input": payload}
+                code, result = launcher.invoke(json.dumps(wire).encode())
+                self.assertEqual((code, result["error"]["code"]), (1, "VALIDATION"))
+                self.assertNotIn("Synthetic text", json.dumps(result))
+
     def test_mismatched_selected_helper_reports_upgrade_without_writing(self):
         for platform in ("win32", "darwin", "linux"):
             with self.subTest(platform=platform), \

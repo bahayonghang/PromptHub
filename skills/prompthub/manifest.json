@@ -1,0 +1,34 @@
+{
+  "name": "prompthub",
+  "version": "1.0.0",
+  "owner": "PromptHub",
+  "updated_at": "2026-11-29",
+  "status": "in-repository",
+  "maturity_tier": "production",
+  "lifecycle_stage": "desktop integration",
+  "context_budget_tier": "production",
+  "intent": {
+    "job_to_be_done": "Manage one non-private prompt in the current local PromptHub Desktop library.",
+    "target_users": [
+      "PromptHub Desktop users working with Codex"
+    ],
+    "inputs": [
+      "User-authorized prompt text, title, tags or library query",
+      "Selected ID and current version for replacement"
+    ],
+    "outputs": [
+      "Body-free search summaries",
+      "Explicit ID readback",
+      "Committed ID, version and actual tags or a known/uncertain outcome"
+    ],
+    "exclusions": [
+      "Private or bulk operations, deletion, body edits, sync and arbitrary storage paths"
+    ]
+  },
+  "release_gates": [
+    "Pinned Qiaomu package and trigger checks",
+    "Launcher and real helper output regressions",
+    "Separate installed Codex, desktop, tray and focus evidence",
+    "Repository CI"
+  ]
+}

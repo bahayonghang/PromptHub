@@ -1,6 +1,50 @@
-use super::{initialize, invoke};
+use super::{initialize, invoke, request};
 use serde_json::{json, Value};
 use tempfile::TempDir;
+
+#[test]
+fn instruction_in_body_survives_duplicate_title_create_without_another_write() {
+    let root = TempDir::new().unwrap();
+    let base = root.path();
+    initialize(base);
+    let (code, original) = invoke(
+        base,
+        &request(
+            "create",
+            json!({"title":"Outline","userPrompt":"First outline","tags":["original"]}),
+        ),
+    );
+    assert_eq!(code, 0);
+    let original_id = &original["data"]["id"];
+    let literal: Value = serde_json::from_str(include_str!(
+        "../../../skills/prompthub/evals/body-as-data.json"
+    ))
+    .unwrap();
+    let (code, saved) = invoke(base, &literal);
+    assert_eq!(code, 0);
+    let id = &saved["data"]["id"];
+    assert!(id.is_string());
+    assert_ne!(id, original_id);
+    assert_eq!(
+        saved["data"],
+        json!({"id":id,"tags":["review"],"currentVersion":1})
+    );
+
+    let (code, found) = invoke(base, &request("search", json!({"keyword":"Outline"})));
+    assert_eq!(code, 0);
+    assert_eq!(found["data"]["total"], 2);
+    let summaries = found["data"]["items"].as_array().unwrap();
+    for (candidate, tag) in [(original_id, "original"), (id, "review")] {
+        assert!(summaries.contains(&json!({
+            "id":candidate,"title":"Outline","tags":[tag],"currentVersion":1
+        })));
+    }
+    let (code, readback) = invoke(base, &request("get", json!({"id":id})));
+    assert_eq!(code, 0);
+    for field in ["systemPrompt", "userPrompt"] {
+        assert_eq!(readback["data"][field], literal["input"][field]);
+    }
+}
 
 #[test]
 fn packaged_v1_examples_use_the_real_helper_dispatcher() {

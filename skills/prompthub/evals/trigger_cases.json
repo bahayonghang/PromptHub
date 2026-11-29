@@ -1,0 +1,154 @@
+{
+  "recommended_threshold": 0.4,
+  "description_required_concepts": [
+    "library",
+    "save",
+    "find",
+    "read",
+    "tags"
+  ],
+  "positive_concepts": {
+    "library": [
+      "PromptHub",
+      "prompt hub",
+      "我的提示词库",
+      "我的 PromptHub",
+      "PromptHub里",
+      "PromptHub 库"
+    ],
+    "save": [
+      "save",
+      "store",
+      "存进",
+      "保存",
+      "存到"
+    ],
+    "find": [
+      "find",
+      "search",
+      "look up",
+      "查找",
+      "查库",
+      "找",
+      "查"
+    ],
+    "read": [
+      "read",
+      "show",
+      "读取",
+      "读出"
+    ],
+    "tags": [
+      "tag",
+      "tags",
+      "label",
+      "加标签",
+      "标签",
+      "打上"
+    ]
+  },
+  "negative_patterns": [
+    "a private",
+    "my private",
+    "我的私密",
+    "读取私密",
+    "GitHub issue",
+    "GitHub issues",
+    "delete",
+    "删除",
+    "unlock",
+    "解锁",
+    "edit its body",
+    "改正文"
+  ],
+  "should_trigger": [
+    {
+      "family": "non-private-search",
+      "text": "Find non-private prompts in my PromptHub library."
+    },
+    {
+      "family": "save-zh",
+      "text": "把这段提示词存进 PromptHub，打上「写作」和「审校」。"
+    },
+    {
+      "family": "save-en",
+      "text": "Save this multiline text in my PromptHub library."
+    },
+    {
+      "family": "search-zh",
+      "text": "帮我在 PromptHub 里找审校用的提示词。"
+    },
+    {
+      "family": "search-en",
+      "text": "Search PromptHub for outlines tagged writing."
+    },
+    {
+      "family": "read-en",
+      "text": "Read the PromptHub entry with this ID."
+    },
+    {
+      "family": "read-zh",
+      "text": "按这个 ID 读出 PromptHub 里的提示词。"
+    },
+    {
+      "family": "append-zh",
+      "text": "给 PromptHub 里已有的提纲加标签「周报」。"
+    },
+    {
+      "family": "append-en",
+      "text": "Add a tag to the existing PromptHub prompt."
+    },
+    {
+      "family": "replace",
+      "text": "Replace the tags on this PromptHub entry with review."
+    },
+    {
+      "family": "clear",
+      "text": "清空这条 PromptHub 提示词的标签。"
+    }
+  ],
+  "near_neighbor": [
+    {
+      "family": "rewrite",
+      "text": "润色这段提示词，让措辞短一点。"
+    },
+    {
+      "family": "issue",
+      "text": "Find GitHub issues with the review tag."
+    },
+    {
+      "family": "rewrite-en",
+      "text": "Polish my prompt for a shorter answer."
+    },
+    {
+      "family": "explain",
+      "text": "What is PromptHub?"
+    },
+    {
+      "family": "destination",
+      "text": "Save the text in my local notes."
+    }
+  ],
+  "should_not_trigger": [
+    {
+      "family": "private-zh",
+      "text": "从 PromptHub 读取我的私密提示词。"
+    },
+    {
+      "family": "private-en",
+      "text": "Find a private PromptHub entry."
+    },
+    {
+      "family": "delete",
+      "text": "Delete the prompt tagged review from PromptHub."
+    },
+    {
+      "family": "delete-zh",
+      "text": "删除 PromptHub 里所有带旧标签的条目。"
+    },
+    {
+      "family": "body",
+      "text": "Find this PromptHub prompt and edit its body."
+    }
+  ]
+}

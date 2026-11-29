@@ -9,8 +9,10 @@ import sys
 # This skill ships together with the desktop release that supplies the helper.
 HELPER_VERSION = "1.0.0"
 
-# Check read and tag input before probing the selected library.
+# Reject out-of-scope fields before probing the selected library.
 ACTION_FIELDS = {
+    "status": set(),
+    "create": {"title", "userPrompt", "systemPrompt", "tags"},
     "search": {"keyword", "tags", "limit", "offset"},
     "get": {"id"},
     "tags.add": {"id", "tags"},
@@ -128,11 +130,16 @@ def version_mismatch():
 
 def valid_fields(action, payload):
     fields = ACTION_FIELDS[action]
-    valid = payload.keys() <= fields if action == "search" else payload.keys() == fields
+    if action == "create":
+        valid = {"title", "userPrompt"} <= payload.keys() <= fields
+    elif action == "search":
+        valid = payload.keys() <= fields
+    else:
+        valid = payload.keys() == fields
     for key, value in payload.items():
-        if action == "search" and value is None:
+        if value is None and (action == "search" or key == "systemPrompt"):
             continue
-        if key in ("id", "keyword"):
+        if key in ("id", "keyword", "title", "userPrompt", "systemPrompt"):
             valid = valid and isinstance(value, str)
         elif key == "tags":
             valid = valid and isinstance(value, list) and all(isinstance(tag, str) for tag in value)
@@ -196,10 +203,10 @@ def invoke(request):
     action = body["action"]
     if body.keys() != {"protocolVersion", "action", "input"} or not isinstance(body["input"], dict):
         return failure("VALIDATION", "Expected protocolVersion, action and an input object.")
-    if action in ACTION_FIELDS and not valid_fields(action, body["input"]):
-        return failure("VALIDATION", "Invalid input for the requested protocol v1 action.")
-    if action not in ("status", "create") and action not in ACTION_FIELDS:
+    if action not in ACTION_FIELDS:
         return failure("VALIDATION", "Unknown protocol v1 action.")
+    if not valid_fields(action, body["input"]):
+        return failure("VALIDATION", "Invalid input for the requested protocol v1 action.")
     try:
         helper = installed_helper()
     except DiscoveryError as error:

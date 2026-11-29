@@ -24,7 +24,10 @@ everything the original Electron main process did.
 - `src/lib.rs` — `run()`: plugin registration, startup sequence, and the
   authoritative `invoke_handler![...]` command registry.
 - `src/main.rs` — binary entry; calls `prompthub_lib::run()`.
-- `src/bin/prompthub-helper.rs` — console entry for versioned JSON requests.
+- `src/bin/prompthub-helper.rs` — console entry for versioned JSON requests
+  from the [installed skill launcher](../skills/prompthub/scripts/invoke.py).
+  `tests/helper_offline/contract_examples.rs` replays published examples and
+  verifies the [body-as-data case](../skills/prompthub/evals/body-as-data.json).
 - `src/helper/` — six-action protocol, shared domain dispatch and offline database checks.
 - `src/helper/ipc/` — same-user socket/pipe, version handshake, bounded frames,
   desktop operation leases and uncertain-write handling.

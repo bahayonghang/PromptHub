@@ -9,9 +9,11 @@ commands, and safety constraints live in `AGENTS.md`.
   Runtime Bridge. See `src/code_map.md`.
 - `src-tauri/` — Rust/Tauri backend; start here for commands, services, storage,
   and the SQLite schema. See `src-tauri/code_map.md`.
-- `skills/prompthub/SKILL.md` — agent instructions for finding and invoking the
-  installed desktop helper from outside a checkout. `src-tauri/src/helper/ipc/`
-  routes requests to the desktop owner while its window is open or hidden.
+- `skills/prompthub/SKILL.md` — natural-language routing for the installed skill.
+  `skills/prompthub/scripts/invoke.py` discovers the matching desktop helper from
+  any working directory. Start with [installation and usage](skills/prompthub/README.md).
+  The package keeps trigger and output fixtures in `evals/`, and Codex, native
+  desktop and tray evidence in [native acceptance](skills/prompthub/reports/native-acceptance.md).
 - `docs/harness-workflows.md` — five-harness discovery, Trellis reconstruction,
   native capability limits, and verification evidence. Application rules stay
   in `AGENTS.md`.

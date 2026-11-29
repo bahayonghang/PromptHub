@@ -48,6 +48,7 @@ Your data stays on your own machine by default.
 - Template variables `{{variable}}`, filled in when copying / testing
 - Full-text search powered by SQLite FTS5
 - Image / video attachment management and preview
+- Use Codex to save non-private prompts, search, read by ID, or append, replace and clear tags on one record with the desktop open, in the tray or fully exited. [Skill installation and usage](skills/prompthub/README.md)
 
 ### 🕒 Version Control
 - Every save records a history version automatically
