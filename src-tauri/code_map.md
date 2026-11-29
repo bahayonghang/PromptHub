@@ -25,7 +25,9 @@ everything the original Electron main process did.
   authoritative `invoke_handler![...]` command registry.
 - `src/main.rs` — binary entry; calls `prompthub_lib::run()`.
 - `src/bin/prompthub-helper.rs` — console entry for versioned JSON requests.
-- `src/helper/` — helper protocol, offline database checks and dispatch.
+- `src/helper/` — six-action protocol, shared domain dispatch and offline database checks.
+- `src/helper/ipc/` — same-user socket/pipe, version handshake, bounded frames,
+  desktop operation leases and uncertain-write handling.
 - `src/ownership/` — application data root identity and cross-process ownership.
 - `src/error.rs` — `AppError`, `ErrorCode`, and the `CommandResult<T>` envelope.
 - `src/logging.rs` — append-only `prompthub.log` under `RuntimePaths.log`.

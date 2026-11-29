@@ -1,5 +1,6 @@
 //! Versioned, one-request console entry point for the local agent skill.
 
+pub mod ipc;
 mod offline;
 pub mod protocol;
 
@@ -18,8 +19,7 @@ fn unavailable() -> AppError {
     AppError::capability_unavailable("This action requires a later version of PromptHub Desktop.")
 }
 
-/// Both the local owner and a future admitted desktop handler use these domain
-/// operations; a receipt contains only data read inside the committed mutation.
+/// The receipt contains only data read inside the committed mutation.
 fn create(conn: &Connection, input: prompt::PromptCreate) -> Result<Value, AppError> {
     let prompt = prompt::create(conn, input).map_err(|error| {
         AppError::new(
@@ -30,37 +30,20 @@ fn create(conn: &Connection, input: prompt::PromptCreate) -> Result<Value, AppEr
     Ok(json!(agent_tags::WriteReceipt::from(prompt)))
 }
 
-fn dispatch(action: Action) -> Result<Value, AppError> {
-    match &action {
-        Action::Create {
-            title, user_prompt, ..
-        } if title.trim().is_empty() || user_prompt.trim().is_empty() => {
-            return Err(AppError::validation(
-                "A non-empty title and userPrompt are required.",
-            ));
-        }
-        Action::Search { .. } | Action::Get { .. } => return Err(unavailable()),
-        _ => {}
-    }
-    let base = ownership::helper_base()?;
-    let _owner = ownership::try_acquire(&base)?.ok_or_else(|| {
-        AppError::capability_unavailable(
-            "PromptHub is busy. Try again after the desktop app and helper have exited.",
-        )
-        .with_details(json!({"reason": "desktopUnavailable"}))
-    })?;
-    let db = offline::inspect(&base)?;
+fn status(mode: &str) -> Value {
+    json!({"protocolVersion": protocol::VERSION, "helperVersion": env!("CARGO_PKG_VERSION"), "mode": mode})
+}
+
+fn execute_on_connection(conn: &Connection, action: Action, mode: &str) -> Result<Value, AppError> {
     match action {
-        Action::Status {} => Ok(json!({
-            "protocolVersion": protocol::VERSION, "helperVersion": env!("CARGO_PKG_VERSION"), "mode": "offline"
-        })),
+        Action::Status {} => Ok(status(mode)),
         Action::Create {
             title,
             user_prompt,
             system_prompt,
             tags,
         } => create(
-            &offline::open_writer(&db)?,
+            conn,
             prompt::PromptCreate {
                 title,
                 user_prompt,
@@ -69,23 +52,36 @@ fn dispatch(action: Action) -> Result<Value, AppError> {
                 ..Default::default()
             },
         ),
-        Action::TagsAdd { id, tags } => Ok(json!(agent_tags::add(
-            &offline::open_writer(&db)?,
-            &id,
-            &tags
-        )?)),
+        Action::TagsAdd { id, tags } => Ok(json!(agent_tags::add(conn, &id, &tags)?)),
         Action::TagsSet {
             id,
             tags,
             expected_version,
-        } => Ok(json!(agent_tags::set(
-            &offline::open_writer(&db)?,
-            &id,
-            &tags,
-            expected_version
-        )?)),
+        } => Ok(json!(agent_tags::set(conn, &id, &tags, expected_version)?)),
         Action::Search { .. } | Action::Get { .. } => Err(unavailable()),
     }
+}
+
+fn execute_on_desktop(state: &crate::state::AppState, action: Action) -> Result<Value, AppError> {
+    let conn = if action.is_mutation() {
+        crate::commands::conn(state)?
+    } else {
+        crate::commands::read_conn(state)?
+    };
+    execute_on_connection(&conn, action, "online")
+}
+
+fn dispatch(action: Action) -> Result<Value, AppError> {
+    let base = ownership::helper_base()?;
+    let root = ownership::RootIdentity::resolve(&base)?;
+    let Some(_owner) = root.try_acquire()? else {
+        return ipc::forward(&root, action);
+    };
+    let db = offline::inspect(&base)?;
+    if matches!(action, Action::Status {}) {
+        return Ok(status("offline"));
+    }
+    execute_on_connection(&offline::open_writer(&db)?, action, "offline")
 }
 
 /// Process exactly one request. A lost success receipt for a committed write
@@ -93,16 +89,18 @@ fn dispatch(action: Action) -> Result<Value, AppError> {
 pub fn run(input: impl Read, mut output: impl Write) -> ExitCode {
     let mut writing = false;
     let result = protocol::read(input).and_then(|action| {
-        writing = matches!(
-            action,
-            Action::Create { .. } | Action::TagsAdd { .. } | Action::TagsSet { .. }
-        );
+        writing = action.is_mutation();
         dispatch(action)
     });
     let success = result.is_ok();
+    let unknown = result
+        .as_ref()
+        .err()
+        .and_then(|e| e.details.as_ref())
+        .is_some_and(|details| details["reason"] == "outcomeUnknown");
     let envelope = CommandResult::from(result);
     if serde_json::to_writer(&mut output, &envelope).is_err() || output.flush().is_err() {
-        return if success && writing {
+        return if (success && writing) || unknown {
             ExitCode::from(2)
         } else {
             ExitCode::FAILURE
@@ -110,6 +108,8 @@ pub fn run(input: impl Read, mut output: impl Write) -> ExitCode {
     }
     if success {
         ExitCode::SUCCESS
+    } else if unknown {
+        ExitCode::from(2)
     } else {
         ExitCode::FAILURE
     }

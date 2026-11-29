@@ -51,9 +51,10 @@ a replacement default database. Preserve the structured startup error.
 
 [Spec #12](https://github.com/bahayonghang/PromptHub/issues/12) owns the agreed
 six-action v1 protocol. Its first delivery, [#13](https://github.com/bahayonghang/PromptHub/issues/13),
-owns offline `status` and `create`. [#16](https://github.com/bahayonghang/PromptHub/issues/16)
-adds offline `tags.add` and `tags.set`. Online forwarding and reads have separate
-acceptance tickets. [#17](https://github.com/bahayonghang/PromptHub/issues/17)
+owns offline `status` and `create`. [#14](https://github.com/bahayonghang/PromptHub/issues/14)
+adds online routing through the same domain dispatcher. [#16](https://github.com/bahayonghang/PromptHub/issues/16)
+adds `tags.add` and `tags.set` in both modes. Reads have a separate acceptance
+ticket. [#17](https://github.com/bahayonghang/PromptHub/issues/17)
 requires one real agent host, Codex, in both desktop modes. Native desktop,
 tray and focus evidence is also required. Other agent hosts are outside the
 acceptance scope.
@@ -65,6 +66,23 @@ The lock and local endpoint live outside the data, backup and migration trees.
 With `PROMPTHUB_TEST_APP_DATA_ROOT`, both processes use the same prepared
 absolute root and isolated desktop instance identity. Without it the desktop
 uses the platform application data directory and its ordinary single instance.
+
+When the root is owned, the helper connects once to the owner's local endpoint.
+Windows uses a local-only named pipe with a protected current-user SID DACL and
+checks its owner before sending data. Unix uses a domain socket in the verified
+0700 runtime directory and checks the peer UID at both ends. The desktop binds
+after acquiring the root and before storage initialization. Its listener uses
+the same readiness gate, `conn` for mutations and `read_conn` for reads.
+Ordinary desktop launches still use the native single-instance focus handler.
+The helper has no window operations.
+
+The desktop announces the protocol version before receiving the request. Each
+length-prefixed UTF-8 JSON frame is limited to 16 MiB. Only the v1 action enum
+is accepted. A version mismatch returns `CAPABILITY_UNAVAILABLE/versionMismatch`.
+An unavailable owner before sending returns `CAPABILITY_UNAVAILABLE/desktopUnavailable`.
+A missing or invalid acknowledgement after sending a write returns
+`IO/outcomeUnknown` and exit 2. Check by searching and reading the library.
+The helper never retries a dispatched request or switches routes on failure.
 
 Offline opening requires an existing writable PromptHub database, a valid
 identity and integrity check, the current schema version, and working prompt,
