@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { useSystemStore } from "../systemStore";
-import { useOverlayMaterials } from "../../../components/ui/useOverlayMaterials";
+import { Button, Modal } from "../../../components/ui";
 
 /**
  * The close-confirmation dialog shown when the close action is `ask` and a
@@ -15,48 +15,22 @@ export function CloseDialog() {
   const dismiss = useSystemStore((s) => s.dismissCloseDialog);
   const hideToTray = useSystemStore((s) => s.hideToTray);
   const confirm = useSystemStore((s) => s.confirmClose);
-  useOverlayMaterials(open);
-
-  if (!open) return null;
-
   return (
-    <div className="airy-scrim fixed inset-0 z-50 flex items-center justify-center bg-scrim/55 p-4 backdrop-blur-[2px]">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={t("systemView.close.title")}
-        className="airy-overlay w-full max-w-sm rounded-lg border border-border bg-card p-5 text-card-foreground shadow-lg"
-      >
-        <h2 className="text-title font-semibold">{t("systemView.close.title")}</h2>
-        <p className="mt-2 text-body text-muted-foreground">
-          {t("systemView.close.message")}
-        </p>
-        <div className="mt-5 flex flex-wrap justify-end gap-2">
-          <button
-            type="button"
-            onClick={dismiss}
-            data-variant="secondary"
-            className="airy-button rounded-md border border-input px-4 py-2 text-body text-foreground transition-colors duration-fast ease-out hover:bg-accent"
-          >
-            {t("systemView.close.cancel")}
-          </button>
-          <button
-            type="button"
-            onClick={() => void hideToTray()}
-            data-variant="secondary"
-            className="airy-button rounded-md border border-input px-4 py-2 text-body text-foreground transition-colors duration-fast ease-out hover:bg-accent"
-          >
-            {t("systemView.close.minimize")}
-          </button>
-          <button
-            type="button"
-            onClick={() => void confirm()}
-            className="airy-button rounded-md bg-destructive px-4 py-2 text-body text-destructive-foreground transition-colors duration-fast ease-out hover:bg-destructive/90"
-          >
-            {t("systemView.close.confirm")}
-          </button>
-        </div>
+    <Modal
+      open={open}
+      title={t("systemView.close.title")}
+      onClose={dismiss}
+      dismissOnBackdrop={false}
+      scrimClassName="z-50"
+      className="max-w-sm p-5"
+    >
+      <h2 className="text-title font-semibold">{t("systemView.close.title")}</h2>
+      <p className="mt-2 text-body text-muted-foreground">{t("systemView.close.message")}</p>
+      <div className="mt-5 flex flex-wrap justify-end gap-2">
+        <Button size="lg" onClick={dismiss}>{t("systemView.close.cancel")}</Button>
+        <Button size="lg" onClick={() => void hideToTray()}>{t("systemView.close.minimize")}</Button>
+        <Button size="lg" variant="danger" onClick={() => void confirm()}>{t("systemView.close.confirm")}</Button>
       </div>
-    </div>
+    </Modal>
   );
 }

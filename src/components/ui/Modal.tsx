@@ -17,6 +17,7 @@ export interface ModalProps {
   className?: string;
   /** Extra class on the scrim. */
   scrimClassName?: string;
+  dismissOnBackdrop?: boolean;
 }
 
 interface StackEntry {
@@ -59,6 +60,7 @@ export function Modal({
   children,
   className = "",
   scrimClassName = "",
+  dismissOnBackdrop = true,
 }: ModalProps) {
   const generatedId = useId();
   const headingId = titleId ?? generatedId;
@@ -131,7 +133,7 @@ export function Modal({
     <div
       className={`airy-scrim fixed inset-0 z-40 flex items-center justify-center bg-scrim/55 p-4 backdrop-blur-[2px] ${scrimClassName}`}
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (dismissOnBackdrop && event.target === event.currentTarget) onClose();
       }}
     >
       <div

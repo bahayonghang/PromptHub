@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Modal } from "./Modal";
 import { CloseDialog } from "../../features/system/components/CloseDialog";
@@ -100,5 +100,31 @@ describe("Modal", () => {
     expect(confirm).toBeTruthy();
     fireEvent.click(confirm);
     expect(useSystemStore.getState().confirmClose).toHaveBeenCalled();
+  });
+
+  it("contains keyboard focus in a window-close request and returns it to the detail action", async () => {
+    await ensureBundle("en");
+    await i18n.changeLanguage("en");
+    const closeDetails = vi.fn();
+    render(<>
+      <Modal open title="Prompt details" onClose={closeDetails}>
+        <button type="button">More actions</button>
+      </Modal>
+      <CloseDialog />
+    </>);
+    const detailsAction = screen.getByRole("button", { name: "More actions" });
+    await waitFor(() => expect(document.activeElement).toBe(detailsAction));
+    act(() => useSystemStore.setState({ closeDialogOpen: true }));
+    const keep = screen.getByRole("button", { name: "Keep running" });
+    const exit = screen.getByRole("button", { name: "Exit" });
+    await waitFor(() => expect(document.activeElement).toBe(keep));
+    fireEvent.keyDown(keep, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(exit);
+    fireEvent.keyDown(exit, { key: "Tab" });
+    expect(document.activeElement).toBe(keep);
+    fireEvent.keyDown(keep, { key: "Escape" });
+    expect(screen.queryByRole("button", { name: "Keep running" })).toBeNull();
+    expect(document.activeElement).toBe(detailsAction);
+    expect(closeDetails).not.toHaveBeenCalled();
   });
 });
