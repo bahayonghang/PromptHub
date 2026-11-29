@@ -24,6 +24,7 @@ import {
   userPromptIsValid,
   type PromptDraft,
 } from "./detail/promptDraft";
+import { usePromptSave } from "./detail/usePromptSave";
 import { IdentitySection } from "./detail/sections/IdentitySection";
 import { DefinitionSection } from "./detail/sections/DefinitionSection";
 import { OrganizationSection } from "./detail/sections/OrganizationSection";
@@ -66,6 +67,7 @@ export function PromptEditor({
 }: PromptEditorProps) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState<PromptDraft>(() => toDraft(prompt));
+  const { saving, saveOnce } = usePromptSave();
   const [tagInput, setTagInput] = useState("");
   const [previewValues, setPreviewValues] = useState<Record<string, string>>({});
 
@@ -142,7 +144,7 @@ export function PromptEditor({
     setTagInput("");
   };
 
-  const submit = async () => {
+  const submit = () => saveOnce(async () => {
     if (!canSubmitDraft(draft)) return;
     if (creating) {
       onCreate(toCreateInput(draft));
@@ -150,7 +152,7 @@ export function PromptEditor({
       const saved = await onSave(prompt.id, toUpdatePatch(draft));
       if (saved) setDraft((current) => applySavedTags(current, draft, saved.tags));
     }
-  };
+  });
 
   return (
     <form
@@ -231,7 +233,7 @@ export function PromptEditor({
               ? t("promptsView.editor.create")
               : t("promptsView.editor.save")
           }
-          disabled={!canSubmitDraft(draft) || readOnly}
+          disabled={saving || !canSubmitDraft(draft) || readOnly}
           className="flex min-h-9 items-center gap-2 rounded-md bg-primary px-4 py-2 text-body font-medium text-primary-foreground transition-opacity duration-fast ease-out disabled:opacity-50"
         >
           <SaveIcon className="h-4 w-4" aria-hidden="true" />

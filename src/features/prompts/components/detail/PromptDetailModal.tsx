@@ -51,6 +51,7 @@ import {
   userPromptIsValid,
   type PromptDraft,
 } from "./promptDraft";
+import { usePromptSave } from "./usePromptSave";
 import { IdentitySection } from "./sections/IdentitySection";
 import { DefinitionSection } from "./sections/DefinitionSection";
 import { OrganizationSection } from "./sections/OrganizationSection";
@@ -125,6 +126,7 @@ export function PromptDetailModal({
 }: PromptDetailModalProps) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState<PromptDraft>(() => toDraft(prompt));
+  const { saving, saveOnce } = usePromptSave();
   const [baseline, setBaseline] = useState(() => draftSnapshot(toDraft(prompt)));
   const [tagInput, setTagInput] = useState("");
   const [previewValues, setPreviewValues] = useState<Record<string, string>>(
@@ -154,7 +156,7 @@ export function PromptDetailModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resetKey, locked]);
 
-  const dirty = draftSnapshot(draft) !== baseline;
+  const dirty = saving || draftSnapshot(draft) !== baseline;
   const chatMode = isChatMode(draft);
 
   const onChange = (patch: Partial<PromptDraft>) =>
@@ -241,7 +243,7 @@ export function PromptDetailModal({
     );
   };
 
-  const save = useCallback(async (): Promise<SaveResult> => {
+  const submitDraft = useCallback(async (): Promise<SaveResult> => {
     if (!canSubmitDraft(draft)) {
       return { ok: false, errors: { title: !titleIsValid(draft) } };
     }
@@ -266,6 +268,9 @@ export function PromptDetailModal({
     });
     return { ok: true };
   }, [creating, draft, onCreate, onSave, prompt, t]);
+
+  const save = useCallback(async (): Promise<SaveResult> =>
+    (await saveOnce(submitDraft)) ?? { ok: false, errors: {} }, [saveOnce, submitDraft]);
 
   const copyFilled = useCallback(async () => {
     if (locked) return;
@@ -655,7 +660,7 @@ export function PromptDetailModal({
               <Button
                 size="lg"
                 variant="primary"
-                disabled={!canSubmitDraft(draft) || readOnly || locked}
+                disabled={saving || !canSubmitDraft(draft) || readOnly || locked}
                 onClick={() => void save()}
               >
                 {creating
@@ -686,6 +691,7 @@ export function PromptDetailModal({
           <div className="mt-5 flex flex-col gap-2 sm:flex-row-reverse sm:justify-start">
             <button
               type="button"
+              disabled={saving}
               onClick={() => {
                 void save().then((result) => {
                   if (!result.ok) {

@@ -106,7 +106,9 @@ receipt come from the transaction and are returned after commit.
 
 Desktop editors omit unchanged tags from their update patch and take the
 saved tag list from the response. An explicit desktop tag edit still replaces
-the list. Desktop partial updates read omitted fields under the write lock so
+the list. Only one save can be pending per editor. Tag edits made while it is
+pending remain in the draft and the next save compares them to the receipt.
+Desktop partial updates read omitted fields under the write lock so
 a body or privacy save preserves tags committed by another writer.
 
 Admission states are `Running`, `Quiescing`, `PendingRestart`, and `FailedClosed`.

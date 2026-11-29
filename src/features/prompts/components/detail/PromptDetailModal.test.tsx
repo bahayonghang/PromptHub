@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n, { ensureBundle } from "../../../../runtime/i18n";
 import type { Folder, Prompt, PromptTypeDefinition } from "../../types";
 import { PromptDetailModal, type PromptDetailModalProps } from "./PromptDetailModal";
+import { PromptEditor } from "../PromptEditor";
 import modalSrc from "./PromptDetailModal.tsx?raw";
 // @ts-expect-error - node types are not installed in this frontend project.
 import { readFileSync } from "node:fs";
@@ -169,6 +170,36 @@ describe("PromptDetailModal", () => {
     fireEvent.click(await screen.findByRole("button", { name: /remove.*agent-tag/i }));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
+    expect(onSave.mock.calls[1][1].tags).toEqual(["saved-tag"]);
+  });
+
+  it.each(["editor", "modal"])("keeps an explicit tag reversal while the %s save is pending", async (form) => {
+    const prompt = savedPrompt();
+    let complete!: (saved: Prompt) => void;
+    const onSave = vi.fn<PromptDetailModalProps["onSave"]>()
+      .mockImplementationOnce(() => new Promise((resolve) => { complete = resolve; }))
+      .mockResolvedValue(prompt);
+    if (form === "modal") {
+      renderSavedModal(prompt, onSave);
+    } else {
+      render(<PromptEditor
+        prompt={prompt} creating={false} folders={[]} knownTags={[]} promptTypeDefinitions={[]}
+        onCreate={vi.fn()} onSave={onSave} onCancelCreate={vi.fn()}
+        onCreateFolder={vi.fn()} onCreatePromptType={vi.fn()}
+      />);
+    }
+    const save = screen.getByRole("button", { name: "Save" });
+    const tag = screen.getByLabelText("Tags");
+    fireEvent.change(tag, { target: { value: "temporary" } });
+    fireEvent.keyDown(tag, { key: "Enter" });
+    fireEvent.click(save);
+    expect(onSave.mock.calls[0][1].tags).toEqual(["saved-tag", "temporary"]);
+    fireEvent.click(screen.getByRole("button", { name: /remove.*temporary/i }));
+    fireEvent.click(save);
+    expect(onSave).toHaveBeenCalledTimes(1);
+
+    await act(async () => complete({ ...prompt, tags: ["saved-tag", "temporary"] }));
+    fireEvent.click(save);
     expect(onSave.mock.calls[1][1].tags).toEqual(["saved-tag"]);
   });
 
@@ -497,7 +528,7 @@ function fillCreateDraft(title = "New title", body = "New body") {
   });
 }
 
-function renderSavedModal(prompt: Prompt = savedPrompt()) {
+function renderSavedModal(prompt: Prompt = savedPrompt(), onSave: PromptDetailModalProps["onSave"] = async () => prompt) {
   render(
     <PromptDetailModal
       open
@@ -510,7 +541,7 @@ function renderSavedModal(prompt: Prompt = savedPrompt()) {
       knownTags={[]}
       onClose={vi.fn()}
       onCreate={vi.fn()}
-      onSave={vi.fn(async () => prompt)}
+      onSave={onSave}
       onCreateFolder={vi.fn(async () => null)}
       onCreatePromptType={vi.fn(async () => null)}
       onToggleFavorite={vi.fn()}
