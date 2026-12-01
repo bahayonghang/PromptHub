@@ -1,6 +1,0 @@
-python -B -X utf8 -m unittest discover -s .trellis/scripts/tests -p "test_*.py"
-..................................
-----------------------------------------------------------------------
-Ran 34 tests in 3.580s
-
-OK

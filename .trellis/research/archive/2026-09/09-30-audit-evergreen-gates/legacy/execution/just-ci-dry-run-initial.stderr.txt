@@ -1,8 +1,0 @@
-python -B -X utf8 -m unittest discover -s .trellis/scripts/tests -p "test_*.py"
-python -B -X utf8 scripts/check-harness-contracts.py
-node scripts/test-dashboard-timezones.mjs
-npm run build
-npm run test
-cargo fmt --manifest-path src-tauri/Cargo.toml --check
-cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-cargo test --locked --manifest-path src-tauri/Cargo.toml

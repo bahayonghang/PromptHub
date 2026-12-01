@@ -1,5 +1,0 @@
-product-fixtures-*/
-product-probe.exe
-product-probe.pdb
-# Preserve unrelated pre-existing source snapshots locally.
-/baseline.patch

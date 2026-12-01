@@ -1,4 +1,0 @@
-{
-  "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --target all -e features -i rusty-s3",
-  "exit_code": 0
-}

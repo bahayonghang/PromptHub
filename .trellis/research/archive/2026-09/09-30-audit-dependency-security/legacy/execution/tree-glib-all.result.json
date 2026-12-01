@@ -1,5 +1,0 @@
-{
-  "package": "glib",
-  "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --target all -i glib",
-  "exit_code": 0
-}

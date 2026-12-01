@@ -1,6 +1,0 @@
-{
-  "command": "cargo update --manifest-path src-tauri/Cargo.toml -p memmap2 --precise 0.9.11",
-  "started_at": "2026-09-30T08:49:50.9805642+00:00",
-  "ended_at": "2026-09-30T08:49:53.7105688+00:00",
-  "exit_code": 0
-}

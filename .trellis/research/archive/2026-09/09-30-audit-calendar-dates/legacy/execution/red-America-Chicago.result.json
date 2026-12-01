@@ -1,8 +1,0 @@
-{
-  "command": "npx vitest run src/features/dashboard/dates.test.ts",
-  "timezone": "America/Chicago",
-  "started_at": "2026-09-30T08:31:08.1227530+00:00",
-  "ended_at": "2026-09-30T08:31:09.4269461+00:00",
-  "exit_code": 1,
-  "phase": "regression-before-fix"
-}

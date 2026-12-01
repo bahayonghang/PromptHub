@@ -1,5 +1,0 @@
-{
-  "command": "npx vitest run src/features/dashboard/dates.test.ts",
-  "exit_code": 0,
-  "TZ": "UTC"
-}

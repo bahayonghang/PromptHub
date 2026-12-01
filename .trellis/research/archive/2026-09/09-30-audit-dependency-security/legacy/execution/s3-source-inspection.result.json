@@ -1,6 +1,0 @@
-{
-  "command": "python .trellis/tasks/09-30-audit-dependency-security/execution/inspect_s3_sources.py",
-  "started_at": "2026-09-30T08:57:51.8115699+00:00",
-  "ended_at": "2026-09-30T08:57:53.0160721+00:00",
-  "exit_code": 0
-}

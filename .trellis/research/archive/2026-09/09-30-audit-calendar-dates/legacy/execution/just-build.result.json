@@ -1,7 +1,0 @@
-{
-  "command": "just build",
-  "started_at": "2026-09-30T08:32:17.3716306+00:00",
-  "ended_at": "2026-09-30T08:32:25.3746241+00:00",
-  "exit_code": 0,
-  "boundary": "local frontend"
-}

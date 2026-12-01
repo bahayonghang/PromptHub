@@ -1,7 +1,0 @@
-{
-  "command": "just test",
-  "started_at": "2026-09-30T08:32:17.3716310+00:00",
-  "ended_at": "2026-09-30T08:32:23.9003458+00:00",
-  "exit_code": 0,
-  "boundary": "local frontend"
-}

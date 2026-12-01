@@ -1,3 +1,0 @@
-warning: in the working copy of '.trellis/scripts/common/cli_adapter.py', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.trellis/scripts/tests/test_cli_adapter.py', LF will be replaced by CRLF the next time Git touches it
-Exit code: 0

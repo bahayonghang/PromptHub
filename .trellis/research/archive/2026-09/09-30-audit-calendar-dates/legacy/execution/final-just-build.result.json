@@ -1,8 +1,0 @@
-{
-  "command": "just build",
-  "timezone": "host America/Chicago",
-  "started_at": "2026-09-30T08:35:48.1094488+00:00",
-  "ended_at": "2026-09-30T08:35:56.1373202+00:00",
-  "exit_code": 0,
-  "phase": "final exact-match guard"
-}

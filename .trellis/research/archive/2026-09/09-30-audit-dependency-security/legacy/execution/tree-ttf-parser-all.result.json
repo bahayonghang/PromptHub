@@ -1,5 +1,0 @@
-{
-  "package": "ttf-parser",
-  "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --target all -i ttf-parser",
-  "exit_code": 0
-}

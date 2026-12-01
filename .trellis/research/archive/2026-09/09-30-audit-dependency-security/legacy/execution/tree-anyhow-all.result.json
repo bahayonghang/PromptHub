@@ -1,5 +1,0 @@
-{
-  "package": "anyhow",
-  "command": "cargo tree --manifest-path src-tauri/Cargo.toml --locked --target all -i anyhow",
-  "exit_code": 0
-}

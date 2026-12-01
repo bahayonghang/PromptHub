@@ -1,9 +1,0 @@
-{
-  "recorded_utc": "2026-09-30T09:04:36.924718+00:00",
-  "scenario": "Nested CLAUDE has correct sibling import and contradictory duplicate application rule",
-  "checker_errors": [
-    "src/CLAUDE.md: nested CLAUDE.md must contain only the sibling import"
-  ],
-  "finding_reproduced": false,
-  "boundary": "Temporary synthetic Git fixture; live repository instructions unchanged"
-}

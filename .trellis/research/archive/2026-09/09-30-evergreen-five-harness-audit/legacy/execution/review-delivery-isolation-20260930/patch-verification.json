@@ -1,9 +1,0 @@
-{
-  "patch_apply_exit": 0,
-  "stderr": "",
-  "matches_tested_task_adapter": false,
-  "no_dsh": true,
-  "task_adapter_sha256": "8b97c8a07f277eb74b4a3eef690a95aceac64ef748008742fa9ad5a121ce22ae",
-  "recorded_utc": "2026-09-30T09:42:00.372315+00:00",
-  "boundary": "Synthetic temporary Git checkout; workspace index and runtime unchanged"
-}

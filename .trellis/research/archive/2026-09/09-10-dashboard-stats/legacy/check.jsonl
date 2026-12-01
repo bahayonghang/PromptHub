@@ -1,6 +1,0 @@
-{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
-{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "质量检查基线"}
-{"file": ".trellis/spec/frontend/index.md", "reason": "前端层 Quality Check 清单"}
-{"file": ".trellis/spec/cross-layer/index.md", "reason": "跨层契约（CommandResult/wire 命名）检查"}
-{"file": "src-tauri/AGENTS.md", "reason": "后端硬性规则核对"}
-{"file": ".impeccable/surfaces/src-features-dashboard-dashboardview-tsx.md", "reason": "对照 Direction contract 验收视觉"}

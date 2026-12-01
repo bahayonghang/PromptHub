@@ -1,4 +1,0 @@
-{
-  "command": "cargo audit --file src-tauri/Cargo.lock --json",
-  "exit_code": 1
-}
