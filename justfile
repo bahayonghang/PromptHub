@@ -21,13 +21,13 @@ help:
 deps:
     npm install
 
-# Restore locked project skills into .agents/skills/ and selected agent directories (default: claude-code).
+# Restore locked project skills into .agents/skills/ and .claude/skills/ by default.
 [positional-arguments]
 [script("node")]
-skills-install agents="claude-code" *args:
+skills-install agents="" *args:
     const { spawnSync } = require("node:child_process");
 
-    const defaultAgents = ["claude-code"];
+    const defaultAgents = ["universal", "claude-code"];
     const rawArgs = process.argv.slice(2);
     const selectedAgents = [];
     const flags = [];
@@ -87,15 +87,24 @@ skills-install agents="claude-code" *args:
 
     const showHelp = flags.includes("--help") || flags.includes("-h");
     const targetAgents = selectedAgents.length > 0 ? selectedAgents : defaultAgents;
-    const npxArgs = showHelp
-      ? ["-y", "skills", "experimental_install", ...flags]
-      : ["-y", "skills", "experimental_install", "-a", ...targetAgents, ...flags];
-
     const command = process.platform === "win32" ? (process.env.ComSpec || "cmd.exe") : "npx";
-    const commandArgs = process.platform === "win32" ? ["/d", "/c", "npx", ...npxArgs] : npxArgs;
-    const result = spawnSync(command, commandArgs, { stdio: "inherit" });
-    if (result.error) throw result.error;
-    process.exit(result.status ?? 1);
+
+    function runSkills(args) {
+      const npxArgs = ["-y", "skills", ...args];
+      const commandArgs = process.platform === "win32" ? ["/d", "/c", "npx", ...npxArgs] : npxArgs;
+      const result = spawnSync(command, commandArgs, { stdio: "inherit" });
+      if (result.error) throw result.error;
+      if (result.status !== 0) process.exit(result.status ?? 1);
+    }
+
+    if (showHelp) {
+      runSkills(["experimental_install", ...flags]);
+      process.exit(0);
+    }
+
+    // Repository skills live outside skills-lock.json, so restore them separately.
+    runSkills(["experimental_install", "-a", ...targetAgents, ...flags]);
+    runSkills(["install", "./skills/prompthub", "-a", ...targetAgents, "-y", ...flags]);
 
 # --- Dev ---
 
@@ -197,6 +206,10 @@ test-rust:
 test-skill:
     python -B -X utf8 -m unittest discover -s scripts/tests
 
+# Skill installation recipe argument and failure handling.
+test-skills-install:
+    node --test scripts/skills-install.test.mjs
+
 # Deterministic Trellis adapter, phase, and instruction regression tests.
 test-harness:
     python -B -X utf8 -m unittest discover -s .trellis/scripts/tests -p "test_*.py"
@@ -230,4 +243,4 @@ clippy:
 # --- CI ---
 
 # Full deterministic gate; online audits run in separate security jobs.
-ci: test-harness check-harness test-skill test-timezones build test fmt-check clippy test-rust
+ci: test-harness check-harness test-skill test-skills-install test-timezones build test fmt-check clippy test-rust

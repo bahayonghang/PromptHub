@@ -204,7 +204,7 @@ PromptHub/
 
 ### Installing Project Skills
 
-Project development skills are pinned in `skills-lock.json`. Restore them into a fresh checkout or worktree with `just skills-install`:
+Project development skills are pinned in `skills-lock.json`; the repository's own `skills/prompthub/` is installed separately. Restore them into a fresh checkout or worktree with `just skills-install`:
 
 ```bash
 # Default: install into .agents/skills/ and .claude/skills/ only

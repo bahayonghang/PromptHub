@@ -204,7 +204,7 @@ PromptHub/
 
 ### 安装项目开发技能（Skills）
 
-项目开发技能锁定在 `skills-lock.json` 中，克隆仓库或新建工作树后可用 `just skills-install` 还原到当前项目：
+项目开发技能锁定在 `skills-lock.json` 中，仓库自带的 `skills/prompthub/` 会单独安装。克隆仓库或新建工作树后可用 `just skills-install` 还原到当前项目：
 
 ```bash
 # 默认仅安装到 .agents/skills/ 和 .claude/skills/
