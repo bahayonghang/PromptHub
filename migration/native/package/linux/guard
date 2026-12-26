@@ -1,0 +1,30 @@
+#!/bin/sh
+# Used as both preinst and prerm; keep abort/rollback callbacks available.
+set -eu
+case "$1" in
+    install|upgrade|failed-upgrade|remove|deconfigure) ;;
+    *) exit 0 ;;
+esac
+
+busy() {
+    echo 'Quit PromptHub (including its tray) and finish all helper requests before changing the installation.' >&2
+    exit 1
+}
+
+# Inspect every account without trusting HOME, process arguments, or a service name.
+if [ ! -e /proc/1/exe ] || [ ! -e /proc/self/exe ]; then
+    echo 'Cannot inspect running programs. Retry with /proc visible to the package manager.' >&2
+    exit 1
+fi
+for proc in /proc/[0-9]*; do
+    for path in /usr/bin/prompthub /usr/bin/prompthub-helper; do
+        if [ "$proc/exe" -ef "$path" ]; then busy; fi
+    done
+    # Also cover an older, already unlinked binary or a non-dumpable owner.
+    if IFS= read -r name 2>/dev/null < "$proc/comm"; then
+        case "$name" in
+            prompthub|prompthub-helpe|prompthub-nativ) busy ;;
+        esac
+    fi
+done
+exit 0

@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+: "${APPIMAGE:?Launch the installed PromptHub AppImage}"
+: "${APPDIR:?The AppImage runtime must mount PromptHub}"
+exec "$APPDIR/usr/bin/prompthub" "$@"
