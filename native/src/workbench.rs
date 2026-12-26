@@ -8,6 +8,7 @@ use prompthub_native::{
 
 use crate::{
     controls::{action, focus_ref},
+    dashboard,
     design::{self, Design, Palette},
     library::{Session, Surface},
     maintenance, preferences, transfer,
@@ -17,14 +18,17 @@ use crate::{
 struct Navigation {
     current: Signal<&'static Destination>,
     back: ElementRef,
+    dashboard: ElementRef,
     settings: ElementRef,
 }
 
 impl Navigation {
     fn open(self, destination: &'static Destination) {
-        if self.current.get_untracked().location != destination.location {
+        let previous = self.current.get_untracked().location;
+        if previous != destination.location {
             self.current.set(destination);
             let target = match destination.location {
+                Location::Library if previous == Location::Dashboard => self.dashboard,
                 Location::Library => self.settings,
                 _ => self.back,
             };
@@ -32,7 +36,7 @@ impl Navigation {
         }
     }
 
-    fn leave_settings(self) {
+    fn return_to_library(self) {
         self.open(&routes::LIBRARY);
     }
 }
@@ -41,6 +45,7 @@ pub fn mount(surface: Surface) -> impl IntoElement {
     let navigation = Navigation {
         current: signal_with(&routes::LIBRARY, SignalEquals::Never),
         back: focus_ref(),
+        dashboard: focus_ref(),
         settings: focus_ref(),
     };
     view()
@@ -71,7 +76,7 @@ pub fn mount(surface: Surface) -> impl IntoElement {
             }
             let library = navigation.current.get_untracked().location == Location::Library;
             if event.key.as_str() == "Escape" && !library {
-                navigation.leave_settings();
+                navigation.return_to_library();
             } else if library
                 && event.key.as_str().eq_ignore_ascii_case("n")
                 && event.modifiers.holds_shortcut()
@@ -89,6 +94,7 @@ pub fn mount(surface: Surface) -> impl IntoElement {
             let panel = session.panel.clone();
             let content = match route.location {
                 Location::Library => surface.rows(),
+                Location::Dashboard => untracked(|| dashboard::section(panel)),
                 // Each section owns its drafts. A palette change must not recreate
                 // the owner or dispose a pending confirmation or save.
                 Location::General => untracked(|| preferences::general(panel)),
@@ -186,7 +192,7 @@ fn header(surface: Surface, navigation: Navigation) -> View {
                     copy.return_library,
                     copy.return_library,
                     colors,
-                    move || navigation.leave_settings(),
+                    move || navigation.return_to_library(),
                 )
                 .element_ref(&navigation.back),
             );
@@ -215,7 +221,7 @@ fn rail(
         .bg(rgb(colors.rail))
         .py_3()
         .px_3();
-    if current.location != Location::Library {
+    if current.settings_section.is_some() {
         let mut items = view().gap_1().p_1();
         for destination in DESTINATIONS.iter().filter(|d| d.settings_section.is_some()) {
             items = items.child(destination_link(
@@ -230,15 +236,35 @@ fn rail(
             .child(text(copy.settings).font_weight(FontWeight::SEMIBOLD).px_2())
             .child(scroll().flex_1().child(items));
     }
+    let general =
+        routes::resolve("settings", Some("general")).expect("General settings are mounted");
+    let settings = action(copy.settings, copy.settings_label, colors, move || {
+        navigation.open(general)
+    })
+    .element_ref(&navigation.settings);
+    rail = rail
+        .child(destination_link(
+            &routes::LIBRARY,
+            current,
+            copy,
+            navigation,
+            colors,
+        ))
+        .child(
+            destination_link(&routes::DASHBOARD, current, copy, navigation, colors)
+                .test_id("nav-dashboard")
+                .element_ref(&navigation.dashboard),
+        );
+    if current.location == Location::Dashboard {
+        return rail.child(view().flex_1()).child(settings);
+    }
     let title = session.editor.new_label();
     let live = session.clone();
-    rail = rail
-        .child(destination_link(current, current, copy, navigation, colors))
-        .child(
-            action(title, title, colors, move || live.create())
-                .test_id("prompt-new")
-                .element_ref(&session.new_button),
-        );
+    rail = rail.child(
+        action(title, title, colors, move || live.create())
+            .test_id("prompt-new")
+            .element_ref(&session.new_button),
+    );
     let mut folders = view().gap_1().p_1();
     let filter = session.active_folder();
     if let Some(active) = filter.as_ref() {
@@ -290,15 +316,8 @@ fn rail(
                 ),
         );
     }
-    let general =
-        routes::resolve("settings", Some("general")).expect("General settings are mounted");
     rail.child(scroll().flex_1().min_h(px(0.)).child(folders))
-        .child(
-            action(copy.settings, copy.settings_label, colors, move || {
-                navigation.open(general)
-            })
-            .element_ref(&navigation.settings),
-        )
+        .child(settings)
 }
 
 fn destination_link(

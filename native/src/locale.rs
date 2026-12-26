@@ -90,6 +90,7 @@ macro_rules! catalog {
 catalog!(
     LibraryText, "library",
     library,
+    dashboard,
     loading,
     empty,
     failed,

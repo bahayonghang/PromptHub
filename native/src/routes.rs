@@ -25,6 +25,7 @@ pub enum FocusTarget {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Location {
     Library,
+    Dashboard,
     General,
     Appearance,
     Storage,
@@ -48,6 +49,14 @@ pub const LIBRARY: Destination = Destination {
     initial_action: FocusTarget::Refresh,
 };
 
+pub const DASHBOARD: Destination = Destination {
+    location: Location::Dashboard,
+    id: "dashboard",
+    settings_section: None,
+    title: |copy| copy.dashboard,
+    initial_action: FocusTarget::Back,
+};
+
 const fn section(
     location: Location,
     name: &'static str,
@@ -64,6 +73,7 @@ const fn section(
 
 pub const DESTINATIONS: &[Destination] = &[
     LIBRARY,
+    DASHBOARD,
     section(Location::General, "general", |copy| copy.general),
     section(Location::Appearance, "appearance", |copy| copy.appearance),
     section(Location::Storage, "storage", |copy| copy.storage),
@@ -99,6 +109,14 @@ mod tests {
         assert!(resolve("library", Some("general")).is_none());
         assert!(resolve("settings", None).is_none());
         assert!(resolve("settings", Some("about")).is_none());
+    }
+
+    #[test]
+    fn dashboard_is_a_localized_library_peer_with_a_way_back() {
+        let route = resolve("dashboard", None).expect("activity is reachable from the rail");
+        assert_eq!(route.first_action(true), FocusTarget::Back);
+        assert_eq!((route.title)(LibraryText::for_tag("zh")), "仪表盘");
+        assert!(resolve("settings", Some("dashboard")).is_none());
     }
 
     #[test]

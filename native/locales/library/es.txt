@@ -1,4 +1,5 @@
 library=Biblioteca de prompts
+dashboard=Panel de actividad
 settings=Ajustes
 general=Generalidades
 appearance=Apariencia
