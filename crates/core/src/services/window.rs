@@ -26,8 +26,7 @@
 //!   seven shipped locales, falling back to English.
 //! - **Runtime-paths report** ([`get_runtime_paths`]): the resolved data, database,
 //!   media, rule, backup, and log paths (Req 20.9).
-//! - **Cache size / clear** ([`get_cache_size`], [`clear_cache`]) over a directory
-//!   (Req 20.8).
+//! - **Cache size / clear** over a guarded cache directory (Req 20.8).
 //! - **Path-existence checks** ([`ensure_path_exists`]) and the open/reveal
 //!   allowlist ([`open_runtime_path`]) that require a RuntimePaths prefix and
 //!   reject executable suffixes (Req 20.10, 20.12).
@@ -447,14 +446,87 @@ fn path_string(p: &Path) -> String {
 // Cache size / clear (Req 20.8)
 // ===========================================================================
 
-/// Returns the total size in bytes of all files under `dir`, recursively.
-///
-/// Returns `0` when `dir` does not exist or is not a directory. Unreadable
-/// entries are skipped rather than failing the whole computation.
-pub fn get_cache_size(dir: &Path) -> u64 {
-    if !dir.is_dir() {
-        return 0;
+pub(crate) struct CacheDirectory {
+    path: PathBuf,
+    #[cfg(windows)]
+    _guard: fs::File,
+}
+
+impl CacheDirectory {
+    /// A missing cache is empty, but a file, symlink or junction must never be
+    /// treated as the cache directory.
+    pub(crate) fn open(path: PathBuf) -> Result<Option<Self>, AppError> {
+        let unreadable = |_| AppError::io("Cannot inspect the cache directory");
+        let invalid = || AppError::validation("Cache must be an ordinary directory");
+        #[cfg(windows)]
+        let guard = {
+            use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+            use windows_sys::Win32::Storage::FileSystem::{
+                FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS,
+                FILE_FLAG_OPEN_REPARSE_POINT, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES,
+                FILE_SHARE_READ,
+            };
+            // Inspect the handle itself and deny write/delete sharing until the
+            // last operation finishes, so the directory cannot be swapped out.
+            let handle = match fs::File::options()
+                .access_mode(FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY)
+                .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
+                .share_mode(FILE_SHARE_READ)
+                .open(&path)
+            {
+                Ok(handle) => handle,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                Err(e) => return Err(unreadable(e)),
+            };
+            let info = handle.metadata().map_err(unreadable)?;
+            if !info.is_dir() || info.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                return Err(invalid());
+            }
+            handle
+        };
+        #[cfg(not(windows))]
+        match path.symlink_metadata() {
+            Ok(info) if !info.is_dir() => return Err(invalid()),
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(unreadable(e)),
+        }
+        Ok(Some(Self {
+            path,
+            #[cfg(windows)]
+            _guard: guard,
+        }))
     }
+
+    pub(crate) fn size(&self) -> u64 {
+        get_cache_size(&self.path)
+    }
+
+    /// Remove the contents but leave the cache directory in place (Req 20.8).
+    pub(crate) fn clear(&self) -> Result<(), AppError> {
+        for entry in fs::read_dir(&self.path)
+            .map_err(|e| AppError::io(format!("failed to read cache directory: {e}")))?
+        {
+            let entry =
+                entry.map_err(|e| AppError::io(format!("failed to read cache entry: {e}")))?;
+            let path = entry.path();
+            let file_type = entry
+                .file_type()
+                .map_err(|e| AppError::io(format!("failed to determine cache entry type: {e}")))?;
+            if file_type.is_dir() {
+                fs::remove_dir_all(&path)
+                    .map_err(|e| AppError::io(format!("failed to remove cache directory: {e}")))?;
+            } else {
+                fs::remove_file(&path)
+                    .map_err(|e| AppError::io(format!("failed to remove cache file: {e}")))?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Sum nested files, skipping unreadable entries.
+fn get_cache_size(dir: &Path) -> u64 {
     let mut total = 0u64;
     let Ok(entries) = fs::read_dir(dir) else {
         return total;
@@ -471,34 +543,6 @@ pub fn get_cache_size(dir: &Path) -> u64 {
         }
     }
     total
-}
-
-/// Clears the cache by removing every entry under `dir`, leaving `dir` itself in
-/// place, and reports the number of bytes freed (Req 20.8).
-///
-/// A non-existent `dir` is treated as an already-empty cache (`Ok(0)`).
-pub fn clear_cache(dir: &Path) -> Result<u64, AppError> {
-    if !dir.is_dir() {
-        return Ok(0);
-    }
-    let freed = get_cache_size(dir);
-    for entry in fs::read_dir(dir)
-        .map_err(|e| AppError::io(format!("failed to read cache directory: {e}")))?
-    {
-        let entry = entry.map_err(|e| AppError::io(format!("failed to read cache entry: {e}")))?;
-        let path = entry.path();
-        let file_type = entry
-            .file_type()
-            .map_err(|e| AppError::io(format!("failed to determine cache entry type: {e}")))?;
-        if file_type.is_dir() {
-            fs::remove_dir_all(&path)
-                .map_err(|e| AppError::io(format!("failed to remove cache directory: {e}")))?;
-        } else {
-            fs::remove_file(&path)
-                .map_err(|e| AppError::io(format!("failed to remove cache file: {e}")))?;
-        }
-    }
-    Ok(freed)
 }
 
 // ===========================================================================
@@ -1002,48 +1046,6 @@ mod tests {
         for key in ["data", "database", "media", "rule", "backup", "log"] {
             assert!(value.get(key).is_some(), "missing key {key}");
         }
-    }
-
-    // --- cache size / clear (Req 20.8) ---
-
-    #[test]
-    fn cache_size_is_zero_for_missing_directory() {
-        let tmp = TempDir::new().unwrap();
-        assert_eq!(get_cache_size(&tmp.path().join("nope")), 0);
-    }
-
-    #[test]
-    fn cache_size_sums_nested_files() {
-        let tmp = TempDir::new().unwrap();
-        let dir = tmp.path();
-        fs::write(dir.join("a.bin"), [0u8; 10]).unwrap();
-        let sub = dir.join("sub");
-        fs::create_dir_all(&sub).unwrap();
-        fs::write(sub.join("b.bin"), [0u8; 25]).unwrap();
-        assert_eq!(get_cache_size(dir), 35);
-    }
-
-    #[test]
-    fn clear_cache_removes_contents_and_reports_freed_bytes() {
-        let tmp = TempDir::new().unwrap();
-        let dir = tmp.path();
-        fs::write(dir.join("a.bin"), [0u8; 10]).unwrap();
-        let sub = dir.join("sub");
-        fs::create_dir_all(&sub).unwrap();
-        fs::write(sub.join("b.bin"), [0u8; 25]).unwrap();
-
-        let freed = clear_cache(dir).unwrap();
-        assert_eq!(freed, 35);
-        // Directory itself remains but is now empty.
-        assert!(dir.is_dir());
-        assert_eq!(fs::read_dir(dir).unwrap().count(), 0);
-        assert_eq!(get_cache_size(dir), 0);
-    }
-
-    #[test]
-    fn clear_cache_on_missing_directory_is_noop() {
-        let tmp = TempDir::new().unwrap();
-        assert_eq!(clear_cache(&tmp.path().join("nope")).unwrap(), 0);
     }
 
     // --- open / reveal existence (Req 20.10, 20.12) ---

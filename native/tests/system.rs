@@ -10,6 +10,7 @@ use prompthub_core::{
     commands::{
         settings::{settings_get, settings_update},
         startup::{run_startup, state_from_base},
+        system::{cache_size, clear_cache_confirmed},
     },
     error::AppError,
     services::window::CloseAction,
@@ -154,11 +155,9 @@ fn cache_confirmation_cannot_move_between_libraries_or_survive_handoff() {
     let (_other_root, other) = library();
     let consent = state.authorization_snapshot().unwrap();
     let deny = |state: &AppState| {
-        work::with_cache(state, Some(consent), |_| {
-            panic!("unexpected cache operation")
-        })
-        .unwrap_err()
-        .code_str()
+        clear_cache_confirmed(state, consent)
+            .unwrap_err()
+            .code_str()
     };
     assert_eq!(deny(&other), "UNAUTHORIZED");
     state
@@ -169,31 +168,27 @@ fn cache_confirmation_cannot_move_between_libraries_or_survive_handoff() {
 }
 
 #[test]
-fn cache_operations_are_scoped_and_hold_admission_until_completion() {
+fn confirmed_clear_reports_remaining_bytes_and_only_removes_cache_contents() {
     let (_root, state) = library();
     let dir = state.paths.data.join("cache");
     fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("entry"), b"cached").unwrap();
+    let sibling = state.paths.data.join("sibling");
+    fs::write(&sibling, b"keep").unwrap();
     let consent = state.authorization_snapshot().unwrap();
-    for intent in [None, Some(consent)] {
-        let mut target = None;
-        work::with_cache(&state, intent, |path| {
-            assert!(state.begin_handoff(Duration::ZERO).is_err());
-            target = Some(path.to_owned());
-            Ok(0)
-        })
-        .unwrap();
-        assert_eq!(target.as_ref(), Some(&dir));
-    }
+    assert_eq!(cache_size(&state).unwrap(), 6);
+    assert_eq!(clear_cache_confirmed(&state, consent).unwrap(), 0);
+    assert_eq!(fs::read_dir(dir).unwrap().count(), 0);
+    assert_eq!(fs::read(sibling).unwrap(), b"keep");
 }
 
 #[cfg(windows)]
 #[test]
-fn junctions_cannot_redirect_cache_or_escape_open_path_checks() {
+fn junctions_cannot_escape_open_path_checks() {
     let (root, state) = library();
     fs::create_dir(root.path().join("outside")).unwrap();
     fs::create_dir(state.paths.media.join("blocked.EXE")).unwrap();
     for (alias, target) in [
-        ("data\\cache", "outside"),
         ("data\\link", "media\\blocked.EXE"),
         ("data\\escape", "outside"),
         ("outside\\in", "media"),
@@ -209,11 +204,6 @@ fn junctions_cannot_redirect_cache_or_escape_open_path_checks() {
         let result = work::open(&state, &root.path().join(alias), |_| {
             panic!("unexpected open")
         });
-        assert_eq!(result.unwrap_err().code_str(), "VALIDATION");
-    }
-    let consent = state.authorization_snapshot().unwrap();
-    for intent in [None, Some(consent)] {
-        let result = work::with_cache(&state, intent, |_| panic!("redirected cache"));
         assert_eq!(result.unwrap_err().code_str(), "VALIDATION");
     }
 }

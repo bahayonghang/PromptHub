@@ -124,8 +124,7 @@ impl Job {
                 )
                 .and_then(|_| platform::login_status())
                 .map_err(|e| e.code);
-                let cache = work::with_cache(state, None, |path| Ok(window::get_cache_size(path)))
-                    .map_err(|e| e.code);
+                let cache = system::cache_size(state).map_err(|e| e.code);
                 Ok(Update::Report(paths, login, cache))
             }
             Self::Login(enabled) => {
@@ -156,11 +155,9 @@ impl Job {
                 work::open(state, path, platform::reveal)?;
                 Ok(Update::Dispatched)
             }
-            Self::Clear(snapshot) => work::with_cache(state, Some(snapshot), |path| {
-                window::clear_cache(path)?;
-                Ok(window::get_cache_size(path))
-            })
-            .map(Update::Cleared),
+            Self::Clear(snapshot) => {
+                system::clear_cache_confirmed(state, snapshot).map(Update::Cleared)
+            }
         }
     }
 }
