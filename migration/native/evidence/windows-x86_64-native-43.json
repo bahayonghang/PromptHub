@@ -1,0 +1,111 @@
+{
+  "schemaVersion": 1,
+  "issue": 43,
+  "id": "win-x64-43-cua-f0c0af803a",
+  "commit": "f0c0af803af8a6b06b5b1bf2ccff983e8a9a0ef0",
+  "os": "windows",
+  "architecture": "x86_64",
+  "package": "release",
+  "status": "built-not-qualified",
+  "valid": false,
+  "installed": false,
+  "defaultHost": "tauri",
+  "signed": false,
+  "archived": false,
+  "build": {
+    "identity": "com.prompthub.desktop",
+    "version": "1.0.0",
+    "nativeRust": "1.100.1",
+    "helperRust": "1.90.0",
+    "exeSha256": "e7e5b57708d167e53a77ac50f05959f4ee8c1dc768aae4c0643f44995c831f59",
+    "helperSha256": "b103425a24b8cf613bd69b6f6def24bf728e70e00ddfd091a26fff09a57339d4"
+  },
+  "checks": [
+    "just native-check: 168 Rust passed, 1 paired probe ignored, 5 Python passed; graph locked. Includes focus after Select, keyboard reflow, reduced motion and palette contrast tests.",
+    "python -B -m unittest discover -s migration/native/capture: 15 passed, generated traces for parser tests only.",
+    "dotnet build migration/native/capture/Recorder.csproj -c Release --artifacts-path <external> and dotnet Recorder.dll self-test: zero warnings or errors and exit 0."
+  ],
+  "interactive": {
+    "tool": "CUA Driver with UI Automation, interactive Windows x64; physical scale 125%; default density, expanded rail. Unscored.",
+    "reference": "4223c27d85e8c1bfb6db522704b8c10c7ef28c08",
+    "fixtures": [
+      {
+        "size": 25,
+        "manifestSha256": "50efdb4e0a8a56cfb40773902038b23f3e39a6ca09d2a24a27fb1851ed323e8a",
+        "snapshotSha256": "2bbcbafcfa2d50705873e32a50d7fb644e57da5526dccf2e81a4efeaf17069e4",
+        "seed": "1735689600000",
+        "offset": 0,
+        "windows": [
+          {
+            "logical": [
+              1200,
+              800
+            ],
+            "fullRows": 11,
+            "first": "PH00001",
+            "last": "PH00011",
+            "leftAligned": true,
+            "selection": null
+          },
+          {
+            "logical": [
+              800,
+              600
+            ],
+            "fullRows": 7,
+            "first": "PH00001",
+            "last": "PH00007",
+            "leftAligned": true,
+            "selection": null
+          }
+        ]
+      },
+      {
+        "size": 10000,
+        "manifestSha256": "fc14fdf92b5550b861e52d60f21181f4aec5702f53f8b550e74a4de6b8842491",
+        "snapshotSha256": "09039d369e70126dd68361ff09c7a33c5f474ff594edf6d3fb1e5a9214c444cb",
+        "seed": "1735689600000",
+        "offset": 0,
+        "windows": [
+          {
+            "logical": [
+              1200,
+              800
+            ],
+            "fullRows": 11,
+            "first": "PH00001",
+            "last": "PH00011",
+            "leftAligned": true,
+            "selection": null
+          },
+          {
+            "logical": [
+              800,
+              600
+            ],
+            "fullRows": 7,
+            "first": "PH00001",
+            "last": "PH00007",
+            "leftAligned": true,
+            "selection": null
+          }
+        ]
+      }
+    ],
+    "layout": "First and last complete rows only; excluded partial and overscan. Narrow list and batch at 200% window zoom have a separate action band and wrapped palette caption. Verified light at 150%, dark at 100% and 200%, and in-window increased contrast at 125%.",
+    "keyboard": "Ctrl+F, double Pinyin preedit kept 10,000, committed Chinese query returned 1,299. Empty Latin result recovered. Favorites 2,000 → next page starting PH00255 → previous → reset. List selection PH00002 → grid → Right → edit PH00003 → Escape → Left → list. Details exposed a 222-character title.",
+    "ownership": "UIA Select, arrow and Ctrl+Enter on PH00003; adjacent Copy PH00002, direct Select and Ctrl+Enter PH00004. For each, owner-checked UTF-16 clipboard matched and only that ID gained one use and one event. No revision advanced."
+  },
+  "qualification": {
+    "matchedReference": null,
+    "pairedTimings": null,
+    "idlePresents": null,
+    "profile": null,
+    "narrator": null,
+    "signOff": null
+  },
+  "limits": [
+    "Development on Windows, native Release with isolated synthetic roots and the matching helper. No installed-platform qualification, reader sign-off, or release/default change.",
+    "User waived the development gate and owns final manual verification: disposable matched 60 Hz reference, physical input and presented frames including idle, attribution, Narrator and OS-level scale, motion and contrast, and target-specific installed replay. No performance conclusion."
+  ]
+}
