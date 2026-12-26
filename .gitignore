@@ -29,6 +29,7 @@ coverage/
 # Rust / Tauri backend (src-tauri)
 # ---------------------------------------------------------------------------
 # Cargo build artifacts
+/target/
 src-tauri/target/
 # Tauri-generated schemas (regenerated on build)
 src-tauri/gen/schemas/

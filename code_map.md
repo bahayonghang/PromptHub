@@ -7,8 +7,9 @@ commands, and safety constraints live in `AGENTS.md`.
 
 - `src/` — React/TypeScript frontend; start here for UI, state, i18n, and the
   Runtime Bridge. See `src/code_map.md`.
-- `src-tauri/` — Rust/Tauri backend; start here for commands, services, storage,
-  and the SQLite schema. See `src-tauri/code_map.md`.
+- `crates/core/` — shared typed operations, services, storage and SQLite schema.
+- `crates/helper/` — standalone helper executable and process tests.
+- `src-tauri/` — Runtime Bridge adapters and OS integration. See `src-tauri/code_map.md` for all three Rust packages.
 - `skills/prompthub/SKILL.md` — natural-language routing for the installed skill.
   `skills/prompthub/scripts/invoke.py` discovers the matching desktop helper from
   any working directory. Start with [installation and usage](skills/prompthub/README.md).
@@ -34,7 +35,7 @@ commands, and safety constraints live in `AGENTS.md`.
   command in `invoke_handler!` (the full command list lives here).
 - `src-tauri/src/main.rs` — thin binary entry calling `prompthub_lib::run()`.
 - `src-tauri/tauri.conf.json` — window, bundle, and updater configuration.
-- `src-tauri/src/services/evaluation.rs` — profile revisions, chat rendering,
+- `crates/core/src/services/evaluation.rs` — profile revisions, chat rendering,
   provider adapters, immutable runs, evaluators, matrices, cache, and labels.
 
 ## Cross-Boundary Contract
@@ -50,10 +51,10 @@ commands, and safety constraints live in `AGENTS.md`.
 ## Search Anchors
 
 - `CommandResult` — the success/error envelope (both Rust and TS sides).
-- `ErrorCode` / `as_str` — the stable error-code taxonomy in `src-tauri/src/error.rs`.
+- `ErrorCode` / `as_str` — the stable error-code taxonomy in `crates/core/src/error.rs`.
 - `createRuntimeBridge` — the bridge factory; `CAPABILITY_GATES` lists gated commands.
 - `invoke_handler!` (in `lib.rs`) — the authoritative registry of every command.
-- `SCHEMA_SQL` — the full SQLite DDL in `src-tauri/src/storage/mod.rs`.
+- `SCHEMA_SQL` — the full SQLite DDL in `crates/core/src/storage/mod.rs`.
 - `rename = "` — locate the wire name of any backend command.
 - `evaluation.` / `evaluation:` — evaluation commands and progress events.
 
@@ -63,7 +64,7 @@ Skip these during search and navigation. The rules about which of them must not
 be edited live in `AGENTS.md`.
 
 - `dist/` — Vite build output.
-- `src-tauri/target/` — Cargo build output.
+- `target/` — workspace build output. `src-tauri/target/` holds bundle sidecars.
 - `src-tauri/gen/schemas/` — Tauri-generated ACL/capability schemas; regenerated on build.
 - `node_modules/` — installed dependencies.
 - `ref/` — read-only Electron reference tree; gitignored, excluded from the build.

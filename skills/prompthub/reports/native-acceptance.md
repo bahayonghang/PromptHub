@@ -79,7 +79,7 @@ The native window captures show the [filtered library](evidence/ubuntu13-library
 4. Reopen A, select 写作, search for `Offline`, and open the record. Inspect its Content, Version history and References tabs. Close A, launch B and record `xdotool getactivewindow` before and after an offline write to A. Open both and launch each root a second time to verify focus restoration. Repeat default-root startup with the override unset in the disposable account.
 5. To repeat the selected-path check, use SQLite backup to copy a fully closed synthetic library into a separate directory. Write its absolute directory as `dataPath` with an `updatedAt` string to A's `data/data-path.json`. Keep A's original database. Create another synthetic record through the skill, query both databases read-only by receipt ID, and reopen A.
 
-The controlled transaction race, malformed libraries, crash behavior and strict preflight cases are also executable in [the Rust integration fixtures](../../../src-tauri/tests/helper_offline.rs) and [the cross-process ownership fixture](../../../src-tauri/tests/root_ownership.rs).
+The controlled transaction race, malformed libraries, crash behavior and strict preflight cases are also executable in [the Rust integration fixtures](../../../crates/helper/tests/helper_offline.rs) and [the cross-process ownership fixture](../../../crates/helper/tests/root_ownership.rs).
 
 This receipt covers Debian installation and native Ubuntu desktop behavior on a virtual X11 display. Windows and macOS installers, AppImage execution and online tray requests were unverified in this run. The Codex host invocation is covered separately by #17.
 
@@ -89,7 +89,7 @@ On 2026-11-29, a clean copy of the skill ran from an unrelated temporary directo
 
 Five synthetic prompts occupied alternating public and private positions. A page size of two returned two items and then one. Both pages reported a total of three, with `hasMore` true and then false. The two prompts titled **Duplicate** retained distinct IDs, `2da7c274-72c5-4475-9581-8194a5811611` and `e683649c-9701-452e-8697-7f717a9210a5`. Combining the keyword with both exact tags returned the first ID. A private-only tag returned zero matches. Reading the first ID preserved the multiline system and user text, leading and trailing spaces, placeholder and literal reference. Reading a known private ID and an absent ID returned identical `NOT_FOUND` envelopes. The database digest remained unchanged across reads and the launcher emitted no stderr.
 
-The [offline helper fixture](../../../src-tauri/tests/helper_offline/reads.rs) also checks encrypted private rows, ordered messages, resolved references, exact tag boundaries and usage/history counters. The [shared read tests](../../../src-tauri/src/helper/reads.rs) compare the helper with the locked and unlocked desktop card projection. This Windows CLI run used a simulated installation directory. Native desktop and Codex interaction are tracked in #17.
+The [offline helper fixture](../../../crates/helper/tests/helper_offline/reads.rs) also checks encrypted private rows, ordered messages, resolved references, exact tag boundaries and usage/history counters. The [shared read tests](../../../crates/core/src/helper/reads.rs) compare the helper with the locked and unlocked desktop card projection. This Windows CLI run used a simulated installation directory. Native desktop and Codex interaction are tracked in #17.
 
 ## Ubuntu installed search and tag editing (#15, #16)
 

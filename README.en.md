@@ -120,7 +120,7 @@ Build a distributable bundle:
 npm run tauri build
 ```
 
-Artifacts are written to `src-tauri/target/release/bundle/`, producing installers for the host OS (Windows: nsis / msi, macOS: app / dmg, Linux: appimage / deb).
+Artifacts are written to `target/release/bundle/`, producing installers for the host OS (Windows: nsis / msi, macOS: app / dmg, Linux: appimage / deb).
 
 ## Common Commands
 
@@ -132,7 +132,7 @@ Artifacts are written to `src-tauri/target/release/bundle/`, producing installer
 | `npm run tauri build` | Build the desktop installer |
 | `npm run preview` | Preview the frontend production build |
 | `npm run test` | Run frontend Vitest tests |
-| `cargo test` | Run Rust backend tests (from `src-tauri/`) |
+| `just test-rust` | Build the standalone core and helper, then test all three Rust packages |
 | `just skills-install` | Restore locked project skills from `skills-lock.json` into `.agents/skills/` and `.claude/skills/` (override agents via args) |
 | `just test-harness` | Python adapter, phase-renderer and structural-checker regression tests |
 | `just check-harness` | Verify shared instructions, sibling imports and documented rule paths |
@@ -149,7 +149,7 @@ PR verification also provisions Python and checks workflow syntax with actionlin
 `.github/workflows/security-audit.yml` runs independent npm and Cargo audit jobs
 on a weekly schedule or manual dispatch. Each job retains its own receipt and
 failure status. Audit findings are not suppressed by a product-test failure.
-Run `npm audit --json` and `cargo audit --file src-tauri/Cargo.lock --json` locally
+Run `npm audit --json` and `cargo audit --file Cargo.lock --json` locally
 when dependencies change. Local/static passes do not prove hosted CI, native
 WebView, fresh harness sessions, or signed updates. Supported toolchain versions
 remain Node 24 and Rust 1.90.
@@ -173,12 +173,12 @@ PromptHub/
 │   ├── runtime/            # Runtime Bridge — the only entry to the backend
 │   ├── store/              # Zustand state
 │   └── theme/              # Theme and design tokens
-├── src-tauri/              # Rust backend (Tauri)
-│   ├── src/
-│   │   ├── commands/       # Tauri command layer (replaces Electron IPC)
-│   │   ├── services/       # Business logic (prompt / rules / ai / sync …)
-│   │   ├── models/         # Domain models
-│   │   └── storage/        # SQLite storage engine + FTS
+├── Cargo.toml              # Rust 1.90 workspace and release version
+├── crates/
+│   ├── core/               # Typed operations, services, storage, ownership and helper protocol
+│   └── helper/             # Standalone desktop helper and process tests
+├── src-tauri/              # Tauri desktop host
+│   ├── src/                # Runtime Bridge commands, events, windows and updater
 │   ├── Cargo.toml
 │   └── tauri.conf.json
 ├── ref/PromptHub/          # Read-only reference implementation (original Electron app)

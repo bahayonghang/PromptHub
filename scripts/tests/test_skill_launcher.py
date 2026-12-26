@@ -34,9 +34,9 @@ class InvocationTests(unittest.TestCase):
         return subprocess.CompletedProcess([], 0, json.dumps({"ok": True, "data": data}).encode())
 
     def test_skill_release_matches_the_shipped_helper_and_bundle(self):
-        manifest = tomllib.loads((ROOT / "src-tauri/Cargo.toml").read_text(encoding="utf-8"))
+        manifest = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))
         config = json.loads((ROOT / "src-tauri/tauri.conf.json").read_text(encoding="utf-8"))
-        self.assertEqual(launcher.HELPER_VERSION, manifest["package"]["version"])
+        self.assertEqual(launcher.HELPER_VERSION, manifest["workspace"]["package"]["version"])
         self.assertEqual(launcher.HELPER_VERSION, config["version"])
 
     def test_packaged_actions_reach_the_compatible_installed_helper(self):

@@ -1,8 +1,8 @@
 //! Tauri event emission for the Command_Layer (task 17.2).
 //!
 //! The services keep their business rules Tauri-free and report asynchronous
-//! progress through injected sinks ([`crate::services::ai::EventSink`],
-//! [`crate::services::updater::UpdaterEventSink`]) or by returning typed payloads
+//! progress through injected sinks ([`prompthub_core::services::ai::EventSink`],
+//! [`prompthub_core::services::updater::UpdaterEventSink`]) or by returning typed payloads
 //! (the Window_Manager's [`FullscreenChanged`], [`VisibilityChanged`],
 //! [`CloseRequested`], [`ShortcutTriggered`]). This module is the thin adapter
 //! that forwards each of those onto the concrete Tauri event channels the
@@ -24,7 +24,7 @@
 //! | [`EVENT_EVALUATION_MATRIX_PROGRESS`] | `evaluation:matrix-progress` | `{ requestId, evaluationRunId, completed, total, cellId }` |
 //!
 //! The window/shortcut channel names are re-exported from
-//! [`crate::services::window`] (the single source of truth for those payload
+//! [`prompthub_core::services::window`] (the single source of truth for those payload
 //! shapes); the AI and updater channel names live here because their services
 //! emit through a sink abstraction rather than naming a channel.
 #![allow(dead_code)]
@@ -32,10 +32,10 @@
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Runtime};
 
-use crate::services::ai::EventSink;
-use crate::services::evaluation::EvaluationEventSink;
-use crate::services::updater::{UpdaterEventSink, UpdaterStatus};
-use crate::services::window::{
+use prompthub_core::services::ai::EventSink;
+use prompthub_core::services::evaluation::EvaluationEventSink;
+use prompthub_core::services::updater::{UpdaterEventSink, UpdaterStatus};
+use prompthub_core::services::window::{
     CloseRequested, FullscreenChanged, ShortcutTriggered, VisibilityChanged, EVENT_CLOSE_REQUESTED,
     EVENT_FULLSCREEN_CHANGED, EVENT_SHORTCUT_TRIGGERED, EVENT_VISIBILITY_CHANGED,
 };
@@ -102,7 +102,7 @@ struct AiStreamError<'a> {
 /// `ai:stream-chunk` / `ai:stream-complete` / `ai:stream-error` Tauri channels.
 ///
 /// The Command_Layer constructs one of these per `ai.stream` invocation (cloning
-/// the `AppHandle`) and hands it to [`crate::services::ai::stream`]; the service
+/// the `AppHandle`) and hands it to [`prompthub_core::services::ai::stream`]; the service
 /// drives the ordered chunk/terminal-event contract through it without ever
 /// depending on Tauri.
 pub struct TauriEventSink<R: Runtime> {
@@ -235,7 +235,7 @@ impl<R: Runtime> EvaluationEventSink for TauriEvaluationEventSink<R> {
 /// `updater:status` Tauri channel.
 ///
 /// The Command_Layer constructs one per `updater.download` invocation and hands
-/// it to [`crate::services::updater::download`], which emits a status per chunk
+/// it to [`crate::updater::download`], which emits a status per chunk
 /// followed by a single terminal completion.
 pub struct TauriUpdaterEventSink<R: Runtime> {
     app: AppHandle<R>,

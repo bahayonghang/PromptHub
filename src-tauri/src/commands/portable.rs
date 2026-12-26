@@ -1,23 +1,18 @@
-use std::path::PathBuf;
-
-use crate::error::CommandResult;
-use crate::services::portable::{
-    self, BundlePreview, ImportConflictPolicy, PortableExportResult, PortableImportResult,
+use prompthub_core::{
+    commands::portable as operations,
+    error::CommandResult,
+    services::portable::{
+        BundlePreview, ImportConflictPolicy, PortableExportResult, PortableImportResult,
+    },
+    state::AppState,
 };
-use crate::state::AppState;
-
-use super::{conn, into_command, read_conn};
 
 #[tauri::command(rename = "prompt.bundleExport")]
 pub fn prompt_bundle_export(
     destination: Option<String>,
     state: tauri::State<'_, AppState>,
 ) -> CommandResult<PortableExportResult> {
-    into_command(conn(&state).and_then(|conn| {
-        let destination =
-            portable::resolve_bundle_destination(destination.as_deref(), &state.paths)?;
-        portable::export_bundle(&conn, &state.paths.media, &destination)
-    }))
+    operations::prompt_bundle_export(destination, &state).into()
 }
 
 #[tauri::command(rename = "prompt.bundlePreview")]
@@ -25,10 +20,7 @@ pub fn prompt_bundle_preview(
     file_path: String,
     state: tauri::State<'_, AppState>,
 ) -> CommandResult<BundlePreview> {
-    into_command(
-        read_conn(&state)
-            .and_then(|conn| portable::preview_bundle(&conn, PathBuf::from(file_path).as_path())),
-    )
+    operations::prompt_bundle_preview(file_path, &state).into()
 }
 
 #[tauri::command(rename = "prompt.bundleImport")]
@@ -37,16 +29,5 @@ pub fn prompt_bundle_import(
     policy: ImportConflictPolicy,
     state: tauri::State<'_, AppState>,
 ) -> CommandResult<PortableImportResult> {
-    into_command(conn(&state).and_then(|conn| {
-        let key = crate::services::security::unlocked_key(&state.encryption)?;
-        portable::import_bundle(
-            &conn,
-            PathBuf::from(file_path).as_path(),
-            policy,
-            &state.paths.data,
-            &state.paths.backup,
-            &state.paths.media,
-            key.as_deref(),
-        )
-    }))
+    operations::prompt_bundle_import(file_path, policy, &state).into()
 }

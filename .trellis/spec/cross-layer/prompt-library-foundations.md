@@ -97,6 +97,11 @@ references, version 7 adds evaluation test sets, and version 8 adds
 - Private content fields are description, system prompt, user prompt, source,
   notes, and last AI response. They use AES-256-GCM `ENC::` envelopes at rest,
   are redacted while locked, and are excluded from FTS.
+- Capture the access state and generation together with `AppState::authorization_snapshot`
+  before starting a read. Use `publish_if_current` for the synchronous result swap.
+  Lock, unlock and successful key replacement invalidate earlier results, even
+  when the next observed state is unlocked. A subscription reports owned
+  snapshots, not keys or a borrow that could prevent revocation.
 - Encrypted private bundles are key-bound. Import requires the library to be
   unlocked with the same derived key that encrypted every private prompt and
   revision. A different key fails before backup or writes.
@@ -124,7 +129,7 @@ references, version 7 adds evaluation test sets, and version 8 adds
 | Private field is plaintext in a private bundle | `VALIDATION`; write nothing |
 | Private bundle is locked or uses another key | `UNAUTHORIZED`; no backup or writes |
 | Private prompt is read while locked | Return metadata with `isLocked=true` and redacted content |
-| `security.setMasterPassword` when a verifier already exists | `CONFLICT`; verifier and `ENC::` rows unchanged. Re-key only through `security.changeMasterPassword`. The service primitive still overwrites; the Command_Layer owns the gate. |
+| `security.setMasterPassword` when a verifier already exists | `CONFLICT`; verifier and `ENC::` rows unchanged. Re-key only through `security.changeMasterPassword`. The typed command uses `set_initial_master_password` to check the verifier under the key-replacement lock. |
 | Create or update private content while locked | `UNAUTHORIZED`; no Prompt write |
 
 ### 5. Good / Base / Bad Cases

@@ -1,15 +1,13 @@
+use super::into_command;
+use super::DesktopRuntime;
+use prompthub_core::{
+    commands::settings as operations, error::CommandResult, models::Settings, state::AppState,
+};
 use serde_json::Value;
-
-use crate::error::CommandResult;
-use crate::models::Settings;
-use crate::services::settings;
-use crate::state::AppState;
-
-use super::{conn, into_command, read_conn, CommandRuntimeState};
 
 #[tauri::command(rename = "settings.get")]
 pub fn settings_get(state: tauri::State<'_, AppState>) -> CommandResult<Settings> {
-    into_command(read_conn(&state).and_then(|conn| settings::get(&conn)))
+    operations::settings_get(&state).into()
 }
 
 #[tauri::command(rename = "settings.update")]
@@ -17,13 +15,12 @@ pub fn settings_update<R: tauri::Runtime>(
     patch: Value,
     app: tauri::AppHandle<R>,
     state: tauri::State<'_, AppState>,
-    runtime: tauri::State<'_, CommandRuntimeState>,
+    runtime: tauri::State<'_, DesktopRuntime>,
 ) -> CommandResult<Settings> {
     into_command((|| {
         let language_changed = patch.get("language").is_some();
         let close_action_patched = patch.get("closeAction").is_some();
-        let result =
-            conn(&state).and_then(|conn| settings::update(&conn, &state.encryption, &patch))?;
+        let result = operations::settings_update(&patch, &state)?;
         if close_action_patched {
             super::window::apply_runtime_close_action(&runtime, result.close_action.as_deref())?;
         }
@@ -38,5 +35,5 @@ pub fn settings_update<R: tauri::Runtime>(
 
 #[tauri::command(rename = "settings.list_system_fonts")]
 pub fn settings_list_system_fonts() -> CommandResult<Vec<String>> {
-    CommandResult::Ok(settings::list_system_fonts())
+    CommandResult::Ok(operations::settings_list_system_fonts())
 }
