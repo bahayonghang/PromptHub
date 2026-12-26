@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "issue": 38,
+  "id": "win-x64-38-cua-316cd832d6",
+  "commit": "316cd832d67b5222277f5dedf7beb8b0f4f4cf17",
+  "os": "windows",
+  "architecture": "x86_64",
+  "package": "release",
+  "status": "built-not-qualified",
+  "valid": false,
+  "installed": false,
+  "defaultHost": "tauri",
+  "signed": false,
+  "archived": false,
+  "build": {
+    "identity": "com.prompthub.desktop",
+    "version": "1.0.0",
+    "nativeRust": "1.100.1",
+    "helperRust": "1.90.0",
+    "exeSha256": "e73602ee1a2675b86032200635d1831f0732f9b5042ab156418942e54af64cf0",
+    "helperSha256": "a89783fb1ffd37e289715224a72dffbc3b986084b6547cd40e672b8840a7272e"
+  },
+  "checks": [
+    "just fmt-check, just clippy and just test-rust: 672 Rust passed, 2 ignored. Includes scoring, cache isolation, denied writes and attributable history; no SQLite v8 or wire changes.",
+    "just native-check: 203 Rust passed, 1 paired probe ignored, 5 Python passed. Mounted coverage includes a missing recorded child, protected revision of a now-public Prompt, lock during comparison, pending counts, unsuccessful writes, keyboard movement, label rollback and restart."
+  ],
+  "interactive": {
+    "tool": "Windows x64 Release, CUA Driver with PID-scoped UI Automation focus observations. Matching helper. Closed synthetic library with two saved revisions, two local echo profiles, two cases and a manual evaluator created in #37; never a user database.",
+    "keyboard": "Ctrl+K, search, Enter, Tab to Playground, Matrix and latest record. Enter, Down, Enter, End, Enter selected cells 1, 2, 8. Only 2 and 8 remained. Tab and Enter switched outputs, inputs and evaluator results, showing the recorded v2 and v1 child text, same input and two skipped judgments. Run history also selected the correct v1 profile and output.",
+    "manual": "Pass then Cancel kept all six observed row digests unchanged and returned keyboard focus to cell 8. Fail and Save wrote only one judgment: pending 8 → 7, processed 8/8, failed 1. After restart cell 8 displayed Failed, score 0 and Manual review.",
+    "labels": "Baseline v1, candidate v2. A reserved SQLite writer caused a visible error; baseline stayed v1 with no history addition. After release, moved baseline to v2 and rolled back to v1. Four history rows and selected v1 survived restart. Test sets, cases, revisions, prompt runs, matrices and cells retained their post-score row digests."
+  },
+  "limits": [
+    "Development on Windows, native Release with isolated synthetic roots and the matching helper. No installed-platform qualification, reader sign-off, or release/default change."
+  ]
+}
