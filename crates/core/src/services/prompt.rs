@@ -887,7 +887,7 @@ fn sidebar_counts(conn: &Transaction<'_>) -> Result<PromptCounts, AppError> {
     let mut tags = BTreeMap::new();
     {
         let mut stmt = conn
-            .prepare("SELECT value, COUNT(*) FROM prompts, json_each(prompts.tags) GROUP BY value")
+            .prepare("SELECT value, COUNT(DISTINCT prompts.id) FROM prompts, json_each(prompts.tags) GROUP BY value")
             .map_err(|e| db_err("failed to prepare tag counts", e))?;
         let rows = stmt
             .query_map([], |row| {
@@ -991,15 +991,115 @@ pub fn duplicate(conn: &Connection, id: &str) -> Result<Prompt, AppError> {
     get(conn, &duplicate_id)
 }
 
-fn validate_batch(conn: &Connection, ids: &[String]) -> Result<Vec<Prompt>, AppError> {
-    let mut unique = std::collections::HashSet::new();
-    let mut prompts = Vec::new();
-    for id in ids {
-        if unique.insert(id) {
-            prompts.push(get(conn, id)?);
-        }
+#[derive(Clone, Copy)]
+pub enum BatchChange<'a> {
+    Move(Option<&'a str>),
+    AddTags(&'a [String]),
+    Delete,
+}
+
+/// Read targets only after acquiring the write lock. A stale, deleted or
+/// inaccessible target rolls back the whole set, including its snapshots.
+pub(crate) fn apply_batch<'a>(
+    conn: &Connection,
+    ids: impl Iterator<Item = (&'a str, Option<i64>)>,
+    change: BatchChange<'_>,
+    unlocked: bool,
+) -> Result<(), AppError> {
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
+        .map_err(|e| db_err("failed to begin batch", e))?;
+    for (id, version) in ids {
+        apply_one(&tx, id, version, change, unlocked)?;
     }
-    Ok(prompts)
+    tx.commit().map_err(|e| db_err("failed to commit batch", e))
+}
+
+pub(crate) fn apply_one(
+    tx: &Transaction<'_>,
+    id: &str,
+    version: Option<i64>,
+    change: BatchChange<'_>,
+    unlocked: bool,
+) -> Result<(), AppError> {
+    let (current, private): (i64, bool) = tx
+        .query_row(
+            "SELECT current_version, is_private FROM prompts WHERE id = ?1",
+            [id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(|e| db_err("failed to check batch target", e))?
+        .ok_or_else(|| AppError::not_found("missing batch target"))?;
+    if private && !unlocked {
+        return Err(AppError::unauthorized("Unlock the library before editing."));
+    }
+    if version.is_some_and(|expected| expected != current) {
+        return Err(AppError::conflict("batch target changed"));
+    }
+    let note = match change {
+        BatchChange::Delete => {
+            crate::services::reference::mark_incoming_missing(tx, id)?;
+            tx.execute("DELETE FROM prompts WHERE id = ?1", [id])
+                .map_err(|e| db_err("failed to delete prompt", e))?;
+            return Ok(());
+        }
+        BatchChange::Move(folder) => {
+            let changed = tx
+                .execute(
+                    "UPDATE prompts SET folder_id = ?1, updated_at = ?2 WHERE id = ?3 AND folder_id IS NOT ?1",
+                    params![folder, now_millis(), id],
+                )
+                .map_err(|e| db_err("failed to move prompt", e))?;
+            if changed == 0 {
+                return Ok(());
+            }
+            "Batch folder move"
+        }
+        BatchChange::AddTags(tags) => {
+            let raw: String = tx
+                .query_row("SELECT tags FROM prompts WHERE id = ?1", [id], |row| {
+                    row.get(0)
+                })
+                .map_err(|e| db_err("failed to read tags", e))?;
+            let mut next: Vec<String> =
+                serde_json::from_str(&raw).map_err(|_| AppError::parse("invalid prompt tags"))?;
+            let before = next.len();
+            for tag in tags
+                .iter()
+                .map(|tag| tag.trim())
+                .filter(|tag| !tag.is_empty())
+            {
+                if !next.iter().any(|existing| existing == tag) {
+                    next.push(tag.to_owned());
+                }
+            }
+            if next.len() == before {
+                return Ok(());
+            }
+            tx.execute(
+                "UPDATE prompts SET tags = ?1, updated_at = ?2 WHERE id = ?3",
+                params![json_array(&next), now_millis(), id],
+            )
+            .map_err(|e| db_err("failed to tag prompt", e))?;
+            "Batch tag update"
+        }
+    };
+    let updated = get(tx, id)?;
+    crate::services::version::append_snapshot(
+        tx,
+        &updated,
+        Some(note.into()),
+        PromptRevisionSource::Save,
+        None,
+    )?;
+    Ok(())
+}
+
+pub(crate) fn unversioned(ids: &[String]) -> impl Iterator<Item = (&str, Option<i64>)> {
+    let mut seen = std::collections::HashSet::new();
+    ids.iter()
+        .filter(move |&id| seen.insert(id))
+        .map(|id| (id.as_str(), None))
 }
 
 pub fn batch_move(
@@ -1007,81 +1107,15 @@ pub fn batch_move(
     ids: &[String],
     folder_id: Option<&str>,
 ) -> Result<(), AppError> {
-    let prompts = validate_batch(conn, ids)?;
-    let tx = conn
-        .unchecked_transaction()
-        .map_err(|error| db_err("failed to begin batch move", error))?;
-    for prompt in prompts {
-        if prompt.folder_id.as_deref() == folder_id {
-            continue;
-        }
-        tx.execute(
-            "UPDATE prompts SET folder_id = ?1, updated_at = ?2 WHERE id = ?3",
-            params![folder_id, now_millis(), prompt.id],
-        )
-        .map_err(|error| db_err("failed to move prompt", error))?;
-        let updated = get(&tx, &prompt.id)?;
-        crate::services::version::append_snapshot(
-            &tx,
-            &updated,
-            Some("Batch folder move".into()),
-            PromptRevisionSource::Save,
-            None,
-        )?;
-    }
-    tx.commit()
-        .map_err(|error| db_err("failed to commit batch move", error))
+    apply_batch(conn, unversioned(ids), BatchChange::Move(folder_id), true)
 }
 
 pub fn batch_tag(conn: &Connection, ids: &[String], tags: &[String]) -> Result<(), AppError> {
-    let prompts = validate_batch(conn, ids)?;
-    let tx = conn
-        .unchecked_transaction()
-        .map_err(|error| db_err("failed to begin batch tag", error))?;
-    for prompt in prompts {
-        let mut next = prompt.tags.clone();
-        for tag in tags
-            .iter()
-            .map(|tag| tag.trim())
-            .filter(|tag| !tag.is_empty())
-        {
-            if !next.iter().any(|existing| existing == tag) {
-                next.push(tag.to_string());
-            }
-        }
-        if next == prompt.tags {
-            continue;
-        }
-        tx.execute(
-            "UPDATE prompts SET tags = ?1, updated_at = ?2 WHERE id = ?3",
-            params![json_array(&next), now_millis(), prompt.id],
-        )
-        .map_err(|error| db_err("failed to tag prompt", error))?;
-        let updated = get(&tx, &prompt.id)?;
-        crate::services::version::append_snapshot(
-            &tx,
-            &updated,
-            Some("Batch tag update".into()),
-            PromptRevisionSource::Save,
-            None,
-        )?;
-    }
-    tx.commit()
-        .map_err(|error| db_err("failed to commit batch tag", error))
+    apply_batch(conn, unversioned(ids), BatchChange::AddTags(tags), true)
 }
 
 pub fn batch_delete(conn: &Connection, ids: &[String]) -> Result<(), AppError> {
-    let prompts = validate_batch(conn, ids)?;
-    let tx = conn
-        .unchecked_transaction()
-        .map_err(|error| db_err("failed to begin batch delete", error))?;
-    for prompt in prompts {
-        crate::services::reference::mark_incoming_missing(&tx, &prompt.id)?;
-        tx.execute("DELETE FROM prompts WHERE id = ?1", [&prompt.id])
-            .map_err(|error| db_err("failed to delete prompt", error))?;
-    }
-    tx.commit()
-        .map_err(|error| db_err("failed to commit batch delete", error))
+    apply_batch(conn, unversioned(ids), BatchChange::Delete, true)
 }
 
 // --- search (task 4.3; Req 5.3–5.10) ---------------------------------------
@@ -1498,50 +1532,7 @@ pub fn tag_list(conn: &Connection) -> Result<Vec<String>, AppError> {
 /// no-op. All writes run in a single transaction so a mid-run failure rolls back
 /// fully (Req 4.8).
 pub fn tag_rename(conn: &Connection, old: &str, new: &str) -> Result<(), AppError> {
-    use std::collections::HashSet;
-
-    if old == new {
-        return Ok(());
-    }
-
-    let rows = tag_rows(conn)?;
-    let tx = conn
-        .unchecked_transaction()
-        .map_err(|e| db_err("failed to begin tag rename transaction", e))?;
-    let now = now_millis();
-
-    for (id, tags) in rows {
-        if !tags.iter().any(|t| t == old) {
-            continue;
-        }
-        // Map old -> new and deduplicate while preserving first-seen order, so a
-        // prompt that already carries `new` ends up with a single `new` tag.
-        let mut seen: HashSet<String> = HashSet::new();
-        let mut updated: Vec<String> = Vec::with_capacity(tags.len());
-        for tag in tags {
-            let mapped = if tag == old { new.to_string() } else { tag };
-            if seen.insert(mapped.clone()) {
-                updated.push(mapped);
-            }
-        }
-        tx.execute(
-            "UPDATE prompts SET tags = ?1, updated_at = ?2 WHERE id = ?3",
-            params![json_array(&updated), now, id],
-        )
-        .map_err(|e| db_err("failed to rename tag on prompt", e))?;
-        let prompt = get(&tx, &id)?;
-        crate::services::version::append_snapshot(
-            &tx,
-            &prompt,
-            Some(format!("Renamed tag {old} to {new}")),
-            PromptRevisionSource::Save,
-            None,
-        )?;
-    }
-
-    tx.commit()
-        .map_err(|e| db_err("failed to commit tag rename transaction", e))?;
-    Ok(())
+    apply_tag(conn, old, Some(new), true)
 }
 
 /// Removes tag `tag` from every prompt that carries it (Req 6.10).
@@ -1549,35 +1540,76 @@ pub fn tag_rename(conn: &Connection, old: &str, new: &str) -> Result<(), AppErro
 /// Only prompts that carry the tag are rewritten. All writes run in a single
 /// transaction so a mid-run failure rolls back fully (Req 4.8).
 pub fn tag_delete(conn: &Connection, tag: &str) -> Result<(), AppError> {
-    let rows = tag_rows(conn)?;
-    let tx = conn
-        .unchecked_transaction()
-        .map_err(|e| db_err("failed to begin tag delete transaction", e))?;
-    let now = now_millis();
+    apply_tag(conn, tag, None, true)
+}
 
-    for (id, tags) in rows {
-        if !tags.iter().any(|t| t == tag) {
-            continue;
+pub(crate) fn apply_tag(
+    conn: &Connection,
+    old: &str,
+    new: Option<&str>,
+    unlocked: bool,
+) -> Result<(), AppError> {
+    if new == Some(old) {
+        return Ok(());
+    }
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
+        .map_err(|e| db_err("failed to begin tag change", e))?;
+    // Read and merge only after acquiring the writer lock: a helper may
+    // have appended other tags while this operation waited for admission.
+    let rows = {
+        let mut statement = tx
+            .prepare(
+                "SELECT id, tags, is_private FROM prompts
+                 WHERE EXISTS (SELECT 1 FROM json_each(prompts.tags) WHERE value = ?1)",
+            )
+            .map_err(|e| db_err("failed to prepare tag change", e))?;
+        let rows = statement
+            .query_map([old], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, bool>(2)?,
+                ))
+            })
+            .map_err(|e| db_err("failed to query tag change", e))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| db_err("failed to read tag change", e))?
+    };
+    let now = now_millis();
+    for (id, raw, private) in rows {
+        if private && !unlocked {
+            return Err(AppError::unauthorized("Unlock the library before editing."));
         }
-        let updated: Vec<String> = tags.into_iter().filter(|t| t != tag).collect();
+        let tags: Vec<String> =
+            serde_json::from_str(&raw).map_err(|_| AppError::parse("invalid prompt tags"))?;
+        // Rename deduplicates in first-seen order; removal retains all
+        // unrelated entries, including any duplicates in older data.
+        let mut seen = std::collections::HashSet::new();
+        let updated: Vec<_> = tags
+            .iter()
+            .filter_map(|tag| if tag == old { new } else { Some(tag.as_str()) })
+            .filter(|&tag| new.is_none() || seen.insert(tag))
+            .collect();
         tx.execute(
             "UPDATE prompts SET tags = ?1, updated_at = ?2 WHERE id = ?3",
             params![json_array(&updated), now, id],
         )
-        .map_err(|e| db_err("failed to delete tag on prompt", e))?;
+        .map_err(|e| db_err("failed to change tag on prompt", e))?;
         let prompt = get(&tx, &id)?;
+        let note = match new {
+            Some(new) => format!("Renamed tag {old} to {new}"),
+            None => format!("Deleted tag {old}"),
+        };
         crate::services::version::append_snapshot(
             &tx,
             &prompt,
-            Some(format!("Deleted tag {tag}")),
+            Some(note),
             PromptRevisionSource::Save,
             None,
         )?;
     }
-
     tx.commit()
-        .map_err(|e| db_err("failed to commit tag delete transaction", e))?;
-    Ok(())
+        .map_err(|e| db_err("failed to commit tag change", e))
 }
 
 #[cfg(test)]

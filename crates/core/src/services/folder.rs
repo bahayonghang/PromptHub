@@ -19,7 +19,7 @@
 //! 17.1), so the module allows currently-unused definitions.
 #![allow(dead_code)]
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::error::AppError;
@@ -109,7 +109,7 @@ pub fn create(conn: &Connection, input: CreateFolderInput) -> Result<Folder, App
 /// result; returns an empty vec when none exist (Requirement 8.2).
 pub fn list(conn: &Connection) -> Result<Vec<Folder>, AppError> {
     let mut stmt = conn
-        .prepare("SELECT * FROM folders ORDER BY sort_order ASC, created_at ASC")
+        .prepare("SELECT * FROM folders ORDER BY sort_order ASC, created_at ASC, id ASC")
         .map_err(|e| AppError::internal(format!("failed to prepare folder list query: {e}")))?;
     let rows = stmt
         .query_map([], folder_from_row)
@@ -200,8 +200,15 @@ pub fn reorder(conn: &Connection, ids: &[String]) -> Result<(), AppError> {
         .unchecked_transaction()
         .map_err(|e| AppError::internal(format!("failed to begin reorder transaction: {e}")))?;
 
+    reorder_in(&tx, ids)?;
+    tx.commit()
+        .map_err(|e| AppError::internal(format!("failed to commit reorder transaction: {e}")))?;
+    Ok(())
+}
+
+fn reorder_in(tx: &Transaction<'_>, ids: &[String]) -> Result<(), AppError> {
     for id in ids {
-        ensure_exists(&tx, id)?;
+        ensure_exists(tx, id)?;
     }
 
     let now = now_millis();
@@ -213,9 +220,78 @@ pub fn reorder(conn: &Connection, ids: &[String]) -> Result<(), AppError> {
         .map_err(|e| AppError::internal(format!("failed to set folder sort order: {e}")))?;
     }
 
-    tx.commit()
-        .map_err(|e| AppError::internal(format!("failed to commit reorder transaction: {e}")))?;
     Ok(())
+}
+
+pub enum FolderChange {
+    Create(CreateFolderInput),
+    Update(String, UpdateFolderInput),
+    Reorder(Vec<String>),
+    Delete(String),
+}
+
+/// A deletion confirmation or sibling move refers to the tree that was
+/// displayed, not a later arrangement with a different set of descendants.
+pub(crate) fn change(
+    conn: &Connection,
+    expected: Option<&[Folder]>,
+    edit: FolderChange,
+    unlocked: bool,
+) -> Result<Vec<Folder>, AppError> {
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
+        .map_err(|e| AppError::internal(format!("failed to begin folder change: {e}")))?;
+    if let Some(expected) = expected {
+        if list(&tx)? != expected {
+            return Err(AppError::conflict("folder hierarchy changed"));
+        }
+    }
+    match edit {
+        FolderChange::Create(input) => {
+            create(&tx, input)?;
+        }
+        FolderChange::Update(id, patch) => {
+            update(&tx, &id, patch)?;
+        }
+        FolderChange::Reorder(ids) => reorder_in(&tx, &ids)?,
+        FolderChange::Delete(id) => {
+            // A cascading SET NULL alone would skip both the private-record
+            // access check and the immutable unassignment revision.
+            let ids = {
+                let mut statement = tx
+                    .prepare(
+                        "WITH RECURSIVE subtree(id) AS (
+                        SELECT id FROM folders WHERE id = ?1
+                        UNION SELECT f.id FROM folders f JOIN subtree s ON f.parent_id = s.id
+                    ) SELECT id FROM prompts WHERE folder_id IN (SELECT id FROM subtree)",
+                    )
+                    .map_err(|e| {
+                        AppError::internal(format!("failed to prepare folder contents: {e}"))
+                    })?;
+                let rows = statement
+                    .query_map([&id], |r| r.get::<_, String>(0))
+                    .map_err(|e| {
+                        AppError::internal(format!("failed to query folder contents: {e}"))
+                    })?;
+                rows.collect::<Result<Vec<_>, _>>().map_err(|e| {
+                    AppError::internal(format!("failed to read folder contents: {e}"))
+                })?
+            };
+            for prompt in ids {
+                super::prompt::apply_one(
+                    &tx,
+                    &prompt,
+                    None,
+                    super::prompt::BatchChange::Move(None),
+                    unlocked,
+                )?;
+            }
+            delete(&tx, &id)?;
+        }
+    }
+    let folders = list(&tx)?;
+    tx.commit()
+        .map_err(|e| AppError::internal(format!("failed to commit folder change: {e}")))?;
+    Ok(folders)
 }
 
 // --- internal helpers ------------------------------------------------------

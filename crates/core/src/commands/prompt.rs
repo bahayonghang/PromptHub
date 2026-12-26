@@ -123,12 +123,38 @@ pub fn prompt_delete_at(
     editor_write(&id, submitted, state, |conn, _| prompt::delete(conn, &id))
 }
 
+/// The selection is a snapshot of explicit identities and versions, not a query.
+pub fn prompt_batch_at(
+    selected: &std::collections::BTreeMap<String, i64>,
+    change: prompt::BatchChange<'_>,
+    submitted: AuthorizationSnapshot,
+    state: &AppState,
+) -> Result<(), AppError> {
+    if selected.is_empty() {
+        return Err(AppError::validation("select at least one prompt"));
+    }
+    let connection = conn(state)?;
+    state.with_admitted_key(submitted, |key| {
+        let ids = selected
+            .iter()
+            .map(|(id, version)| (id.as_str(), Some(*version)));
+        prompt::apply_batch(&connection, ids, change, key.is_some())
+    })
+}
+
 pub fn prompt_batch_move(
     ids: Vec<String>,
     folder_id: Option<String>,
     state: &AppState,
 ) -> Result<(), AppError> {
-    conn(state).and_then(|conn| prompt::batch_move(&conn, &ids, folder_id.as_deref()))
+    super::write_with_access(state, |conn, key| {
+        prompt::apply_batch(
+            conn,
+            prompt::unversioned(&ids),
+            prompt::BatchChange::Move(folder_id.as_deref()),
+            key.is_some(),
+        )
+    })
 }
 
 pub fn prompt_batch_tag(
@@ -136,11 +162,25 @@ pub fn prompt_batch_tag(
     tags: Vec<String>,
     state: &AppState,
 ) -> Result<(), AppError> {
-    conn(state).and_then(|conn| prompt::batch_tag(&conn, &ids, &tags))
+    super::write_with_access(state, |conn, key| {
+        prompt::apply_batch(
+            conn,
+            prompt::unversioned(&ids),
+            prompt::BatchChange::AddTags(&tags),
+            key.is_some(),
+        )
+    })
 }
 
 pub fn prompt_batch_delete(ids: Vec<String>, state: &AppState) -> Result<(), AppError> {
-    conn(state).and_then(|conn| prompt::batch_delete(&conn, &ids))
+    super::write_with_access(state, |conn, key| {
+        prompt::apply_batch(
+            conn,
+            prompt::unversioned(&ids),
+            prompt::BatchChange::Delete,
+            key.is_some(),
+        )
+    })
 }
 
 pub fn prompt_copy(
@@ -172,10 +212,25 @@ pub fn prompt_tag_list(state: &AppState) -> Result<Vec<String>, AppError> {
     read_conn(state).and_then(|conn| prompt::tag_list(&conn))
 }
 
+pub fn prompt_tag_at(
+    old: &str,
+    new: Option<&str>,
+    submitted: AuthorizationSnapshot,
+    state: &AppState,
+) -> Result<(), AppError> {
+    if new.is_some_and(|name| name.trim().is_empty()) {
+        return Err(AppError::validation("missing tag name"));
+    }
+    let connection = conn(state)?;
+    state.with_admitted_key(submitted, |key| {
+        prompt::apply_tag(&connection, old, new, key.is_some())
+    })
+}
+
 pub fn prompt_tag_rename(old: String, new: String, state: &AppState) -> Result<(), AppError> {
-    conn(state).and_then(|conn| prompt::tag_rename(&conn, &old, &new))
+    prompt_tag_at(&old, Some(&new), state.authorization_snapshot()?, state)
 }
 
 pub fn prompt_tag_delete(tag: String, state: &AppState) -> Result<(), AppError> {
-    conn(state).and_then(|conn| prompt::tag_delete(&conn, &tag))
+    prompt_tag_at(&tag, None, state.authorization_snapshot()?, state)
 }
