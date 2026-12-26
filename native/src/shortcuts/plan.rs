@@ -90,8 +90,14 @@ impl Binding {
             cmd: os == Os::MacOs,
             ..Default::default()
         };
+        let theme = Modifiers {
+            shift: true,
+            ..primary
+        };
         if stroke.reserved(os).is_some()
-            || (modifiers == primary && matches!(stroke.key, Key::Char('s' | 'n' | 'f')))
+            || (modifiers == primary
+                && matches!(stroke.key, Key::Char('s' | 'n' | 'f' | 'k') | Key::Enter))
+            || (modifiers == theme && stroke.key == Key::Char('l'))
         {
             return Err(AppError::conflict("Reserved desktop shortcut"));
         }
