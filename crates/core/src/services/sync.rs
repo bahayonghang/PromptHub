@@ -46,6 +46,7 @@
 
 use std::ffi::OsStr;
 use std::fs;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -89,6 +90,17 @@ pub struct ConnectionTestResult {
     pub success: bool,
     /// Human-readable description of the outcome.
     pub message: String,
+    /// Native presentation can localize without parsing the legacy wire message.
+    #[serde(skip)]
+    pub failure: Option<ConnectionFailure>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConnectionFailure {
+    Denied,
+    Redirect,
+    Timeout,
+    Network,
 }
 
 impl ConnectionTestResult {
@@ -96,14 +108,40 @@ impl ConnectionTestResult {
         Self {
             success: true,
             message: "Connection successful".to_string(),
+            failure: None,
         }
     }
 
-    fn fail(message: impl Into<String>) -> Self {
+    fn fail(failure: ConnectionFailure) -> Self {
+        let message = match failure {
+            ConnectionFailure::Denied => "Authentication failed, please check your credentials",
+            ConnectionFailure::Redirect => "Connection failed: redirects are not allowed",
+            ConnectionFailure::Timeout => "Connection failed: request timed out",
+            ConnectionFailure::Network => "Connection failed: check the endpoint and network",
+        };
         Self {
             success: false,
             message: message.into(),
+            failure: Some(failure),
         }
+    }
+
+    fn rejected(status: reqwest::StatusCode) -> Self {
+        Self::fail(match status.as_u16() {
+            401 | 403 => ConnectionFailure::Denied,
+            300..=399 => ConnectionFailure::Redirect,
+            408 | 504 => ConnectionFailure::Timeout,
+            _ => ConnectionFailure::Network,
+        })
+    }
+
+    fn transport(error: reqwest::Error) -> Self {
+        // reqwest errors may include the signed URL. Do not format them.
+        Self::fail(if error.is_timeout() {
+            ConnectionFailure::Timeout
+        } else {
+            ConnectionFailure::Network
+        })
     }
 }
 
@@ -122,6 +160,35 @@ pub struct StatResult {
 // ===========================================================================
 // WebDAV configuration (17.13)
 // ===========================================================================
+
+/// An endpoint editable in a plain text setting must not contain credentials,
+/// signed query parameters or fragments. Transport checks still run separately.
+pub fn is_storage_endpoint(raw: &str) -> bool {
+    let raw = raw.trim();
+    raw.split_once("://").is_some_and(|(scheme, authority)| {
+        (scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
+            && !authority.starts_with(['/', '\\'])
+            && Url::parse(raw).is_ok_and(|url| {
+                url.has_host()
+                    && url.username().is_empty()
+                    && url.password().is_none()
+                    && url.query().is_none()
+                    && url.fragment().is_none()
+            })
+    })
+}
+
+/// Changing a collection path need not discard a masked password. Reusing
+/// credentials across schemes, hosts or effective ports is never implicit.
+pub fn same_storage_origin(saved: &str, edited: &str) -> bool {
+    if !is_storage_endpoint(saved) {
+        return false;
+    }
+    match (Url::parse(saved.trim()), Url::parse(edited.trim())) {
+        (Ok(left), Ok(right)) => crate::services::network_safety::same_http_origin(&left, &right),
+        _ => false,
+    }
+}
 
 /// WebDAV server configuration supplied by the Frontend.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize)]
@@ -145,7 +212,7 @@ pub fn validate_webdav_config(config: &WebDavConfig) -> Result<Url, AppError> {
         return Err(AppError::validation("WebDAV URL must not be empty"));
     }
     let url = Url::parse(trimmed)
-        .map_err(|e| AppError::validation(format!("invalid WebDAV URL `{trimmed}`: {e}")))?;
+        .map_err(|e| AppError::validation(format!("invalid WebDAV URL: {e}")))?;
     match url.scheme() {
         "http" | "https" => {}
         other => {
@@ -228,20 +295,35 @@ pub async fn webdav_test(
     validate_webdav_config(config)?;
     let client = build_dav_client(config, TEST_TIMEOUT, allow_private_network).await?;
 
-    match client.list("", Depth::Number(0)).await {
-        Ok(_) => Ok(ConnectionTestResult::ok()),
-        Err(e) => match dav_status_code(&e) {
-            Some(401) | Some(403) => Ok(ConnectionTestResult::fail(
-                "Authentication failed, please check username and password",
-            )),
-            Some(code) => Ok(ConnectionTestResult::fail(format!(
-                "Connection failed: server returned HTTP {code}"
-            ))),
-            None => Ok(ConnectionTestResult::fail(format!(
-                "Connection failed: {e}"
-            ))),
-        },
+    // list_rsp prints XML errors (including untrusted response text). Use the
+    // same parser and entity validation without emitting provider diagnostics.
+    use reqwest_dav::re_exports::serde_xml_rs;
+    use reqwest_dav::types::list_cmd::{ListEntity, ListMultiStatus};
+
+    let response = match client.list_raw("", Depth::Number(0)).await {
+        Ok(response) => response,
+        Err(DavError::Reqwest(error)) => return Ok(ConnectionTestResult::transport(error)),
+        Err(_) => return Ok(ConnectionTestResult::fail(ConnectionFailure::Network)),
+    };
+    if !response.status().is_success() {
+        return Ok(ConnectionTestResult::rejected(response.status()));
     }
+    let body = match response.bytes().await {
+        Ok(body) => body,
+        Err(error) => return Ok(ConnectionTestResult::transport(error)),
+    };
+    let valid = serde_xml_rs::from_reader::<_, ListMultiStatus>(&body[..]).is_ok_and(|status| {
+        !status.responses.is_empty()
+            && status
+                .responses
+                .into_iter()
+                .all(|response| ListEntity::try_from(response).is_ok())
+    });
+    Ok(if valid {
+        ConnectionTestResult::ok()
+    } else {
+        ConnectionTestResult::fail(ConnectionFailure::Network)
+    })
 }
 
 /// Uploads `data` to the WebDAV server at `remote_path` (17.2).
@@ -388,7 +470,7 @@ pub fn validate_s3_config(config: &S3Config) -> Result<Bucket, AppError> {
     }
 
     let endpoint_url = Url::parse(endpoint)
-        .map_err(|e| AppError::validation(format!("invalid S3 endpoint `{endpoint}`: {e}")))?;
+        .map_err(|e| AppError::validation(format!("invalid S3 endpoint: {e}")))?;
     match endpoint_url.scheme() {
         "http" | "https" => {}
         other => {
@@ -459,27 +541,11 @@ pub async fn s3_test(
 
     let signed = bucket.head_bucket(Some(&credentials)).sign(PRESIGN_EXPIRY);
 
-    match agent.head(signed).send().await {
-        Ok(response) if response.status().is_success() => Ok(ConnectionTestResult::ok()),
-        Ok(response) => {
-            let code = response.status().as_u16();
-            if code == 401 || code == 403 {
-                Ok(ConnectionTestResult::fail(
-                    "Authentication failed, please check the access key and secret",
-                ))
-            } else {
-                Ok(ConnectionTestResult::fail(format!(
-                    "Connection failed: server returned HTTP {code}"
-                )))
-            }
-        }
-        Err(e) if e.is_timeout() => Ok(ConnectionTestResult::fail(
-            "Connection failed: request timed out",
-        )),
-        Err(e) => Ok(ConnectionTestResult::fail(format!(
-            "Connection failed: {e}"
-        ))),
-    }
+    Ok(match agent.head(signed).send().await {
+        Ok(response) if response.status().is_success() => ConnectionTestResult::ok(),
+        Ok(response) => ConnectionTestResult::rejected(response.status()),
+        Err(error) => ConnectionTestResult::transport(error),
+    })
 }
 
 /// Uploads `data` to the S3 object `key` (17.4).
@@ -667,10 +733,14 @@ fn collect_export_files(
     prefix: &str,
     dir: &Path,
     out: &mut Vec<(String, PathBuf)>,
+    cancel: &AtomicBool,
 ) -> Result<(), AppError> {
     let entries = fs::read_dir(dir)
         .map_err(|e| AppError::io(format!("failed to read export directory: {e}")))?;
     for entry in entries {
+        if cancel.load(Ordering::Acquire) {
+            break;
+        }
         let entry =
             entry.map_err(|e| AppError::io(format!("failed to read directory entry: {e}")))?;
         let file_type = entry
@@ -678,7 +748,7 @@ fn collect_export_files(
             .map_err(|e| AppError::io(format!("failed to determine entry type: {e}")))?;
         let path = entry.path();
         if file_type.is_dir() {
-            collect_export_files(base, prefix, &path, out)?;
+            collect_export_files(base, prefix, &path, out, cancel)?;
         } else if file_type.is_file() {
             let relative = path.strip_prefix(base).unwrap_or(&path);
             let rel_slash = relative
@@ -707,65 +777,76 @@ pub fn export_zip(
     dest: &Path,
     cancel: &AtomicBool,
 ) -> Result<ExportResult, AppError> {
-    // Gather the file list first (a cheap directory walk). No output file exists
-    // yet, so an early cancellation cannot leave a partial archive (17.11).
-    if cancel.load(Ordering::SeqCst) {
-        return Ok(ExportResult {
-            canceled: true,
-            file_path: None,
-        });
-    }
-
-    let mut entries: Vec<(String, PathBuf)> = Vec::new();
+    const CANCELED: ExportResult = ExportResult {
+        canceled: true,
+        file_path: None,
+    };
+    let mut entries = Vec::new();
     for (prefix, dir) in selected_categories(scope, paths) {
+        if cancel.load(Ordering::Acquire) {
+            return Ok(CANCELED);
+        }
         if dir.is_dir() {
-            collect_export_files(dir, prefix, dir, &mut entries)?;
+            collect_export_files(dir, prefix, dir, &mut entries, cancel)?;
         }
     }
 
-    if cancel.load(Ordering::SeqCst) {
-        return Ok(ExportResult {
-            canceled: true,
-            file_path: None,
-        });
+    if cancel.load(Ordering::Acquire) {
+        return Ok(CANCELED);
     }
-
-    // Write to a temp file, then rename onto `dest` once complete, so a partial
-    // archive is never observable at `dest`.
-    let tmp = dest.with_extension("zip.partial");
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent)
             .map_err(|e| AppError::io(format!("failed to create export directory: {e}")))?;
     }
 
-    let file = fs::File::create(&tmp)
+    // Own only the partial file we created. Close the writer before cleanup,
+    // including when publication fails on Windows.
+    let tmp = dest.with_extension("zip.partial");
+    let file = fs::File::create_new(&tmp)
         .map_err(|e| AppError::io(format!("failed to create export archive: {e}")))?;
+    struct PartialArchive<'a>(Option<&'a Path>);
+    impl Drop for PartialArchive<'_> {
+        fn drop(&mut self) {
+            if let Some(path) = &self.0 {
+                let _ = fs::remove_file(path);
+            }
+        }
+    }
+    let mut partial = PartialArchive(Some(&tmp));
     let mut zip = ZipWriter::new(file);
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
-
-    for (name, source) in &entries {
-        if cancel.load(Ordering::SeqCst) {
-            // Abandon the in-progress archive so no partial file remains (17.11).
-            drop(zip);
-            let _ = fs::remove_file(&tmp);
-            return Ok(ExportResult {
-                canceled: true,
-                file_path: None,
-            });
+    let mut buffer = [0; 64 * 1024];
+    for (name, source) in entries {
+        if cancel.load(Ordering::Acquire) {
+            return Ok(CANCELED);
         }
-        zip.start_file(name.clone(), options)
+        zip.start_file(&name, options)
             .map_err(|e| AppError::io(format!("failed to add `{name}` to archive: {e}")))?;
         let mut input = fs::File::open(source)
             .map_err(|e| AppError::io(format!("failed to read `{name}` for export: {e}")))?;
-        std::io::copy(&mut input, &mut zip)
-            .map_err(|e| AppError::io(format!("failed to write `{name}` to archive: {e}")))?;
+        loop {
+            if cancel.load(Ordering::Acquire) {
+                return Ok(CANCELED);
+            }
+            let size = input
+                .read(&mut buffer)
+                .map_err(|e| AppError::io(format!("failed to read `{name}` for export: {e}")))?;
+            if size == 0 {
+                break;
+            }
+            zip.write_all(&buffer[..size])
+                .map_err(|e| AppError::io(format!("failed to write `{name}` to archive: {e}")))?;
+        }
     }
 
     zip.finish()
         .map_err(|e| AppError::io(format!("failed to finalize export archive: {e}")))?;
-
+    if cancel.load(Ordering::Acquire) {
+        return Ok(CANCELED);
+    }
     fs::rename(&tmp, dest)
         .map_err(|e| AppError::io(format!("failed to finalize export archive: {e}")))?;
+    partial.0 = None;
 
     let absolute = fs::canonicalize(dest).unwrap_or_else(|_| dest.to_path_buf());
     Ok(ExportResult {
@@ -943,6 +1024,23 @@ fn read_backup_manifest(backup_dir: &Path) -> Option<BackupEntry> {
     serde_json::from_str::<BackupEntry>(&raw).ok()
 }
 
+/// Resolve only a real child with its own matching manifest, never a link to
+/// another backup or a directory named by a forged manifest.
+pub(crate) fn backup_directory(root: &Path, id: &str) -> Result<PathBuf, AppError> {
+    let missing = || AppError::not_found("Backup not found");
+    if !is_valid_backup_id(id) {
+        return Err(missing());
+    }
+    let root = root.canonicalize().map_err(|_| missing())?;
+    let dir = root.join(id);
+    if dir.canonicalize().map_err(|_| missing())? != dir
+        || read_backup_manifest(&dir).is_none_or(|entry| entry.id != id)
+    {
+        return Err(missing());
+    }
+    Ok(dir)
+}
+
 /// Creates an upgrade backup: snapshots `data_dir` under `backup_root` and
 /// returns the new entry's id and ISO_8601 creation timestamp (17.6).
 ///
@@ -1102,6 +1200,27 @@ mod tests {
     use super::*;
     use crate::error::ErrorCode;
     use tempfile::TempDir;
+
+    #[tokio::test]
+    async fn transfer_network_errors_never_echo_signed_credentials() {
+        let endpoint = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let config = S3Config {
+            endpoint: format!("http://{}", endpoint.local_addr().unwrap()),
+            bucket: "testing".into(),
+            region: "test-region".into(),
+            access_key_id: "synthetic-access".into(),
+            secret_access_key: "synthetic-secret".into(),
+        };
+        let close = async {
+            drop(endpoint.accept().await.unwrap());
+            drop(endpoint);
+        };
+        let (result, ()) = tokio::join!(s3_test(&config, true), close);
+        let outcome = result.unwrap();
+        assert!(!outcome.success);
+        assert!(!outcome.message.contains("X-Amz-"));
+        assert!(!outcome.message.contains("synthetic-"));
+    }
 
     // --- WebDAV config validation (17.13) ---------------------------------
 
@@ -1295,6 +1414,26 @@ mod tests {
             }
         }
         prefixes.into_iter().collect()
+    }
+
+    #[test]
+    fn transfer_failed_publication_discards_partial_archive_then_allows_retry() {
+        let tmp = TempDir::new().unwrap();
+        let paths = populated_paths(tmp.path());
+        let dest = paths.backup.join("chosen.zip");
+        fs::create_dir_all(&dest).unwrap();
+        let scope = ExportScope {
+            media: true,
+            ..Default::default()
+        };
+        let cancel = AtomicBool::new(false);
+        let error = export_zip(&paths, &scope, &dest, &cancel).unwrap_err();
+        assert_eq!(error.code, ErrorCode::Io);
+        assert_eq!(fs::read_dir(&paths.backup).unwrap().count(), 1);
+        fs::remove_dir(&dest).unwrap();
+        let result = export_zip(&paths, &scope, &dest, &cancel).unwrap();
+        assert!(!result.canceled);
+        assert_eq!(archive_prefixes(&dest), ["media"]);
     }
 
     #[test]

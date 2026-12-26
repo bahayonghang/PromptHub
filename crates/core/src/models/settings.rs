@@ -125,6 +125,12 @@ pub struct SyncSettings {
     /// Password/secret key.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub password: Option<String>,
+    /// S3 signing region, independent of the remote path prefix.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
+    /// S3 bucket name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bucket: Option<String>,
     /// Remote path/bucket prefix.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remote_path: Option<String>,

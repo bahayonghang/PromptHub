@@ -19,7 +19,7 @@ pub mod version;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
-use std::sync::Mutex;
+use std::sync::{Mutex, Weak};
 
 use r2d2::PooledConnection;
 use r2d2_sqlite::SqliteConnectionManager;
@@ -31,7 +31,7 @@ use crate::state::{AppState, OperationLease};
 /// Process-local authorization for media selection, export and handoff requests.
 #[derive(Default)]
 pub struct CommandRuntimeState {
-    export_cancel: AtomicBool,
+    export_cancel: Mutex<Weak<AtomicBool>>,
     selected_media_paths: Mutex<HashSet<PathBuf>>,
     confirm_tokens: Mutex<ConfirmTokenRegistry>,
 }
