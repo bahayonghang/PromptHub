@@ -1,0 +1,718 @@
+use std::{rc::Rc, sync::Arc};
+
+use nsh_core::{Checked, LiveRegion, prelude::*};
+use prompthub_core::{
+    commands::settings::{settings_get, settings_update},
+    error::AppError,
+    models::Settings,
+    state::AppState,
+};
+use serde_json::json;
+
+use crate::{
+    controls::{Panel, action},
+    design::{ACCENTS, Appearance, Palette},
+};
+
+#[cfg(all(test, windows))]
+mod faces;
+mod fonts;
+
+crate::catalog!(
+    Words,
+    "preferences",
+    language,
+    en,
+    zh,
+    zh_tw,
+    ja,
+    fr,
+    de,
+    es,
+    auto_save,
+    launch,
+    launch_hint,
+    on,
+    off,
+    family,
+    airy,
+    prompt_hub,
+    catppuccin,
+    claude,
+    mode,
+    system,
+    light,
+    dark,
+    variant,
+    frappe,
+    macchiato,
+    mocha,
+    accent,
+    sky_hint,
+    rosewater,
+    flamingo,
+    pink,
+    mauve,
+    red,
+    maroon,
+    peach,
+    yellow,
+    green,
+    teal,
+    sky,
+    sapphire,
+    blue,
+    lavender,
+    violet,
+    size,
+    small,
+    normal,
+    large,
+    extra_large,
+    density,
+    compact,
+    standard,
+    comfortable,
+    fonts,
+    font_hint,
+    font_sample,
+    system_font,
+    missing,
+    earlier,
+    later,
+    remove,
+    replace,
+    add,
+    reset,
+    search,
+    search_label,
+    no_fonts,
+    font_loading,
+    font_error,
+    retry_fonts,
+    previous,
+    next,
+    cancel,
+    saving,
+    saved,
+    failed,
+    retry,
+    retry_label,
+    window_zoom,
+    window_contrast,
+);
+
+#[derive(Clone, PartialEq)]
+enum Change {
+    Language(&'static str),
+    AutoSave(bool),
+    Launch(bool),
+    Family(&'static str),
+    Mode(&'static str),
+    Variant(&'static str),
+    Accent(&'static str),
+    Size(&'static str),
+    Density(&'static str),
+    Fonts(Vec<String>),
+}
+
+impl Change {
+    fn title(&self, words: &Words) -> &'static str {
+        match self {
+            Self::Language(_) => words.language,
+            Self::AutoSave(_) => words.auto_save,
+            Self::Launch(_) => words.launch,
+            Self::Family(_) => words.family,
+            Self::Mode(_) => words.mode,
+            Self::Variant(_) => words.variant,
+            Self::Accent(_) => words.accent,
+            Self::Size(_) => words.size,
+            Self::Density(_) => words.density,
+            Self::Fonts(_) => words.fonts,
+        }
+    }
+
+    fn save(&self, state: &AppState) -> Result<Settings, AppError> {
+        let patch = match self {
+            Self::Language(value) => json!({"language": value}),
+            Self::AutoSave(value) => json!({"autoSave": value}),
+            Self::Launch(value) => json!({"launchAtStartup": value}),
+            Self::Family(_) | Self::Mode(_) => {
+                // Setting themeFamily retires implicit legacy flavor selection.
+                // Pin its mode and variant only when they aren't explicit yet.
+                let current = settings_get(state)?;
+                let effective = Appearance::from_settings(&current);
+                let mut patch = match self {
+                    Self::Family(family) => json!({"themeFamily": family}),
+                    Self::Mode(mode) => json!({"theme": mode}),
+                    _ => unreachable!(),
+                };
+                if current.theme_family.as_deref() != Some(effective.family) {
+                    if matches!(self, Self::Mode(_)) {
+                        patch["themeFamily"] = json!(effective.family);
+                    } else if current.theme != effective.mode {
+                        patch["theme"] = json!(effective.mode);
+                    }
+                    if current.catppuccin_dark_variant.is_none() {
+                        patch["catppuccinDarkVariant"] = json!(effective.variant);
+                    }
+                }
+                patch
+            }
+            Self::Variant(value) => json!({"catppuccinDarkVariant": value}),
+            Self::Accent(value) => json!({"accentColor": value}),
+            Self::Size(value) => json!({"fontScale": value}),
+            Self::Density(value) => json!({"density": value}),
+            Self::Fonts(stack) => json!({"interfaceFontStack": stack}),
+        };
+        settings_update(&patch, state)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Stage {
+    Saving,
+    Saved,
+    Failed,
+}
+
+struct Editor {
+    panel: Panel,
+    status: Signal<Option<(Arc<Change>, Stage)>>,
+    focus: ElementRef,
+}
+
+impl Editor {
+    fn new(panel: Panel) -> Rc<Self> {
+        Rc::new(Self {
+            panel,
+            status: signal(None),
+            focus: element_ref(),
+        })
+    }
+
+    fn save(&self, change: Arc<Change>) {
+        let Panel {
+            owner,
+            settings,
+            saving,
+            ref state,
+            ..
+        } = self.panel;
+        if saving.get_untracked() {
+            return;
+        }
+        let status = self.status;
+        let focus = self.focus;
+        let state = state.clone();
+        batch(|| {
+            saving.set(true);
+            status.set(Some((change.clone(), Stage::Saving)));
+        });
+        // The workspace owns delivery, not the button or the current route.
+        owner.run(|| {
+            spawn(async move {
+                let request = change.clone();
+                let result = blocking(move || request.save(&state)).await;
+                let mut restore = false;
+                batch(|| {
+                    saving.set(false);
+                    if let Ok(Ok(saved)) = result {
+                        restore = status.try_set(Some((change, Stage::Saved)));
+                        settings.set(Rc::new(saved));
+                    } else {
+                        status.try_set(Some((change, Stage::Failed)));
+                    }
+                });
+                if restore {
+                    nsh_core::element::after_render(move || focus.focus());
+                }
+            });
+        });
+    }
+
+    fn button(
+        self: &Rc<Self>,
+        caption: impl Into<SharedString>,
+        label: impl Into<SharedString>,
+        colors: Palette,
+        change: Change,
+    ) -> View {
+        let editor = self.clone();
+        let saving = self.panel.saving;
+        let change = Arc::new(change);
+        action(caption, label, colors, move || editor.save(change.clone()))
+            .max_w_full()
+            .disabled(move || saving.get())
+    }
+
+    fn section(
+        self: &Rc<Self>,
+        title: &'static str,
+        words: &'static Words,
+        colors: Palette,
+        controls: View,
+    ) -> View {
+        let editor = self.clone();
+        view()
+            .flex_col()
+            .flex_none()
+            .gap_2()
+            .child(
+                text(title)
+                    .role(AccessibilityRole::Header)
+                    .font_weight(FontWeight::SEMIBOLD),
+            )
+            .child(controls)
+            .child(dynamic(move || {
+                let Some((change, stage)) = editor.status.get() else {
+                    return view();
+                };
+                if change.title(words) != title {
+                    return view();
+                }
+                let feedback = match stage {
+                    Stage::Saving => words.saving,
+                    Stage::Saved => words.saved,
+                    Stage::Failed => words.failed,
+                };
+                let row = flow().child(
+                    text(feedback)
+                        .role(AccessibilityRole::Status)
+                        .text_color(rgb(colors.muted))
+                        .accessibility_live_region(|| LiveRegion::Polite),
+                );
+                if stage != Stage::Failed {
+                    return row;
+                }
+                let retry = editor.clone();
+                row.child(action(words.retry, words.retry_label, colors, move || {
+                    retry.save(change.clone())
+                }))
+            }))
+    }
+
+    fn focus_current(&self, words: &Words, title: &str, control: View) -> View {
+        let current = self.status.with_untracked(|s| {
+            s.as_ref()
+                .is_some_and(|(change, _)| change.title(words) == title)
+        });
+        if current {
+            control.element_ref(&self.focus)
+        } else {
+            control
+        }
+    }
+
+    fn choices(
+        self: &Rc<Self>,
+        title: &'static str,
+        words: &'static Words,
+        colors: Palette,
+        current: &str,
+        options: impl IntoIterator<Item = (&'static str, &'static str)>,
+        change: fn(&'static str) -> Change,
+    ) -> View {
+        let saving = self.panel.saving;
+        let row = flow().children(options.into_iter().map(|(value, label)| {
+            let chosen = current == value;
+            let caption = if chosen {
+                format!("● {label}")
+            } else {
+                label.to_owned()
+            };
+            let control = self
+                .button(caption, format!("{title}: {label}"), colors, change(value))
+                .accessibility_state(move || AccessibilityState {
+                    pressed: Some(if chosen {
+                        Checked::True
+                    } else {
+                        Checked::False
+                    }),
+                    disabled: saving.get(),
+                    ..Default::default()
+                });
+            if chosen {
+                self.focus_current(words, title, control.bg(rgb(colors.rail)))
+            } else {
+                control
+            }
+        }));
+        self.section(title, words, colors, row)
+    }
+
+    fn switch(
+        self: &Rc<Self>,
+        title: &'static str,
+        words: &'static Words,
+        colors: Palette,
+        enabled: bool,
+        change: Change,
+    ) -> View {
+        let saving = self.panel.saving;
+        let caption = if enabled { words.on } else { words.off };
+        let toggle = self
+            .button(caption, title, colors, change)
+            .role(AccessibilityRole::Switch)
+            .accessibility_state(move || AccessibilityState {
+                checked: Some(if enabled {
+                    Checked::True
+                } else {
+                    Checked::False
+                }),
+                disabled: saving.get(),
+                ..Default::default()
+            });
+        self.section(
+            title,
+            words,
+            colors,
+            flow().child(self.focus_current(words, title, toggle)),
+        )
+    }
+
+    fn body(&self) -> View {
+        let design = self.panel.design.get();
+        let gap = if design.compact {
+            12.
+        } else if design.comfortable {
+            24.
+        } else {
+            20.
+        };
+        view().flex_col().flex_none().gap(px(gap)).p_1()
+    }
+}
+
+fn flow() -> View {
+    view().flex_row().flex_wrap().items_center().gap_2()
+}
+
+pub fn general(panel: Panel) -> AnyElement {
+    let editor = Editor::new(panel);
+    dynamic(move || {
+        let language = editor.panel.language.get();
+        let words = Words::for_tag(language);
+        let saved = editor.panel.settings.get();
+        let colors = editor.panel.design.get().colors;
+        editor
+            .body()
+            .child(editor.choices(
+                words.language,
+                words,
+                colors,
+                language,
+                [
+                    ("en", words.en),
+                    ("zh", words.zh),
+                    ("zh-TW", words.zh_tw),
+                    ("ja", words.ja),
+                    ("fr", words.fr),
+                    ("de", words.de),
+                    ("es", words.es),
+                ],
+                Change::Language,
+            ))
+            .child(editor.switch(
+                words.auto_save,
+                words,
+                colors,
+                saved.auto_save,
+                Change::AutoSave(!saved.auto_save),
+            ))
+            .child(
+                view()
+                    .flex_col()
+                    .gap_2()
+                    .child(editor.switch(
+                        words.launch,
+                        words,
+                        colors,
+                        saved.launch_at_startup.unwrap_or(false),
+                        Change::Launch(!saved.launch_at_startup.unwrap_or(false)),
+                    ))
+                    .child(text(words.launch_hint).text_color(rgb(colors.muted))),
+            )
+    })
+    .into_element()
+}
+
+fn reading_controls(
+    panel: &Panel,
+    words: &'static Words,
+    colors: Palette,
+    target: ElementRef,
+) -> View {
+    let reading = panel.reading;
+    let selected = reading.get();
+    let zoom = [100, 125, 150, 200].into_iter().map(|percent| {
+        let chosen = selected.percent == percent;
+        let caption = if chosen {
+            format!("● {percent}%")
+        } else {
+            format!("{percent}%")
+        };
+        let item = action(
+            caption,
+            format!("{}: {percent}%", words.window_zoom),
+            colors,
+            move || {
+                reading.update(|options| options.percent = percent);
+                nsh_core::element::after_render(move || target.focus());
+            },
+        )
+        .accessibility_state(AccessibilityState {
+            selected: chosen,
+            ..Default::default()
+        });
+        if chosen {
+            item.element_ref(&target)
+        } else {
+            item
+        }
+    });
+    let high = selected.contrast;
+    let switch = action(
+        if high { words.on } else { words.off },
+        words.window_contrast,
+        colors,
+        move || reading.update(|options| options.contrast = !options.contrast),
+    )
+    .role(AccessibilityRole::Switch)
+    .accessibility_state(AccessibilityState {
+        checked: Some(if high { Checked::True } else { Checked::False }),
+        ..Default::default()
+    });
+    view()
+        .gap_2()
+        .child(text(words.window_zoom).font_weight(FontWeight::SEMIBOLD))
+        .child(flow().children(zoom))
+        .child(flow().child(text(words.window_contrast)).child(switch))
+}
+
+pub fn appearance(panel: Panel) -> AnyElement {
+    let editor = Editor::new(panel);
+    let fonts = fonts::Picker::new();
+    let zoom_target = element_ref();
+    dynamic(move || {
+        let words = Words::for_tag(editor.panel.language.get());
+        let saved = editor.panel.settings.get();
+        let colors = editor.panel.design.get().colors;
+        let selected = Appearance::from_settings(&saved);
+        let mut body = editor
+            .body()
+            .child(reading_controls(&editor.panel, words, colors, zoom_target))
+            .child(editor.choices(
+                words.family,
+                words,
+                colors,
+                selected.family,
+                [
+                    ("airy-glass", words.airy),
+                    ("prompthub", words.prompt_hub),
+                    ("catppuccin", words.catppuccin),
+                    ("claude", words.claude),
+                ],
+                Change::Family,
+            ))
+            .child(editor.choices(
+                words.mode,
+                words,
+                colors,
+                selected.mode,
+                [
+                    ("system", words.system),
+                    ("light", words.light),
+                    ("dark", words.dark),
+                ],
+                Change::Mode,
+            ));
+        if selected.family == "catppuccin" {
+            body = body.child(editor.choices(
+                words.variant,
+                words,
+                colors,
+                selected.variant,
+                [
+                    ("frappe", words.frappe),
+                    ("macchiato", words.macchiato),
+                    ("mocha", words.mocha),
+                ],
+                Change::Variant,
+            ));
+        }
+        if selected.family == "airy-glass" {
+            body = body.child(text(words.sky_hint).text_color(rgb(colors.muted)));
+        } else {
+            let labels = [
+                words.rosewater,
+                words.flamingo,
+                words.pink,
+                words.mauve,
+                words.red,
+                words.maroon,
+                words.peach,
+                words.yellow,
+                words.green,
+                words.teal,
+                words.sky,
+                words.sapphire,
+                words.blue,
+                words.lavender,
+                words.violet,
+            ];
+            body = body.child(editor.choices(
+                words.accent,
+                words,
+                colors,
+                selected.accent,
+                ACCENTS.into_iter().map(|c| c.0).zip(labels),
+                Change::Accent,
+            ));
+        }
+        body.child(editor.choices(
+            words.size,
+            words,
+            colors,
+            selected.size,
+            [
+                ("Small", words.small),
+                ("Default", words.normal),
+                ("Large", words.large),
+                ("Extra Large", words.extra_large),
+            ],
+            Change::Size,
+        ))
+        .child(editor.choices(
+            words.density,
+            words,
+            colors,
+            selected.density,
+            [
+                ("Compact", words.compact),
+                ("Default", words.standard),
+                ("Comfortable", words.comfortable),
+            ],
+            Change::Density,
+        ))
+        .child(fonts.section(editor.clone(), words, colors, saved))
+    })
+    .into_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use prompthub_core::commands::{
+        security::security_set_master_password,
+        settings::{settings_get, settings_update},
+    };
+    use prompthub_core::error::ErrorCode;
+    use prompthub_native::startup::open;
+    use serde_json::json;
+    use tempfile::tempdir;
+
+    use super::{Change, Words};
+
+    #[test]
+    fn language_picker_can_be_read_after_switching_to_an_unfamiliar_language() {
+        for locale in prompthub_native::locale::LANGUAGES {
+            let w = Words::for_tag(locale);
+            assert_eq!(
+                [w.en, w.zh, w.zh_tw, w.ja, w.fr, w.de, w.es],
+                [
+                    "English",
+                    "简体中文",
+                    "繁體中文",
+                    "日本語",
+                    "Français",
+                    "Deutsch",
+                    "Español"
+                ],
+            );
+        }
+    }
+
+    #[test]
+    fn missing_accessible_name_rejected_even_when_runtime_fallback_is_available() {
+        let english = Words::for_tag("en");
+        assert_eq!(Words::for_tag("unknown").search_label, english.search_label);
+        for source in Words::SOURCES {
+            let incomplete = source
+                .lines()
+                .filter(|line| !line.starts_with("search_label="));
+            assert_eq!(Words::parse(incomplete).unwrap_err(), "search_label");
+        }
+    }
+
+    #[test]
+    fn appearance_round_trips_without_losing_inactive_colors_or_font_priority() {
+        let root = tempdir().unwrap();
+        let state = open(root.path()).unwrap();
+        settings_update(&json!({"flavor": "Frappé", "density": "Compact"}), &state).unwrap();
+        let light = Change::Mode("light").save(&state).unwrap();
+        assert_eq!(light.theme_family.as_deref(), Some("catppuccin"));
+        assert_eq!(light.theme, "light");
+        let fonts = vec!["Unavailable Family".to_owned(), "Segoe UI".to_owned()];
+        for change in [
+            Change::Variant("macchiato"),
+            Change::Accent("Sapphire"),
+            Change::Family("airy-glass"),
+            Change::Fonts(fonts.clone()),
+            Change::Size("Extra Large"),
+            Change::Density("Comfortable"),
+        ] {
+            change.save(&state).unwrap();
+        }
+        drop(state);
+        let reopened = open(root.path()).unwrap();
+        let saved = settings_get(&reopened).unwrap();
+        assert_eq!(saved.theme_family.as_deref(), Some("airy-glass"));
+        assert_eq!(saved.catppuccin_dark_variant.as_deref(), Some("macchiato"));
+        assert_eq!(saved.accent_color.as_deref(), Some("Sapphire"));
+        assert_eq!(saved.interface_font_stack, Some(fonts));
+        assert_eq!(saved.density.as_deref(), Some("Comfortable"));
+        assert_eq!(saved.font_scale.as_deref(), Some("Extra Large"));
+        assert_eq!(saved.theme, "light");
+    }
+
+    #[test]
+    fn failed_save_can_retry_without_replacing_other_choices_or_masked_secrets() {
+        let root = tempdir().unwrap();
+        let state = open(root.path()).unwrap();
+        security_set_master_password("synthetic-test-only".into(), &state).unwrap();
+        let before = settings_update(
+            &json!({
+                "language": "es", "flavor": "Macchiato", "accentColor": "Peach",
+                "githubToken": "synthetic-test-token",
+                "sync": {"provider": "manual", "enabled": false, "password": "synthetic-test-secret"}
+            }),
+            &state,
+        )
+        .unwrap();
+        let change = Change::Language("zh-TW");
+        let handoff = state.begin_handoff(Duration::from_secs(1)).unwrap();
+        assert_eq!(change.save(&state).unwrap_err().code, ErrorCode::Conflict);
+        drop(handoff);
+        assert_eq!(settings_get(&state).unwrap(), before);
+        Change::Launch(true).save(&state).unwrap();
+        Change::AutoSave(false).save(&state).unwrap();
+        Change::Family("airy-glass").save(&state).unwrap();
+        let saved = change.save(&state).unwrap();
+        assert_eq!(saved.language, "zh-TW");
+        assert_eq!(saved.launch_at_startup, Some(true));
+        assert!(!saved.auto_save);
+        assert_eq!(saved.theme_family.as_deref(), Some("airy-glass"));
+        assert_eq!(saved.theme, "dark");
+        assert_eq!(saved.accent_color.as_deref(), Some("Peach"));
+        assert_eq!(saved.catppuccin_dark_variant.as_deref(), Some("macchiato"));
+        assert_eq!(saved.has_github_token, Some(true));
+        assert_eq!(saved.has_sync_password, Some(true));
+        assert!(saved.github_token.is_none());
+        assert!(saved.sync.as_ref().unwrap().password.is_none());
+        drop(state);
+        let reopened = open(root.path()).unwrap();
+        assert_eq!(settings_get(&reopened).unwrap(), saved);
+    }
+}
