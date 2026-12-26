@@ -1,5 +1,7 @@
 mod history;
+mod matrix;
 mod profiles;
+mod sets;
 mod stream;
 
 use super::{Editor, Form, column, label, row};
@@ -21,6 +23,8 @@ crate::catalog!(
     setup,
     profiles,
     history,
+    sets,
+    matrix,
     save_first,
     saved_only,
     revision,
@@ -64,6 +68,8 @@ enum Section {
     Setup,
     Profiles,
     History,
+    Sets,
+    Matrix,
 }
 
 struct Revision {
@@ -173,6 +179,8 @@ impl Play {
             ("play-setup", self.w.setup, Section::Setup),
             ("play-profiles", self.w.profiles, Section::Profiles),
             ("play-history", self.w.history, Section::History),
+            ("play-sets", self.w.sets, Section::Sets),
+            ("play-matrix", self.w.matrix, Section::Matrix),
         ] {
             sections = sections.child(
                 self.form
@@ -212,6 +220,8 @@ impl Play {
                     Section::Setup => self.setup(),
                     Section::Profiles => self.profile_view(),
                     Section::History => self.history(),
+                    Section::Sets => self.sets(),
+                    Section::Matrix => self.matrix(),
                 }
             }))
     }

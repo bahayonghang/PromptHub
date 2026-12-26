@@ -8,7 +8,9 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+mod matrix;
 mod playground;
+mod sets;
 
 impl Window {
     fn editor_command(&mut self, stroke: &str) {

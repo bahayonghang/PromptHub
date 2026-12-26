@@ -50,7 +50,6 @@ fields. Both searches exclude private keyword hits. The online helper sees
 only the public ID and count, and hidden IDs behave like missing IDs for
 reads and tag writes. Release of the owner repeats the helper checks offline.
  The probe prints only synthetic IDs and a lock flag for this comparison.
- 
 The paired replay also opens a native editor draft before a helper tag append
 and releases its body-only save after that append commits (#31). It repeats
 the writes concurrently, checks both receipts and the merged definition, then
@@ -172,6 +171,25 @@ return to the original origin), split events, cancellation ID reuse, private
 commit during lock and key rotation. `just native-check` also drives the
 mounted controls. A saved key is shown as presence only and is not silently
 carried over to a different endpoint.
+
+### Matrix authoring and replay (#37)
+
+In a synthetic library, open a saved Prompt with two revisions and a required
+variable. Use two local echo profiles with no credential. In Playground, save
+an ordered set with a missing variable in the first case and valid inputs,
+annotations and an expected answer in the second. Try invalid JSON and an
+invalid evaluator pattern before saving. Check that the drafts survive and
+no partial set or evaluator appears. Export the set, repair a failed import
+and import as a new set. Confirm distinct IDs and exact expected whitespace.
+
+Select both revisions and profiles, the original set and an exact evaluator.
+Check the eight cell labels in revision, profile, case order. A render error
+must have no child run. Use Down, End and Home to inspect the evidence, and
+open a successful child. Retry and check the new parent, original evidence
+and reuse flags. Change a case before retrying; confirm which inputs changed.
+For cancellation select one uncached, valid case and a delayed local profile.
+Stop while its child runs. Reopen the saved matrix after restart and compare
+status, processed and failed counts; there must be no live progress or lease.
 
 ### Definition and clipboard parity (#28)
 
