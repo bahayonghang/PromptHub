@@ -4,12 +4,16 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 
 
 HERE = Path(__file__).resolve().parent
-PIN = json.loads((HERE.parent / 'inventory.json').read_bytes())['commit']
+sys.path.insert(0, str(HERE.parent))
+from native_reference import reference
+
+PIN = reference(HERE.parent)
 
 
 def insert(text, anchor, addition, *, after=False):

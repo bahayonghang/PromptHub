@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent
 class FixtureTests(unittest.TestCase):
     def test_two_fresh_libraries_replay_all_pinned_cases(self):
         result = subprocess.run(
-            [sys.executable, HERE / 'generate.py', '--check'],
+            [sys.executable, '-B', HERE / 'generate.py', '--check'],
             check=True, stdout=subprocess.PIPE, text=True,
         )
         report = json.loads(result.stdout)

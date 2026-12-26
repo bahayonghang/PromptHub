@@ -15,14 +15,17 @@ from contextlib import ExitStack, closing
 
 
 HERE = Path(__file__).resolve().parent
-REFERENCE = json.loads((HERE.parent / 'inventory.json').read_bytes())['commit']
+sys.path.insert(0, str(HERE.parent))
+from native_reference import reference
+
+REFERENCE = reference(HERE.parent)
 SIZES = (25, 10000)
 
 
 def generator_digest():
     """Pin the source independently of checkout line endings."""
     digest = hashlib.sha256()
-    for name in ('generate.py', 'native_fixture.rs'):
+    for name in ('generate.py', 'native_fixture.rs', '../native_reference.py'):
         digest.update((HERE / name).read_text('utf-8').encode('utf-8'))
     return digest.hexdigest()
 

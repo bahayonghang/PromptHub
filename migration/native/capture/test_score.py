@@ -5,7 +5,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from score import Invalid, measure, motion, publish, rank95, read_manifest, reference, windows
+from score import measure, motion, publish, rank95, read_manifest, windows
+from native_reference import Invalid, reference
 
 
 INITIAL = {"layout": "list", "total": 2, "anchor": "PH00001", "pageIds": ["PH00001", "PH00002"]}

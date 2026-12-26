@@ -8,19 +8,13 @@ import re
 import sys
 
 
-NATIVE = Path(__file__).parents[1]
+NATIVE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(NATIVE))
+from native_reference import Invalid, reference, require, unique
+
 METHOD = "uia-sendinput-dxgi-v2"
 CASES = {"startup", "search-zero", "search-broad", "search-narrow", "search-ime",
          "folder", "tag", "favorite", "list-grid", "grid-list", "scroll"}
-
-
-class Invalid(ValueError):
-    pass
-
-
-def require(ok, reason):
-    if not ok:
-        raise Invalid(reason)
 
 
 def integer(value, minimum=0):
@@ -114,12 +108,6 @@ def motion(sample, expected, hz, *, warm):
     return intervals
 
 
-def unique(pairs):
-    result = dict(pairs)
-    require(len(pairs) == len(result), "duplicate JSON field")
-    return result
-
-
 def fields(obj, names):
     require(type(obj) is dict and obj.keys() == set(names.split()), "unexpected or missing fields")
 
@@ -159,14 +147,6 @@ def windows(observations, expected):
             fields(row, "id open copy favorite")
             require(all(type(row[k]) is bool for k in ("open", "copy", "favorite")), "missing action")
     return observations
-
-
-def reference(native):
-    inventory = json.loads((native / "inventory.json").read_bytes(), object_pairs_hook=unique)
-    require(type(inventory) is dict, "invalid inventory")
-    build = inventory.get("commit")
-    require(type(build) is str and re.fullmatch("[0-9a-f]{40}", build), "invalid reference pin")
-    return build
 
 
 def read_manifest(native, size, build):
