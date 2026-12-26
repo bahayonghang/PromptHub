@@ -38,6 +38,8 @@ class InvocationTests(unittest.TestCase):
         config = json.loads((ROOT / "src-tauri/tauri.conf.json").read_text(encoding="utf-8"))
         self.assertEqual(launcher.HELPER_VERSION, manifest["workspace"]["package"]["version"])
         self.assertEqual(launcher.HELPER_VERSION, config["version"])
+        native = tomllib.loads((ROOT / "native/Cargo.toml").read_text(encoding="utf-8"))
+        self.assertEqual(launcher.HELPER_VERSION, native["package"]["version"])
 
     def test_packaged_actions_reach_the_compatible_installed_helper(self):
         cases = json.loads((LAUNCHER.parents[1] / "references/protocol-v1.json").read_text(encoding="utf-8"))
@@ -103,7 +105,13 @@ class InvocationTests(unittest.TestCase):
                 self.assertEqual(run.call_count, 1)
 
     def test_lost_or_malformed_write_receipt_is_unknown_and_never_replayed(self):
-        failed = [subprocess.CompletedProcess([], 0, b"{"), self.child({}), subprocess.TimeoutExpired("", 1)]
+        failed = [
+            subprocess.CompletedProcess([], 0, b"{"),
+            self.child({}),
+            self.child({"id": "  ", "currentVersion": 1, "tags": []}),
+            self.child({"id": "valid", "currentVersion": 2**63, "tags": []}),
+            subprocess.TimeoutExpired("", 1),
+        ]
         for result in failed:
             with self.subTest(result=result), mock.patch.object(launcher, "installed_helper", return_value=Path("installed")), \
                  mock.patch.object(subprocess, "run", side_effect=[self.child(self.status), result]) as run:

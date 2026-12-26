@@ -41,25 +41,59 @@ use crate::storage::{self, DbPool};
 
 pub use crate::services::data_path::{database_path, ensure_directories, resolve_runtime_paths};
 
+/// Acquire the root before creating a window, but defer all library access
+/// until the renderer is available. No second process can inspect the pointer.
+pub struct DesktopClaim {
+    base: std::path::PathBuf,
+    owner: crate::ownership::Ownership,
+}
+
+impl DesktopClaim {
+    pub fn base(&self) -> &std::path::Path {
+        &self.base
+    }
+
+    pub fn into_state(self) -> AppState {
+        owned_state(&self.base, self.owner)
+    }
+}
+
+fn acquire(base: &std::path::Path) -> Result<crate::ownership::Ownership, AppError> {
+    std::fs::create_dir_all(base)
+        .map_err(|e| AppError::io(format!("Cannot create application-data root: {e}")))?;
+    crate::ownership::try_acquire(base)?.ok_or_else(|| {
+        AppError::conflict(
+            "Another PromptHub process owns this library. Reopen PromptHub after it finishes.",
+        )
+    })
+}
+
+/// Only an explicit desktop launch may activate an existing window. An offline
+/// helper also owns the root, but has no activation listener: fail closed.
+pub fn claim_desktop(base: std::path::PathBuf) -> Result<Option<DesktopClaim>, AppError> {
+    match acquire(&base) {
+        Ok(owner) => Ok(Some(DesktopClaim { base, owner })),
+        Err(error) if error.code == crate::error::ErrorCode::Conflict => {
+            crate::helper::ipc::activate(&base).map_err(|_| error)?;
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
+}
+
 /// Construct state without initializing a database after an invalid selection.
 pub fn state_from_base(base: &std::path::Path) -> AppState {
-    let acquire = || {
-        std::fs::create_dir_all(base)
-            .map_err(|e| AppError::io(format!("Cannot create application-data root: {e}")))?;
-        crate::ownership::try_acquire(base)?.ok_or_else(|| {
-            AppError::conflict(
-                "Another PromptHub process owns this library. Reopen PromptHub after it finishes.",
-            )
-        })
-    };
-    let owner = match acquire() {
-        Ok(owner) => owner,
+    match acquire(base) {
+        Ok(owner) => owned_state(base, owner),
         Err(error) => {
             let state = AppState::default();
             state.set_init_error(error);
-            return state;
+            state
         }
-    };
+    }
+}
+
+fn owned_state(base: &std::path::Path, owner: crate::ownership::Ownership) -> AppState {
     let config = data_path::bootstrap_config_path(base);
     match data_path::resolve_startup_paths(base) {
         Ok(paths) => AppState::with_root_owner(paths, config, Some(owner)),

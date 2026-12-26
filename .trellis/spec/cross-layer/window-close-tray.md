@@ -32,8 +32,10 @@ app:capability-degraded -> { feature: "tray", ... }
 ```
 
 Tray is created in `lib.rs` setup (`TrayIconBuilder` id `main`). It is not a
-frontend invoke. Single-instance uses `tauri-plugin-single-instance`; the
-second-launch callback must call the same show helper as tray Show.
+frontend invoke. Both shells claim the shared root before opening a window.
+Tauri routes both the cross-shell activation signal and the native single-instance
+plugin callback to the same show helper as tray Show. NSH targets the visible
+content window, not the invisible app host.
 
 ### 3. Contracts
 

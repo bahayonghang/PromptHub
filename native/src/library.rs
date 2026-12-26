@@ -1,4 +1,4 @@
-use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::Arc};
+use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 use nsh_core::{LiveRegion, element::desktop, prelude::*};
 use prompthub_core::{error::AppError, models::PromptPage, state::AppState};
@@ -65,23 +65,29 @@ impl Component for Library {
         let display = signal_with(Screen::Loading, SignalEquals::Never);
         let session = signal_with(None::<Rc<Session>>, SignalEquals::Never);
         let design = system_design();
-        let root = engine_context::<Result<PathBuf, AppError>>()
-            .expect("host supplies the application root");
+        let launch = engine_context::<startup::Launch>().expect("host supplies the desktop claim");
+        let window = desktop::current_window();
         // The component owner cancels both the subscription and pending UI deliveries.
         spawn(async move {
             let opened = blocking(move || {
-                let state = startup::open(root.as_ref().as_ref().map_err(Clone::clone)?)?;
-                let changes = state.subscribe_authorization()?;
-                Ok::<_, AppError>((state, changes))
+                let desktop = launch.open()?;
+                let changes = desktop.subscribe_authorization()?;
+                Ok::<_, AppError>((desktop, changes))
             })
             .await
             .unwrap_or_else(|_| Err(AppError::internal("Startup worker stopped")));
-            let (state, mut changes) = match opened {
+            let (desktop, mut changes) = match opened {
                 Ok(opened) => opened,
                 Err(error) => return display.set(Screen::Failed(error)),
             };
+            let mut activations = desktop.activations();
+            spawn(async move {
+                while activations.changed().await.is_ok() {
+                    window.focus();
+                }
+            });
             let live = Rc::new(Session {
-                state,
+                state: desktop.state.clone(),
                 view: RefCell::default(),
                 display,
             });

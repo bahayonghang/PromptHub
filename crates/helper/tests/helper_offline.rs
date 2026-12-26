@@ -133,6 +133,32 @@ fn both_path_layouts_refuse_an_old_database_without_upgrading_or_creating_sideca
 }
 
 #[test]
+fn inspection_does_not_read_through_an_active_sqlite_writer() {
+    let root = TempDir::new().unwrap();
+    initialize(root.path());
+    let data = root.path().join("data");
+    let db = data.join(data_path::DATABASE_FILE_NAME);
+    let writer = Connection::open(&db).unwrap();
+    for journal in ["WAL", "DELETE"] {
+        writer.pragma_update(None, "journal_mode", journal).unwrap();
+        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let before = fs::read(&db).unwrap();
+        let wal = data.join("prompthub.db-wal");
+        let shm = data.join("prompthub.db-shm");
+        let sidecars = (fs::read(&wal).ok(), fs::read(&shm).ok());
+        for action in ["status", "search"] {
+            let (exit, reply) = invoke(root.path(), &request(action, json!({})));
+            assert_eq!(exit, 1, "{journal} {action}");
+            assert_eq!(reply["error"]["code"], "CONFLICT");
+        }
+        assert_eq!(fs::read(&db).unwrap(), before);
+        assert_eq!((fs::read(&wal).ok(), fs::read(&shm).ok()), sidecars);
+        writer.execute_batch("ROLLBACK").unwrap();
+        assert_eq!(invoke(root.path(), &request("status", json!({}))).0, 0);
+    }
+}
+
+#[test]
 fn read_only_inspection_honors_committed_schema_changes_still_in_the_wal() {
     let root = TempDir::new().unwrap();
     initialize(root.path());

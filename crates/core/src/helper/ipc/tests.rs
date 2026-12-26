@@ -52,6 +52,11 @@ fn incompatible_peer_and_lost_write_acknowledgement_never_replay_after_owner_exi
         (
             Matching,
             "create",
+            Some(json!({"id":"  ", "tags":[], "currentVersion":1})),
+        ),
+        (
+            Matching,
+            "create",
             Some(json!({"id":"some-id", "tags":[], "currentVersion":0})),
         ),
         (
@@ -186,6 +191,96 @@ fn incompatible_peer_and_lost_write_acknowledgement_never_replay_after_owner_exi
         let page = prompt::search(&db, SearchQuery::default()).unwrap();
         assert_eq!(page.total, u64::from(compatible));
     }
+}
+
+#[test]
+fn frame_limit_rejects_oversized_headers_before_reading_or_dispatching() {
+    let root = TempDir::new().unwrap();
+    let state = Arc::new(state_from_base(root.path()));
+    run_startup(&state).unwrap();
+    let endpoint = DesktopEndpoint::start(state.clone()).unwrap();
+    let events = endpoint.activations();
+    let runtime = Builder::new_current_thread().enable_all().build().unwrap();
+    runtime.block_on(async {
+        const LIMIT: u32 = 16 * 1024 * 1024;
+        let mut stream = platform::connect(&state.root_owner().unwrap().identity)
+            .await
+            .unwrap();
+        assert!(compatible_hello(&mut stream).await.unwrap());
+        send_hello(&mut stream).await.unwrap();
+        assert_eq!(stream.read_u8().await.unwrap(), 1);
+        stream.write_u32(LIMIT + 1).await.unwrap();
+        stream.flush().await.unwrap();
+        let read = timeout(HANDSHAKE, stream.read_u8()).await.unwrap();
+        assert!(read.is_err(), "oversized body accepted");
+
+        // An exact-limit header reaches payload decoding; no large fixture or
+        // prompt needs to cross a process boundary for the inclusive edge.
+        let mut header = &LIMIT.to_be_bytes()[..];
+        assert_eq!(
+            read_frame(&mut header).await.unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
+    });
+    assert!(!events.has_changed().unwrap());
+    let result = crate::commands::prompt::prompt_search(SearchQuery::default(), &state).unwrap();
+    assert_eq!(result.total, 0);
+}
+
+#[cfg(windows)]
+#[test]
+fn foreign_pipe_owner_is_rejected_before_the_greeting() {
+    let root = TempDir::new().unwrap();
+    let state = Arc::new(state_from_base(root.path()));
+    let endpoint = DesktopEndpoint::start(state.clone()).unwrap();
+    let owner = &state.root_owner().unwrap().identity;
+    let runtime = Builder::new_current_thread().enable_all().build().unwrap();
+    runtime.block_on(async {
+        for mut address in [owner.clone(), activation_address(owner)] {
+            // Compare the real kernel descriptor with the Windows null SID.
+            // No other account, token, ACL change or elevation is needed.
+            address.user = "S-1-0-0".into();
+            let result = platform::connect(&address).await;
+            assert_eq!(result.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        }
+    });
+    assert!(!endpoint.activations().has_changed().unwrap());
+}
+
+#[test]
+fn helper_admission_expires_before_dispatch_even_when_desktop_is_ready() {
+    let directory = TempDir::new().unwrap();
+    let state = Arc::new(state_from_base(directory.path()));
+    run_startup(&state).unwrap();
+    let endpoint = DesktopEndpoint::start(state.clone()).unwrap();
+    let gate = state.root_owner().unwrap().identity.admit_helper().unwrap();
+    let receipt = directory.path().join("reply.json");
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "helper::ipc::tests::console_child"])
+        .env("PROMPTHUB_CHILD_RECEIPT", &receipt)
+        .env("PROMPTHUB_CHILD_EXIT", "1")
+        .env("PROMPTHUB_TEST_APP_DATA_ROOT", directory.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let start = std::time::Instant::now();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(br#"{"protocolVersion":1,"action":"create","input":{"title":"Blocked","userPrompt":"fixture"}}"#)
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    let elapsed = start.elapsed();
+    drop(gate);
+    assert!(output.status.success(), "{output:?}");
+    assert!((Duration::from_secs(2)..Duration::from_secs(4)).contains(&elapsed));
+    let reply: Value = serde_json::from_slice(&std::fs::read(receipt).unwrap()).unwrap();
+    assert_eq!(reply["error"]["code"], "CONFLICT");
+    assert!(!endpoint.activations().has_changed().unwrap());
+    let page = crate::commands::prompt::prompt_search(SearchQuery::default(), &state).unwrap();
+    assert_eq!(page.total, 0);
 }
 
 #[test]

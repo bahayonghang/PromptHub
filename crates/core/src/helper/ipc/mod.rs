@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::runtime::Builder;
+use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
@@ -114,7 +115,7 @@ fn checked_data(action: &Action, data: Value) -> Result<Value, AppError> {
         _ => return Ok(data),
     };
     let receipt: WriteReceipt = serde_json::from_value(data).map_err(|_| lost_receipt(true))?;
-    if receipt.id.is_empty()
+    if receipt.id.trim().is_empty()
         || receipt.current_version < 1
         || target.is_some_and(|id| *id != receipt.id)
     {
@@ -241,10 +242,76 @@ async fn serve(
     }
 }
 
+// A distinct authenticated address, not a seventh helper action. Keep the
+// address short enough for Unix-domain sockets even with a ten-digit UID.
+fn activation_address(root: &RootIdentity) -> RootIdentity {
+    RootIdentity {
+        user: root.user.clone(),
+        id: format!("activate.{}", &root.id[..48]),
+    }
+}
+
+pub(crate) fn activate(base: &std::path::Path) -> Result<(), AppError> {
+    let address = activation_address(&RootIdentity::resolve(base)?);
+    let runtime = Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|_| unavailable())?;
+    runtime.block_on(async {
+        timeout(HANDSHAKE, async {
+            // A simultaneous winner can still be starting the renderer. Only
+            // wait for a listener; never reconnect after sending the signal.
+            let mut stream = loop {
+                match platform::connect(&address).await {
+                    Err(e)
+                        if matches!(
+                            e.kind(),
+                            io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+                        ) =>
+                    {
+                        tokio::time::sleep(Duration::from_millis(25)).await;
+                    }
+                    other => break other?,
+                }
+            };
+            stream.write_all(b"PHA1").await?;
+            stream.flush().await?;
+            if stream.read_u8().await? != 1 {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            Ok::<_, io::Error>(())
+        })
+        .await
+        .map_err(|_| unavailable())?
+        .map_err(|_| unavailable())
+    })
+}
+
+async fn serve_activation(mut listener: platform::Listener, events: watch::Sender<()>) {
+    loop {
+        let Ok(mut stream) = listener.accept().await else {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+            continue;
+        };
+        let _ = timeout(HANDSHAKE, async {
+            let mut signal = [0u8; 4];
+            stream.read_exact(&mut signal).await?;
+            if &signal == b"PHA1" {
+                events.send_replace(());
+                stream.write_u8(1).await?;
+                stream.flush().await?;
+            }
+            Ok::<_, io::Error>(())
+        })
+        .await;
+    }
+}
+
 /// Owns the listener until shutdown. In-flight blocking database operations
 /// retain their AppState (and OS ownership) until their handles have closed.
 pub struct DesktopEndpoint {
     stop: CancellationToken,
+    activations: watch::Receiver<()>,
     worker: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
@@ -255,24 +322,38 @@ impl DesktopEndpoint {
             .root_owner()
             .ok_or(io::ErrorKind::PermissionDenied)?;
         let runtime = Builder::new_current_thread().enable_all().build()?;
-        let mut listener = {
+        let (mut listener, activation) = {
             let _entered = runtime.enter();
-            platform::Listener::bind(&owner.identity)?
+            (
+                platform::Listener::bind(&owner.identity)?,
+                platform::Listener::bind(&activation_address(&owner.identity))?,
+            )
         };
+        let (events, activations) = watch::channel(());
         let stop = CancellationToken::new();
         let cancelled = stop.clone();
         let worker = std::thread::Builder::new()
             .name("prompthub-local-helper".into())
             .spawn(move || {
                 let host = Arc::new(host);
-                runtime.block_on(serve(&mut listener, &cancelled, &host));
+                runtime.block_on(async {
+                    tokio::select! {
+                        _ = serve(&mut listener, &cancelled, &host) => {}
+                        _ = serve_activation(activation, events) => {}
+                    }
+                });
                 drop(listener);
                 drop(runtime);
             })?;
         Ok(Self {
             stop,
+            activations,
             worker: Mutex::new(Some(worker)),
         })
+    }
+
+    pub fn activations(&self) -> watch::Receiver<()> {
+        self.activations.clone()
     }
 
     /// Stop admitting requests and join the listener before the host releases ownership.

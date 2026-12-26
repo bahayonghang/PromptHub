@@ -29,6 +29,8 @@ A write receipt includes the record ID, current version and actual ordered tags.
 
 ## Permissions and rollback
 
+Starting a second desktop asks the current owner to show its window. The helper never sends that request. To switch between a native and a Tauri build, quit the running desktop, including its tray process. Keep the launcher with its matching desktop and helper. Before writing, check `status` from outside the checkout and verify the expected version and mode. If the release changes, select the matching skill explicitly. Do not replace the library with an older backup to roll back software.
+
 Run Codex and PromptHub as the same OS user. The launcher calls only the matching local desktop helper. It needs access to the current user's initialized library and its ownership/IPC resources. The skill needs no cloud credentials or network access. Only the selected record may change. Keep personal prompt bodies off command lines and out of diagnostics; use synthetic records for acceptance.
 
 For a mistaken tag edit, inspect that ID's version history, read its current tags, then explicitly request the previous list with the current version. This preserves history. A created record can be reviewed and manually removed by its owner in the desktop. To uninstall, remove only the installed `prompthub` skill directory and restart Codex. Restore the saved skill package if reverting, paired with its matching desktop/helper version.
@@ -42,6 +44,7 @@ For a mistaken tag edit, inspect that ID's version history, read its current tag
 | `CAPABILITY_UNAVAILABLE/desktopUnavailable` | The helper could not reach the owning desktop before sending the request. Check whether it is starting or waiting for a restart, then use read-only `status` to verify the online route. On Linux also check the host's permission for local IPC (below). |
 | A write refused during a data-directory change | Let the desktop finish the change and its pending restart. Check status before requesting a write again. |
 | Another local helper is still busy (`CONFLICT`) | The request timed out waiting to enter the library. It was never sent. Let the other operation finish and check status before requesting another write. The helper does not resend automatically. |
+| The selected library is busy (`CONFLICT`) | Another writer holds the database. Let it finish and check `status` again. Leave the database and its journal files intact. |
 | Stale version on replacement (`CONFLICT`) | Recheck the selected ID, its tags and version. Confirm the intended list against the new version. |
 | `NOT_FOUND` | The ID is unavailable in the accessible library. A private ID has the same result as a missing one. |
 | Exit 2, `IO/outcomeUnknown` | A write may have committed. Keep it unconfirmed, search read-only, then compare candidate IDs, tags, versions and desktop history. A duplicate title cannot settle the outcome. Do not resend automatically. |

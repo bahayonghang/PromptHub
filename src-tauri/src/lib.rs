@@ -44,19 +44,11 @@ const EVENT_INIT_FAILED: &str = "app:init-failed";
 /// (Requirement 23.5).
 const EVENT_CAPABILITY_DEGRADED: &str = "app:capability-degraded";
 
-/// Shared core ownership resolves the platform's per-user application-data
-/// directory (Requirement 23.2) unless an isolated root was selected. Core
-/// startup resolves the same runtime paths reported by `get_runtime_paths`
-/// (Req 20.9) before returning the not-yet-ready [`AppState`].
-fn build_app_state(isolated: Option<std::path::PathBuf>) -> AppState {
-    match ownership::app_base(isolated) {
-        Ok(base) => startup::state_from_base(&base),
-        Err(error) => {
-            let state = AppState::default();
-            state.set_init_error(error);
-            state
-        }
-    }
+fn claim_desktop(
+    context: &mut tauri::Context<tauri::Wry>,
+) -> Result<Option<startup::DesktopClaim>, AppError> {
+    let base = ownership::app_base(select_desktop_root(context)?)?;
+    startup::claim_desktop(base)
 }
 
 /// Probes the current Target_Platform for platform-integration feature
@@ -104,8 +96,9 @@ fn select_desktop_root(
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let mut context = tauri::generate_context!();
-    let isolated = match select_desktop_root(&mut context) {
-        Ok(base) => base,
+    let claim = match claim_desktop(&mut context) {
+        Ok(Some(claim)) => claim,
+        Ok(None) => return,
         Err(error) => {
             eprintln!("PromptHub startup failed: {error}");
             return;
@@ -131,7 +124,7 @@ pub fn run() {
             // the fatal error is recorded on the state, and an `app:init-failed`
             // event is emitted so the Frontend can show a fatal error surface
             // (Requirements 4.6, 4.7, 23.1, 23.3).
-            let state = build_app_state(isolated);
+            let state = claim.into_state();
             #[cfg(target_os = "linux")]
             if let Err(error) = appimage_install::register() {
                 eprintln!("PromptHub AppImage helper registration failed: {error}");
@@ -145,6 +138,13 @@ pub fn run() {
             if app.state::<AppState>().owns_root() {
                 match helper::ipc::DesktopEndpoint::start(DesktopHost(app.handle().clone())) {
                     Ok(endpoint) => {
+                        let mut activations = endpoint.activations();
+                        let handle = app.handle().clone();
+                        tauri::async_runtime::spawn(async move {
+                            while activations.changed().await.is_ok() {
+                                commands::window::show_main_window(&handle);
+                            }
+                        });
                         app.manage(endpoint);
                     }
                     Err(error) => eprintln!("PromptHub local helper unavailable: {error}"),
@@ -347,6 +347,43 @@ mod tests {
     use super::*;
     use std::{env, fs, path::Path, process::Command};
 
+    mod probe {
+        include!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../scripts/tests/desktop_probe.rs"
+        ));
+    }
+
+    #[test]
+    #[ignore = "driven by desktop_pair.py with an isolated application root"]
+    fn desktop_probe() {
+        let mut context = tauri::generate_context!();
+        let base = ownership::app_base(select_desktop_root(&mut context).unwrap()).unwrap();
+        if !probe::should_start(&base) {
+            return;
+        }
+        let Some(claim) = startup::claim_desktop(base).unwrap() else {
+            return probe::report("activated");
+        };
+        let state = std::sync::Arc::new(claim.into_state());
+        let endpoint = helper::ipc::DesktopEndpoint::start(state.clone()).unwrap();
+        startup::run_startup(&state).unwrap();
+        let mut events = endpoint.activations();
+        probe::serve(
+            &state,
+            || {
+                let changed = events.has_changed().unwrap();
+                events.borrow_and_update();
+                changed
+            },
+            || endpoint.shutdown(),
+        );
+        endpoint.shutdown();
+        assert!(events.has_changed().is_err());
+        drop(state);
+        probe::released();
+    }
+
     #[test]
     fn desktop_root_override() {
         const CASE: &str = "PROMPTHUB_DESKTOP_ROOT_CASE";
@@ -413,7 +450,7 @@ mod tests {
             ownership::isolated_instance_id(expected).unwrap()
         );
         let data = root.join("data");
-        let state = build_app_state(Some(root));
+        let state = startup::claim_desktop(root).unwrap().unwrap().into_state();
         assert!(state.owns_root());
         assert_eq!(state.paths.data, data);
     }

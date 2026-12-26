@@ -98,19 +98,18 @@ impl RootIdentity {
     pub(crate) fn admit_helper(&self) -> Result<platform::Handle, AppError> {
         let gate = format!("{}.helper", self.id);
         let deadline = Instant::now() + Duration::from_secs(2);
-        loop {
+        while Instant::now() < deadline {
             if let Some(handle) = platform::try_acquire(&self.user, &gate).map_err(|error| {
                 AppError::io(format!("Cannot acquire the helper admission lock: {error}"))
             })? {
                 return Ok(handle);
             }
-            if Instant::now() >= deadline {
-                return Err(AppError::conflict(
-                    "Another local helper is still busy. The request was not sent.",
-                ));
-            }
-            std::thread::sleep(Duration::from_millis(20));
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            std::thread::sleep(remaining.min(Duration::from_millis(20)));
         }
+        Err(AppError::conflict(
+            "Another local helper is still busy. The request was not sent.",
+        ))
     }
 
     pub fn try_acquire(&self) -> Result<Option<Ownership>, AppError> {
