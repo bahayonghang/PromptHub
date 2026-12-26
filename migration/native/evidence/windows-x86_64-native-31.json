@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "issue": 31,
+  "id": "win-x64-31-cua-67e8bfa31c",
+  "commit": "67e8bfa31c3955eff3890d5769a0cc921a207411",
+  "os": "windows",
+  "architecture": "x86_64",
+  "package": "release",
+  "status": "built-not-qualified",
+  "valid": false,
+  "installed": false,
+  "defaultHost": "tauri",
+  "signed": false,
+  "archived": false,
+  "build": {
+    "identity": "com.prompthub.desktop",
+    "version": "1.0.0",
+    "nativeRust": "1.100.1",
+    "helperRust": "1.90.0",
+    "exeSha256": "3b21a46c640412be67bc2832f5584cc202896200aa663770bd0bc293aedecd6f",
+    "helperSha256": "06ec2adf6a0a04ba9d9d41bb700cc44c63210a42db9524de9dcb458fd09f419a"
+  },
+  "checks": [
+    "just native-check: 135 Rust passed, 1 paired target ignored in the ordinary suite; 5 Python checks passed.",
+    "just fmt-check, just clippy, just test-rust: passed; 655 passed, 2 ignored.",
+    "migration/native/tests/desktop_pair.py: two hosts, exclusive ownership, activation, all six operations online and offline; append during draft, explicit replacement, no-op, stale version, failed writes."
+  ],
+  "interactive": {
+    "fixture": 10000,
+    "driver": "CUA Driver / Windows UI Automation, real Release window, English, 125% scale",
+    "selection": "Selected PH00001 and PH00051 on separate pages. Grid and atlas filter kept both hidden IDs; Select page replaced them with the 50 displayed IDs. Cancel and writer contention retained 50 and the entered tag. Retry wrote exactly those IDs and 50 snapshots (12728 to 12778).",
+    "delete": "Helper added one match. Confirmed delete of the sole page-two row PH00002 returned to 1–50 of 50. Read-only comparison confirmed removal from live rows and history.",
+    "folder": "Created Packet. Moved the 50 survivors there and then to No folder, matching every live and latest revision folder. Moved up, renamed Series and reparented into Studio / Drafts. Confirmed delete of the selected empty folder restored 50 tag matches.",
+    "tags": "Favorites + Packet + two tags + atlas returned 10. Tab reached the last tag. Rename kept all scopes and ten matches. Removing only the folder retained Favorites, both tags and query. Delete tag returned to 4545 atlas matches; no live or latest revision retained that tag.",
+    "race": "PH00006: opened v6, helper appended at v7, desktop saved the body at v8 without losing the tag. Typing during held write stayed visible, dirty and discardable."
+  },
+  "limits": [
+    "Development on Windows, native Release with isolated synthetic roots and the matching helper. No installed-platform qualification, reader sign-off, or release/default change."
+  ]
+}
