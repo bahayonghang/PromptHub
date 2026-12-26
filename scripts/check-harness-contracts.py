@@ -16,8 +16,10 @@ import sys
 from urllib.parse import unquote
 
 
-REQUIRED_SCOPES = (Path("."), Path("src"), Path("src-tauri"))
+NATIVE_SCOPES = (Path("."), Path("native"), Path("crates"))
+REQUIRED_SCOPES = (*NATIVE_SCOPES, Path("src"), Path("src-tauri"))
 GUIDE = Path("docs/harness-workflows.md")
+CONTRACT = Path(".trellis/spec/cross-layer/harness-contracts.md")
 INSTRUCTION_NAMES = {"AGENTS.md", "CLAUDE.md"}
 RULE_SUFFIXES = {".md", ".json", ".toml", ".yaml", ".yml"}
 TASK_ARTIFACT_NAMES = {"prd.md", "design.md", "implement.md", "implement.jsonl", "check.jsonl"}
@@ -95,22 +97,26 @@ def path_candidates(root: Path, source: Path, token: str, markdown_link: bool) -
     return [root / path]
 
 
-def check_contracts(root: Path) -> list[str]:
+def check_contracts(root: Path, *, native_only: bool = False) -> list[str]:
     root = root.resolve()
-    source_paths = {Path(name) for name in git(
-        root, "ls-files", "--cached", "--others", "--exclude-standard", "-z",
-    ).stdout.split("\0") if name}
-    instructions = {path for path in source_paths if path.name in INSTRUCTION_NAMES}
-    for scope in REQUIRED_SCOPES:
-        instructions.update(scope / name for name in INSTRUCTION_NAMES)
+    scopes = NATIVE_SCOPES if native_only else REQUIRED_SCOPES
+    instructions = {scope / name for scope in scopes for name in INSTRUCTION_NAMES}
+    guides = {GUIDE, CONTRACT} if native_only else {GUIDE}
+    if not native_only:
+        sources = git(root, "ls-files", "--cached", "--others", "--exclude-standard", "-z")
+        instructions.update(
+            path for path in map(Path, sources.stdout.split("\0")) if path.name in INSTRUCTION_NAMES
+        )
     errors: list[str] = []
     texts: dict[Path, str] = {}
-    for relative in sorted(instructions | {GUIDE}):
+    for relative in sorted(instructions | guides):
         source = root / relative
         if not source.is_file():
             errors.append(f"{relative.as_posix()}: required instruction or guide is missing")
             continue
         texts[relative] = source.read_text(encoding="utf-8-sig")
+        if not texts[relative].strip():
+            errors.append(f"{relative.as_posix()}: instruction or guide is empty")
         if relative.name == "AGENTS.md" and relative.with_name("CLAUDE.md") not in instructions:
             errors.append(f"{relative.as_posix()}: sibling CLAUDE.md is missing from repository sources")
         if relative.name == "CLAUDE.md":
@@ -126,6 +132,11 @@ def check_contracts(root: Path) -> list[str]:
     for relative, content in texts.items():
         for token, is_link in references(content):
             target = reference_path(token, is_link)
+            # Shared documents also describe checkout-only files and ignored adapters.
+            # Keep their Markdown links and native paths, and all nested guidance paths.
+            if (native_only and not is_link and (relative in guides or relative.parent == Path("."))
+                    and not target.startswith(("native/", "crates/"))):
+                continue
             candidates = path_candidates(root, root / relative, target, is_link)
             if not candidates:
                 continue
@@ -149,9 +160,9 @@ def check_contracts(root: Path) -> list[str]:
                 suffix = "/" if target.endswith("/") else ""
                 pending.append((relative, token, [path.as_posix() + suffix for path in local]))
 
-    names = sorted({path for _, _, paths in pending for path in paths})
     ignored = set()
-    if names:
+    if pending and not native_only:
+        names = sorted({path for _, _, paths in pending for path in paths})
         ignored = set(git(root, "check-ignore", "--stdin", "-z", input_text="\0".join(names) + "\0").stdout.split("\0"))
     for relative, token, candidates in pending:
         if any(path in ignored or (root / path).exists() for path in candidates):
@@ -161,11 +172,13 @@ def check_contracts(root: Path) -> list[str]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--native-only", action="store_true",
+                        help="Check root, native and crates guidance in a standalone export without Git.")
     args = parser.parse_args()
     try:
-        errors = check_contracts(args.root)
+        errors = check_contracts(args.root, native_only=args.native_only)
     except (OSError, RuntimeError) as error:
         print(f"Harness contract check failed: {error}", file=sys.stderr)
         return 1
@@ -173,8 +186,11 @@ def main() -> int:
         for error in errors:
             print(error, file=sys.stderr)
         return 1
-    print("Harness contracts passed: sibling imports and documented repository paths.")
-    print("Boundary: repository source only; ignored adapters, native sessions, and historical receipts are excluded.")
+    if args.native_only:
+        print("Harness contracts passed (native-only): standalone guidance, sibling imports and export links.")
+    else:
+        print("Harness contracts passed: sibling imports and documented repository paths.")
+        print("Boundary: repository source only; ignored adapters, native sessions, and historical receipts are excluded.")
     return 0
 
 

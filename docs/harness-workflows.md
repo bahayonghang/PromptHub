@@ -10,9 +10,10 @@ assets are tracked in `.trellis/.mini-trellis-manifest.json`.
 ## Shared authority and reconstruction
 
 Applicability: Claude Code, Codex, Grok Build, Kimi Code, and Oh My Pi (OMP).
-`AGENTS.md` is the application authority. Root, `src/`, and `src-tauri/`
-`CLAUDE.md` import their sibling `AGENTS.md`. Only the root import file adds
-a Claude loading note. Read nested instructions when working in that layer.
+`AGENTS.md` owns application rules. The root, `native/`, `crates/`, `src/` and
+`src-tauri/` each require an `AGENTS.md` and a `CLAUDE.md` that imports it.
+Only the root import file may add a loading note. Read the scoped rules before
+editing a layer, including `crates/AGENTS.md` for the shared core and helper.
 
 Generated `.claude/`, `.codex/`, `.grok/`, `.kimi-code/`, `.omp/`, and `.agents/`
 trees are gitignored. Durable rules belong here or in `.trellis/spec/`.
@@ -201,12 +202,34 @@ local checks and task archival do not close them.
 
 ## Deterministic and scheduled gates
 
-`just test-harness` runs the Python regressions. `just check-harness` checks
-shared instruction imports and documented repository rule paths. It does not
-require ignored native adapters. `just test-timezones` starts separate processes
-for UTC, America/Chicago and Asia/Shanghai. All three recipes join the existing
-product checks in `just ci`. PR CI provisions Python and uses Node 24/Rust 1.90.
-Workflow syntax has a separate actionlint check.
+`just test-harness` runs the Python regressions. `just check-harness` checks all
+five required scopes, additional tracked and nonignored instructions, and
+documented repository paths. It does not require ignored adapters. Missing
+React or Tauri instructions fail the check even when both directories are gone.
+
+Keep `just ci` for the default desktop, including the React Dashboard check
+(`just test-timezones`). Run `just native-ci` for the opt-in Rust host. It
+combines `just native-check`, `just native-timezones` and shared checks without
+building the web frontend. Both Dashboard checks cover UTC, America/Chicago and
+Asia/Shanghai. Run both gates for shared changes. Workflow syntax has a separate
+actionlint check.
+
+For a standalone rehearsal, run `just native-standalone OUTPUT` from the
+checkout with a fresh external directory. To repeat the instruction check
+against that export, run:
+
+```sh
+python -B -X utf8 scripts/check-harness-contracts.py --root OUTPUT --native-only
+```
+
+The export needs both instruction files at the root, in `native/` and in
+`crates/`, plus `docs/harness-workflows.md` and
+`.trellis/spec/cross-layer/harness-contracts.md`. Include the checker itself
+to run it from the export. This explicit mode needs no Git index. It checks
+sibling imports, Markdown links and concrete paths in the nested rules. In
+shared documents it checks inline paths starting with `native/` or `crates/`;
+the full checkout gate checks the remaining repository paths. This rehearsal
+does not replace either CI gate or verify an installed rollback.
 
 The security-audit workflow has independent npm/Cargo jobs with weekly and manual
 triggers. Both retain command/version/revision/exit receipts and raw audit output.

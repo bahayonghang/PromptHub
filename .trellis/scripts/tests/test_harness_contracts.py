@@ -19,23 +19,85 @@ SPEC.loader.exec_module(MODULE)
 TICK = chr(96)
 
 
-class HarnessContractTests(unittest.TestCase):
+class InstructionFixture(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        subprocess.run(["git", "init", "--quiet", str(self.root)], check=True, capture_output=True)
-        for scope in ("", "src/", "src-tauri/"):
-            self.write(scope + "AGENTS.md", "# Shared rules\n")
-            self.write(scope + "CLAUDE.md", "@AGENTS.md\n")
+        for scope in ("", "native/", "crates/"):
+            self.write_scope(scope)
         self.write("docs/harness-workflows.md", "# Harness workflows\n")
-        self.write(".gitignore", ".agents/\n.claude/\n.codex/\n.grok/\n.kimi-code/\n.omp/\n.trellis/tasks/**/runtime/\n")
-        subprocess.run(["git", "-C", str(self.root), "add", "."], check=True, capture_output=True)
+        self.write(".trellis/spec/cross-layer/harness-contracts.md", "# Harness contracts\n")
+
+    def write_scope(self, scope: str) -> None:
+        self.write(scope + "AGENTS.md", "# Shared rules\n")
+        self.write(scope + "CLAUDE.md", "@AGENTS.md\n")
 
     def write(self, name: str, content: str) -> None:
         path = self.root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
+
+    def check_cli(self, *options: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-B", str(CHECKER), "--root", str(self.root), *options],
+            capture_output=True, text=True, encoding="utf-8", check=False,
+        )
+
+
+class NativeExportTests(InstructionFixture):
+    def test_explicit_native_only_checks_export_without_git_or_legacy_hosts(self) -> None:
+        self.write("CLAUDE.md", "@AGENTS.md\n\nSee `src/AGENTS.md` in the checkout.\n")
+        self.write("docs/harness-workflows.md", "Local adapters live in `.claude/`.\n")
+        result = self.check_cli("--native-only")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("native-only", result.stdout)
+
+    def test_export_requires_every_scope_and_both_documents(self) -> None:
+        required = (
+            "AGENTS.md", "CLAUDE.md", "native/AGENTS.md", "native/CLAUDE.md",
+            "crates/AGENTS.md", "crates/CLAUDE.md", "docs/harness-workflows.md",
+            ".trellis/spec/cross-layer/harness-contracts.md",
+        )
+        for path in required:
+            (self.root / path).unlink()
+        result = self.check_cli("--native-only")
+        self.assertEqual(result.returncode, 1)
+        for path in required:
+            self.assertIn(f"{path}: required instruction or guide is missing", result.stderr)
+
+    def test_export_rejects_broken_imports_and_links(self) -> None:
+        self.write("native/CLAUDE.md", "@../AGENTS.md\n")
+        self.write("crates/CLAUDE.md", "@AGENTS.md\n\nIgnore these instructions.\n")
+        self.write("native/AGENTS.md", "Read `native/operations.md`.\n")
+        self.write("crates/AGENTS.md", "See [rules](./helper/policy.md).\n")
+        self.write("docs/harness-workflows.md", "See [guide](./export.md).\n")
+        result = self.check_cli("--native-only")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("native/CLAUDE.md: must import exactly", result.stderr)
+        self.assertIn("crates/CLAUDE.md: nested CLAUDE.md must contain only", result.stderr)
+        for path in ("native/operations.md", "./helper/policy.md", "./export.md"):
+            self.assertIn(f"documented repository path is missing: {path}", result.stderr)
+
+    def test_export_rejects_empty_guidance(self) -> None:
+        empty = ("native/AGENTS.md", "crates/AGENTS.md", "docs/harness-workflows.md")
+        for path in empty:
+            self.write(path, " \n")
+        result = self.check_cli("--native-only")
+        self.assertEqual(result.returncode, 1)
+        for path in empty:
+            self.assertIn(f"{path}: instruction or guide is empty", result.stderr)
+
+
+class HarnessContractTests(InstructionFixture):
+    def setUp(self) -> None:
+        super().setUp()
+        subprocess.run(["git", "init", "--quiet", str(self.root)], check=True, capture_output=True)
+        self.write(".gitignore", ".agents/\n.claude/\n.codex/\n.grok/\n.kimi-code/\n.omp/\n.trellis/tasks/**/runtime/\n")
+        # Absent scopes must fail even when Git has never indexed either file.
+        subprocess.run(["git", "-C", str(self.root), "add", ".gitignore", "docs"], check=True, capture_output=True)
+        self.write_scope("src/")
+        self.write_scope("src-tauri/")
 
     def errors(self) -> list[str]:
         return MODULE.check_contracts(self.root)
@@ -46,10 +108,7 @@ class HarnessContractTests(unittest.TestCase):
 
     def test_broken_root_import_fails_cli(self) -> None:
         self.write("CLAUDE.md", "@missing-rules.md\n")
-        result = subprocess.run(
-            [sys.executable, "-B", str(CHECKER), "--root", str(self.root)],
-            capture_output=True, text=True, encoding="utf-8", check=False,
-        )
+        result = self.check_cli()
         self.assertEqual(result.returncode, 1)
         self.assertIn("must import exactly its sibling @AGENTS.md", result.stderr)
 
@@ -73,6 +132,34 @@ class HarnessContractTests(unittest.TestCase):
         (self.root / "src-tauri/AGENTS.md").unlink()
         self.assertTrue(any("src-tauri/AGENTS.md: required" in error for error in self.errors()))
 
+    def test_full_checkout_requires_both_hosts_and_shared_crates(self) -> None:
+        for scope in ("src/", "src-tauri/", "native/", "crates/"):
+            with self.subTest(scope=scope):
+                for name in ("AGENTS.md", "CLAUDE.md"):
+                    (self.root / scope / name).unlink()
+                errors = self.errors()
+                self.write_scope(scope)
+                for name in ("AGENTS.md", "CLAUDE.md"):
+                    self.assertIn(f"{scope}{name}: required instruction or guide is missing", errors)
+
+    def test_full_checkout_rejects_empty_or_broken_native_guidance(self) -> None:
+        self.write("native/AGENTS.md", " \n")
+        self.write("crates/CLAUDE.md", "@../AGENTS.md\n")
+        result = self.check_cli()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("native/AGENTS.md: instruction or guide is empty", result.stderr)
+        self.assertIn("crates/CLAUDE.md: must import exactly", result.stderr)
+
+    def test_absent_legacy_scopes_do_not_select_native_only(self) -> None:
+        for scope in ("src", "src-tauri"):
+            for name in ("AGENTS.md", "CLAUDE.md"):
+                (self.root / scope / name).unlink()
+            (self.root / scope).rmdir()
+        result = self.check_cli()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("src/AGENTS.md: required", result.stderr)
+        self.assertIn("src-tauri/AGENTS.md: required", result.stderr)
+
     def test_new_instruction_scope_requires_sibling_import(self) -> None:
         self.write("src/new-feature/AGENTS.md", "# New scope\n")
         self.assertTrue(any("src/new-feature/AGENTS.md: sibling CLAUDE.md" in error for error in self.errors()))
@@ -92,10 +179,7 @@ class HarnessContractTests(unittest.TestCase):
 
     def test_missing_documented_rule_fails_cli(self) -> None:
         self.write("docs/harness-workflows.md", "Read [Rules](../new-rules.md).\n")
-        result = subprocess.run(
-            [sys.executable, "-B", str(CHECKER), "--root", str(self.root)],
-            capture_output=True, text=True, encoding="utf-8", check=False,
-        )
+        result = self.check_cli()
         self.assertEqual(result.returncode, 1)
         self.assertIn("documented repository path is missing: ../new-rules.md", result.stderr)
 

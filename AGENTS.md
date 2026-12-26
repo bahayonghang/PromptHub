@@ -34,14 +34,15 @@ Managed by mini-trellis. Edits outside this block are preserved.
 `AGENTS.md` beside it.
 
 - Root `AGENTS.md` holds the rules for the whole repository.
-- `src/AGENTS.md` adds the React/TypeScript rules. `src-tauri/AGENTS.md` adds the
-  Rust/Tauri rules, including shared operations under `crates/`. Read that file before editing either Rust package there.
+- `native/AGENTS.md` covers the NSH desktop. `crates/AGENTS.md` covers shared
+  operations and the helper. Read both when changing a native operation.
+- `src/AGENTS.md` covers React/TypeScript. `src-tauri/AGENTS.md` covers the
+  Tauri host. Read it too when a shared change affects that host.
 - Codex loads one instruction file per directory, from the repository root down to
   your working directory. It does not load a file below that directory.
 - Claude Code loads the root `CLAUDE.md` at launch. It loads a nested `CLAUDE.md`
   when it reads a file in that directory.
-- Read the nested file yourself when you work in `src/` or `src-tauri/` and the
-  file is not in context.
+- Before editing a subtree, read its instructions if they are not in context.
 - Grok Build, Kimi Code, and Oh My Pi (OMP) also load this repository. Discovery
   routes, ignored-adapter reconstruction, model and permission controls, and
   native evidence boundaries for all five harnesses live in
@@ -49,11 +50,11 @@ Managed by mini-trellis. Edits outside this block are preserved.
 
 ## What this repo is
 
-PromptHub Desktop is a local-first Tauri 2 app for AI prompts, prompt versions,
-and platform rules. `crates/core/` serves both the Tauri host in `src-tauri/`
-and `crates/helper/`. The React frontend in `src/` reaches the backend only
-through the Runtime Bridge (`src/runtime`). `ref/PromptHub` keeps the original
-Electron app as a read-only reference.
+PromptHub Desktop manages prompts, versions and platform rules locally. Tauri 2
+remains the default desktop. Its React frontend in `src/` calls `src-tauri/`
+through the Runtime Bridge (`src/runtime`). The opt-in Rust desktop in `native/`
+uses NSH on GPUI Fast and calls core directly. Both hosts and `crates/helper/`
+share `crates/core/`. `ref/PromptHub` is the read-only Electron reference.
 
 ## Navigation
 
@@ -69,11 +70,14 @@ list.
 | Change                   | Run before you report the work as done            |
 | ------------------------ | ------------------------------------------------- |
 | Frontend (`src/**`)      | `just build` and `just test`                      |
-| Backend (`src-tauri/**`, `crates/**`) | `just fmt-check`, `just clippy`, `just test-rust` |
+| Tauri host (`src-tauri/**`) | `just fmt-check`, `just clippy`, `just test-rust` |
+| Native desktop (`native/**`) | `just native-ci` |
+| Shared Rust (`crates/**`) or both desktops | `just native-ci` and `just ci` |
 | Harness / instructions | `just test-harness` and `just check-harness` |
-| Dashboard date handling | `just test-timezones` plus frontend gates |
+| Dashboard date handling | `just native-timezones` for native, `just test-timezones` for React, plus the affected desktop gates |
 | Workflow YAML | `actionlint` plus the affected recipe checks |
-| Broad or cross-boundary  | `just ci`                                         |
+| Broad or cross-boundary | `just ci`, plus `just native-ci` when native or shared code changes |
+| Standalone build inputs or guidance | `just native-standalone OUTPUT` with a fresh external output directory |
 
 While you iterate, use a narrower command: `npx vitest run <path>` for one
 frontend test file, or `cargo test --locked -p prompthub-core <name>`
@@ -81,12 +85,12 @@ for one backend test.
 
 ## Cross-boundary contract
 
-- The frontend never imports `@tauri-apps/api` outside `src/runtime`. Every
-  backend call and every event subscription goes through the Runtime Bridge.
-- Wire names are `domain.action`. Backend commands return the `CommandResult<T>`
-  envelope and use the `ErrorCode` taxonomy in `crates/core/src/error.rs`. The
-  string codes are a stable contract.
-- Services under `crates/core/src/services/` must not depend on Tauri.
+- Only the React frontend uses the Runtime Bridge. Keep all `@tauri-apps/api`
+  imports, backend calls and event subscriptions in `src/runtime`.
+- Tauri wire names are `domain.action`. These adapters return `CommandResult<T>`.
+  Preserve the string codes in `crates/core/src/error.rs` across both desktops
+  and the helper.
+- Keep `crates/core/` and `crates/helper/` independent of desktop runtimes.
 
 ## Code conventions
 
@@ -98,8 +102,11 @@ for one backend test.
 ## Safety and permissions
 
 - Never edit `ref/PromptHub/**`. It is a read-only reference implementation.
-- Never hand-edit generated output: `dist/`, `target/`, `src-tauri/target/`, or
-  `src-tauri/gen/schemas/`.
+- Never hand-edit generated output: `dist/`, `target/`, `native/target/**`,
+  `src-tauri/target/` or `src-tauri/gen/schemas/`.
+- Keep Tauri as the default and retain its gates until all three platforms
+  qualify and all six archived rollback sets have been verified externally.
+  See `migration/native/README.md` for the installed checks and rollback limits.
 - Treat `.trellis/workspace/**` as session and journal state. Use the Trellis
   scripts for task lifecycle changes.
 - Outbound requests (AI calls, media download, sync) must pass the backend SSRF

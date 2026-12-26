@@ -12,14 +12,23 @@ installation, trust changes, permission changes, or global skill edits.
 
 - `resolve_effective_platform(platform: str, config: dict) -> str`.
 - `filter_platform(content: str, platform: str) -> str` consumes the resolved ID.
+- `python -B -X utf8 scripts/check-harness-contracts.py [--root PATH] [--native-only]`.
 - Legacy `CLIAdapter` (`cli_adapter.py`) and `.trellis/workflow.md` task dispatch
   were retired when `.trellis/` migrated to `mini-trellis`.
 
 ## 3. Contracts
 
 `AGENTS.md` owns application rules. Each `CLAUDE.md` imports its sibling file.
-Nested scopes must be read explicitly when the native loader has not loaded them.
+Only the root import may include a loading note. Read unloaded scopes explicitly.
 Generated ignored adapters are not durable policy storage.
+
+The checkout requires root, native, crates, src and src-tauri guidance. It also
+checks other indexed and nonignored instructions and the workflow guide. Only
+`--native-only` selects the Git-free export contract: root, native and crates
+instruction pairs, `docs/harness-workflows.md` and this spec. Check Markdown
+links in those documents, all concrete nested rule paths and inline native and
+crates paths in shared documents. Keep checkout-only references under the full
+gate. Missing files never select the export mode.
 
 Resolve short platform IDs (`claude`, `kimi`, `omp`, `dsh`, `codex`) before
 calling `filter_platform`. Codex auto/sub-agent and inline remain distinct.
@@ -42,7 +51,8 @@ alone. Verify model resolution and account price before cheaper-model delegation
 | Distinct Grok resume IDs | Distinct arrays retain each exact ID. |
 | Canonical ID with its matching scaffold workflow | Resolver/filter retain required content regardless of internal label spelling. |
 | Heading-only phase output | Fail deterministic test even if command exits 0. |
-| Broken CLAUDE sibling import or missing tracked rule path | Structural gate fails. |
+| Missing required scope, blank guidance, bad sibling import or missing in-scope rule path | Structural gate fails. |
+| Both legacy directories absent in a checkout | Fail the default check even if neither directory was indexed. |
 | Missing research task context | Ask coordinator; do not guess or load write manifests. |
 | Missing native evidence | Report UNVERIFIED; static checks do not establish execution. |
 | Security audit finding | Preserve nonzero result and receipt; no silent exception. |
@@ -59,14 +69,15 @@ alone. Verify model resolution and account price before cheaper-model delegation
 Run the full `.trellis/scripts/tests/test_*.py` suite. Phase tests cover
 platform label resolution, Codex modes, fixture-backed extraction, raw
 heading-only negative baselines, and explicit missing-workflow behavior under
-`mini-trellis`. Structural fixtures must prove broken imports, missing
-documented tracked paths, and `mini-trellis` slash-command / scoped-doc rules
-behave as specified.
+`mini-trellis`. Structural fixtures must exercise both modes with missing and
+invalid guidance, broken links, unindexed scopes and a Git-free export. Keep
+the `mini-trellis` slash-command and scoped-doc cases.
 
-The broad gate includes product, Python, structural and three-timezone checks.
-Dependency audits run independently and retain failures. Node 24 and Rust 1.90
-remain the supported pair. Supplemental local versions, hosted CI, native
-sessions and signed updates are separate evidence boundaries.
+Run `just ci` for the default desktop and `just native-ci` for the Rust host.
+Each retains shared checks and its own three-timezone regression. Rehearse the
+export with `just native-standalone OUTPUT` after changing its inputs.
+Dependency audits run independently and retain failures. Hosted CI, installed
+sessions, signed updates and external rollback remain separate evidence.
 
 ## 7. Failure Pattern and Correct Pattern
 
