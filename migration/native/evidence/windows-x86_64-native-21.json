@@ -63,7 +63,12 @@
     "hostedCI": null
   },
   "interactive": {
-    "reason": "Real-window development smoke only. The authorized Windows console was not a verified disposable OS account or VM. No qualification, screen-reader, timing, installation or maintainer sign-off is claimed.",
+    "reason": "The project owner accepted the current Windows CUA run for issue #21. This is not a verified disposable OS account or VM. It does not qualify an installer, a performance comparison, screen-reader behavior or a release.",
+    "issueAcceptance": {
+      "issue": 21,
+      "evidenceId": "win-x64-21-cua-8324e5ec18",
+      "decision": "Accept the current Windows session and local checks for this window slice. Hosted CI has not run. No exception to the synthetic-data boundary or to later qualification gates."
+    },
     "developmentSmoke": {
       "id": "win-x64-21-cua-8324e5ec18",
       "commit": "8324e5ec189c6390b48c30db2ccf00f41d447e68",
