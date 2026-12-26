@@ -11,7 +11,10 @@ use nsh_core::{
     prelude::*,
 };
 use prompthub_core::{
-    commands::prompt_copy::Source, error::AppError, models::Variable, state::AppState,
+    commands::{prompt_copy::Source, security::security_lock},
+    error::AppError,
+    models::Variable,
+    state::AppState,
 };
 use prompthub_native::{
     publication::{LibraryView, Read},
@@ -282,7 +285,25 @@ impl CopyFlow {
                 on_key_with("escape", modal_keys(), move |_| escape());
             }
         });
-        let error = signal(false);
+        let error = signal(None::<&'static str>);
+        let mut buttons = view().flex_row().flex_wrap().justify_end().gap_2();
+        if form.attempt.request.authorization.is_unlocked() {
+            let privacy = crate::privacy::Words::for_tag(self.panel.language.get());
+            let flow = self.clone();
+            let current = form.clone();
+            buttons = buttons.child(
+                action(privacy.lock, privacy.lock, colors, move || {
+                    if flow.showing(&current) {
+                        if security_lock(&flow.panel.state).is_ok() {
+                            flow.revoke();
+                        } else {
+                            error.set(Some(privacy.failed));
+                        }
+                    }
+                })
+                .test_id("copy-lock"),
+            );
+        }
         let mut inputs = Vec::with_capacity(form.fields.len());
         let mut fields = scroll().min_h(px(0.)).flex_1();
         for (index, variable) in form.fields.iter().enumerate() {
@@ -328,7 +349,7 @@ impl CopyFlow {
             }
             for (value, target) in &inputs {
                 if value.with_untracked(|text| text.trim().is_empty()) {
-                    error.set(true);
+                    error.set(Some(words.required));
                     target.focus();
                     return;
                 }
@@ -371,16 +392,12 @@ impl CopyFlow {
             )
             .child(fields)
             .child(dynamic(move || {
-                error.get().then(|| {
-                    text(words.required).accessibility_live_region(|| LiveRegion::Assertive)
+                error.get().map(|message| {
+                    text(message).accessibility_live_region(|| LiveRegion::Assertive)
                 })
             }))
             .child(
-                view()
-                    .flex_row()
-                    .flex_wrap()
-                    .justify_end()
-                    .gap_2()
+                buttons
                     .child(action(words.cancel, words.cancel, colors, cancel.clone()))
                     .child(action(words.confirm, words.confirm, colors, submit)),
             );

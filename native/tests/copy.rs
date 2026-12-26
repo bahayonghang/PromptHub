@@ -255,6 +255,70 @@ fn depth_cycles_ambiguity_and_missing_edges_stay_literal_with_warnings() {
 }
 
 #[test]
+fn locked_private_draft_cannot_open_a_variable_preview_or_supply_clipboard_text() {
+    let root = tempfile::tempdir().unwrap();
+    let state = prompthub_native::startup::open(root.path()).unwrap();
+    for body in ["synthetic text", "{{fixture}}"] {
+        let request = Request::new(
+            state.authorization_snapshot().unwrap(),
+            Source::Draft(Box::new(PromptCreate {
+                title: "Private draft".into(),
+                user_prompt: body.into(),
+                is_private: Some(true),
+                ..Default::default()
+            })),
+        );
+        assert!(matches!(
+            request.resolve(&state, Default::default()),
+            Err(error) if error.code_str() == "UNAUTHORIZED"
+        ));
+    }
+    assert_eq!(events(&state), 0);
+}
+
+#[test]
+fn private_preview_from_a_public_prompt_expires_even_if_the_saved_row_is_still_copyable() {
+    let root = tempfile::tempdir().unwrap();
+    let state = prompthub_native::startup::open(root.path()).unwrap();
+    let password = "synthetic preview fixture";
+    security_set_master_password(password.into(), &state).unwrap();
+    let id = save(&state, "Shared", "original");
+    let draft = || {
+        Request::new(
+            state.authorization_snapshot().unwrap(),
+            Source::Draft(Box::new(PromptCreate {
+                title: "Shared".into(),
+                is_private: Some(true),
+                user_prompt: "{{fixture}}".into(),
+                ..Default::default()
+            })),
+        )
+    };
+    let pending = draft();
+    assert!(matches!(
+        pending.resolve(&state, Default::default()),
+        Ok(Step::Fill(..))
+    ));
+    security_lock(&state).unwrap();
+    assert!(
+        matches!(draft().resolve(&state, Default::default()), Err(error) if error.code_str() == "UNAUTHORIZED")
+    );
+    let public = saved(&state, id.clone());
+    ready(&public, &state)
+        .write(&state, stage, |value| {
+            assert!(value == "original");
+            Ok(())
+        })
+        .unwrap();
+    security_unlock(password.into(), &state).unwrap();
+    let input = [("fixture".to_owned(), "synthetic input".into())].into();
+    assert!(
+        matches!(pending.resolve(&state, input), Err(error) if error.code_str() == "UNAUTHORIZED")
+    );
+    assert_eq!(prompt_get(id, &state).unwrap().usage_count, 1);
+}
+
+#[test]
 fn revocation_between_staging_and_transfer_fences_even_a_later_unlock() {
     let root = tempfile::tempdir().unwrap();
     let state = prompthub_native::startup::open(root.path()).unwrap();

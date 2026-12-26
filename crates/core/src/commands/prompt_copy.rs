@@ -58,6 +58,13 @@ pub fn prepare(
     admitted: AuthorizationSnapshot,
     source: &Source,
 ) -> Result<(Session, Definition), AppError> {
+    // The edited draft can already be private even if its saved source is
+    // public. Reject it before projecting either variable labels or content.
+    if !admitted.is_unlocked()
+        && matches!(source, Source::Draft(draft) if draft.is_private == Some(true))
+    {
+        return Err(AppError::unauthorized("unlock the library before copying"));
+    }
     let writable =
         matches!(source, Source::Saved(_)) && state.access_phase() != AccessPhase::PendingRestart;
     let connection = if writable {

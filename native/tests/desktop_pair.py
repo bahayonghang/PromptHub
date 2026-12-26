@@ -185,6 +185,10 @@ def main(args):
         hidden = private.removeprefix('private:')
 
         def check_visibility():
+            for keyword, expected in [('Writing', [created]), ('Synthetic', []), ('fixture', [])]:
+                hits = invoke('search', {'keyword': keyword})
+                assert hits['total'] == len(expected)
+                assert [row['id'] for row in hits['items']] == expected
             page = invoke('search', {'limit': 1})
             assert page['total'] == 1 and not page['hasMore']
             assert [row['id'] for row in page['items']] == [created]
@@ -195,7 +199,13 @@ def main(args):
                 assert absent['code'] == 'NOT_FOUND'
                 assert invoke(action, dict(fields, id=hidden), 1) == absent
 
-        check_visibility()
+        # Exercise the desktop and the shipped helper on the same live owner.
+        # An unlocked desktop must not confer authority on a helper request.
+        for command, locked in [('browse', False), ('lock', True), ('unlock', False)]:
+            native.send(command)
+            native.expect(f'visible:{created}:{hidden}:{str(locked).lower()}')
+            assert invoke('status')['mode'] == 'online'
+            check_visibility()
         native.send('activation')
         native.expect('quiet')
         contend(native, 'legacy')
@@ -230,6 +240,9 @@ def main(args):
         assert invoke('tags.add', {'id': created, 'tags': ['legacy']})['currentVersion'] == 6
         legacy.close()
         recovered = start('native')
+        recovered.send('browse')
+        recovered.expect(f'visible:{created}:{hidden}:true')
+        check_visibility()
         assert invoke('get', {'id': created})['currentVersion'] == 6
         recovered.close()
         start('legacy').stop()

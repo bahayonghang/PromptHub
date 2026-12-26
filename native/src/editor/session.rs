@@ -1,8 +1,11 @@
 //! Editor transitions run on the UI thread. Only a Job crosses to the worker.
 use nsh_core::prelude::*;
 use prompthub_core::{
-    commands::prompt::{
-        prompt_create, prompt_delete_at, prompt_duplicate_at, prompt_get, prompt_update_at,
+    commands::{
+        prompt::{
+            prompt_create_at, prompt_delete_at, prompt_duplicate_at, prompt_get, prompt_update_at,
+        },
+        security::security_lock,
     },
     error::AppError,
     models::{Prompt, PromptType},
@@ -14,6 +17,7 @@ use prompthub_native::publication::{LibraryView, Read};
 #[derive(Clone)]
 pub enum Action {
     Go(Intent),
+    TogglePrivate,
     Save,
     Escape,
     Discard,
@@ -26,6 +30,7 @@ pub enum Intent {
     New(Option<String>),
     Open(String),
     Close,
+    Lock,
     Quit,
     Duplicate,
     Delete,
@@ -75,6 +80,7 @@ pub enum Status {
     Saving,
     Saved,
     SaveFailed,
+    LockFailed,
     Duplicating,
     DuplicateFailed,
     Deleting,
@@ -94,7 +100,7 @@ pub struct Job {
 
 enum Operation {
     Load(String),
-    Create(Box<PromptCreate>),
+    Create(Box<PromptCreate>, AuthorizationSnapshot),
     Update(String, Box<PromptUpdate>, AuthorizationSnapshot),
     Duplicate(String, AuthorizationSnapshot),
     Delete(String, AuthorizationSnapshot),
@@ -104,7 +110,7 @@ impl Job {
     pub fn run(self, state: &AppState) -> Result<Option<Prompt>, AppError> {
         let result = match self.operation {
             Operation::Load(id) => prompt_get(id, state),
-            Operation::Create(input) => prompt_create(*input, state),
+            Operation::Create(input, access) => prompt_create_at(*input, access, state),
             Operation::Update(id, patch, access) => prompt_update_at(id, *patch, access, state),
             Operation::Duplicate(id, access) => prompt_duplicate_at(id, access, state),
             Operation::Delete(id, access) => {
@@ -117,6 +123,7 @@ impl Job {
 
 #[derive(Default)]
 struct Text {
+    private: bool,
     title: String,
     body: String,
     system: String,
@@ -126,6 +133,7 @@ struct Text {
 impl From<Prompt> for Text {
     fn from(prompt: Prompt) -> Self {
         Self {
+            private: prompt.is_private,
             title: prompt.title,
             body: prompt.user_prompt,
             system: prompt.system_prompt.unwrap_or_default(),
@@ -188,10 +196,19 @@ impl Session {
     }
 
     pub fn dirty(&self) -> bool {
-        self.title.with(|s| *s != self.saved.title)
+        self.private.get() != self.saved.private
+            || self.title.with(|s| *s != self.saved.title)
             || self.body.with(|s| *s != self.saved.body)
             || self.system.with(|s| *s != self.saved.system)
             || self.description.with(|s| *s != self.saved.description)
+    }
+
+    pub fn locking(&self) -> bool {
+        matches!(self.next, Some(Intent::Lock))
+    }
+
+    pub fn publishing(&self) -> bool {
+        !self.private.get() && self.saved.private
     }
 
     fn clear(&mut self, screen: Screen) {
@@ -240,6 +257,20 @@ impl Session {
             return Effect::None;
         }
         match (self.layer.get_untracked(), action) {
+            (Layer::None, Action::TogglePrivate)
+                if matches!(self.screen.get_untracked(), Screen::Form(_)) =>
+            {
+                if let Ok(access) = state.authorization_snapshot()
+                    && access.is_unlocked()
+                    && self.access.is_none_or(|old| old == access)
+                {
+                    // Once the draft has held protected text, even a pending
+                    // change to public must be revoked with this generation.
+                    self.access = Some(access);
+                    self.private.set(!self.private.get_untracked());
+                }
+                Effect::None
+            }
             (Layer::None, Action::Go(intent)) => self.navigate(intent, state),
             (Layer::None, Action::Escape) => self.navigate(Intent::Close, state),
             (Layer::None, Action::Retry) if self.screen.get_untracked() == Screen::Failed => {
@@ -273,7 +304,7 @@ impl Session {
     }
 
     fn navigate(&mut self, intent: Intent, state: &AppState) -> Effect {
-        if self.dirty() {
+        if self.dirty() && (!matches!(intent, Intent::Lock) || self.access.is_some()) {
             self.next = Some(intent);
             self.layer.set(Layer::Changes);
             return Effect::None;
@@ -297,6 +328,15 @@ impl Session {
                 };
                 self.access = Some(permit.authorization());
                 return self.start(permit, Operation::Load(id));
+            }
+            Intent::Lock => {
+                // Lock is an in-memory core operation. Redact before returning
+                // from this UI batch, without waiting for the watch callback.
+                if security_lock(state).is_err() {
+                    self.status.set(Status::LockFailed);
+                } else {
+                    self.revoke(state);
+                }
             }
             Intent::Close => {
                 self.clear(Screen::Closed);
@@ -370,6 +410,7 @@ impl Session {
             return Effect::None;
         }
         let submitted = Text {
+            private: self.private.get_untracked(),
             title: self.title.get_untracked(),
             body: self.body.get_untracked(),
             system: self.system.get_untracked(),
@@ -377,6 +418,7 @@ impl Session {
         };
         let operation = if let Some(id) = &self.id {
             let patch = PromptUpdate {
+                is_private: (submitted.private != self.saved.private).then_some(submitted.private),
                 title: changed(&submitted.title, &self.saved.title),
                 user_prompt: changed(&submitted.body, &self.saved.body),
                 system_prompt: changed(&submitted.system, &self.saved.system),
@@ -386,6 +428,7 @@ impl Session {
             Operation::Update(id.clone(), Box::new(patch), access)
         } else {
             let input = PromptCreate {
+                is_private: Some(submitted.private),
                 title: submitted.title.clone(),
                 user_prompt: submitted.body.clone(),
                 system_prompt: changed(&submitted.system, ""),
@@ -393,7 +436,7 @@ impl Session {
                 folder_id: self.folder.clone(),
                 ..Default::default()
             };
-            Operation::Create(Box::new(input))
+            Operation::Create(Box::new(input), access)
         };
         self.status.set(Status::Saving);
         self.submitted = Some(submitted);
@@ -499,10 +542,13 @@ impl Session {
         } else {
             Status::Idle
         });
-        if let Some(intent) = self.next.take()
-            && clean
-        {
-            return self.proceed(intent, state);
+        if let Some(intent) = self.next.take() {
+            if clean {
+                return self.proceed(intent, state);
+            }
+            if matches!(intent, Intent::Lock) {
+                return self.navigate(intent, state);
+            }
         }
         Effect::None
     }

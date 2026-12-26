@@ -8,6 +8,7 @@ mod editor;
 mod library;
 mod maintenance;
 mod preferences;
+mod privacy;
 mod prompt_list;
 mod return_point;
 mod shortcuts;

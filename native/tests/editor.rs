@@ -272,6 +272,166 @@ fn failed_guarded_save_neither_exits_nor_erases_the_retryable_draft() {
 }
 
 #[test]
+fn private_creation_rejects_queued_work_even_after_a_fresh_unlock() {
+    fixture(|editor, state| {
+        let key = "isolated queued fixture";
+        editor.act(Action::Go(Intent::New(None)), state);
+        editor.act(Action::TogglePrivate, state);
+        assert!(!editor.private.get());
+        security_set_master_password(key.into(), state).unwrap();
+        editor.act(Action::TogglePrivate, state);
+        editor.title.set("Queued".into());
+        editor.body.set("synthetic queued field".into());
+        let Effect::Run(job) = editor.act(Action::Save, state) else {
+            panic!("private create was not queued");
+        };
+        let ticket = job.ticket;
+        security_lock(state).unwrap();
+        security_unlock(key.into(), state).unwrap();
+        let result = job.run(state);
+        assert!(matches!(&result, Err(error) if error.code_str() == "UNAUTHORIZED"));
+        editor.complete(ticket, result, state);
+        assert!(editor.screen.get() == Screen::Revoked && !editor.dirty());
+        assert!(editor.body.get().is_empty() && editor.id().is_none());
+        assert!(
+            prompthub_core::commands::prompt::prompt_list(state)
+                .unwrap()
+                .is_empty()
+        );
+    });
+}
+
+#[test]
+fn private_lock_resolves_edits_before_redacting_and_rechecks_typing_during_save() {
+    fixture(|editor, state| {
+        let key = "isolated guarded fixture";
+        security_set_master_password(key.into(), state).unwrap();
+        let id = create(state, "Protected", true);
+        perform(editor, state, Action::Go(Intent::Open(id.clone())));
+        editor.body.set("First change".into());
+        editor.act(Action::Go(Intent::Lock), state);
+        assert!(editor.layer.get() == Layer::Changes);
+        assert!(state.authorization_snapshot().unwrap().is_unlocked());
+        editor.act(Action::Escape, state);
+        assert!(editor.dirty() && editor.layer.get() == Layer::None);
+        editor.act(Action::Go(Intent::Lock), state);
+        let Effect::Run(job) = editor.act(Action::Save, state) else {
+            panic!("private save was not queued");
+        };
+        let ticket = job.ticket;
+        editor.body.set("Later change".into());
+        editor.complete(ticket, job.run(state), state);
+        assert!(editor.layer.get() == Layer::Changes);
+        assert!(state.authorization_snapshot().unwrap().is_unlocked());
+        perform(editor, state, Action::Save);
+        assert!(editor.screen.get() == Screen::Revoked && editor.body.get().is_empty());
+        assert!(prompt_get(id.clone(), state).unwrap().is_locked);
+        security_unlock(key.into(), state).unwrap();
+        perform(editor, state, Action::Go(Intent::Open(id.clone())));
+        assert!(editor.body.get() == "Later change");
+        editor.body.set("Discard me".into());
+        editor.act(Action::Go(Intent::Lock), state);
+        editor.act(Action::Discard, state);
+        assert!(!state.authorization_snapshot().unwrap().is_unlocked());
+        assert!(editor.screen.get() == Screen::Revoked && editor.body.get().is_empty());
+        security_unlock(key.into(), state).unwrap();
+        assert!(prompt_get(id, state).unwrap().user_prompt == "Later change");
+    });
+}
+
+#[test]
+fn private_pending_detail_and_dirty_visibility_change_cannot_survive_revocation() {
+    fixture(|editor, state| {
+        let key = "isolated pending fixture";
+        security_set_master_password(key.into(), state).unwrap();
+        let id = create(state, "Open", false);
+        perform(editor, state, Action::Go(Intent::Open(id.clone())));
+        editor.act(Action::TogglePrivate, state);
+        assert!(editor.dirty());
+        editor
+            .description
+            .set("Synthetic hidden description".into());
+        perform(editor, state, Action::Save);
+        assert!(prompt_get(id.clone(), state).unwrap().is_private);
+        let Effect::Run(load) = editor.act(Action::Go(Intent::Open(id.clone())), state) else {
+            panic!("detail was not queued");
+        };
+        let ticket = load.ticket;
+        let pending = load.run(state);
+        assert!(matches!(&pending, Ok(Some(prompt)) if prompt.description.is_some()));
+        editor.act(Action::Go(Intent::Lock), state);
+        let locked = prompt_get(id.clone(), state).unwrap();
+        assert!(locked.is_locked && locked.description.is_none());
+        security_unlock(key.into(), state).unwrap();
+        editor.complete(ticket, pending, state);
+        assert!(editor.screen.get() == Screen::Revoked);
+        assert!(
+            editor.id().is_none()
+                && editor.description.get().is_empty()
+                && editor.body.get().is_empty()
+        );
+        perform(editor, state, Action::Go(Intent::Open(id.clone())));
+        editor.act(Action::TogglePrivate, state);
+        editor.act(Action::Go(Intent::Lock), state);
+        assert!(editor.layer.get() == Layer::Changes);
+        security_lock(state).unwrap();
+        security_unlock(key.into(), state).unwrap();
+        assert!(matches!(editor.act(Action::Save, state), Effect::None));
+        assert!(editor.layer.get() == Layer::None && !editor.dirty());
+        assert!(editor.body.get().is_empty() && editor.description.get().is_empty());
+        assert!(prompt_get(id, state).unwrap().is_private);
+        assert!(state.authorization_snapshot().unwrap().is_unlocked());
+    });
+}
+
+#[test]
+fn private_lock_failed_save_keeps_the_authorized_draft_and_never_publishes_it() {
+    fixture(|editor, state| {
+        security_set_master_password("isolated failure fixture".into(), state).unwrap();
+        let id = create(state, "Public source", false);
+        perform(editor, state, Action::Go(Intent::Open(id.clone())));
+        editor.act(Action::TogglePrivate, state);
+        editor.body.set("synthetic unsaved edit".into());
+        let db = state.pool.lock().unwrap().as_ref().unwrap().get().unwrap();
+        db.execute_batch("CREATE TRIGGER reject_change BEFORE UPDATE ON prompts BEGIN SELECT RAISE(ABORT, 'fixture'); END;").unwrap();
+        editor.act(Action::Go(Intent::Lock), state);
+        assert!(editor.locking() && editor.layer.get() == Layer::Changes);
+        perform(editor, state, Action::Save);
+        assert!(editor.status.get() == Status::SaveFailed && editor.dirty());
+        assert!(!editor.locking() && editor.private.get());
+        assert!(state.authorization_snapshot().unwrap().is_unlocked());
+        let original = prompt_get(id.clone(), state).unwrap();
+        assert!(!original.is_private && original.user_prompt != editor.body.get());
+        db.execute_batch("DROP TRIGGER reject_change").unwrap();
+        perform(editor, state, Action::Save);
+        assert!(prompt_get(id.clone(), state).unwrap().is_private);
+        editor.act(Action::TogglePrivate, state);
+        assert!(editor.publishing());
+        editor.act(Action::Go(Intent::Lock), state);
+        editor.act(Action::Discard, state);
+        assert!(prompt_get(id, state).unwrap().is_locked);
+        assert!(editor.screen.get() == Screen::Revoked && editor.body.get().is_empty());
+    });
+}
+
+#[test]
+fn private_creation_never_falls_back_to_a_public_prompt() {
+    fixture(|editor, state| {
+        security_set_master_password("isolated creation fixture".into(), state).unwrap();
+        editor.act(Action::Go(Intent::New(None)), state);
+        editor.act(Action::TogglePrivate, state);
+        assert!(editor.dirty());
+        editor.title.set("Protected".into());
+        editor.body.set("synthetic private content".into());
+        perform(editor, state, Action::Save);
+        let id = editor.id().unwrap().to_owned();
+        security_lock(state).unwrap();
+        let locked = prompt_get(id, state).unwrap();
+        assert!(locked.is_private && locked.is_locked && locked.user_prompt.is_empty());
+    });
+}
+
+#[test]
 fn lock_and_immediate_unlock_redact_private_fields_and_cancel_stale_intents_only() {
     fixture(|editor, state| {
         let key = "isolated editor fixture";

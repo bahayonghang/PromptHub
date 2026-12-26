@@ -3,6 +3,7 @@ dashboard=ダッシュボード
 settings=設定
 general=一般
 appearance=外観
+security=セキュリティ
 storage=ストレージとエクスポート
 backup=バックアップ
 data_path=データフォルダー

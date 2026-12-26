@@ -3,6 +3,7 @@ dashboard=Panel de actividad
 settings=Ajustes
 general=Generalidades
 appearance=Apariencia
+security=Seguridad
 storage=Almacenamiento y exportación
 backup=Copias de seguridad
 data_path=Carpeta de datos

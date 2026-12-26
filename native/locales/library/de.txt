@@ -3,6 +3,7 @@ dashboard=Übersicht
 settings=Einstellungen
 general=Allgemein
 appearance=Darstellung
+security=Sicherheit
 storage=Speicher und Export
 backup=Sicherungen
 data_path=Datenordner

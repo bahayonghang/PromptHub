@@ -3,15 +3,16 @@ mod session;
 use std::{cell::RefCell, rc::Rc};
 
 use nsh_core::{
-    LiveRegion,
+    Checked, LiveRegion,
     element::{Composition, after_render, key_label, modal, on_key_with},
     prelude::*,
 };
-use prompthub_core::error::AppError;
+use prompthub_core::{error::AppError, state::AuthorizationSnapshot};
 
 use crate::{
-    controls::{Panel, action, field, focus_ref},
+    controls::{Panel, action, focus_ref, text_input},
     design::{Design, Palette},
+    privacy,
 };
 use prompthub_native::routes::modal_keys;
 use session::{Action, Effect, Intent, Layer, Screen, Session, Status, shortcuts};
@@ -55,6 +56,7 @@ crate::catalog!(
 );
 
 pub struct Editor {
+    pub authorization: Signal<Option<AuthorizationSnapshot>>,
     panel: Panel,
     session: RefCell<Session>,
     finish: Rc<dyn Fn(bool)>,
@@ -63,6 +65,7 @@ pub struct Editor {
 impl Editor {
     pub fn new(panel: Panel, finish: Rc<dyn Fn(bool)>) -> Rc<Self> {
         Rc::new(Self {
+            authorization: signal(panel.state.authorization_snapshot().ok()),
             panel,
             session: RefCell::new(Session::new()),
             finish,
@@ -86,7 +89,11 @@ impl Editor {
     }
 
     pub fn revoke(self: &Rc<Self>) {
-        batch(|| self.session.borrow_mut().revoke(&self.panel.state));
+        batch(|| {
+            self.authorization
+                .set(self.panel.state.authorization_snapshot().ok());
+            self.session.borrow_mut().revoke(&self.panel.state);
+        });
     }
 
     pub fn new_label(&self) -> &'static str {
@@ -151,7 +158,7 @@ impl Editor {
             let composing = signal(false);
             let panel = match current {
                 Screen::Form(serial) => editor
-                    .form(words, design, composing)
+                    .form(words, design, composing, serial)
                     .key(format!("form-{serial}")),
                 _ => editor.notice(words, design.colors, current),
             };
@@ -214,17 +221,38 @@ impl Editor {
         if screen == Screen::Failed {
             buttons = buttons.child(self.button(w.retry, c, Action::Retry));
         }
+        if screen == Screen::Loading && self.authorization.get().is_some_and(|a| a.is_unlocked()) {
+            let words = privacy::Words::for_tag(self.panel.language.get());
+            buttons = buttons.child(
+                self.button(words.lock, c, Action::Go(Intent::Lock))
+                    .test_id("editor-lock"),
+            );
+        }
+        let close = focus_ref();
+        after_render(move || close.focus());
         sheet(c)
             .test_id("editor-notice")
             .max_w(px(480.))
             .label(message)
             .child(announce(message))
-            .child(buttons.child(self.button(w.close, c, Action::Go(Intent::Close))))
+            .child(
+                buttons.child(
+                    self.button(w.close, c, Action::Go(Intent::Close))
+                        .element_ref(&close)
+                        .test_id("editor-notice-close"),
+                ),
+            )
     }
 
     fn confirmation(self: &Rc<Self>, w: &'static Words, c: Palette, layer: Layer) -> Dialog {
         let changes = layer == Layer::Changes;
-        let heading = if changes { w.changes } else { w.delete_prompt };
+        let heading = if !changes {
+            w.delete_prompt
+        } else if self.session.borrow().locking() {
+            privacy::Words::for_tag(self.panel.language.get()).lock_changes
+        } else {
+            w.changes
+        };
         let safe = focus_ref();
         after_render(move || safe.focus());
         let mut buttons = actions().child(
@@ -258,9 +286,19 @@ impl Editor {
         self.dialog(panel.child(buttons))
     }
 
-    fn form(self: &Rc<Self>, w: &'static Words, design: Design, composing: Signal<bool>) -> View {
+    fn form(
+        self: &Rc<Self>,
+        w: &'static Words,
+        design: Design,
+        composing: Signal<bool>,
+        serial: u64,
+    ) -> View {
         let c = design.colors;
+        let words = privacy::Words::for_tag(self.panel.language.get());
+        let authorization = self.authorization;
+        let unlocked = move || authorization.get().is_some_and(|a| a.is_unlocked());
         let session = self.session.borrow();
+        let screen = session.screen;
         let status = session.status;
         let existing = session.existing;
         let private = session.private;
@@ -278,20 +316,63 @@ impl Editor {
         let frozen = move || matches!(status.get(), Status::Duplicating | Status::Deleting);
         let writing = move || status.get().writing();
         let name = move || if existing.get() { w.edit } else { w.new };
+        let editor = self.clone();
+        let lock = self.clone();
         let header = view()
             .flex_row()
+            .flex_wrap()
             .items_center()
-            .gap_3()
+            .gap_2()
             .child(dynamic(move || heading_text(name())))
+            .child(view().flex_1())
+            .child(
+                action(
+                    move || {
+                        SharedString::from(if private.get() {
+                            w.private
+                        } else {
+                            words.public
+                        })
+                    },
+                    w.private,
+                    c,
+                    move || editor.act(Action::TogglePrivate),
+                )
+                .test_id("editor-private")
+                .role(AccessibilityRole::Switch)
+                .accessibility_state(move || AccessibilityState {
+                    checked: Some(if private.get() {
+                        Checked::True
+                    } else {
+                        Checked::False
+                    }),
+                    disabled: !unlocked() || writing(),
+                    ..Default::default()
+                })
+                .disabled(move || !unlocked() || writing())
+                .disabled_style(|s| s.bg(rgb(c.rail))),
+            )
             .child(dynamic(move || {
-                private
-                    .get()
-                    .then(|| text(w.private).text_color(rgb(c.muted)))
+                unlocked().then(|| {
+                    lock.button(words.lock, c, Action::Go(Intent::Lock))
+                        .test_id("editor-lock")
+                        .disabled(frozen)
+                })
             }));
         let mut fields = view()
             .flex_col()
             .p_1()
             .gap(px(if design.compact { 8. } else { 12. }))
+            .child(dynamic(move || {
+                let note = if !unlocked() {
+                    words.unlock_hint
+                } else if private.get() {
+                    words.metadata
+                } else {
+                    return None;
+                };
+                Some(text(note).text_color(rgb(c.muted)))
+            }))
             .child(dynamic(move || {
                 chat.get().then(|| text(w.chat).text_color(rgb(c.muted)))
             }));
@@ -304,7 +385,15 @@ impl Editor {
         .into_iter()
         .enumerate()
         {
-            let mut control = field(label, value, c)
+            let mut control = text_input(label, c)
+                .value(value)
+                .on_change(move |input: &str| {
+                    // A late IME/blur event must not repopulate cleared fields
+                    // or edit another prompt opened in the same window.
+                    if screen.get_untracked() == Screen::Form(serial) {
+                        value.set(input.to_owned());
+                    }
+                })
                 .test_id(id)
                 .element_ref(&inputs[index])
                 .readonly(frozen)
@@ -362,10 +451,12 @@ impl Editor {
                 Status::RequiredBody if body.with(|s| s.trim().is_empty()) => w.body_required,
                 Status::Saving => w.saving,
                 Status::SaveFailed => w.save_failed,
+                Status::LockFailed => words.failed,
                 Status::Duplicating => w.duplicating,
                 Status::DuplicateFailed => w.duplicate_failed,
                 Status::Deleting => w.deleting,
                 Status::DeleteFailed => w.delete_failed,
+                _ if editor.session.borrow().publishing() => words.public_warning,
                 _ if editor.session.borrow().dirty() => w.unsaved,
                 Status::Saved => w.saved,
                 _ => return None,
