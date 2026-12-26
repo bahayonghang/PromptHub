@@ -1,10 +1,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(target_os = "linux")]
+mod appimage;
 mod controls;
 mod copy;
 mod dashboard;
 mod design;
 mod editor;
+#[cfg(target_os = "linux")]
+mod graphics;
 mod library;
 mod maintenance;
 mod preferences;
@@ -69,6 +73,11 @@ fn main() -> ExitCode {
     if prompthub_native::update::Updater::installed().is_err() {
         return ExitCode::FAILURE;
     }
+    #[cfg(target_os = "linux")]
+    if let Err(message) = graphics::check() {
+        eprintln!("PromptHub: {message}");
+        return ExitCode::FAILURE;
+    }
     let claim = match startup::claim() {
         Ok(Some(claim)) => claim,
         Ok(None) => return ExitCode::SUCCESS,
@@ -77,6 +86,14 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    #[cfg(target_os = "linux")]
+    if let Err(error) = appimage::register() {
+        eprintln!(
+            "Cannot register the PromptHub AppImage helper ({}). Check installation permissions and extended attributes.",
+            error.kind()
+        );
+        return ExitCode::FAILURE;
+    }
     let mut window = MainWindowOptions::default();
     window.default_size = Some(size(px(1200.), px(800.)));
     window.attributes.min_size = Some(Some(size(px(800.), px(600.))));

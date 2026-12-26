@@ -1,8 +1,11 @@
 """Invoke the installed PromptHub helper with a single UTF-8 JSON request."""
 
+from contextlib import ExitStack, nullcontext
+import errno
 import json
 import os
 from pathlib import Path
+import stat
 import subprocess
 import sys
 
@@ -44,15 +47,75 @@ def mac_helper(home, system):
 
 def linux_helper(data_home, system_bin):
     install = data_home / "prompthub-appimage"
-    registration = install / "image-path"
-    if registration.exists():
-        image = Path(os.fsdecode(registration.read_bytes()))
-        if not image.is_absolute() or not image.is_file():
-            raise DiscoveryError("Open your installed PromptHub AppImage to refresh its registration.")
-        return checked_helper(install)
+    try:
+        directory = install.lstat()
+    except FileNotFoundError:
+        pass
+    else:
+        try:
+            return appimage_helper(install, directory)
+        except (OSError, ValueError):
+            raise DiscoveryError("Open your installed PromptHub AppImage to refresh its registration.") from None
     if (system_bin / "prompthub").is_file():
         return checked_helper(system_bin)
     raise DiscoveryError("Install the PromptHub deb or open your installed PromptHub AppImage once.")
+
+
+def appimage_helper(install, directory):
+    if not stat.S_ISDIR(directory.st_mode):
+        raise ValueError
+    linux = sys.platform.startswith("linux")
+    if linux:
+        user = os.geteuid()
+        if directory.st_uid != user or directory.st_mode & 0o077:
+            raise ValueError
+        for parent in install.parents:
+            info = parent.lstat()
+            if (not stat.S_ISDIR(info.st_mode) or info.st_uid not in (user, 0)
+                    or (info.st_mode & 0o022 and not info.st_mode & stat.S_ISVTX)):
+                raise ValueError
+
+    registration = install / "image-path"
+    entry = registration.lstat()
+    path = checked_helper(install)
+    helper = path.lstat()
+    for info in (entry, helper):
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError
+        if linux and (info.st_uid != user or info.st_mode & 0o6022 or info.st_nlink != 1):
+            raise ValueError
+    if not 0 < entry.st_size < 4096:
+        raise ValueError
+    image = Path(os.fsdecode(registration.read_bytes()))
+    if not image.is_absolute() or ".." in image.parts:
+        raise ValueError
+    source = image.lstat()
+    if not stat.S_ISREG(source.st_mode) or not os.access(image, os.X_OK):
+        raise ValueError
+    if linux:
+        if source.st_uid not in (user, 0) or source.st_mode & 0o6022:
+            raise ValueError
+        try:
+            pair = os.getxattr(registration, "user.prompthub.pair", follow_symlinks=False)
+        except OSError as error:
+            # The previous desktop replaces image-path without a native stamp.
+            if error.errno != errno.ENODATA:
+                raise
+        else:
+            if json.loads(pair) != [[s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+                                    for s in (source, helper)]:
+                raise ValueError
+
+    # Reject an exchange during discovery. Then keep this exact executable
+    # open for both status and dispatch, even if another launch refreshes it.
+    with ExitStack() as resources:
+        selected = resources.enter_context(path.open("rb"))
+        if (not os.path.samestat(helper, os.fstat(selected.fileno()))
+                or not os.path.samestat(entry, registration.lstat())
+                or not os.path.samestat(directory, install.lstat())):
+            raise ValueError
+        resources.pop_all()
+        return selected
 
 
 def registry_candidate(winreg, parent, key):
@@ -161,9 +224,13 @@ def missing_receipt(action):
 
 
 def run_helper(helper, request, action, target_id=None):
+    inherited = ()
+    if not isinstance(helper, Path):
+        inherited = (helper.fileno(),)
+        helper = f"/proc/self/fd/{helper.fileno()}"
     try:
         process = subprocess.run(
-            [helper], input=request, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            [helper], input=request, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, pass_fds=inherited,
             timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except subprocess.TimeoutExpired:
@@ -213,6 +280,11 @@ def invoke(body, request):
         return failure("CAPABILITY_UNAVAILABLE", str(error))
     except (OSError, RuntimeError):
         return failure("CAPABILITY_UNAVAILABLE", "Could not read the PromptHub installation registration.")
+    with nullcontext(helper) if isinstance(helper, Path) else helper:
+        return dispatch(helper, request, action, body["input"].get("id"))
+
+
+def dispatch(helper, request, action, target_id):
     probe = b'{"protocolVersion":1,"action":"status","input":{}}'
     code, status = run_helper(helper, request if action == "status" else probe, "status")
     if code:
@@ -224,7 +296,7 @@ def invoke(body, request):
         return version_mismatch()
     if action == "status":
         return 0, {"ok": True, "data": {k: data[k] for k in ("protocolVersion", "helperVersion", "mode")}}
-    return run_helper(helper, request, action, body["input"].get("id"))
+    return run_helper(helper, request, action, target_id)
 
 
 def run(request, output):

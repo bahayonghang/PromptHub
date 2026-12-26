@@ -251,6 +251,83 @@ class DiscoveryTests(unittest.TestCase):
             with self.assertRaisesRegex(launcher.DiscoveryError, "install"):
                 launcher.windows_helper(entries)
 
+    def test_damaged_appimage_never_falls_through_to_a_working_deb(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            system = base / "usr/bin"
+            system.mkdir(parents=True)
+            (system / "prompthub").touch()
+            (system / "prompthub-helper").touch(mode=0o700)
+            install = base / "prompthub-appimage"
+            install.mkdir(mode=0o700)
+            (install / "prompthub-helper").touch(mode=0o700)
+            for entry in [None, b"", b"relative", bytes(system / "prompthub") + b"\x00"]:
+                with self.subTest(entry=entry):
+                    if entry is not None:
+                        (install / "image-path").write_bytes(entry)
+                    with self.assertRaisesRegex(launcher.DiscoveryError, "AppImage"):
+                        launcher.linux_helper(base, system)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux registration permissions and xattrs")
+    def test_linux_rejects_unsafe_or_replaced_members_before_sending_requests(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            install = base / "prompthub-appimage"
+            install.mkdir(mode=0o700)
+            image = base / "PromptHub.AppImage"
+            image.touch(mode=0o700)
+            entry = install / "image-path"
+            entry.write_bytes(bytes(image))
+            helper = install / "prompthub-helper"
+            helper.touch(mode=0o700)
+            for path in (install, helper, entry, image):
+                with self.subTest(path=path.name):
+                    old_mode = path.stat().st_mode
+                    path.chmod(0o777)
+                    with self.assertRaisesRegex(launcher.DiscoveryError, "AppImage"):
+                        launcher.linux_helper(base, base)
+                    path.chmod(old_mode)
+            helper.unlink()
+            helper.symlink_to(image)
+            with self.assertRaisesRegex(launcher.DiscoveryError, "AppImage"):
+                launcher.linux_helper(base, base)
+            helper.unlink()
+            helper.touch(mode=0o700)
+            before = [path.stat() for path in (image, helper)]
+            stamp = [[s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns] for s in before]
+            os.setxattr(entry, "user.prompthub.pair", json.dumps(stamp).encode())
+            with launcher.linux_helper(base, base) as selected:
+                self.assertTrue(os.path.samefile(selected.name, helper))
+            image.write_bytes(b"replacement at the same path")
+            with self.assertRaisesRegex(launcher.DiscoveryError, "AppImage"):
+                launcher.linux_helper(base, base)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux executable descriptor pinning")
+    def test_appimage_mutation_cannot_switch_executable_after_version_probe(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            install = base / "prompthub-appimage"
+            install.mkdir(mode=0o700)
+            image = base / "PromptHub.AppImage"
+            image.touch(mode=0o700)
+            (install / "image-path").write_bytes(bytes(image))
+            helper = install / "prompthub-helper"
+            helper.write_text('''#!/usr/bin/env python3
+import json, os, sys
+if json.load(sys.stdin)["action"] == "status":
+    os.unlink(os.environ["SYNTHETIC_HELPER"])
+    data = {"protocolVersion": 1, "helperVersion": "1.0.0", "mode": "offline"}
+else:
+    data = {"id": "pinned", "currentVersion": 1, "tags": []}
+print(json.dumps({"ok": True, "data": data}))
+''', encoding="utf-8")
+            helper.chmod(0o700)
+            env = {"PATH": os.environ["PATH"], "XDG_DATA_HOME": str(base), "SYNTHETIC_HELPER": str(helper)}
+            output = io.BytesIO()
+            with mock.patch.dict(os.environ, env, clear=True):
+                code = launcher.run(InvocationTests.request, output)
+            self.assertEqual((code, json.loads(output.getvalue())["data"]["id"]), (0, "pinned"))
+
     def test_linux_prefers_the_registered_persistent_appimage_helper(self):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)
@@ -261,15 +338,16 @@ class DiscoveryTests(unittest.TestCase):
             deb_helper.touch(mode=0o700)
             self.assertEqual(launcher.linux_helper(base, system), deb_helper)
             install = base / "prompthub-appimage"
-            install.mkdir()
+            install.mkdir(mode=0o700)
             image = base / "PromptHub.AppImage"
-            image.touch()
+            image.touch(mode=0o700)
             (install / "image-path").write_bytes(bytes(image))
             with self.assertRaisesRegex(launcher.DiscoveryError, "install"):
                 launcher.linux_helper(base, system)
             persistent = install / "prompthub-helper"
             persistent.touch(mode=0o700)
-            self.assertEqual(launcher.linux_helper(base, system), persistent)
+            with launcher.linux_helper(base, system) as selected:
+                self.assertTrue(os.path.samefile(selected.name, persistent))
             image.unlink()
             with self.assertRaisesRegex(launcher.DiscoveryError, "AppImage"):
                 launcher.linux_helper(base, system)
