@@ -161,13 +161,16 @@ impl Session {
                     ),
             );
         }
+        let width = self.pane_width;
         view()
             .flex_1()
             .min_w(px(0.))
             .min_h(px(0.))
+            .on_layout(move |bounds: &Bounds<Points>| width.set(bounds.size.width.0))
             .flex_col()
-            .child(headings)
+            .child(headings.child(view().flex_1()).child(self.layouts(colors)))
             .child(self.surface.rows())
+            .child(self.favorite_status(colors))
             .child(self.pager(copy, words, colors))
             .into_element()
     }

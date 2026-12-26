@@ -15,6 +15,9 @@ use crate::controls::Panel;
 /// revoke an outstanding aggregate nor launch another scan of the tags.
 pub(super) struct Context {
     pub counts: Source<PromptCounts>,
+    // An older aggregate can still supply tags and folders. Its favorite
+    // number must not overwrite a more recent committed change.
+    pub favorite_count: Signal<Option<u64>>,
     pub folders: Source<Vec<Folder>>,
     pub types: Source<Vec<PromptTypeDefinition>>,
 }
@@ -23,6 +26,7 @@ impl Context {
     pub fn new() -> Self {
         Self {
             counts: Source::new(prompt_counts),
+            favorite_count: signal(None),
             folders: Source::new(folder_list),
             types: Source::new(prompt_type_list),
         }
@@ -30,6 +34,7 @@ impl Context {
 
     pub fn refresh(&self, panel: &Panel) {
         self.counts.refresh(panel);
+        self.favorite_count.set(None);
         self.folders.refresh(panel);
         self.types.refresh(panel);
     }

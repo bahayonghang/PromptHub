@@ -1,0 +1,7 @@
+list=Liste
+grid=Grille
+add=Ajouter aux favoris
+remove=Retirer des favoris
+shortcut=Appuyez sur F pour ajouter ou retirer des favoris.
+unlock=Déverrouillez la bibliothèque pour modifier les favoris privés.
+failed=Impossible de modifier les favoris.

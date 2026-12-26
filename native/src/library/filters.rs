@@ -91,6 +91,7 @@ impl Session {
                         let live = retry_counts.clone();
                         retry_action(copy, copy.library, "retry-counts", colors, move || {
                             live.context.counts.refresh(&live.panel);
+                            live.context.favorite_count.set(None);
                             live.search_field.focus();
                         })
                     })
@@ -195,7 +196,13 @@ impl Session {
             None
         } else {
             let item = choice.clone();
+            let favorites = self.context.favorite_count;
             Some(computed(move || {
+                if matches!(item, Choice::Favorites)
+                    && let Some(n) = favorites.get()
+                {
+                    return n.to_string().into();
+                }
                 counts.with(|v| count_label(v, |c| item.count(c)))
             }))
         };

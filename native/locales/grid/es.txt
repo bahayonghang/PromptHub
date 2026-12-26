@@ -1,0 +1,7 @@
+list=Lista
+grid=Cuadrícula
+add=Añadir a favoritos
+remove=Quitar de favoritos
+shortcut=Pulsa F para marcar o desmarcar como favorito.
+unlock=Desbloquea la biblioteca para cambiar los favoritos privados.
+failed=No se pudo cambiar el estado de favorito.

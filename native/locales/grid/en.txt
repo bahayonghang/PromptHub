@@ -1,0 +1,7 @@
+list=List
+grid=Grid
+add=Add to favorites
+remove=Remove from favorites
+shortcut=Press F to toggle favorite.
+unlock=Unlock the library to change private favorites.
+failed=Could not change favorite.

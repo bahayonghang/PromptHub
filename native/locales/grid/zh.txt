@@ -1,0 +1,7 @@
+list=列表
+grid=网格
+add=添加到收藏
+remove=取消收藏
+shortcut=按 F 切换收藏。
+unlock=请先解锁提示词库，再更改私密提示词的收藏状态。
+failed=无法更改收藏状态。

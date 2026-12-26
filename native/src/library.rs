@@ -1,5 +1,8 @@
 mod context;
+mod favorite;
 mod filters;
+#[cfg(test)]
+mod grid_tests;
 mod search;
 mod toolbar;
 mod words;
@@ -35,11 +38,13 @@ use crate::{
 };
 
 use context::{Context, Load};
+use favorite::Favorites;
 use search::{Change, Dispatch, Search, fetch_page};
 use words::Words;
 
 pub struct Library;
 
+#[derive(Clone)]
 enum Screen {
     Loading,
     Failed(AppError),
@@ -122,6 +127,9 @@ pub struct Session {
     pub details: Signal<Option<usize>>,
     pub viewport: Stored<Viewport>,
     pub resume: Stored<Option<Resume>>,
+    pub(crate) layout: Signal<prompt_list::Layout>,
+    pub(crate) pane_width: Signal<f32>,
+    favorites: Favorites,
     origin: RefCell<Option<Origin>>,
     context: Context,
     search: RefCell<Search>,
@@ -129,12 +137,50 @@ pub struct Session {
     scope_changed: Signal<()>,
     composing: Signal<bool>,
     pub search_field: ElementRef,
-    debounce: Cell<Option<Spawned<()>>>,
+    debounce: RefCell<Option<Spawned<()>>>,
     visible: Cell<bool>,
     surface: Surface,
 }
 
 impl Session {
+    fn new(panel: Panel, surface: Surface) -> Rc<Self> {
+        let session = surface.session;
+        effect(move || {
+            if let Some(live) = session.get() {
+                live.search.borrow_mut().view.select(surface.selected.get());
+            }
+        });
+        Rc::new(Self {
+            copy: CopyFlow::new(panel.clone()),
+            editor: Editor::new(
+                panel.clone(),
+                Rc::new(move |changed| {
+                    if let Some(live) = session.get_untracked() {
+                        live.finish_edit(changed);
+                    }
+                }),
+            ),
+            new_button: focus_ref(),
+            details: signal(None),
+            viewport: stored(Viewport::default()),
+            resume: stored(None),
+            layout: signal(prompt_list::Layout::List),
+            pane_width: signal(0.),
+            favorites: Favorites::new(),
+            origin: RefCell::default(),
+            panel,
+            context: Context::new(),
+            search: RefCell::default(),
+            query_changed: signal_with((), SignalEquals::Never),
+            scope_changed: signal_with((), SignalEquals::Never),
+            composing: signal(false),
+            search_field: element_ref(),
+            debounce: RefCell::default(),
+            visible: Cell::new(true),
+            surface,
+        })
+    }
+
     pub fn refresh(&self, user_action: bool) {
         if self.visible.get() {
             self.reload(user_action, None);
@@ -165,6 +211,7 @@ impl Session {
         self.cancel_timer();
         self.resume.replace(None);
         self.context.invalidate();
+        self.favorites.leave_page();
         self.search.borrow_mut().view.invalidate();
         self.details.set(None);
         self.surface.display.set(Screen::Loading);
@@ -179,6 +226,7 @@ impl Session {
             return;
         }
         self.cancel_timer();
+        self.favorites.leave_page();
         batch(|| {
             if let Change::Composition(active) = change {
                 self.composing.set(active);
@@ -211,7 +259,7 @@ impl Session {
                     self.panel.owner.run(|| {
                         // Leave most of the input-to-display budget for SQLite
                         // and presentation. No keystroke waits on a worker.
-                        self.debounce.set(Some(set_timeout(
+                        self.debounce.replace(Some(set_timeout(
                             Duration::from_millis(40),
                             move || {
                                 if let Some(live) = session.get_untracked() {
@@ -241,7 +289,7 @@ impl Session {
     }
 
     pub fn create(&self) {
-        if self.modal_active() {
+        if self.modal_active() || self.favorite_pending() {
             return;
         }
         self.origin.replace(Some(Origin {
@@ -367,11 +415,6 @@ impl Component for Library {
         let owner = Owner::current();
         let saving = signal(false);
         let maintenance_busy = signal(false);
-        effect(move || {
-            if let Some(live) = session.get() {
-                live.search.borrow_mut().view.select(selected.get());
-            }
-        });
         let launch = engine_context::<startup::Launch>().expect("host supplies the desktop claim");
         surface.install_window(saving, maintenance_busy);
         // The component owner cancels both the subscription and pending UI deliveries.
@@ -414,32 +457,7 @@ impl Component for Library {
                 maintenance_busy,
                 data_recovery: true,
             };
-            let live = Rc::new(Session {
-                copy: CopyFlow::new(panel.clone()),
-                editor: Editor::new(
-                    panel.clone(),
-                    Rc::new(move |changed| {
-                        if let Some(live) = session.get_untracked() {
-                            live.finish_edit(changed);
-                        }
-                    }),
-                ),
-                new_button: focus_ref(),
-                details: signal(None),
-                viewport: stored(Viewport::default()),
-                resume: stored(None),
-                origin: RefCell::default(),
-                panel,
-                context: Context::new(),
-                search: RefCell::default(),
-                query_changed: signal_with((), SignalEquals::Never),
-                scope_changed: signal_with((), SignalEquals::Never),
-                composing: signal(false),
-                search_field: element_ref(),
-                debounce: Cell::default(),
-                visible: Cell::new(true),
-                surface,
-            });
+            let live = Session::new(panel, surface);
             batch(|| {
                 settings.set(Rc::new(saved));
                 session.set(Some(live.clone()));

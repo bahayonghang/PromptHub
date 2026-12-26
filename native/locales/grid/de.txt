@@ -1,0 +1,7 @@
+list=Liste
+grid=Raster
+add=Zu Favoriten hinzufügen
+remove=Aus Favoriten entfernen
+shortcut=Mit F den Favoritenstatus ändern.
+unlock=Entsperre die Bibliothek, um private Favoriten zu ändern.
+failed=Favoritenstatus konnte nicht geändert werden.

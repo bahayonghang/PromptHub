@@ -1,0 +1,7 @@
+list=清單
+grid=網格
+add=加入收藏
+remove=取消收藏
+shortcut=按 F 切換收藏。
+unlock=請先解鎖提示詞庫，再變更私人提示詞的收藏狀態。
+failed=無法變更收藏狀態。
