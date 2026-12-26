@@ -257,3 +257,5 @@ fn list_grid_and_editor_share_exact_clipboard_decisions_and_usage() {
     assert_eq!(summary.totals.prompts, 2);
     assert_eq!(summary.usage_trend.iter().map(|d| d.count).sum::<u64>(), 3);
 }
+
+mod history;

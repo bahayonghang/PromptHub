@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "issue": 30,
+  "id": "win-x64-30-cua-1311ef8c66",
+  "commit": "1311ef8c667c1fe75625dbd113007cedae68bfbc",
+  "os": "windows",
+  "architecture": "x86_64",
+  "package": "release",
+  "status": "built-not-qualified",
+  "valid": false,
+  "installed": false,
+  "defaultHost": "tauri",
+  "signed": false,
+  "archived": false,
+  "build": {
+    "identity": "com.prompthub.desktop",
+    "version": "1.0.0",
+    "nativeRust": "1.100.1",
+    "helperRust": "1.90.0",
+    "exeSha256": "b75088b3518bcf351bd9665ef991dae27cd8aa8db25c07a61447fa1bb4910e50",
+    "helperSha256": "c5f0d699f7491047f290589b52b748e5a088bf25dfc0271ce0874bb029849027"
+  },
+  "checks": [
+    "just fmt-check && just clippy && just test-rust: 655 passed, 2 ignored.",
+    "just native-check: 174 passed, 1 paired probe ignored, 5 Python passed. Includes deferred reads, deleted, empty, failed and locked histories, late replies, long CJK, custom types, dirty draft and transaction failure."
+  ],
+  "interactive": {
+    "tool": "CUA Driver, Windows UI Automation and read-only SQLite verification under a sealed 25-record root.",
+    "saved": "PH00003: created at v1, matching helper tag append at v2, 1,001 character name rejected with both rows unchanged, named CJK snapshot at v3.",
+    "diff": "Home from v3 selected v1 and exposed Removed and the tag difference. Escape kept all three rows identical.",
+    "restore": "Confirm generated v4, source rollback, parent v1. Restored snapshot content and metadata matched v1. All original row digests remained identical. Reopened after full exit and checked all four digests plus Current v4 / Based on v1."
+  },
+  "limits": [
+    "Development on Windows, native Release with isolated synthetic roots and the matching helper. No installed-platform qualification, reader sign-off, or release/default change."
+  ]
+}

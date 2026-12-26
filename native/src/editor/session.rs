@@ -12,6 +12,7 @@ use prompthub_core::{
         },
         prompt_copy::Source,
         security::security_lock,
+        version::{prompt_version_create_at, prompt_version_rollback_at},
     },
     error::AppError,
     models::{Prompt, PromptMessage},
@@ -30,6 +31,9 @@ pub enum Action {
     Escape,
     Discard,
     ConfirmDelete,
+    Snapshot(String, AuthorizationSnapshot),
+    Restore(i64, bool, AuthorizationSnapshot),
+    ConfirmRestore,
     Retry,
 }
 
@@ -50,7 +54,8 @@ pub fn shortcuts(composing: bool, layer: Layer) -> impl Iterator<Item = (&'stati
     [
         (!composing).then_some(("escape", Action::Escape)),
         (!composing && layer == Layer::None).then_some(("mod+n", Action::Go(Intent::New(None)))),
-        (!composing && layer != Layer::Delete).then_some(("mod+s", Action::Save)),
+        (!composing && matches!(layer, Layer::None | Layer::Changes))
+            .then_some(("mod+s", Action::Save)),
         (!composing && layer == Layer::None).then_some(("mod+enter", Action::Copy)),
     ]
     .into_iter()
@@ -79,6 +84,7 @@ pub enum Layer {
     None,
     Changes,
     Delete,
+    Restore(i64, bool, AuthorizationSnapshot),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -97,11 +103,22 @@ pub enum Status {
     DuplicateFailed,
     Deleting,
     DeleteFailed,
+    Snapshotting,
+    Restoring,
+    HistoryFailed,
+    HistoryConflict,
 }
 
 impl Status {
     pub fn writing(self) -> bool {
-        matches!(self, Self::Saving | Self::Duplicating | Self::Deleting)
+        self == Self::Saving || self.frozen()
+    }
+
+    pub fn frozen(self) -> bool {
+        matches!(
+            self,
+            Self::Duplicating | Self::Deleting | Self::Snapshotting | Self::Restoring
+        )
     }
 }
 
@@ -121,6 +138,8 @@ enum Operation {
     ),
     Duplicate(String, AuthorizationSnapshot),
     Delete(String, AuthorizationSnapshot),
+    Snapshot(String, String, i64, AuthorizationSnapshot),
+    Restore(String, i64, i64, AuthorizationSnapshot),
 }
 
 impl Job {
@@ -132,6 +151,12 @@ impl Job {
                 prompt_update_fields_at(&id, *patch, guard, access, state)
             }
             Operation::Duplicate(id, access) => prompt_duplicate_at(id, access, state),
+            Operation::Snapshot(id, name, expected, access) => {
+                prompt_version_create_at(&id, name, expected, access, state)
+            }
+            Operation::Restore(id, version, expected, access) => {
+                prompt_version_rollback_at(&id, version, expected, access, state)
+            }
             Operation::Delete(id, access) => {
                 return prompt_delete_at(id, access, state).map(|()| None);
             }
@@ -145,6 +170,7 @@ pub struct Session {
     pub status: Signal<Status>,
     pub layer: Signal<Layer>,
     pub existing: Signal<bool>,
+    pub version: Signal<i64>,
     pub draft: Draft,
     pub chat: Signal<bool>,
     pub values: Signal<HashMap<String, String>>,
@@ -175,6 +201,7 @@ impl Session {
             status: signal(Status::Idle),
             layer: signal(Layer::None),
             existing: signal(false),
+            version: signal(0),
             draft: Draft::new(),
             chat: signal(false),
             preferred_chat: false,
@@ -292,6 +319,7 @@ impl Session {
         self.screen.set(screen);
         self.id = None;
         self.existing.set(false);
+        self.version.set(0);
         self.chat.set(false);
         self.values.set(HashMap::new());
         self.saved = Snapshot::default();
@@ -304,6 +332,12 @@ impl Session {
     }
 
     fn check_access(&mut self, state: &AppState) {
+        // A public head can still have an unlocked private ancestor.
+        if let Layer::Restore(_, _, access) = self.layer.get_untracked()
+            && state.authorization_snapshot().ok() != Some(access)
+        {
+            self.layer.set(Layer::None);
+        }
         if let Some(access) = self.access
             && state.authorization_snapshot().ok() != Some(access)
         {
@@ -377,6 +411,28 @@ impl Session {
                 let intent = self.next.take().unwrap();
                 self.proceed(intent, state)
             }
+            (Layer::None, Action::Restore(version, private, access)) => {
+                if self.existing.get_untracked()
+                    && !self.dirty()
+                    && state.authorization_snapshot().ok() == Some(access)
+                    && (!private || access.is_unlocked())
+                    && version < self.version.get_untracked()
+                {
+                    self.layer.set(Layer::Restore(version, private, access));
+                }
+                Effect::None
+            }
+            (Layer::Restore(version, _, access), Action::ConfirmRestore) => {
+                self.layer.set(Layer::None);
+                self.history_write(access, state, Status::Restoring, |id, expected| {
+                    Operation::Restore(id, version, expected, access)
+                })
+            }
+            (Layer::None, Action::Snapshot(name, access)) => {
+                self.history_write(access, state, Status::Snapshotting, |id, expected| {
+                    Operation::Snapshot(id, name, expected, access)
+                })
+            }
             (Layer::Delete, Action::ConfirmDelete) => {
                 self.layer.set(Layer::None);
                 self.mutate(Status::Deleting, state)
@@ -444,6 +500,29 @@ impl Session {
             Intent::Duplicate | Intent::Delete => {}
         }
         Effect::None
+    }
+
+    fn history_write(
+        &mut self,
+        access: AuthorizationSnapshot,
+        state: &AppState,
+        status: Status,
+        operation: impl FnOnce(String, i64) -> Operation,
+    ) -> Effect {
+        if !self.existing.get_untracked() || self.dirty() {
+            return Effect::None;
+        }
+        let Ok((permit, _)) = self.reads.request(state) else {
+            self.failure(status);
+            return Effect::None;
+        };
+        if permit.authorization() != access || self.access.is_some_and(|old| old != access) {
+            self.failure(status);
+            return Effect::None;
+        }
+        let operation = operation(self.id().unwrap().to_owned(), self.version.get_untracked());
+        self.status.set(status);
+        self.start(permit, operation)
     }
 
     fn mutate(&mut self, status: Status, state: &AppState) -> Effect {
@@ -527,6 +606,7 @@ impl Session {
             Status::Saving => Status::SaveFailed,
             Status::Deleting => Status::DeleteFailed,
             Status::Duplicating => Status::DuplicateFailed,
+            Status::Snapshotting | Status::Restoring => Status::HistoryFailed,
             _ => {
                 self.access = None;
                 self.screen.set(Screen::Failed);
@@ -561,6 +641,10 @@ impl Session {
                 self.failure(status);
                 if tags_conflict {
                     self.status.set(Status::TagConflict);
+                } else if matches!(status, Status::Restoring | Status::Snapshotting)
+                    && matches!(error.code_str(), "CONFLICT" | "NOT_FOUND")
+                {
+                    self.status.set(Status::HistoryConflict);
                 }
                 return Effect::None;
             }
@@ -581,6 +665,12 @@ impl Session {
                 return;
             }
             self.access = private.then_some(access);
+            self.version.set(prompt.current_version);
+            if status == Status::Snapshotting {
+                // Only the version pointer changed. Keep the history pane,
+                // editor controls and preview overrides mounted.
+                return;
+            }
             self.id = Some(prompt.id.clone());
             self.existing.set(true);
             let saved = Snapshot::from(prompt);
@@ -612,11 +702,17 @@ impl Session {
             return Effect::None;
         }
         let clean = !self.dirty();
-        self.status.set(if status == Status::Saving && clean {
-            Status::Saved
-        } else {
-            Status::Idle
-        });
+        self.status.set(
+            if matches!(
+                status,
+                Status::Saving | Status::Restoring | Status::Snapshotting
+            ) && clean
+            {
+                Status::Saved
+            } else {
+                Status::Idle
+            },
+        );
         if let Some(intent) = self.next.take() {
             if clean {
                 return self.proceed(intent, state);

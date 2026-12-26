@@ -57,6 +57,28 @@ the writes concurrently, checks both receipts and the merged definition, then
 replaces tags with a stale and a current version. Neither a no-op nor a
 rejected body save may change the helper's view or advance the revision.
 
+### History and restore (#30)
+
+Open a saved Prompt, edit its body, save and reopen. Open History and select
+the first version with Home, the next with Right, and the current one with
+End. Read the Added and Removed sections, including long mixed-script lines
+with Page Up and Page Down. Compare ordered Chat roles, defaults, references,
+media, tags, source, notes, privacy and custom type snapshots. A dirty draft
+must survive changing tabs and cannot be overwritten by Restore.
+
+Try a 1,001-character snapshot name and check that the revision count did not
+change. Create a named snapshot with at most 1,000 characters. Names are
+metadata: do not put private information in them. Select an older version,
+cancel Restore with Escape and check the original rows. Confirm once, then
+quit and reopen. Compare all earlier rows byte for byte and check the new
+head, its parent, source, resolved type and list metadata. This is a new
+revision of one Prompt, **not** application or data rollback.
+
+Use `just native-check` to exercise a deleted Prompt, missing history, failed
+read and retry, a delayed result after switching Prompts, stale authorization,
+an intervening write and a failed restore. Verify a private revision of a
+public Prompt is also inaccessible after lock.
+
 ### Private Prompts in the Release window (#29)
 
 On a new disposable root, create a public control with the matching helper.
