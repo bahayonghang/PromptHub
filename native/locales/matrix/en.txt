@@ -26,4 +26,4 @@ no_needle=No contains value configured
 exact_output=Expected exact output
 must_contain=Expected output to contain
 observed=Observed
-required=required
+required=must be
