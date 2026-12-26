@@ -140,7 +140,16 @@ impl Editor {
                 return;
             }
         }
-        let effect = batch(|| self.session.borrow_mut().act(action, &self.panel.state));
+        let effect = batch(|| {
+            let result = self.session.borrow_mut().act(action, &self.panel.state);
+            // Lock may have been executed synchronously, including via Discard.
+            // Drop the mounted history of a public prompt in this same batch.
+            if self.authorization.get_untracked() != self.panel.state.authorization_snapshot().ok()
+            {
+                self.revoke();
+            }
+            result
+        });
         self.apply(effect);
     }
 
@@ -304,7 +313,10 @@ impl Editor {
 
     fn confirmation(self: &Rc<Self>, w: &'static Words, c: Palette, layer: Layer) -> Dialog {
         let changes = layer == Layer::Changes;
-        let heading = if !changes {
+        let history = form::history::HistoryWords::for_tag(self.panel.language.get());
+        let heading = if matches!(layer, Layer::Restore(..)) {
+            history.confirm
+        } else if !changes {
             w.delete_prompt
         } else if self.session.borrow().locking() {
             privacy::Words::for_tag(self.panel.language.get()).lock_changes
@@ -334,6 +346,19 @@ impl Editor {
                         .bg(rgb(c.rail))
                         .test_id("editor-confirm-save"),
                 );
+        } else if let Layer::Restore(version, private, _) = layer {
+            let privacy = privacy::Words::for_tag(self.panel.language.get());
+            let visibility = if private { w.private } else { privacy.public };
+            panel = panel
+                .child(text(format!("v{version} · {visibility}")))
+                .child(text(history.notice));
+            if self.session.borrow().private.get_untracked() && !private {
+                panel = panel.child(text(privacy.public_warning));
+            }
+            buttons = buttons.child(
+                self.button(history.restore, c, Action::ConfirmRestore)
+                    .test_id("history-confirm"),
+            );
         } else {
             panel = panel.child(text(w.delete_note));
             buttons = buttons.child(
@@ -367,7 +392,7 @@ impl Editor {
         let labels = words::Labels::for_tag(self.panel.language.get());
         let form = form::Form::new(&session, design, composing, serial, w, labels);
         drop(session);
-        let frozen = move || matches!(status.get(), Status::Duplicating | Status::Deleting);
+        let frozen = move || status.get().frozen();
         let writing = move || status.get().writing();
         let name = move || if existing.get() { w.edit } else { w.new };
         let editor = self.clone();
@@ -443,7 +468,7 @@ impl Editor {
                 Status::RequiredVariable if !draft.valid_variables() => labels.variable_error,
                 Status::ModeConflict => labels.mode_conflict,
                 Status::TagConflict => labels.tag_conflict,
-                Status::Saving => w.saving,
+                Status::Saving | Status::Snapshotting | Status::Restoring => w.saving,
                 Status::SaveFailed => w.save_failed,
                 Status::LockFailed => words.failed,
                 Status::Duplicating => w.duplicating,
@@ -519,7 +544,17 @@ impl Editor {
             .h_full()
             .max_h(px(800.))
             .child(header)
-            .child(scroll().min_h(px(0.)).flex_1().child(fields))
+            .child(
+                scroll()
+                    .test_id("editor-scroll")
+                    .element_ref(&form.scroll)
+                    .on_scroll(move |event: &ScrollEvent| {
+                        form.offset.replace(event.offset.y.0);
+                    })
+                    .min_h(px(0.))
+                    .flex_1()
+                    .child(fields),
+            )
             .child(message)
             .child(dynamic(move || {
                 existing.get();

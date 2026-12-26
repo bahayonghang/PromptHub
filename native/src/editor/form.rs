@@ -1,3 +1,4 @@
+pub(super) mod history;
 mod metadata;
 mod references;
 mod variables;
@@ -24,6 +25,7 @@ enum Page {
     Media,
     References,
     Preview,
+    History,
 }
 
 #[derive(Clone, Copy)]
@@ -36,6 +38,8 @@ pub(super) struct Form {
     screen: Signal<Screen>,
     serial: u64,
     page: Signal<Page>,
+    pub(super) scroll: ElementRef,
+    pub(super) offset: Stored<f32>,
     design: Design,
     w: &'static Words,
     l: &'static Labels,
@@ -72,16 +76,15 @@ impl Form {
             w,
             l,
             page: signal(Page::Definition),
+            scroll: element_ref(),
+            offset: stored(0.),
         }
     }
 
     fn live(self) -> bool {
         self.screen.get_untracked() == Screen::Form(self.serial)
             && self.layer.get_untracked() == Layer::None
-            && !matches!(
-                self.status.get_untracked(),
-                Status::Duplicating | Status::Deleting
-            )
+            && !self.status.get_untracked().frozen()
     }
 
     fn button(
@@ -97,7 +100,7 @@ impl Form {
             }
         })
         .test_id(id)
-        .disabled(move || matches!(self.status.get(), Status::Duplicating | Status::Deleting))
+        .disabled(move || self.status.get().frozen())
     }
 
     fn choice(
@@ -134,7 +137,7 @@ impl Form {
             }),
             ..Default::default()
         })
-        .disabled(move || matches!(self.status.get(), Status::Duplicating | Status::Deleting))
+        .disabled(move || self.status.get().frozen())
     }
 
     fn input(
@@ -152,7 +155,7 @@ impl Form {
             .value(value)
             .test_id(id)
             .element_ref(&target)
-            .readonly(move || matches!(self.status.get(), Status::Duplicating | Status::Deleting))
+            .readonly(move || self.status.get().frozen())
             .on_change(move |input: &str| {
                 // A late blur/IME event cannot refill a revoked, replaced or unmounted row.
                 if self.live() && target.node().is_some() {
@@ -212,6 +215,8 @@ impl Form {
 
     pub(super) fn fields(self, editor: Rc<Editor>) -> View {
         let l = self.l;
+        let history = history::HistoryWords::for_tag(editor.panel.language.get());
+        let selected = signal(None);
         let mut tabs = row();
         for (id, name, page) in [
             ("definition", l.definition, Page::Definition),
@@ -220,6 +225,7 @@ impl Form {
             ("media", l.media, Page::Media),
             ("references", l.references, Page::References),
             ("preview", l.preview, Page::Preview),
+            ("history", history.history, Page::History),
         ] {
             tabs = tabs.child(
                 self.choice(
@@ -248,6 +254,7 @@ impl Form {
                     Page::Media => self.media(editor.clone()),
                     Page::References => self.references(editor.clone()),
                     Page::Preview => self.preview(editor.clone()),
+                    Page::History => self.history(editor.clone(), history, selected),
                 }
             }))
     }
