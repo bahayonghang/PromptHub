@@ -1,0 +1,6 @@
+all_statuses=Alle Statuswerte
+all_profiles=Alle Profile
+all_versions=Alle Versionen
+date=Startdatum (JJJJ-MM-TT)
+clear=Filter zurücksetzen
+no_runs=Keine Läufe gefunden.

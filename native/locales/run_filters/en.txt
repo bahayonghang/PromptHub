@@ -1,0 +1,6 @@
+all_statuses=All statuses
+all_profiles=All profiles
+all_versions=All versions
+date=Start date (YYYY-MM-DD)
+clear=Clear filters
+no_runs=No runs found.

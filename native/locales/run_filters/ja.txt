@@ -1,0 +1,6 @@
+all_statuses=すべての状態
+all_profiles=すべてのプロファイル
+all_versions=すべての版
+date=開始日（YYYY-MM-DD）
+clear=絞り込みを解除
+no_runs=該当する実行履歴がありません。

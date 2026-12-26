@@ -1,9 +1,284 @@
 use super::*;
 use crate::controls::text_input;
+use nsh_core::element::Composition;
 use prompthub_core::services::evaluation::RunSummary;
 
+crate::catalog!(
+    FilterWords,
+    "run_filters",
+    all_statuses,
+    all_profiles,
+    all_versions,
+    date,
+    clear,
+    no_runs,
+);
+
+const HISTORY_LIMIT: u32 = 500;
 const PAGE: usize = 10;
 const BLOCK: usize = 4096;
+
+#[derive(Clone, Copy, Default)]
+struct RunFilter<'a> {
+    status: Option<&'a str>,
+    profile: Option<&'a str>,
+    version: Option<i64>,
+    date: &'a str,
+}
+
+impl RunFilter<'_> {
+    fn page(self, runs: &[RunSummary], offset: usize) -> impl Iterator<Item = &RunSummary> {
+        runs.iter()
+            .filter(move |run| {
+                self.status.is_none_or(|s| run.status == s)
+                    && self.profile.is_none_or(|p| run.profile_revision_id == p)
+                    // Version is unique within the prompt selected by prompt_history.
+                    && self.version.is_none_or(|v| run.version == v)
+                    && (self.date.is_empty() || run.started_at.get(..10) == Some(self.date))
+            })
+            .skip(offset)
+            .take(PAGE + 1)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct History {
+    play: Play,
+    records: Signal<Option<Vec<RunSummary>>>,
+    offset: Signal<usize>,
+    status: Signal<Option<&'static str>>,
+    profile: Signal<Option<usize>>,
+    version: Signal<Option<i64>>,
+    date: Signal<String>,
+}
+
+impl History {
+    fn active(self) -> bool {
+        !self.play.busy.get_untracked() && self.play.section.get_untracked() == Section::History
+    }
+
+    fn go(self, offset: usize) {
+        self.play.clear();
+        self.offset.set(offset);
+    }
+
+    fn refresh(self) {
+        if !self.active() {
+            return;
+        }
+        self.go(0);
+        self.records.set(None);
+        let prompt = self.play.prompt.with(|id| id.clone());
+        self.play.task(
+            move |state| api::prompt_history(&prompt, 0, HISTORY_LIMIT, state),
+            move |runs| self.records.set(Some(runs)),
+        );
+    }
+
+    fn choice<T: Copy + PartialEq + 'static>(
+        self,
+        id: &str,
+        caption: impl Into<SharedString>,
+        selection: Signal<Option<T>>,
+        value: Option<T>,
+    ) -> View {
+        self.play
+            .form
+            .choice(
+                id,
+                caption,
+                move || selection.get() == value,
+                move || {
+                    if self.active() && selection.get_untracked() != value {
+                        self.go(0);
+                        selection.set(value);
+                    }
+                },
+            )
+            .disabled(self.play.busy)
+    }
+
+    fn filters(self, w: &'static FilterWords) -> View {
+        let play = self.play;
+        let mut statuses =
+            row().child(self.choice("play-status-all", w.all_statuses, self.status, None));
+        for status in ["success", "error", "cancelled"] {
+            statuses = statuses.child(self.choice(
+                &format!("play-status-{status}"),
+                play.status(status),
+                self.status,
+                Some(status),
+            ));
+        }
+        let profiles = play.profiles.with_untracked(|items| {
+            let mut choices = row().child(self.choice(
+                "play-filter-profile-all",
+                w.all_profiles,
+                self.profile,
+                None,
+            ));
+            for (i, p) in items.iter().enumerate() {
+                choices = choices.child(self.choice(
+                    &format!("play-filter-profile-{i}"),
+                    format!("{} v{}", p.name, p.revision),
+                    self.profile,
+                    Some(i),
+                ));
+            }
+            choices
+        });
+        let versions = play.revisions.with_untracked(|items| {
+            let mut choices = row().child(self.choice(
+                "play-filter-revision-all",
+                w.all_versions,
+                self.version,
+                None,
+            ));
+            for (i, r) in items.iter().enumerate() {
+                choices = choices.child(self.choice(
+                    &format!("play-filter-revision-{i}"),
+                    format!("v{}", r.version),
+                    self.version,
+                    Some(r.version),
+                ));
+            }
+            choices
+        });
+        let target = element_ref();
+        let date = text_input(w.date, play.form.design.colors)
+            .test_id("play-filter-date")
+            .element_ref(&target)
+            .value(self.date)
+            .readonly(move || play.busy.get() || play.form.status.get().frozen())
+            .on_composition_change(move |e: &Composition| play.form.composing.set(e.composing))
+            .on_blur(move || play.form.composing.set(false))
+            .on_change(move |s: &str| {
+                if play.form.live() && target.node().is_some() && self.active() {
+                    self.go(0);
+                    self.date.set(s.to_owned());
+                }
+            });
+        let clear = play
+            .form
+            .button("play-clear-filters", w.clear, move || {
+                if self.active() {
+                    self.go(0);
+                    self.status.set(None);
+                    self.profile.set(None);
+                    self.version.set(None);
+                    self.date.set(String::new());
+                }
+            })
+            .disabled(play.busy);
+        let refresh = play
+            .form
+            .button("play-refresh", play.w.refresh, move || self.refresh())
+            .disabled(play.busy);
+        column()
+            .child(statuses)
+            .child(profiles)
+            .child(versions)
+            .child(
+                row()
+                    .child(label(w.date))
+                    .child(date.w(px(152. * play.form.design.scale)))
+                    .child(clear)
+                    .child(refresh),
+            )
+    }
+
+    fn list(self, w: &'static FilterWords) -> View {
+        self.records.with(|records| {
+            let Some(items) = records else {
+                return column();
+            };
+            self.play.profiles.with_untracked(|profiles| {
+                self.date.with(|date| {
+                    let filter = RunFilter {
+                        status: self.status.get(),
+                        profile: self.profile.get().map(|i| profiles[i].id.as_str()),
+                        version: self.version.get(),
+                        date,
+                    };
+                    self.rows(items, filter, w)
+                })
+            })
+        })
+    }
+
+    fn rows(self, items: &[RunSummary], filter: RunFilter<'_>, w: &'static FilterWords) -> View {
+        let play = self.play;
+        let offset = self.offset.get();
+        let mut body = column();
+        let mut nav = row();
+        if offset > 0 {
+            nav = nav.child(
+                play.form
+                    .button("play-prev", play.form.l.previous, move || {
+                        if self.active() {
+                            self.go(offset - PAGE);
+                        }
+                    })
+                    .disabled(play.busy),
+            );
+        }
+        let mut runs = filter.page(items, offset).peekable();
+        if runs.peek().is_none() {
+            return body.child(text(w.no_runs));
+        }
+        for (i, item) in runs.by_ref().take(PAGE).enumerate() {
+            let title = format!(
+                "{} · v{} · {} · {}",
+                item.started_at,
+                item.version,
+                play.profile_name(&item.profile_revision_id),
+                play.status(&item.status)
+            );
+            let id = stored(item.id.clone());
+            body = body.child(
+                play.form
+                    .choice(
+                        &format!("play-record-{i}"),
+                        title,
+                        move || {
+                            play.result.with(|record| {
+                                record.as_ref().is_some_and(|r| id.with(|s| s == &r.id))
+                            })
+                        },
+                        move || {
+                            if !self.active() {
+                                return;
+                            }
+                            let id = id.with(|id| id.clone());
+                            play.result.set(None);
+                            play.task(
+                                move |state| api::run_get(id, state),
+                                move |record| play.result.set(Some(Rc::new(record))),
+                            );
+                        },
+                    )
+                    .disabled(play.busy),
+            );
+        }
+        let next = runs.next().is_some();
+        if next {
+            nav = nav.child(
+                play.form
+                    .button("play-next", play.form.l.next, move || {
+                        if self.active() {
+                            self.go(offset + PAGE);
+                        }
+                    })
+                    .disabled(play.busy),
+            );
+        }
+        if next || offset > 0 {
+            column().child(nav).child(body)
+        } else {
+            body
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(super) enum Output {
@@ -21,7 +296,7 @@ impl Output {
 }
 
 impl Play {
-    fn status(self, status: &str) -> &'static str {
+    pub(super) fn status(self, status: &str) -> &'static str {
         match status {
             "success" => self.w.success,
             "cancelled" => self.w.cancelled,
@@ -41,83 +316,22 @@ impl Play {
     }
 
     pub(super) fn history(self) -> View {
-        let page = signal_with(0usize, SignalEquals::Never);
-        let records = signal(Vec::<RunSummary>::new());
-        effect(move || {
-            let offset = page.get();
-            let prompt = self.prompt.with(|id| id.clone());
-            self.clear();
-            self.task(
-                move |state| api::prompt_history(&prompt, offset as u32, (PAGE + 1) as u32, state),
-                move |runs| records.set(runs),
-            );
-        });
+        let words = self
+            .editor
+            .with(|editor| FilterWords::for_tag(editor.panel.language.get()));
+        let history = History {
+            play: self,
+            records: signal_with(None, SignalEquals::Never),
+            offset: signal(0),
+            status: signal(None),
+            profile: signal(None),
+            version: signal(None),
+            date: signal(String::new()),
+        };
+        history.refresh();
         column()
-            .child(dynamic(move || {
-                records.with(|items| {
-                    let offset = page.get();
-                    let mut body = column();
-                    let mut nav = row().child(
-                        self.form
-                            .button("play-refresh", self.w.refresh, move || page.set(offset))
-                            .disabled(self.busy),
-                    );
-                    if offset > 0 {
-                        nav = nav.child(
-                            self.form
-                                .button("play-prev", self.form.l.previous, move || {
-                                    page.set(offset - PAGE)
-                                })
-                                .disabled(self.busy),
-                        );
-                    }
-                    if items.len() > PAGE {
-                        nav = nav.child(
-                            self.form
-                                .button("play-next", self.form.l.next, move || {
-                                    page.set(offset + PAGE)
-                                })
-                                .disabled(self.busy),
-                        );
-                    }
-                    body = body.child(nav);
-                    if items.is_empty() && !self.busy.get() {
-                        body = body.child(text(self.form.l.none));
-                    }
-                    for (i, item) in items.iter().take(PAGE).enumerate() {
-                        let title = format!(
-                            "{} · v{} · {} · {}",
-                            item.started_at,
-                            item.version,
-                            self.profile_name(&item.profile_revision_id),
-                            self.status(&item.status)
-                        );
-                        let id = stored(item.id.clone());
-                        body = body.child(
-                            self.form
-                                .choice(
-                                    &format!("play-record-{i}"),
-                                    title,
-                                    move || {
-                                        self.result.with(|record| {
-                                            record.as_ref().is_some_and(|r| id.with(|s| s == &r.id))
-                                        })
-                                    },
-                                    move || {
-                                        let id = id.with(|id| id.clone());
-                                        self.result.set(None);
-                                        self.task(
-                                            move |state| api::run_get(id, state),
-                                            move |record| self.result.set(Some(Rc::new(record))),
-                                        );
-                                    },
-                                )
-                                .disabled(self.busy),
-                        );
-                    }
-                    body
-                })
-            }))
+            .child(history.filters(words))
+            .child(dynamic(move || history.list(words)))
             .child(self.detail())
     }
 
@@ -235,5 +449,54 @@ impl Play {
                     .value(value)
                     .h(px(144. * self.form.design.scale)),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn history_filters_before_paging_and_matches_the_recorded_day() {
+        let run = |id: &str, version, profile: &str, status: &str, started: &str| RunSummary {
+            id: id.into(),
+            version,
+            profile_revision_id: profile.into(),
+            status: status.into(),
+            started_at: started.into(),
+        };
+        let day = "2026-12-25T23:59:59Z";
+        let mut runs = vec![run("newer", 2, "p2", "success", "2026-12-26T00:00:00Z"); PAGE];
+        runs.extend([
+            run("other-profile", 2, "p1", "success", day),
+            run("other-revision", 1, "p2", "success", day),
+            run("cancelled", 2, "p2", "cancelled", day),
+            run("first", 2, "p2", "success", day),
+            run("second", 2, "p2", "success", "2026-12-25T00:00:00Z"),
+        ]);
+        let filter = RunFilter {
+            status: Some("success"),
+            profile: Some("p2"),
+            version: Some(2),
+            date: "2026-12-25",
+        };
+        let ids = |filter: RunFilter<'_>, offset| {
+            filter
+                .page(&runs, offset)
+                .map(|r| r.id.as_str())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(filter, 0), ["first", "second"]);
+        assert_eq!(ids(filter, 1), ["second"]);
+        assert_eq!(
+            ids(RunFilter::default(), PAGE),
+            [
+                "other-profile",
+                "other-revision",
+                "cancelled",
+                "first",
+                "second"
+            ]
+        );
     }
 }

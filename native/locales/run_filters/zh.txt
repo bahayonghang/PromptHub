@@ -1,0 +1,6 @@
+all_statuses=全部状态
+all_profiles=全部配置
+all_versions=全部版本
+date=开始日期（YYYY-MM-DD）
+clear=清除筛选
+no_runs=未找到运行记录。

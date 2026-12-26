@@ -1,0 +1,6 @@
+all_statuses=所有狀態
+all_profiles=所有設定檔
+all_versions=所有版本
+date=開始日期（YYYY-MM-DD）
+clear=清除篩選條件
+no_runs=找不到執行記錄。

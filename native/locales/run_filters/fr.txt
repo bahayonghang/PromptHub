@@ -1,0 +1,6 @@
+all_statuses=Tous les états
+all_profiles=Tous les profils
+all_versions=Toutes les versions
+date=Date de début (AAAA-MM-JJ)
+clear=Effacer les filtres
+no_runs=Aucune exécution trouvée.
