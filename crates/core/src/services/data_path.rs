@@ -264,9 +264,13 @@ pub(crate) fn selected_directory(base: &Path) -> Result<Option<PathBuf>, AppErro
 }
 
 pub(crate) fn validate_fixed_roots(paths: &RuntimePaths, target: &Path) -> Result<(), AppError> {
-    let target = canonical_target(target)?;
+    let resolve = |path: &Path| {
+        canonical_target(path)
+            .map_err(|error| error.with_library_failure(LibraryFailure::DirectoryUnavailable))
+    };
+    let target = resolve(target)?;
     for root in [&paths.media, &paths.rule, &paths.backup, &paths.log] {
-        let root = canonical_target(root)?;
+        let root = resolve(root)?;
         if target.starts_with(&root) || root.starts_with(&target) {
             return Err(AppError::validation(
                 "selected data directory overlaps a fixed runtime directory",
@@ -1264,6 +1268,24 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let active = tmp.path().join("active");
         assert_eq!(get_path(&active).unwrap(), path_string(&active));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_unresolvable_pointer_target_reports_an_unavailable_directory() {
+        let root = TempDir::new().unwrap();
+        let base = root.path();
+        // An unavailable local volume has no existing prefix to canonicalize.
+        let target = PathBuf::from(r"\\?\Volume{00000000-0000-0000-0000-000000000000}\library");
+        let config = bootstrap_config_path(base);
+        fs::create_dir_all(config.parent().unwrap()).unwrap();
+        write_configured_path(&config, &target).unwrap();
+        let error = resolve_startup_paths(base).err().unwrap();
+        assert_eq!(
+            error.library_failure,
+            Some(LibraryFailure::DirectoryUnavailable)
+        );
+        assert!(!database_path(&resolve_runtime_paths(base)).exists());
     }
 
     #[test]
