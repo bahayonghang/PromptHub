@@ -45,7 +45,7 @@ def app_fixture(root, version, reference=False):
     binary.mkdir(parents=True)
     resources = app / "Contents/Resources"
     resources.mkdir()
-    (resources / "icon.icns").write_bytes((REPO / "src-tauri/icons/icon.icns").read_bytes())
+    (resources / "icon.icns").write_bytes((REPO / "native/assets/icon.icns").read_bytes())
     info = {"CFBundleIdentifier": "com.prompthub.desktop", "CFBundleName": "PromptHub",
             "CFBundlePackageType": "APPL", "CFBundleExecutable": "prompthub",
             "CFBundleShortVersionString": version, "CFBundleVersion": version, "CFBundleIconFile": "icon.icns"}
@@ -112,9 +112,9 @@ class SourceTests(unittest.TestCase):
                 dest = root / name
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_text((REPO / name).read_text("utf-8").replace('"1.0.0"', '"1.0.1"'), "utf-8")
-            icon = root / "src-tauri/icons/icon.icns"
+            icon = root / "native/assets/icon.icns"
             icon.parent.mkdir(parents=True)
-            icon.write_bytes((REPO / "src-tauri/icons/icon.icns").read_bytes())
+            icon.write_bytes((REPO / "native/assets/icon.icns").read_bytes())
             self.assertEqual(build.release_version(root), "1.0.1")
             contents = root / "stage/PromptHub.app/Contents"
             build.stage_resources(contents, root, "1.0.1")

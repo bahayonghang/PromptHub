@@ -100,7 +100,7 @@ impl Icon {
             // Vista and later accept a DWORD-aligned PNG as an icon resource.
             #[repr(align(4))]
             struct Png<const N: usize>([u8; N]);
-            const PNG: &[u8] = &Png(*include_bytes!("../../../src-tauri/icons/32x32.png")).0;
+            const PNG: &[u8] = &Png(*include_bytes!("../../assets/32x32.png")).0;
             icon.data.hIcon = CreateIconFromResourceEx(
                 PNG,
                 true,

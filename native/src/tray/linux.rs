@@ -169,7 +169,7 @@ impl Item {
     fn new(menu: Menu) -> Result<Self, AppError> {
         // AppImages need not have a theme icon installed. SNI uses network
         // byte order ARGB rather than the RGBA stored in our application PNG.
-        let icon = include_bytes!("../../../src-tauri/icons/32x32.png");
+        let icon = include_bytes!("../../assets/32x32.png");
         let mut reader = png::Decoder::new(Cursor::new(icon))
             .read_info()
             .map_err(|_| unavailable())?;

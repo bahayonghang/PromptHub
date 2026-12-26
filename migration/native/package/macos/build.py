@@ -23,7 +23,7 @@ APP = "PromptHub.app"
 NAMES = ("prompthub", "prompthub-helper", "invoke.py")
 PACKAGES = {"app": "PromptHub.app.zip", "dmg": "PromptHub.dmg"}
 LAUNCHER = "skills/prompthub/scripts/invoke.py"
-ICON = "src-tauri/icons/icon.icns"
+ICON = "native/assets/icon.icns"
 MINIMUM = "12.0"
 CPUS = {(0x01000007, 3): "x86_64", (0x0100000C, 0): "arm64"}
 
@@ -99,11 +99,7 @@ def digest(path):
 
 
 def identity(version):
-    original = json.loads((REPO / "src-tauri/tauri.conf.json").read_bytes())
-    require(original["identifier"] == "com.prompthub.desktop" and original["productName"] + ".app" == APP
-            and original["bundle"]["externalBin"] == ["target/sidecars/prompthub-helper"],
-            "Original application identity changed")
-    return {"CFBundleIdentifier": original["identifier"], "CFBundleName": original["productName"],
+    return {"CFBundleIdentifier": "com.prompthub.desktop", "CFBundleName": APP.removesuffix(".app"),
             "CFBundlePackageType": "APPL", "CFBundleExecutable": NAMES[0],
             "CFBundleShortVersionString": version}
 

@@ -218,7 +218,7 @@ def main():
             stage = Path(scratch)
             for name, path in zip(NAMES, [args.desktop, args.helper, source / "skills/prompthub/scripts/invoke.py"]):
                 shutil.copyfile(path, stage / name)
-            shutil.copyfile(REPO / "src-tauri/icons/icon.ico", stage / "icon.ico")
+            shutil.copyfile(REPO / "native/assets/icon.ico", stage / "icon.ico")
             for name, role in zip(NAMES, ("desktop", "helper")):
                 pe_version(stage / name, role, version)
             assignments = [line for line in (stage / NAMES[2]).read_text("utf-8").splitlines()

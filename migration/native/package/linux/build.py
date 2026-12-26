@@ -138,7 +138,7 @@ Categories=Utility;
 X-AppImage-Version={version}
 """)
     (stage / ICON).parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(REPO / "src-tauri/icons/128x128@2x.png", stage / ICON)
+    shutil.copyfile(REPO / "native/assets/128x128@2x.png", stage / ICON)
     (stage / ICON).chmod(0o644)
 
 
