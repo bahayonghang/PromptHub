@@ -32,7 +32,7 @@
 
 use std::sync::Mutex;
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde_json::Value;
 
 use crate::error::AppError;
@@ -143,30 +143,51 @@ pub fn update(
     encryption: &Mutex<EncryptionState>,
     patch: &Value,
 ) -> Result<Settings, AppError> {
-    let patch_obj = patch
-        .as_object()
-        .ok_or_else(|| AppError::validation("settings update must be a JSON object"))?;
-
-    let writing_secrets = secret_write_requested(patch);
-    let seal_key = if writing_secrets {
+    if !secret_write_requested(patch) {
+        return persist_patch(conn, patch, None);
+    }
+    // A caller can supply only a replacement, never an already sealed value.
+    // Omitted secrets are restored from storage, not from a redacted DTO.
+    for value in [patch.get("githubToken"), patch.pointer("/sync/password")] {
+        if value
+            .and_then(Value::as_str)
+            .is_some_and(crate::services::security::is_encrypted_value)
+        {
+            return Err(AppError::validation("invalid secret replacement"));
+        }
+    }
+    // Password rotation takes this guard before the SQLite writer lock. Keep it
+    // through commit so a replacement cannot be sealed with a superseded key.
+    crate::services::security::with_current_key(encryption, |key| {
         if !crate::services::security::has_master_password(conn)? {
             return Err(AppError::validation(
                 "githubToken and sync.password require a master password",
             ));
         }
-        Some(
-            crate::services::security::unlocked_key(encryption)?.ok_or_else(|| {
-                AppError::locked("unlock the library before saving githubToken or sync.password")
-            })?,
-        )
-    } else {
-        None
-    };
+        let key = key.ok_or_else(|| {
+            AppError::locked("unlock the library before saving githubToken or sync.password")
+        })?;
+        persist_patch(conn, patch, Some(key))
+    })
+}
+
+fn persist_patch(
+    conn: &Connection,
+    patch: &Value,
+    seal_key: Option<&[u8]>,
+) -> Result<Settings, AppError> {
+    let patch_obj = patch
+        .as_object()
+        .ok_or_else(|| AppError::validation("settings update must be a JSON object"))?;
+
+    // Acquire write admission before reading the merge base, including in WAL mode.
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
+        .map_err(|e| AppError::internal(format!("failed to begin settings update: {e}")))?;
 
     // Merge over the stored document (including ENC:: secrets) so a redacted
     // DTO cannot wipe persisted tokens. hasGithubToken / hasSyncPassword on a
     // patch are DTO-only and must not be written back.
-    let current = load_stored(conn)?;
+    let current = load_stored(&tx)?;
     let mut merged = serde_json::to_value(&current)
         .map_err(|e| AppError::internal(format!("failed to encode current settings: {e}")))?;
     let merged_obj = merged
@@ -189,7 +210,7 @@ pub fn update(
     validate(&result)?;
     restore_omitted_secrets(&mut result, &current, patch);
 
-    if let Some(key) = seal_key.as_deref() {
+    if let Some(key) = seal_key {
         if let Some(token) = result.github_token.as_mut() {
             if !token.is_empty() && !crate::services::security::is_encrypted_value(token) {
                 *token = crate::services::security::encrypt(token, key)?;
@@ -207,11 +228,13 @@ pub fn update(
 
     let json = serde_json::to_string(&result)
         .map_err(|e| AppError::internal(format!("failed to encode settings: {e}")))?;
-    conn.execute(
+    tx.execute(
         "INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)",
         params![SETTINGS_KEY, json],
     )
     .map_err(|e| AppError::internal(format!("failed to persist settings: {e}")))?;
+    tx.commit()
+        .map_err(|e| AppError::internal(format!("failed to commit settings: {e}")))?;
 
     Ok(redact_secrets(result))
 }
@@ -788,6 +811,65 @@ mod tests {
             .unwrap()
             .contains("ghp_plaintext"));
         assert!(!serde_json::to_string(&got).unwrap().contains("sync-secret"));
+    }
+
+    #[test]
+    fn settings_patch_cannot_supply_a_storage_envelope_or_change_another_field_on_error() {
+        let conn = conn();
+        let enc = enc();
+        crate::services::security::set_master_password(&conn, &enc, "password123").unwrap();
+        update(
+            &conn,
+            &enc,
+            &json!({"sync": {"enabled": true, "provider": "webdav", "password": "temporary"}}),
+        )
+        .unwrap();
+        let before = load_stored(&conn).unwrap();
+        for patch in [
+            json!({"theme": "dark", "githubToken": "ENC::untrusted"}),
+            json!({"autoSave": false, "sync": {"enabled": true, "provider": "webdav", "password": "ENC::untrusted"}}),
+        ] {
+            let error = update(&conn, &enc, &patch).unwrap_err();
+            assert_eq!(error.code_str(), "VALIDATION");
+            assert!(!error.message.contains("untrusted"));
+            assert_eq!(before, load_stored(&conn).unwrap());
+        }
+    }
+
+    #[test]
+    fn settings_patch_waits_for_an_accepted_writer_before_reading_the_merge_base() {
+        // Coordinate at SQLite's first conflicting lock, not via a scheduling delay.
+        thread_local! {
+            static WRITER: std::cell::Cell<Option<Connection>> = const { std::cell::Cell::new(None) };
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.db");
+        let writer = Connection::open(&path).unwrap();
+        writer.pragma_update(None, "journal_mode", "WAL").unwrap();
+        init_schema(&writer).unwrap();
+        let reader = Connection::open(&path).unwrap();
+        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+        writer
+            .execute(
+                "INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)",
+                params![
+                    SETTINGS_KEY,
+                    json!({"theme": "system", "language": "fr", "autoSave": true}).to_string()
+                ],
+            )
+            .unwrap();
+        WRITER.set(Some(writer));
+        reader
+            .busy_handler(Some(|_| {
+                WRITER
+                    .take()
+                    .is_some_and(|db| db.execute_batch("COMMIT").is_ok())
+            }))
+            .unwrap();
+        let saved = update(&reader, &enc(), &json!({"theme": "dark"})).unwrap();
+        assert_eq!(saved.language, "fr");
+        assert_eq!(saved.theme, "dark");
+        assert_eq!(get(&reader).unwrap(), saved);
     }
 
     #[test]
