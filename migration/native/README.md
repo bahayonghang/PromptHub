@@ -196,6 +196,10 @@ chunk. Cancel. Check Run history for a single cancelled result without the
 partial output. Run again to completion. Quit, reopen, load the successful
 run's settings and check the input, saved version, profile revision, messages,
 duration and usage. The original profile revision must still be selectable.
+Profiles are append-only. In Run history, filter the latest 500 summaries for
+this prompt by outcome, profile revision, prompt version and the recorded
+ISO date prefix. Check that paging follows filtering, changing criteria clears
+old details, and Clear filters restores the first page.
 
 Use only controlled transports for provider tests. A profile pointing at
 `http://127.0.0.1/chat` with no key must be blocked before connecting.
@@ -213,13 +217,16 @@ variable. Use two local echo profiles with no credential. In Playground, save
 an ordered set with a missing variable in the first case and valid inputs,
 annotations and an expected answer in the second. Try invalid JSON and an
 invalid evaluator pattern before saving. Check that the drafts survive and
-no partial set or evaluator appears. Export the set, repair a failed import
+no partial set or evaluator appears. Visit another Playground tab and return:
+case edits and malformed imports must survive. Verify replacement requires a
+choice when the current set has unsaved changes. Export the set, repair a failed import
 and import as a new set. Confirm distinct IDs and exact expected whitespace.
 
 Select both revisions and profiles, the original set and an exact evaluator.
 Check the eight cell labels in revision, profile, case order. A render error
 must have no child run. Use Down, End and Home to inspect the evidence, and
-open a successful child. Retry and check the new parent, original evidence
+open a successful child. Compare generated checks in a second language;
+recorded values and free-form notes must not change. Retry and check the new parent, original evidence
 and reuse flags. Change a case before retrying; confirm which inputs changed.
 For cancellation select one uncached, valid case and a delayed local profile.
 Stop while its child runs. Reopen the saved matrix after restart and compare

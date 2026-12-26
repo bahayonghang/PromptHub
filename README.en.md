@@ -151,7 +151,7 @@ Run these developer commands from the repository root with rustup (native Rust 1
 | `just native-ci` | Run the native and shared checks alongside the default desktop's `just ci`. |
 | `just native-timezones` | Check Dashboard dates in UTC, America/Chicago and Asia/Shanghai. |
 | `just native-check` | Check locked dependencies, lint, test and build the release desktop and helper. |
-| `just native-standalone OUTPUT` | Build the core, helper and host without the Tauri or React build inputs. |
+| `just native-standalone OUTPUT` | Export committed sources without the legacy build inputs. Run `just native-ci` in the new directory to test and build. |
 | `just native-debug` | Build for debugging. |
 | `just native-run` | Open a new isolated library; the printed directory is retained after Quit. |
 | `just native-windows OUTPUT` | Package Windows x64 NSIS and MSI candidates. |
