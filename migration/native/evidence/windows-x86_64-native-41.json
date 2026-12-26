@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 1,
+  "issue": 41,
+  "id": "win-x64-41-cua-8fb8ef7a7d",
+  "commit": "8fb8ef7a7dea50b87337170d1e751ed7e32e9ad9",
+  "os": "windows",
+  "architecture": "x86_64",
+  "package": "release",
+  "status": "built-not-qualified",
+  "valid": false,
+  "installed": false,
+  "defaultHost": "tauri",
+  "signed": false,
+  "archived": false,
+  "build": {
+    "identity": "com.prompthub.desktop",
+    "version": "1.0.0",
+    "nativeRust": "1.100.1",
+    "helperRust": "1.90.0",
+    "exeSha256": "857774d6d5d301f7e1fcbea9ea8968840c025ef78f9300070546735d3e65a7ff",
+    "helperSha256": "7bba9e136318a0267c9f9e160e1ada5f972f5027304623d65e436724eb72ab24"
+  },
+  "checks": [
+    "Local Windows just ci: 655 Rust, 538 frontend (14 skipped), 26 per timezone × 3, 24 harness and 17 skill tests passed. just native-check: 91 Rust and 2 graph tests passed, locked lint, dependency checks and both Release builds passed. Both ignored desktop probes passed separately via native/tests/desktop_pair.py (test-only icon warning). No live provider smoke.",
+    "41.1: OS close and System close used Ask, Minimize and Quit. A second Alt+F4 left one dialog. Escape dismissed it. Keep editing and validation failure preserved the draft. The first draft checks ran before the restore correction. In the final build, a locked disposable database delayed startup: OS close with saved Quit and explicit Quit both exited after opening. A writer lock forced Save-and-Quit to fail; both fields survived. Retrying under a shorter lock and closing during Saving kept the process alive until completion. Exactly one matching row persisted.",
+    "41.2: The seven popup label pairs were read from the running Windows tray, not just catalogs. Direct popup clicks were inconclusive. From the owned English menu CUA sent S: the same window returned in the foreground. E restored the hidden dirty editor and asked to save; confirming left one saved row and released the owner. Tray double-click and a second launch also restored one window. All six helper examples passed hidden online without foreground changes and offline after exit.",
+    "41.3: An initial Restore repeated Maximize. After correction the same HWND went from 1502×1039 to 2560×1380 and back to its exact origin, and to 2560×1440 full screen and back. Start minimized produced an iconic taskbar window. Saving Launch at startup left actual login registration Off. Ctrl+S was reserved. A second synthetic owner received CONFLICT for an equivalent Windows global combination. Hidden Ctrl+Shift+F9 did not open Dashboard; Ctrl+Alt+Shift+F10 restored the registered owner, and focused Ctrl+Shift+F9 selected Dashboard. Automated coverage includes the 50-binding cap, repeat suppression, rollback and permission errors.",
+    "41.4: System reported Windows x86_64, version 1.0.0 and the isolated runtime locations. Cancelling Clear retained 15 B. Confirming removed the test file and reported 0 B. The allowed directory request was handed to the shell; the destination in the external file manager was not independently confirmed. Automated checks reject executables, outside-root targets and redirected cache paths.",
+    "41.5: An exclusive lock through startup produced VALIDATION and no tray. Ask then offered Minimize, not Hide. The OS reported minimized, not disappeared; the taskbar restored the same foreground window and Quit released the owner. Reopening after lock release restored normal library access. This is a startup failure, not live tray removal."
+  ],
+  "interactive": {
+    "driver": "CUA Driver 0.73.3",
+    "session": "Interactive Windows x86_64, local session 1, synthetic application and installation roots. Automation operator only.",
+    "inventory": [
+      "desktop.window",
+      "desktop.close",
+      "desktop.tray",
+      "desktop.autostart",
+      "desktop.shortcuts",
+      "desktop.notifications",
+      "desktop.info",
+      "desktop.degrade"
+    ],
+    "trayLabels": {
+      "zh": [
+        "显示 PromptHub",
+        "退出"
+      ],
+      "zhTW": [
+        "顯示 PromptHub",
+        "結束"
+      ],
+      "ja": [
+        "PromptHub を表示",
+        "終了"
+      ],
+      "fr": [
+        "Afficher PromptHub",
+        "Quitter"
+      ],
+      "de": [
+        "PromptHub anzeigen",
+        "Beenden"
+      ],
+      "es": [
+        "Mostrar PromptHub",
+        "Salir"
+      ],
+      "en": [
+        "Show PromptHub",
+        "Exit"
+      ]
+    },
+    "permissions": "Global registration granted; duplicate denied. Login entry unchanged. Notification permission and delivery not exercised on this account.",
+    "earlierDraftBuildSha256": "ab371eee3075a8d60547d3e0d3572014269f99553b92601748533cbc3644338b",
+    "localFrameSha256": {
+      "desk41cZoom": "cdbae3a33481fe32e02aa550aca5b1e4254cb687a10ba4921c5cd0c6a6df96ac",
+      "desk41cNormal": "e31d087fed4f84b8a29cf71c753283aa02808c282dd2454f670451652c57cba8",
+      "desk41cFull": "e4f93845ccdc32a47f9bd15c665ccf48516c82d050f897b4eb8dfdc6a8a02c69",
+      "desk41cWindowed": "e31d087fed4f84b8a29cf71c753283aa02808c282dd2454f670451652c57cba8",
+      "desk41cTrayRestored": "a08309e87b1c3ecec85061cfe264f2183b52654f7986c7f95f859dbcb7aa965d",
+      "desk41earlyBefore": "05a668ada3ed29ee81d52066a16697ed6f680dab9878723dd4adbb34646e5ce9",
+      "desk41earlyQuitBefore": "05a668ada3ed29ee81d52066a16697ed6f680dab9878723dd4adbb34646e5ce9",
+      "desk41fallbackAsk": "5d8a2db5810c7653ac5ebf6ff9ebe3a6a81599e782623b27ae17cadc3a222d86",
+      "desk41missingBack": "78228e651cef7143dab4dbaa32eca1be07808cf96b521a1d8901ec378d877b03",
+      "desk41failedConfirmed": "cc046357ee4a9d4ccf6f7448b9aca232c4dc0d99b34d68d4bc5b719d2f740c5d",
+      "desk41pendingWaiting": "a9964661efcdbc80dc9e1b14b53419c9216bb07690351932ce4aa6a958ebe469",
+      "desk41Measured": "4dbdb80c24d873401a90a071aed944cc5d6ad1c2790764ae9f2835e56eb773a4",
+      "desk41cacheZero": "dd89b7e5c7b61bf85ecbe0892ee2ef241e66c2bf54855ed9d778c55593822582",
+      "desk41systemRead": "e1ea6f2c1dc4f3ae65e33518209b1483f6c038a406e95fd0e08dd95cbf371e73",
+      "desk41explore": "f04d9d7a37526983f3b28e47352f35a13dd275c002fe9b1784cc2328ab3f6c62",
+      "desk41osConflict": "62b44fefe4f8be94566504fd65672945167803f5b2d647b94fb52d6b3a4f1823",
+      "desk41cReserved": "080259e370150d20f0fee318adec5a1f24bf7ef612115fbedab71d3315840218",
+      "desk41restoredKeys": "2ef286b26b0b6b8d9b7294b892fe676530465724a5370bc395e659e163aa432f",
+      "desk41localAfterHideResult": "ca1363d92bd06fceca29baa225e75008cf3ff8965f3efcefb88c592245db6e30",
+      "desk41menuShow": "b4eb8c38afe17340b63ae210ad6694b523456c25d6c046f95b1d9256e84a8e51",
+      "desk41trayGuard": "b8b54e78654cd5b3890490331a3ac9d65fed1f7e66f5aeae317dcf61b51ec28a",
+      "tray41zhPopup": "2f624c0fcfea4b363380268ffcad6999ab296e89cc4ea5247c0caf349ae3ea4a",
+      "tray41zhTWPopup": "37a1856400f00af513ebed473cd971fc8d18add62369731111d4846be0503982",
+      "tray41jaPopup": "26ce781ca9e2e75a67dbf7817b6bfecbb7af2db3fc551a15dcf60424b59db222",
+      "tray41frPopup": "06841e786002c20aae5dac8ca9887bea6799636918d1d6b5f2e22f87df43ac5f",
+      "tray41dePopup": "48017d128692a2cb3ae8cb6deec2cdeb2ef2ceed56c3601a79b0d02e7d7209a3",
+      "tray41esPopup": "d036b51fc4e3a6c3b0643e6dc6ee8091a23d4a67f236fa223e77e8e057306e18",
+      "tray41enPopup": "21d0f4ba6e1378a05fb2db9e16840e4fc30fd777a605f0fc1ca073352c02f151"
+    }
+  },
+  "limits": "Not signed off. A maintainer must repeat on a disposable interactive login, verify actual login registration and denial, notification delivery and denial, external folder visibility, and recovery from lost facilities on a working library. Installer checks, controlled archive, rollback and 60 Hz qualification remain outstanding."
+}

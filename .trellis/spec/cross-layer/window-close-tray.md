@@ -31,7 +31,7 @@ window:visibility-changed -> { visible: boolean }
 app:capability-degraded -> { feature: "tray", ... }
 ```
 
-Tray is created in `lib.rs` setup (`TrayIconBuilder` id `main`). It is not a
+The Tauri tray is created in `lib.rs` setup (`TrayIconBuilder` id `main`). It is not a
 frontend invoke. Both shells claim the shared root before opening a window.
 Tauri routes both the cross-shell activation signal and the native single-instance
 plugin callback to the same show helper as tray Show. NSH targets the visible
@@ -60,6 +60,22 @@ content window, not the invisible app host.
   `settings.closeAction` via `setCloseActionLocal`. Do not duplicate the
   control on General.
 
+### Opt-in Windows native host
+
+- The wire commands above describe Tauri. The native host reads the same
+  settings before applying a queued close. An explicit quit takes precedence
+  over a queued close or launch-minimized preference.
+- Native OS close and System → Close window share the policy. With no tray,
+  minimize instead of hiding. If the tray is lost while hidden, restore the
+  content window. Changing the language updates both tray actions.
+- Tray Exit and explicit Quit bypass the policy, not the editor guard. Keep
+  editing and failed saves cancel exit. Wait for submitted changes and queued
+  settings or maintenance work, close admission, then drain the owner before
+  terminating. A timeout leaves the app running in its prior admission mode.
+- Launch at startup and Start minimized are stored preferences, not proof
+  of Windows registration. Only System changes the login entry. Local and
+  global shortcuts are session-only; a hidden app ignores local bindings.
+
 ### 4. Validation & Error Matrix
 
 | Condition | Result |
@@ -83,7 +99,8 @@ content window, not the invisible app host.
 - Property round-trip includes optional `closeAction`.
 
 Live tray / OS chrome / second-instance restore are not covered by unit tests;
-verify with `just dev`.
+verify Tauri with `just dev` and the opt-in Windows pair with the
+[native workbench checks](../../../migration/native/README.md#native-workbench-checks-23-26-27-32-33-39-40-41).
 
 ### 7. Wrong vs Correct
 

@@ -41,7 +41,7 @@ python -B -X utf8 native/tests/desktop_pair.py --desktop <native-executable> --h
 
 The script stages the pair and skill outside the checkout and drives the two host test executables through their startup adapters. It resolves the default root without opening it. All library operations, including simulated crashes and concurrent launches, use disposable roots. This checks the launcher and local transport without a GUI. It cannot establish visible focus, tray behavior, or installed discovery. Verify those separately on the running product.
 
-### Native workbench checks (#23, #26, #27, #32, #33, #39, #40)
+### Native workbench checks (#23, #26, #27, #32, #33, #39, #40, #41)
 
 Use the opt-in Release pair from `just native-check`, not the pinned comparator.
 Start with an isolated v1 sample of 25. In the library, Tab to a row, press
@@ -86,6 +86,23 @@ from a backup. In Backups and Data directory, cancel a preview before
 confirming a fresh one. After restoration, check read-only status in both
 sections, quit, and check the replacement on restart. Never use these data
 operations for software rollback.
+
+In Settings → System, test the window buttons and OS close separately.
+Maximize, restore and leave full screen; check the original window bounds.
+Reopen with each close policy. Under Ask, cancel once and then hide an
+unsaved draft. Run the six helper actions while hidden, check that focus
+stays put, then restore through the tray and a second launch. Tray Exit
+must offer to save the draft. Check a failed save and a pending write
+before confirming exit. Verify the owner releases the library before
+testing the offline helper. When no tray is available, restore from the
+taskbar instead.
+
+Shortcuts last for the session. Try a local Dashboard shortcut while
+focused and hidden, then a global Show shortcut and a conflicting binding
+in a second isolated library. General → Start minimized and Launch at
+startup are saved preferences. Only test System → PromptHub sign-in
+registration on a disposable Windows login. Record actual registration,
+notification delivery and permission denial separately from UI messages.
 
 The per-ticket [development records](evidence/index.json) are current-session
 observations, not installed checks or 60 Hz results. Keep raw frames, reader
