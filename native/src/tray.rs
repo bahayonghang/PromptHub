@@ -69,10 +69,7 @@ fn unavailable() -> AppError {
 
 impl Tray {
     #[cfg(windows)]
-    pub fn start(
-        language: &'static str,
-        sender: UnboundedSender<Event>,
-    ) -> Result<Self, AppError> {
+    pub fn start(language: &'static str, sender: UnboundedSender<Event>) -> Result<Self, AppError> {
         Self::with_backend(language, sender, win32::install)
     }
 

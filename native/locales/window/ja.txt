@@ -1,0 +1,13 @@
+heading=PromptHub を閉じますか？
+explain=バックグラウンドで実行するか、作業を保存して終了します。
+hide=トレイに隠す
+minimize=最小化
+maximize=最大化
+restore=元のサイズに戻す
+fullscreen=全画面
+leave_fullscreen=全画面を終了
+close=ウィンドウを閉じる
+cancel=キャンセル
+waiting=処理が完了するまでお待ちください…
+blocked=処理が完了しなかったため、PromptHub は実行中です。
+no_tray=トレイを使えません。タスクバーから復元してください。

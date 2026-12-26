@@ -9,6 +9,7 @@ es=Español
 auto_save=Auto-save
 launch=Launch at startup
 launch_hint=This saves your preference only. It does not change Windows startup apps.
+minimized=Start minimized
 on=On
 off=Off
 family=Theme

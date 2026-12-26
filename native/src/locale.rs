@@ -111,6 +111,7 @@ catalog!(
     backup,
     data_path,
     system,
+    shortcuts,
     folders,
     clear_folder,
     return_library,

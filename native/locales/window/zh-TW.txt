@@ -1,0 +1,13 @@
+heading=關閉 PromptHub？
+explain=可讓應用程式在背景執行，或儲存工作後結束。
+hide=隱藏至系統匣
+minimize=最小化
+maximize=最大化
+restore=還原視窗
+fullscreen=全螢幕
+leave_fullscreen=結束全螢幕
+close=關閉視窗
+cancel=取消
+waiting=正在完成待處理的操作…
+blocked=部分操作未完成，PromptHub 仍在執行。
+no_tray=系統匣無法使用。請從工作列還原視窗。

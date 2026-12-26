@@ -9,6 +9,7 @@ es=Español
 auto_save=Enregistrement automatique
 launch=Lancer au démarrage
 launch_hint=Seule la préférence est enregistrée. Les applications au démarrage de Windows restent inchangées.
+minimized=Démarrer en mode réduit
 on=Activé
 off=Désactivé
 family=Thème

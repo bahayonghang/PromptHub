@@ -8,6 +8,7 @@ use crate::design::{Design, Palette, Reading};
 /// A single command runtime and masked settings snapshot outlive individual panes.
 #[derive(Clone)]
 pub struct Panel {
+    pub host: crate::window::Host,
     pub owner: Owner,
     pub state: Arc<AppState>,
     pub runtime: Arc<CommandRuntimeState>,

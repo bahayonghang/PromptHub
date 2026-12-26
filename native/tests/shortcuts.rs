@@ -88,9 +88,7 @@ fn only_a_focused_non_editing_window_receives_the_first_local_press() {
             local
                 .iter()
                 .enumerate()
-                .map(|(i, row)| {
-                    KeyBinding::new(i as u32, row.stroke, options.when, options.repeat)
-                })
+                .map(|(i, row)| KeyBinding::new(i as u32, row.stroke, options.when, options.repeat))
                 .collect(),
         );
         let press = |key: &str, typing, repeat| {
@@ -160,7 +158,8 @@ fn global_replacement_reuses_live_keys_and_rolls_back_a_partial_failure() {
     .unwrap();
     keys.replace(&remap, register).unwrap();
     assert_eq!(keys.action(id), Some(Action::Dashboard));
-    keys.replace(&Plan::new(vec![local]).unwrap(), register).unwrap();
+    keys.replace(&Plan::new(vec![local]).unwrap(), register)
+        .unwrap();
     assert_eq!(keys.action(id), None);
     assert!(live.borrow().is_empty());
     keys.replace(&original, register).unwrap();

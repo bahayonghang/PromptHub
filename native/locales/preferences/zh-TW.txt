@@ -9,6 +9,7 @@ es=Español
 auto_save=自動儲存
 launch=開機時啟動
 launch_hint=只儲存偏好，不會變更 Windows 啟動應用程式。
+minimized=啟動時最小化
 on=已開啟
 off=已關閉
 family=主題

@@ -1,4 +1,3 @@
-use crate::system;
 use std::rc::Rc;
 
 use nsh_core::{element::after_render, keymap::Keystroke, prelude::*};
@@ -12,7 +11,7 @@ use crate::{
     dashboard,
     design::{self, Design, Palette},
     library::{Session, Surface},
-    maintenance, preferences, transfer,
+    maintenance, preferences, shortcuts, system, transfer,
 };
 
 #[derive(Clone, Copy)]
@@ -49,6 +48,38 @@ pub fn mount(surface: Surface) -> impl IntoElement {
         dashboard: focus_ref(),
         settings: focus_ref(),
     };
+    let (sender, mut triggers) = tokio::sync::mpsc::unbounded_channel();
+    let bindings = shortcuts::Bindings::new(sender);
+    let window = nsh_core::element::desktop::current_window();
+    bindings.mount_local(move || {
+        surface.host.active()
+            && window
+                .state()
+                .is_some_and(|s| s.focused && s.visible && !s.minimized)
+            && surface.session.get().is_some_and(|s| !s.modal_active())
+    });
+    let listener = bindings.clone();
+    spawn(async move {
+        while let Some(action) = triggers.recv().await {
+            let Some(live) = surface.session.get_untracked() else {
+                continue;
+            };
+            if surface.host.covers_content() {
+                continue;
+            }
+            surface.activate();
+            match action {
+                shortcuts::Action::Show => {}
+                _ if live.modal_active() => continue,
+                shortcuts::Action::NewPrompt => {
+                    navigation.return_to_library();
+                    after_render(move || live.create());
+                }
+                shortcuts::Action::Dashboard => navigation.open(&routes::DASHBOARD),
+            }
+            listener.triggered(action);
+        }
+    });
     view()
         .relative()
         .size_full()
@@ -62,7 +93,9 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                 .with(|saved| design::font_family(saved, surface.language.get()))
         })
         .capture_keys(move || {
-            if navigation.current.get().location != Location::Library {
+            if !surface.host.active() {
+                KeyCapture::None
+            } else if navigation.current.get().location != Location::Library {
                 KeyCapture::keys([Keystroke::parse_with("escape", false).expect("Escape binding")])
             } else if surface.session.get().is_some_and(|s| !s.modal_active()) {
                 KeyCapture::keys([Keystroke::parse_with("mod+n", cfg!(target_os = "macos"))
@@ -103,7 +136,15 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                 Location::Storage => untracked(|| transfer::section(panel)),
                 Location::Backup => untracked(|| maintenance::backup(panel)),
                 Location::DataPath => untracked(|| maintenance::data_path(panel)),
-                Location::System => untracked(|| system::section(panel)),
+                Location::System => untracked(|| {
+                    view()
+                        .flex_col()
+                        .gap_4()
+                        .child(surface.window_controls())
+                        .child(system::section(panel))
+                        .into_element()
+                }),
+                Location::Shortcuts => untracked(|| shortcuts::section(panel, bindings.clone())),
             };
             let body = view()
                 .flex_row()
@@ -135,6 +176,7 @@ pub fn mount(surface: Surface) -> impl IntoElement {
         .child(dynamic(move || {
             surface.session.get().map(|live| live.editor.overlay())
         }))
+        .child(surface.window_dialog())
 }
 
 fn rail_width(theme: Design) -> f32 {

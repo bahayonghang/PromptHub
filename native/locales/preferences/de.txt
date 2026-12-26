@@ -9,6 +9,7 @@ es=Español
 auto_save=Automatisch speichern
 launch=Beim Anmelden starten
 launch_hint=Nur die Einstellung wird gespeichert. Der Windows-Autostart bleibt unverändert.
+minimized=Minimiert starten
 on=Ein
 off=Aus
 family=Design

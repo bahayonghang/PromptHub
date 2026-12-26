@@ -10,8 +10,11 @@ mod maintenance;
 mod preferences;
 mod prompt_list;
 mod return_point;
+mod shortcuts;
 mod system;
 mod transfer;
+mod tray;
+mod window;
 mod workbench;
 
 use std::process::ExitCode;

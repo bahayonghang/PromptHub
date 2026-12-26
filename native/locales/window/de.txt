@@ -1,0 +1,13 @@
+heading=PromptHub schließen?
+explain=Im Hintergrund weiterarbeiten oder nach dem Speichern beenden.
+hide=Im Infobereich ausblenden
+minimize=Minimieren
+maximize=Maximieren
+restore=Fenster wiederherstellen
+fullscreen=Vollbild
+leave_fullscreen=Vollbild verlassen
+close=Fenster schließen
+cancel=Abbrechen
+waiting=Ausstehende Vorgänge werden abgeschlossen…
+blocked=Nicht alle Vorgänge sind abgeschlossen. PromptHub läuft weiter.
+no_tray=Kein Infobereich. Fenster über die Taskleiste öffnen.

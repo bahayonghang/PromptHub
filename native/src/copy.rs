@@ -275,8 +275,9 @@ impl CopyFlow {
         };
         let composing = signal(false);
         let dismiss = cancel.clone();
+        let host = self.panel.host;
         effect(move || {
-            if !composing.get() {
+            if host.active() && !composing.get() {
                 let escape = dismiss.clone();
                 on_key_with("escape", modal_keys(), move |_| escape());
             }

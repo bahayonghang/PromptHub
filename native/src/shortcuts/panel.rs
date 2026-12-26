@@ -217,27 +217,33 @@ fn choices<T: Copy + Eq + 'static>(
     colors: Palette,
     busy: Memo<bool>,
 ) -> View {
-    flow().child(text(title)).children(values.into_iter().map(|value| {
-        let name = label(value);
-        let chosen = move || selected.get() == value;
-        action(
-            move || {
-                if chosen() {
-                    format!("● {name}")
+    flow()
+        .child(text(title))
+        .children(values.into_iter().map(|value| {
+            let name = label(value);
+            let chosen = move || selected.get() == value;
+            action(
+                move || {
+                    if chosen() {
+                        format!("● {name}")
+                    } else {
+                        name.to_owned()
+                    }
+                },
+                format!("{title}: {name}"),
+                colors,
+                move || selected.set(value),
+            )
+            .disabled(move || busy.get())
+            .accessibility_state(move || AccessibilityState {
+                pressed: Some(if chosen() {
+                    Checked::True
                 } else {
-                    name.to_owned()
-                }
-            },
-            format!("{title}: {name}"),
-            colors,
-            move || selected.set(value),
-        )
-        .disabled(move || busy.get())
-        .accessibility_state(move || AccessibilityState {
-            pressed: Some(if chosen() { Checked::True } else { Checked::False }),
-            disabled: busy.get(),
-            ..Default::default()
-        })
-        .style_when(chosen, |s| s.bg(rgb(colors.rail)))
-    }))
+                    Checked::False
+                }),
+                disabled: busy.get(),
+                ..Default::default()
+            })
+            .style_when(chosen, |s| s.bg(rgb(colors.rail)))
+        }))
 }

@@ -9,6 +9,7 @@ es=Español
 auto_save=Guardado automático
 launch=Abrir al iniciar sesión
 launch_hint=Solo se guarda la preferencia. No se modifican las aplicaciones de inicio de Windows.
+minimized=Iniciar minimizado
 on=Activado
 off=Desactivado
 family=Tema

@@ -1,10 +1,6 @@
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
-use nsh_core::{
-    LiveRegion,
-    element::{after_render, desktop},
-    prelude::*,
-};
+use nsh_core::{LiveRegion, element::after_render, prelude::*};
 use prompthub_core::{
     commands::{folder::folder_list, prompt::prompt_search, settings::settings_get},
     error::AppError,
@@ -23,7 +19,7 @@ use crate::{
     editor::Editor,
     prompt_list,
     return_point::{Viewport, nearest},
-    workbench,
+    window, workbench,
 };
 
 pub struct Library;
@@ -37,6 +33,7 @@ enum Screen {
 /// Owned by the window, not by a particular route or list cell.
 #[derive(Clone, Copy)]
 pub struct Surface {
+    pub host: window::Host,
     pub session: Signal<Option<Rc<Session>>>,
     pub settings: Signal<Rc<Settings>>,
     pub design: Memo<Design>,
@@ -219,6 +216,7 @@ impl Component for Library {
         let design = system_design(settings, reading);
         let selected = signal(None::<String>);
         let surface = Surface {
+            host: window::Host::new(),
             session,
             settings,
             language,
@@ -235,9 +233,7 @@ impl Component for Library {
             }
         });
         let launch = engine_context::<startup::Launch>().expect("host supplies the desktop claim");
-        let window = desktop::current_window();
-        window.on_close_press(move |_| surface.quit());
-        desktop::on_quit_request(move || surface.quit());
+        surface.install_window(saving, maintenance_busy);
         // The component owner cancels both the subscription and pending UI deliveries.
         spawn(async move {
             let opened = blocking(move || {
@@ -245,21 +241,27 @@ impl Component for Library {
                 let changes = desktop.subscribe_authorization()?;
                 let saved = settings_get(&desktop)?;
                 let folders = folder_list(&desktop)?;
-                Ok::<_, AppError>((desktop, changes, saved, folders))
+                let tray = window::tray(locale::normalize(&saved.language));
+                Ok::<_, AppError>((desktop, changes, saved, folders, tray))
             })
             .await
             .unwrap_or_else(|_| Err(AppError::internal("Startup worker stopped")));
-            let (desktop, mut changes, saved, folders) = match opened {
+            let (desktop, mut changes, saved, folders, tray) = match opened {
                 Ok(opened) => opened,
-                Err(error) => return display.set(Screen::Failed(error)),
+                Err(error) => {
+                    display.set(Screen::Failed(error));
+                    surface.ready(None);
+                    return;
+                }
             };
             let mut activations = desktop.activations();
             spawn(async move {
                 while activations.changed().await.is_ok() {
-                    window.focus();
+                    surface.activate();
                 }
             });
             let panel = Panel {
+                host: surface.host,
                 owner,
                 state: desktop.state.clone(),
                 runtime: Arc::default(),
@@ -296,6 +298,7 @@ impl Component for Library {
                 session.set(Some(live.clone()));
                 live.refresh(false);
             });
+            surface.ready(tray);
             while changes.changed().await.is_ok() {
                 // Remove visual and accessibility nodes together, even if lock and
                 // unlock were coalesced by the watcher into one notification.
@@ -317,16 +320,6 @@ impl Component for Library {
 }
 
 impl Surface {
-    pub fn quit(self) {
-        if let Some(session) = self.session.get_untracked()
-            && session.editor.active()
-        {
-            session.editor.request_quit();
-        } else {
-            desktop::quit();
-        }
-    }
-
     pub fn copy(self) -> &'static LibraryText {
         LibraryText::for_tag(self.language.get())
     }

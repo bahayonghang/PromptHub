@@ -1,0 +1,13 @@
+heading=¿Cerrar PromptHub?
+explain=Continuar en segundo plano o salir después de guardar.
+hide=Ocultar en la bandeja
+minimize=Minimizar
+maximize=Maximizar
+restore=Restaurar ventana
+fullscreen=Pantalla completa
+leave_fullscreen=Salir de pantalla completa
+close=Cerrar ventana
+cancel=Cancelar
+waiting=Finalizando operaciones pendientes…
+blocked=Quedan operaciones pendientes. PromptHub sigue en ejecución.
+no_tray=Bandeja no disponible. Use la barra de tareas.

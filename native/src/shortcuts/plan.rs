@@ -69,8 +69,8 @@ impl Binding {
                     }
                 }
                 name if key.is_none() => {
-                    let parsed = Keystroke::parse_with(key_name(name), false)
-                        .map_err(|_| invalid())?;
+                    let parsed =
+                        Keystroke::parse_with(key_name(name), false).map_err(|_| invalid())?;
                     key = Some(parsed.key);
                 }
                 _ => return Err(invalid()),

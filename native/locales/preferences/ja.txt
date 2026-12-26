@@ -9,6 +9,7 @@ es=Español
 auto_save=自動保存
 launch=ログイン時に起動
 launch_hint=設定のみを保存します。Windows のスタートアップ アプリは変更されません。
+minimized=最小化して起動
 on=オン
 off=オフ
 family=テーマ

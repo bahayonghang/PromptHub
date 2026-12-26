@@ -1,0 +1,13 @@
+heading=Close PromptHub?
+explain=Keep the app running or quit after saving your work.
+hide=Hide to tray
+minimize=Minimize
+maximize=Maximize
+restore=Restore window
+fullscreen=Full screen
+leave_fullscreen=Exit full screen
+close=Close window
+cancel=Cancel
+waiting=Finishing pending operations…
+blocked=Could not finish all operations. PromptHub is still running.
+no_tray=Tray unavailable. Use the taskbar to restore the window.

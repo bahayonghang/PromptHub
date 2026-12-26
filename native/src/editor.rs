@@ -4,7 +4,7 @@ use std::{cell::RefCell, rc::Rc};
 
 use nsh_core::{
     LiveRegion,
-    element::{Composition, after_render, desktop, key_label, modal, on_key_with},
+    element::{Composition, after_render, key_label, modal, on_key_with},
     prelude::*,
 };
 use prompthub_core::error::AppError;
@@ -110,7 +110,7 @@ impl Editor {
         match effect {
             Effect::None => {}
             Effect::Finish(changed) => (self.finish)(changed),
-            Effect::Quit => desktop::quit(),
+            Effect::Quit => self.panel.host.approved(),
             Effect::Run(job) => {
                 let editor = self.clone();
                 let state = self.panel.state.clone();
@@ -160,6 +160,9 @@ impl Editor {
             // NSH window bindings, unlike raw capture rules, also reach
             // focused inputs. The effect's owner drops old bindings on rerun.
             effect(move || {
+                if !bindings.panel.host.active() {
+                    return;
+                }
                 for (key, action) in shortcuts(composing.get(), layer.get()) {
                     bindings.bind(key, action);
                 }

@@ -32,6 +32,7 @@ crate::catalog!(
     auto_save,
     launch,
     launch_hint,
+    minimized,
     on,
     off,
     family,
@@ -107,6 +108,7 @@ enum Change {
     Language(&'static str),
     AutoSave(bool),
     Launch(bool),
+    Minimized(bool),
     Family(&'static str),
     Mode(&'static str),
     Variant(&'static str),
@@ -122,6 +124,7 @@ impl Change {
             Self::Language(_) => words.language,
             Self::AutoSave(_) => words.auto_save,
             Self::Launch(_) => words.launch,
+            Self::Minimized(_) => words.minimized,
             Self::Family(_) => words.family,
             Self::Mode(_) => words.mode,
             Self::Variant(_) => words.variant,
@@ -137,6 +140,7 @@ impl Change {
             Self::Language(value) => json!({"language": value}),
             Self::AutoSave(value) => json!({"autoSave": value}),
             Self::Launch(value) => json!({"launchAtStartup": value}),
+            Self::Minimized(value) => json!({"minimizeOnLaunch": value}),
             Self::Family(_) | Self::Mode(_) => {
                 // Setting themeFamily retires implicit legacy flavor selection.
                 // Pin its mode and variant only when they aren't explicit yet.
@@ -433,6 +437,13 @@ pub fn general(panel: Panel) -> AnyElement {
                     ))
                     .child(text(words.launch_hint).text_color(rgb(colors.muted))),
             )
+            .child(editor.switch(
+                words.minimized,
+                words,
+                colors,
+                saved.minimize_on_launch.unwrap_or(false),
+                Change::Minimized(!saved.minimize_on_launch.unwrap_or(false)),
+            ))
     })
     .into_element()
 }
@@ -697,11 +708,13 @@ mod tests {
         drop(handoff);
         assert_eq!(settings_get(&state).unwrap(), before);
         Change::Launch(true).save(&state).unwrap();
+        Change::Minimized(true).save(&state).unwrap();
         Change::AutoSave(false).save(&state).unwrap();
         Change::Family("airy-glass").save(&state).unwrap();
         let saved = change.save(&state).unwrap();
         assert_eq!(saved.language, "zh-TW");
         assert_eq!(saved.launch_at_startup, Some(true));
+        assert_eq!(saved.minimize_on_launch, Some(true));
         assert!(!saved.auto_save);
         assert_eq!(saved.theme_family.as_deref(), Some("airy-glass"));
         assert_eq!(saved.theme, "dark");

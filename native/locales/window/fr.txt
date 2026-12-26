@@ -1,0 +1,13 @@
+heading=Fermer PromptHub ?
+explain=Continuer en arrière-plan ou quitter après enregistrement.
+hide=Masquer dans la zone de notification
+minimize=Réduire
+maximize=Agrandir
+restore=Restaurer la fenêtre
+fullscreen=Plein écran
+leave_fullscreen=Quitter le plein écran
+close=Fermer la fenêtre
+cancel=Annuler
+waiting=Fin des opérations en cours…
+blocked=Des opérations restent en cours. PromptHub reste ouvert.
+no_tray=Zone de notification indisponible. Utilisez la barre des tâches.
