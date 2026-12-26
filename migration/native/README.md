@@ -41,16 +41,33 @@ python -B -X utf8 native/tests/desktop_pair.py --desktop <native-executable> --h
 
 The script stages the pair and skill outside the checkout and drives the two host test executables through their startup adapters. It resolves the default root without opening it. All library operations, including simulated crashes and concurrent launches, use disposable roots. This checks the launcher and local transport without a GUI. It cannot establish visible focus, tray behavior, or installed discovery. Verify those separately on the running product.
 
-### Native workbench checks (#23, #33, #39, #40)
+### Native workbench checks (#23, #26, #27, #33, #39, #40)
 
 Use the opt-in Release pair from `just native-check`, not the pinned comparator.
 Start with an isolated v1 sample of 25. In the library, Tab to a row, press
 End, move back to a locked title and Tab to its Details action. Check the
 reader's spoken text separately from UIA selection and the visible focus
-ring. Enter opens details; Escape returns to the same row. Check Home, Down
-and Enter after recycling. Count only whole rows at offset zero, excluding
+ring. Enter opens the editor for an unlocked text Prompt and details for
+a locked row. Escape returns to the same row. Check Home, Down and Enter
+after recycling. Count only whole rows at offset zero, excluding
 window chrome and clipped cells. Check that opening and leaving Settings
 keeps the folder scope until explicitly cleared.
+
+On Windows, copy a disposable row with the Copy button, then with Ctrl+Enter
+on the row. Compare the actual clipboard with the expected text without
+logging either value. Open Details to check usage. Repeat with the clipboard
+held open by another process and with a locked row. Neither attempt should
+change the clipboard or usage. Use a public Prompt containing `{{topic}}` to
+check empty input, cancellation and a confirmed substitution. After exit,
+check usage events, revision count and update time in the same test library.
+
+Use Ctrl+N to create a text Prompt and Ctrl+S to save. Reopen it, edit the
+title, press Escape twice and verify that the draft still has the edit.
+Exercise Keep editing, Discard and Save separately, including a rejected
+save and a window close request. Duplicate the saved Prompt, cancel one
+deletion, then confirm another. Check the original, the nearest surviving
+row and keyboard focus after each dismissal. Check undo, redo, long text
+and Enter during real IME composition separately from ordinary text entry.
 
 In Appearance, window zoom and increased contrast do not change Windows or
 the saved font size. Change the language, theme and font order, quit and

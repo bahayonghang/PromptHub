@@ -102,6 +102,11 @@ references, version 7 adds evaluation test sets, and version 8 adds
   Lock, unlock and successful key replacement invalidate earlier results, even
   when the next observed state is unlocked. A subscription reports owned
   snapshots, not keys or a borrow that could prevent revocation.
+- The native editor passes the draft's authorization snapshot to
+  `prompt_update_at`, `prompt_duplicate_at` and `prompt_delete_at`.
+  Check it after acquiring the connection and before writing. A later
+  unlock cannot authorize a queued private edit, even a title-only change.
+  See `crates/core/tests/typed_operations.rs`.
 - Encrypted private bundles are key-bound. Import requires the library to be
   unlocked with the same derived key that encrypted every private prompt and
   revision. A different key fails before backup or writes.
@@ -245,9 +250,15 @@ INSERT INTO prompt_usage_events (id, prompt_id, used_at) VALUES (?2, ?1, ?3);
 
 ### 3. Contracts
 
-- Clipboard text is assembled on the frontend from `PromptCopy` (`formatCopiedPrompt`).
-- Increment runs only after `writeText` succeeds, and only when a persisted
-  `promptId` is present.
+- The Tauri frontend formats `PromptCopy` with `formatCopiedPrompt`.
+  The native list expands stored references before filling variables and
+  preserves the same text and message formatting. Release the read snapshot
+  while waiting for input. Check authorization again at clipboard transfer.
+  On Windows, only a successful `SetClipboardData` counts as a write.
+- Increment only after the clipboard write succeeds and only when a
+  persisted `promptId` is present. In the native host, keep the operation
+  lease through the usage transaction. A failed increment does not undo
+  or reclassify the clipboard write.
 - Increment does not write `updated_at`, does not append a revision, and does
   not reload `prompt.search`. It appends one `prompt_usage_events` row in the
   same transaction (the Dashboard trend source). The store patches `prompts`

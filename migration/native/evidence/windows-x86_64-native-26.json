@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "issue": 26,
+  "id": "win-x64-26-cua-7b6fa99f5c",
+  "commit": "7b6fa99f5c6a19a1c313ef52f76ab72d7bbc578a",
+  "os": "windows",
+  "architecture": "x86_64",
+  "package": "release",
+  "status": "built-not-qualified",
+  "valid": false,
+  "installed": false,
+  "defaultHost": "tauri",
+  "signed": false,
+  "archived": false,
+  "build": {
+    "identity": "com.prompthub.desktop",
+    "version": "1.0.0",
+    "nativeRust": "1.100.1",
+    "helperRust": "1.90.0",
+    "exeSha256": "e6513265ca81e3570c848aa653bda53cedc187a25f24913b7b7cfb2373db3d9d",
+    "helperSha256": "d5a126b4069969d9267434d699de86137c28afab19fccc698ff334248bfe0a13"
+  },
+  "checks": [
+    "Local Windows: just ci passed (652 Rust, 538 frontend, 26 per timezone × 3, 24 harness, 17 skill). just native-check passed (62 Rust, locked lint, dependency checks and Release builds). The ignored desktop probes passed separately via native/tests/desktop_pair.py with the test-only icon warning. No live provider smoke.",
+    "26.1: Pointer copy and Ctrl+Enter reached the actual Windows clipboard. Compared disposable Unicode text only while this process owned it. Missing required input opened a fill dialog, with one Escape returning to its Copy button and no sequence change. Supplying the value succeeded. The native copy tests cover defaults and cancellation. The grid and editor comparison belongs to #28.",
+    "26.2: The copy tests exercise ordered messages, user-only drafts, expansion before substitution, renamed bound targets, depth three, literal unresolved tokens and warnings including cycles, missing, ambiguous and locked targets.",
+    "26.3: After six successful writes across two launches, the synthetic database had six increments and six usage events, split 4 and 2. PH00001 retained one revision and its previous updated time. The copy flow does not schedule a search. An injected event failure rolled back the count without changing clipboard success.",
+    "26.4: Another process held the clipboard open briefly. Windows refused access, the control reported failure, and neither a denied retry nor the locked row changed the clipboard sequence or usage. Covered expansion failure, double activation, stale feedback expiry, lock between staging and transfer, and feedback independent from save."
+  ],
+  "interactive": {
+    "driver": "CUA Driver 0.73.3",
+    "inventory": [
+      "copy.persisted",
+      "copy.feedback",
+      "copy.usage"
+    ],
+    "fixture": "v1, 25 initial rows plus a synthetic variable prompt",
+    "initialBuildSha256": "db5bc5894a65a50dc3eb836783f5568725f4a5daeac94afffe181e2b3c845da6",
+    "usageEvents": 6,
+    "successfulWrites": 6,
+    "reader": {
+      "tool": "NVDA 2026.3.3 portable, no UIAccess, no add-ons or logging; Speech Viewer, not synthesized audio or manual sign-off",
+      "releaseSha256": "30825468ff67afa161c7be0ba28560faa5a93a16a99f7e374a0f966612aeeb8e",
+      "observation": [
+        "PH00011 Étude 设计 · Locked · Selected",
+        "PH00012 Étude 设计 Atlas · Selected",
+        "Copy: PH00012 Étude 设计 Atlas"
+      ],
+      "keyboardFocusAfterDismissal": "Button Copy on the invoking synthetic prompt after cancellation"
+    },
+    "localFrameSha256": {
+      "copy04pointer": "877f21fa1bc5cbc476173a48da1f74388411636f75b9f4340e839f2be750707c",
+      "copy04missing": "1d16828231d5d204f0e48a12bf7db662ace067f13dd50ec2fcd2c50b6938248f",
+      "copy04return": "4d7f1d6695fa27f6dfb7567da42c3aefcb7f1888a1b82e358eb1e69d2189419d",
+      "copy04success": "6c4d9a9a8904ac8a9e3b3e72f058f3cef02e2f10ba9dba3e2d19c1e9b6bed52d",
+      "copy04repeat": "3e438599dcdc12da3b76d3bdd209c654022516e31a944661acc9a4a9b90f64e5",
+      "copy04denied": "8b2fff4412f22ef46c236a60eb0bf03624b1fdd5728277bb0fb641c19c36f97b",
+      "copy04lockKey": "aedc5da8be4fe6cfca9d1509a956825db34516b8a0fbdce4e106113ce090d2e2",
+      "read04copy": "c37cf3417a465f4dc6443f8d1ee31b526b995e722a881d994249220f19004816"
+    }
+  },
+  "limits": "Owner-authorized current Windows session, isolated application and install roots, synthetic v1 sample only. No verified disposable OS account, installed product, hosted CI, benchmark, platform sign-off or rollback qualification."
+}

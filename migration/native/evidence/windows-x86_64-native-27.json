@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "issue": 27,
+  "id": "win-x64-27-cua-7b6fa99f5c",
+  "commit": "7b6fa99f5c6a19a1c313ef52f76ab72d7bbc578a",
+  "os": "windows",
+  "architecture": "x86_64",
+  "package": "release",
+  "status": "built-not-qualified",
+  "valid": false,
+  "installed": false,
+  "defaultHost": "tauri",
+  "signed": false,
+  "archived": false,
+  "build": {
+    "identity": "com.prompthub.desktop",
+    "version": "1.0.0",
+    "nativeRust": "1.100.1",
+    "helperRust": "1.90.0",
+    "exeSha256": "e6513265ca81e3570c848aa653bda53cedc187a25f24913b7b7cfb2373db3d9d",
+    "helperSha256": "d5a126b4069969d9267434d699de86137c28afab19fccc698ff334248bfe0a13"
+  },
+  "checks": [
+    "Local Windows: just ci passed (652 Rust, 538 frontend, 26 per timezone × 3, 24 harness, 17 skill). just native-check passed (62 Rust, locked lint, dependency checks and Release builds). The ignored desktop probes passed separately via native/tests/desktop_pair.py with the test-only icon warning. No live provider smoke.",
+    "27.1: Enter opened a native detail editor with a focused title. Incomplete drafts displayed validation inline. The editor tests cover out-of-order detail reads, failure without a write and retry, without loading version bodies.",
+    "27.2: Ctrl+N and Ctrl+S created and reopened a public text prompt. The initial creation used the preceding build. Editing grew history from 33 to 34, a second save kept 34. A guarded save created the third revision of this row; duplication created a separate row with one revision and zero uses. Cancel preserved the copy; confirmation removed it. Tested partial updates, pending saves and concurrent typing.",
+    "27.3: Ctrl+N, Ctrl+Q, Alt+F4 and Escape guarded the dirty editor. Three Tabs cycled within the confirmation; Escape returned to the user field. Discard restored the saved title. PH00025 returned to the same physical y (1120); confirmed deletion focused PH00024 at that y. Generation tests cover lock and immediate unlock, late completions, redaction and unrelated public drafts.",
+    "27.4: UIA and NVDA exposed the input names. Ctrl+A, digit replacement, Ctrl+Z and Ctrl+Shift+Z round-tripped. A 2,338-character mixed-script multiline body persisted after reopen. With a valid body and the Windows Chinese IME (0x0804), Enter committed composition to the title without adding a row or revision. Rechecked list density after mutations: 12 and 9 complete rows at 1200×800 and 800×600, 125% DPI."
+  ],
+  "interactive": {
+    "driver": "CUA Driver 0.73.3",
+    "inventory": [
+      "editor.lifecycle",
+      "editor.dirty"
+    ],
+    "fixture": "v1, 25 initial rows, synthetic edits only",
+    "initialBuildSha256": "db5bc5894a65a50dc3eb836783f5568725f4a5daeac94afffe181e2b3c845da6",
+    "reader": {
+      "tool": "NVDA 2026.3.3 portable, no UIAccess, no add-ons or logging; Speech Viewer, not synthesized audio or manual sign-off",
+      "releaseSha256": "30825468ff67afa161c7be0ba28560faa5a93a16a99f7e374a0f966612aeeb8e",
+      "observation": [
+        "Title",
+        "Description",
+        "System prompt",
+        "User prompt",
+        "PH00012 Étude 设计 Atlas · Selected"
+      ],
+      "keyboardFocusAfterDismissal": "ListItem PH00012"
+    },
+    "localFrameSha256": {
+      "r04saved": "6c52bfdc4149c4ad86bce4a5c3a6307fa498001ee8153ab77aab903fa1defed6",
+      "ed04imeView": "f105c9107898ef1a80435fcc00f183b7dceb3472e84e4b7f803655f538fc0bef",
+      "ed04imeSubmit": "db1654ede20077375004c69a7b6a98e92d6835b0bcb8da6365c88471162e4810",
+      "ed04long": "48c91aa128b54cf5887f4b01b78b4a3b08bda9fb4c61b26fee42a3f210fe8114",
+      "ed04duped": "081d426e02ca2b83d3fb431861a8bc4eab5d68202edfcdd9a7edfb9563b38247",
+      "ed04afterLast": "fe514ae8b4f498bc2e0b04eb571f7a3d78eeabded322f92943dc9f9a9fed102c",
+      "ed04wide": "6b432f9cb2e3e720d754829ed68962aef79f55d88dc590a40d6c27acb622d397",
+      "ed04small": "4c1f50ddd2d43b09d17113556554ae818d07dbd555e9929d72a16ec68c6fcbd9",
+      "ed04trap": "0031872e26aa13123f98f6f5796d6ade045fef915de270aa607f8f070433ed5c",
+      "ed04guard": "47e4933c794b5d00289175db4da6e21ace89b60a9a1e1728fe596f1e8aa1d173",
+      "read04fields": "35515a2566fd347d85079a92e0b09a7f3a07e960642ead3d40b65bfe1b78a4c4"
+    }
+  },
+  "limits": "Owner-authorized current Windows session, isolated application and install roots, synthetic v1 sample only. No verified disposable OS account, installed product, hosted CI, benchmark, platform sign-off or rollback qualification."
+}
