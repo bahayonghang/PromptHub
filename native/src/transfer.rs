@@ -1,3 +1,4 @@
+mod bundle;
 mod provider;
 
 use std::{rc::Rc, time::Duration};
@@ -62,7 +63,7 @@ crate::catalog!(
     export_failed,
 );
 
-pub fn section(panel: Panel) -> AnyElement {
+pub fn section(panel: Panel, on_import: impl Fn() + 'static) -> AnyElement {
     let current = panel.settings.get_untracked();
     let selected = signal(
         match current.sync.as_ref().map(|sync| sync.provider.as_str()) {
@@ -73,10 +74,13 @@ pub fn section(panel: Panel) -> AnyElement {
     let webdav = Form::new(Draft::load(Provider::WebDav, &current));
     let s3 = Form::new(Draft::load(Provider::S3, &current));
     let export = Export::new();
+    let bundle = bundle::Bundle::new(panel.clone(), export.running, on_import);
     if let Ok(mut changes) = panel.state.subscribe_authorization() {
+        let preview = bundle.clone();
         spawn(async move {
-            while changes.changed().await.is_ok() {
+            while let Ok(epoch) = changes.changed().await {
                 batch(|| {
+                    preview.revoke(epoch);
                     for form in [webdav, s3] {
                         form.secret.set(String::new());
                         form.probe.set(None);
@@ -113,6 +117,7 @@ pub fn section(panel: Panel) -> AnyElement {
         view()
             .flex_col()
             .gap_6()
+            .child(bundle.controls(design, copy))
             .child(
                 view()
                     .flex_col()
@@ -234,7 +239,10 @@ impl Form {
     fn fields(self, panel: &Panel, copy: &'static TransferText, design: Design) -> View {
         let colors = design.colors;
         let saving = panel.saving;
-        let busy = computed(move || saving.get() || self.feedback.get() == Feedback::Testing);
+        let maintenance = panel.maintenance_busy;
+        let busy = computed(move || {
+            maintenance.get() || saving.get() || self.feedback.get() == Feedback::Testing
+        });
         let line = |label: &'static str, value: Signal<String>, secret: bool| {
             view().flex_col().gap_1().child(text(label)).child(
                 field(label, value, colors)
@@ -302,10 +310,12 @@ impl Form {
     }
 
     fn test(self, panel: &Panel) {
-        if matches!(
-            self.feedback.get_untracked(),
-            Feedback::Testing | Feedback::Saving
-        ) {
+        if panel.maintenance_busy.get_untracked()
+            || matches!(
+                self.feedback.get_untracked(),
+                Feedback::Testing | Feedback::Saving
+            )
+        {
             return;
         }
         let state = panel.state.clone();
@@ -352,7 +362,10 @@ impl Form {
 
     fn save(self, panel: &Panel) {
         let saving = panel.saving;
-        if saving.get_untracked() || self.feedback.get_untracked() == Feedback::Testing {
+        if saving.get_untracked()
+            || panel.maintenance_busy.get_untracked()
+            || self.feedback.get_untracked() == Feedback::Testing
+        {
             return;
         }
         let settings = panel.settings;
@@ -453,6 +466,7 @@ impl Export {
             );
         }
         let panel = panel.clone();
+        let maintenance = panel.maintenance_busy;
         view()
             .flex_col()
             .gap_3()
@@ -466,7 +480,7 @@ impl Export {
                     .gap_2()
                     .child(
                         action(copy.export, copy.export, colors, move || self.start(&panel))
-                            .disabled(move || empty.get() || active.get()),
+                            .disabled(move || maintenance.get() || empty.get() || active.get()),
                     )
                     .child(
                         action(copy.cancel, copy.cancel, colors, move || {
@@ -509,7 +523,10 @@ impl Export {
             media: self.media.get_untracked(),
             rule: self.rule.get_untracked(),
         };
-        if scope == ExportScope::default() || self.running.with_untracked(Option::is_some) {
+        if panel.maintenance_busy.get_untracked()
+            || scope == ExportScope::default()
+            || self.running.with_untracked(Option::is_some)
+        {
             return;
         }
         let job = match begin_export(scope, &panel.state, &panel.runtime) {

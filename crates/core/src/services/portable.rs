@@ -1,7 +1,10 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{Read, Write};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
+
+mod media_paths;
+use media_paths::{check_media_path, media_aliases, safe_relative_path};
 
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde::{Deserialize, Serialize};
@@ -79,6 +82,7 @@ pub struct PortableImportResult {
 struct LoadedBundle {
     manifest: PromptBundleManifest,
     media: Vec<(PathBuf, Vec<u8>)>,
+    aliases: Vec<(usize, PathBuf)>,
 }
 
 struct BundleData {
@@ -105,22 +109,6 @@ fn json<T: Serialize>(value: &T) -> Result<String, AppError> {
         .map_err(|error| AppError::internal(format!("failed to encode bundle value: {error}")))
 }
 
-fn safe_relative_path(raw: &str) -> Result<PathBuf, AppError> {
-    let path = Path::new(raw);
-    if raw.trim().is_empty()
-        || path.is_absolute()
-        || path.components().any(|component| {
-            matches!(
-                component,
-                Component::ParentDir | Component::RootDir | Component::Prefix(_)
-            )
-        })
-    {
-        return Err(AppError::validation(format!("unsafe bundle path `{raw}`")));
-    }
-    Ok(path.to_path_buf())
-}
-
 fn archive_name(prefix: &str, path: &Path) -> String {
     let suffix = path
         .components()
@@ -128,6 +116,24 @@ fn archive_name(prefix: &str, path: &Path) -> String {
         .collect::<Vec<_>>()
         .join("/");
     format!("{prefix}/{suffix}")
+}
+
+// The desktop stores bare names in prompts, but keeps files under images/
+// and videos/. Older bundles also carry media-root-relative references.
+fn media_references<'a>(
+    prompts: &'a [Prompt],
+    revisions: &'a [PromptVersion],
+) -> impl Iterator<Item = (&'static str, &'a str)> {
+    prompts
+        .iter()
+        .map(|p| (&p.images, &p.videos))
+        .chain(revisions.iter().map(|r| (&r.images, &r.videos)))
+        .flat_map(|(images, videos)| {
+            images
+                .iter()
+                .map(|name| ("images", name.as_str()))
+                .chain(videos.iter().map(|name| ("videos", name.as_str())))
+        })
 }
 
 fn load_all(conn: &Connection) -> Result<BundleData, AppError> {
@@ -193,33 +199,65 @@ pub fn resolve_bundle_destination(
     }
 }
 
+struct PartialExport(PathBuf);
+
+impl Drop for PartialExport {
+    fn drop(&mut self) {
+        if let Err(error) = fs::remove_file(&self.0) {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                crate::logging::event(
+                    crate::logging::Level::Warn,
+                    "portable",
+                    format!("export cleanup leftover `{}`: {error}", self.0.display()),
+                );
+            }
+        }
+    }
+}
+
 pub fn export_bundle(
     conn: &Connection,
     media_root: &Path,
     destination: &Path,
 ) -> Result<PortableExportResult, AppError> {
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(|e| db_err("failed to start bundle export", e))?;
     let BundleData {
         prompts,
         revisions,
         folders,
         type_definitions,
-    } = load_all(conn)?;
+    } = load_all(&tx)?;
+    let prompt_ids: Vec<String> = prompts.iter().map(|prompt| prompt.id.clone()).collect();
+    let references = crate::services::reference::list_for_prompts(&tx, &prompt_ids)?;
+    drop(tx);
     let mut media_files = Vec::new();
     let mut seen = HashSet::new();
-    for reference in prompts
-        .iter()
-        .flat_map(|prompt| prompt.images.iter().chain(prompt.videos.iter()))
-    {
-        let relative = safe_relative_path(reference)?;
-        if media_root.join(&relative).is_file() && seen.insert(reference.clone()) {
-            media_files.push(reference.clone());
+    for (kind, name) in media_references(&prompts, &revisions) {
+        if !seen.insert((kind, name)) {
+            continue;
         }
+        let relative = safe_relative_path(name)?;
+        if relative.file_name() == Some(relative.as_os_str()) {
+            let managed = Path::new(kind).join(&relative);
+            check_media_path(media_root, &managed)?;
+            if media_root.join(&managed).is_file() {
+                media_files.push(format!("{kind}/{name}"));
+                continue;
+            }
+        }
+        check_media_path(media_root, &relative)?;
+        if !media_root.join(&relative).is_file() {
+            return Err(AppError::validation("bundle references missing media"));
+        }
+        media_files.push(name.replace('\\', "/"));
     }
+    drop(seen);
     media_files.sort();
+    media_files.dedup();
 
-    let prompt_ids: Vec<String> = prompts.iter().map(|prompt| prompt.id.clone()).collect();
-    let references = crate::services::reference::list_for_prompts(conn, &prompt_ids)?;
-    let manifest = PromptBundleManifest {
+    let mut manifest = PromptBundleManifest {
         format_version: FORMAT_VERSION,
         exported_at: crate::storage::time::millis_to_iso8601(now_millis()),
         prompts,
@@ -230,6 +268,23 @@ pub fn export_bundle(
         media_files,
     };
     validate_manifest(&manifest)?;
+    // A reused local type can differ only in spelling. Older readers require
+    // exact equality, so normalize the exported copy, never stored history.
+    let names: HashMap<_, _> = manifest
+        .type_definitions
+        .iter()
+        .map(|definition| (&definition.id, &definition.name))
+        .collect();
+    for snapshot in manifest
+        .revisions
+        .iter_mut()
+        .filter_map(|r| r.type_definition.as_mut())
+    {
+        let name = names[&snapshot.id];
+        if snapshot.name != *name {
+            snapshot.name.clone_from(name);
+        }
+    }
     let manifest_json = serde_json::to_vec_pretty(&manifest)
         .map_err(|error| AppError::internal(format!("failed to encode bundle: {error}")))?;
 
@@ -237,9 +292,14 @@ pub fn export_bundle(
         fs::create_dir_all(parent)
             .map_err(|error| AppError::io(format!("failed to create export directory: {error}")))?;
     }
-    let temporary = destination.with_extension("prompthub.partial");
-    let file = fs::File::create(&temporary)
+    if manifest_json.len() as u64 > MAX_MANIFEST_BYTES {
+        return Err(AppError::validation("bundle manifest is too large"));
+    }
+    let temporary =
+        destination.with_file_name(format!(".prompthub-{}.partial", uuid::Uuid::new_v4()));
+    let file = fs::File::create_new(&temporary)
         .map_err(|error| AppError::io(format!("failed to create bundle: {error}")))?;
+    let temporary = PartialExport(temporary);
     let mut archive = ZipWriter::new(file);
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
     archive
@@ -248,22 +308,36 @@ pub fn export_bundle(
     archive
         .write_all(&manifest_json)
         .map_err(|error| AppError::io(format!("failed to write manifest: {error}")))?;
+    let mut remaining = MAX_MEDIA_BYTES;
     for reference in &manifest.media_files {
         let relative = safe_relative_path(reference)?;
+        check_media_path(media_root, &relative)?;
         let name = archive_name("media", &relative);
         archive
             .start_file(&name, options)
             .map_err(|error| AppError::io(format!("failed to add media `{name}`: {error}")))?;
-        let mut source = fs::File::open(media_root.join(&relative))
+        let source = fs::File::open(media_root.join(&relative))
             .map_err(|error| AppError::io(format!("failed to read media `{name}`: {error}")))?;
-        std::io::copy(&mut source, &mut archive)
+        let copied = std::io::copy(&mut source.take(remaining + 1), &mut archive)
             .map_err(|error| AppError::io(format!("failed to write media `{name}`: {error}")))?;
+        remaining = remaining
+            .checked_sub(copied)
+            .ok_or_else(|| AppError::validation("bundle media exceeds 100 MB"))?;
     }
     archive
         .finish()
-        .map_err(|error| AppError::io(format!("failed to finalize bundle: {error}")))?;
-    fs::rename(&temporary, destination)
-        .map_err(|error| AppError::io(format!("failed to publish bundle: {error}")))?;
+        .map_err(|error| AppError::io(format!("failed to finalize bundle: {error}")))?
+        .sync_all()
+        .map_err(|error| AppError::io(format!("failed to flush bundle: {error}")))?;
+    // Publish the complete file in one no-replace operation. The guard owns
+    // only the unique temporary name, including on publication failure.
+    fs::hard_link(&temporary.0, destination).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::AlreadyExists {
+            AppError::conflict("bundle destination already exists")
+        } else {
+            AppError::io(format!("failed to publish bundle: {error}"))
+        }
+    })?;
 
     Ok(PortableExportResult {
         file_path: destination.to_string_lossy().to_string(),
@@ -287,6 +361,12 @@ fn read_capped(reader: &mut impl Read, limit: u64, too_large: &str) -> Result<Ve
 }
 
 fn load_bundle(path: &Path) -> Result<LoadedBundle, AppError> {
+    if !fs::symlink_metadata(path)
+        .map_err(|error| AppError::io(format!("failed to inspect prompt bundle: {error}")))?
+        .is_file()
+    {
+        return Err(AppError::validation("select a regular bundle file"));
+    }
     let file = fs::File::open(path)
         .map_err(|error| AppError::io(format!("failed to open prompt bundle: {error}")))?;
     let mut archive = ZipArchive::new(file)
@@ -298,14 +378,11 @@ fn load_bundle(path: &Path) -> Result<LoadedBundle, AppError> {
         let mut entry = archive
             .by_index(index)
             .map_err(|error| AppError::parse(format!("invalid bundle entry: {error}")))?;
-        let enclosed = entry
-            .enclosed_name()
-            .ok_or_else(|| AppError::validation("bundle contains a traversal path"))?
-            .to_path_buf();
-        let normalized = archive_name("", &enclosed)
-            .trim_start_matches('/')
-            .to_string();
-        if normalized == MANIFEST_NAME {
+        if entry.is_symlink() {
+            return Err(AppError::validation("bundle contains a symbolic link"));
+        }
+        let enclosed = safe_relative_path(entry.name().trim_end_matches(['/', '\\']))?;
+        if enclosed == Path::new(MANIFEST_NAME) && !entry.is_dir() {
             if manifest.is_some() {
                 return Err(AppError::validation(
                     "bundle manifest is missing or too large",
@@ -316,10 +393,11 @@ fn load_bundle(path: &Path) -> Result<LoadedBundle, AppError> {
                 MAX_MANIFEST_BYTES,
                 "bundle manifest is missing or too large",
             )?;
-            manifest =
-                Some(serde_json::from_slice(&bytes).map_err(|error| {
-                    AppError::parse(format!("invalid bundle manifest: {error}"))
-                })?);
+            // Serde errors can quote untrusted values, including private text.
+            manifest = Some(
+                serde_json::from_slice(&bytes)
+                    .map_err(|_| AppError::parse("invalid bundle manifest"))?,
+            );
         } else if let Ok(relative) = enclosed.strip_prefix("media") {
             if entry.is_dir() {
                 continue;
@@ -333,42 +411,35 @@ fn load_bundle(path: &Path) -> Result<LoadedBundle, AppError> {
             }
             media.push((relative, bytes));
         } else {
-            return Err(AppError::validation(format!(
-                "unsupported bundle entry `{normalized}`"
-            )));
+            return Err(AppError::validation("unsupported bundle entry"));
         }
     }
     let manifest = manifest.ok_or_else(|| AppError::validation("bundle has no manifest"))?;
     validate_manifest(&manifest)?;
-    let payloads: HashSet<String> = media
-        .iter()
-        .map(|(path, _)| archive_name("", path).trim_start_matches('/').to_string())
-        .collect();
-    if payloads.len() != media.len() {
-        return Err(AppError::validation(
-            "bundle contains duplicate media payloads",
-        ));
-    }
-    let expected_payloads = manifest
-        .media_files
-        .iter()
-        .map(|path| {
-            safe_relative_path(path)
-                .map(|path| archive_name("", &path).trim_start_matches('/').to_string())
-        })
-        .collect::<Result<HashSet<_>, _>>()?;
-    if payloads != expected_payloads {
+    let payloads: HashSet<&Path> = media.iter().map(|(path, _)| path.as_path()).collect();
+    if payloads.len() != media.len()
+        || payloads.len() != manifest.media_files.len()
+        || manifest
+            .media_files
+            .iter()
+            .any(|path| !payloads.contains(Path::new(path)))
+    {
         return Err(AppError::validation(
             "bundle media payloads do not match the manifest",
         ));
     }
-    Ok(LoadedBundle { manifest, media })
+    let aliases = media_aliases(&manifest, &media)?;
+    Ok(LoadedBundle {
+        manifest,
+        media,
+        aliases,
+    })
 }
 
 fn validate_unique<'a>(values: impl Iterator<Item = &'a str>, label: &str) -> Result<(), AppError> {
     let mut seen = HashSet::new();
     for value in values {
-        if value.is_empty() || !seen.insert(value) {
+        if value.trim().is_empty() || !seen.insert(value) {
             return Err(AppError::validation(format!(
                 "bundle has an empty or duplicate {label} `{value}`"
             )));
@@ -383,6 +454,28 @@ fn validate_manifest(manifest: &PromptBundleManifest) -> Result<(), AppError> {
             "unsupported prompt bundle version {}",
             manifest.format_version
         )));
+    }
+    if manifest.format_version == 1 && !manifest.type_definitions.is_empty() {
+        return Err(AppError::validation(
+            "version 1 bundles cannot declare custom types",
+        ));
+    }
+    validate_envelopes(manifest)?;
+    let timestamps = manifest
+        .prompts
+        .iter()
+        .flat_map(|p| [&p.created_at, &p.updated_at])
+        .chain(manifest.revisions.iter().map(|r| &r.created_at))
+        .chain(
+            manifest
+                .folders
+                .iter()
+                .flat_map(|f| std::iter::once(&f.created_at).chain(f.updated_at.iter())),
+        )
+        .chain(manifest.type_definitions.iter().map(|d| &d.created_at));
+    for timestamp in timestamps {
+        iso8601_to_millis(timestamp)
+            .map_err(|_| AppError::validation("invalid bundle timestamp"))?;
     }
     validate_unique(
         manifest.prompts.iter().map(|prompt| prompt.id.as_str()),
@@ -484,7 +577,11 @@ fn validate_manifest(manifest: &PromptBundleManifest) -> Result<(), AppError> {
         .map(|revision| (revision.id.as_str(), revision))
         .collect();
     let mut prompt_versions = HashSet::new();
+    let mut latest = HashMap::new();
     for revision in &manifest.revisions {
+        if revision.type_definition_id.is_some() != revision.type_definition.is_some() {
+            return Err(AppError::validation("incomplete revision type metadata"));
+        }
         if let Some(definition_id) = revision.type_definition_id.as_deref() {
             let definition = definitions_by_id.get(definition_id).ok_or_else(|| {
                 AppError::validation(format!(
@@ -495,7 +592,8 @@ fn validate_manifest(manifest: &PromptBundleManifest) -> Result<(), AppError> {
             if definition.base_kind != revision.prompt_type
                 || revision.type_definition.as_ref().is_none_or(|snapshot| {
                     snapshot.id != definition.id
-                        || snapshot.name != definition.name
+                        || crate::services::prompt_type::normalize_name(&snapshot.name)
+                            != crate::services::prompt_type::normalize_name(&definition.name)
                         || snapshot.base_kind != definition.base_kind
                 })
             {
@@ -519,6 +617,8 @@ fn validate_manifest(manifest: &PromptBundleManifest) -> Result<(), AppError> {
                 revision.id
             )));
         }
+        let version = latest.entry(revision.prompt_id.as_str()).or_insert(0_i64);
+        *version = (*version).max(revision.version);
         if let Some(folder_id) = revision.folder_id.as_deref() {
             if !folders_by_id.contains_key(folder_id) {
                 return Err(AppError::validation(format!(
@@ -544,17 +644,94 @@ fn validate_manifest(manifest: &PromptBundleManifest) -> Result<(), AppError> {
             }
         }
     }
+    for prompt in &manifest.prompts {
+        if prompt.current_version != *latest.get(prompt.id.as_str()).unwrap_or(&0) {
+            return Err(AppError::validation(
+                "bundle has inconsistent revision history",
+            ));
+        }
+    }
+    for edge in &manifest.references {
+        let valid_target = match (edge.resolution.as_str(), edge.target_prompt_id.as_deref()) {
+            ("resolved", Some(target)) => prompt_ids.contains(target),
+            ("missing" | "ambiguous", None) => true,
+            _ => false,
+        };
+        if !valid_target
+            || !prompt_ids.contains(edge.source_prompt_id.as_str())
+            || edge.token_title.trim().is_empty()
+        {
+            return Err(AppError::validation(
+                "bundle has an invalid prompt reference",
+            ));
+        }
+    }
+    let mut paths = HashSet::new();
     for path in &manifest.media_files {
-        safe_relative_path(path)?;
+        let relative = safe_relative_path(path)?;
+        if !paths.insert(relative.to_string_lossy().to_lowercase()) {
+            return Err(AppError::validation(
+                "bundle contains duplicate media paths",
+            ));
+        }
     }
     Ok(())
 }
 
-fn require_encrypted(label: &str, value: Option<&str>) -> Result<(), AppError> {
-    if value.is_some_and(|value| !crate::services::security::is_encrypted_value(value)) {
-        return Err(AppError::validation(format!(
-            "private bundle field `{label}` is not encrypted"
-        )));
+// The same field inventory is used for structural validation (including
+// locked previews and exports) and authenticated verification before apply.
+fn private_fields(manifest: &PromptBundleManifest) -> impl Iterator<Item = &str> {
+    let prompts = manifest
+        .prompts
+        .iter()
+        .filter(|p| p.is_private)
+        .flat_map(|p| {
+            [
+                p.description.as_deref(),
+                p.system_prompt.as_deref(),
+                Some(p.user_prompt.as_str()),
+                p.source.as_deref(),
+                p.notes.as_deref(),
+                p.last_ai_response.as_deref(),
+            ]
+            .into_iter()
+            .flatten()
+            .chain(p.messages.iter().map(|m| m.content.as_str()))
+        });
+    let revisions = manifest
+        .revisions
+        .iter()
+        .filter(|r| r.is_private)
+        .flat_map(|r| {
+            [
+                r.description.as_deref(),
+                r.system_prompt.as_deref(),
+                Some(r.user_prompt.as_str()),
+                r.source.as_deref(),
+                r.notes.as_deref(),
+                r.ai_response.as_deref(),
+            ]
+            .into_iter()
+            .flatten()
+            .chain(r.messages.iter().map(|m| m.content.as_str()))
+        });
+    prompts.chain(revisions)
+}
+
+// Locked preview and export can validate the wire shape without access to a
+// key. Authentication of every field is mandatory and separate at apply.
+fn validate_envelopes(manifest: &PromptBundleManifest) -> Result<(), AppError> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let mut envelope = Vec::new();
+    for value in private_fields(manifest) {
+        let payload = value
+            .strip_prefix("ENC::")
+            .ok_or_else(|| AppError::validation("a private bundle field is not encrypted"))?;
+        envelope.clear();
+        // Security service wire format: 12-byte nonce, 16-byte tag, ciphertext.
+        if STANDARD.decode_vec(payload, &mut envelope).is_err() || envelope.len() < 12 + 16 {
+            return Err(AppError::validation("malformed private bundle field"));
+        }
     }
     Ok(())
 }
@@ -563,54 +740,22 @@ fn validate_private_bundle_key(
     manifest: &PromptBundleManifest,
     encryption_key: Option<&[u8]>,
 ) -> Result<(), AppError> {
-    if !manifest.prompts.iter().any(|prompt| prompt.is_private)
-        && !manifest
-            .revisions
-            .iter()
-            .any(|revision| revision.is_private)
-    {
-        return Ok(());
-    }
-    let key = encryption_key.ok_or_else(|| {
-        AppError::unauthorized(
-            "unlock with the bundle encryption key before importing private prompts",
-        )
-    })?;
-
-    for prompt in manifest.prompts.iter().filter(|prompt| prompt.is_private) {
-        require_encrypted("prompt.description", prompt.description.as_deref())?;
-        require_encrypted("prompt.systemPrompt", prompt.system_prompt.as_deref())?;
-        require_encrypted("prompt.userPrompt", Some(&prompt.user_prompt))?;
-        for message in &prompt.messages {
-            require_encrypted("prompt.messages.content", Some(&message.content))?;
-        }
-        require_encrypted("prompt.source", prompt.source.as_deref())?;
-        require_encrypted("prompt.notes", prompt.notes.as_deref())?;
-        require_encrypted("prompt.lastAiResponse", prompt.last_ai_response.as_deref())?;
-        crate::services::prompt::present_prompt(prompt.clone(), Some(key))?;
-    }
-    for revision in manifest
-        .revisions
-        .iter()
-        .filter(|revision| revision.is_private)
-    {
-        require_encrypted("revision.description", revision.description.as_deref())?;
-        require_encrypted("revision.systemPrompt", revision.system_prompt.as_deref())?;
-        require_encrypted("revision.userPrompt", Some(&revision.user_prompt))?;
-        for message in &revision.messages {
-            require_encrypted("revision.messages.content", Some(&message.content))?;
-        }
-        require_encrypted("revision.source", revision.source.as_deref())?;
-        require_encrypted("revision.notes", revision.notes.as_deref())?;
-        require_encrypted("revision.aiResponse", revision.ai_response.as_deref())?;
-        crate::services::prompt::present_version(revision.clone(), Some(key))?;
+    for value in private_fields(manifest) {
+        let key = encryption_key.ok_or_else(|| {
+            AppError::unauthorized(
+                "unlock with the bundle encryption key before importing private prompts",
+            )
+        })?;
+        let _verified = zeroize::Zeroizing::new(crate::services::security::decrypt(value, key)?);
     }
     Ok(())
 }
 
+#[derive(PartialEq)]
 struct DefinitionImportPlan {
     id_map: HashMap<String, String>,
-    inserts: Vec<(PromptTypeDefinition, String)>,
+    // Record ID collisions without minting a fresh ID at each preview check.
+    inserts: Vec<(usize, bool)>,
     conflicts: usize,
 }
 
@@ -621,7 +766,7 @@ fn plan_type_definitions(
     let mut id_map = HashMap::new();
     let mut inserts = Vec::new();
     let mut conflicts = 0;
-    for definition in definitions {
+    for (index, definition) in definitions.iter().enumerate() {
         let normalized = crate::services::prompt_type::normalize_name(&definition.name);
         let existing = conn
             .query_row(
@@ -647,13 +792,7 @@ fn plan_type_definitions(
                 |row| row.get(0),
             )
             .map_err(|error| db_err("failed to inspect prompt type id", error))?;
-        let target_id = if id_exists {
-            uuid::Uuid::new_v4().to_string()
-        } else {
-            definition.id.clone()
-        };
-        id_map.insert(definition.id.clone(), target_id.clone());
-        inserts.push((definition.clone(), target_id));
+        inserts.push((index, id_exists));
     }
     Ok(DefinitionImportPlan {
         id_map,
@@ -664,9 +803,16 @@ fn plan_type_definitions(
 
 fn insert_type_definitions(
     tx: &Transaction<'_>,
-    inserts: &[(PromptTypeDefinition, String)],
+    definitions: &[PromptTypeDefinition],
+    plan: &mut DefinitionImportPlan,
 ) -> Result<(), AppError> {
-    for (definition, id) in inserts {
+    for &(index, collision) in &plan.inserts {
+        let definition = &definitions[index];
+        let id = if collision {
+            uuid::Uuid::new_v4().to_string()
+        } else {
+            definition.id.clone()
+        };
         tx.execute(
             "INSERT INTO prompt_type_definitions (id,name,normalized_name,base_kind,created_at) VALUES (?1,?2,?3,?4,?5)",
             params![
@@ -678,41 +824,153 @@ fn insert_type_definitions(
             ],
         )
         .map_err(|error| db_err("failed to import prompt type definition", error))?;
+        plan.id_map.insert(definition.id.clone(), id);
     }
     Ok(())
 }
 
-pub fn preview_bundle(conn: &Connection, path: &Path) -> Result<BundlePreview, AppError> {
-    let loaded = load_bundle(path)?;
-    let definition_plan = plan_type_definitions(conn, &loaded.manifest.type_definitions)?;
-    let mut conflicts = 0;
-    for prompt in &loaded.manifest.prompts {
-        let exists: bool = conn
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM prompts WHERE id = ?1)",
-                [&prompt.id],
-                |row| row.get(0),
-            )
-            .map_err(|error| db_err("failed to preview prompt conflict", error))?;
-        conflicts += usize::from(exists);
+#[derive(PartialEq)]
+struct PromptConflict {
+    version: i64,
+    updated_at: i64,
+    private: bool,
+    revision: Option<String>,
+}
+
+#[derive(PartialEq)]
+struct Targets {
+    prompts: HashMap<String, PromptConflict>,
+    folders: Vec<Folder>,
+    definitions: DefinitionImportPlan,
+}
+
+fn inspect_targets(
+    conn: &Connection,
+    manifest: &PromptBundleManifest,
+) -> Result<Targets, AppError> {
+    let mut prompts = HashMap::new();
+    let mut query = conn
+        .prepare(
+            "SELECT p.current_version, p.updated_at, p.is_private, v.id FROM prompts p
+         LEFT JOIN prompt_versions v ON v.prompt_id = p.id AND v.version = p.current_version
+         WHERE p.id = ?1",
+        )
+        .map_err(|e| db_err("failed to prepare prompt conflict check", e))?;
+    for prompt in &manifest.prompts {
+        if let Some(target) = query
+            .query_row([&prompt.id], |row| {
+                Ok(PromptConflict {
+                    version: row.get(0)?,
+                    updated_at: row.get(1)?,
+                    private: row.get(2)?,
+                    revision: row.get(3)?,
+                })
+            })
+            .optional()
+            .map_err(|e| db_err("failed to inspect prompt conflict", e))?
+        {
+            prompts.insert(prompt.id.clone(), target);
+        }
     }
-    Ok(BundlePreview {
-        format_version: loaded.manifest.format_version,
-        prompts: loaded.manifest.prompts.len(),
-        revisions: loaded.manifest.revisions.len(),
-        folders: loaded.manifest.folders.len(),
-        media_files: loaded.manifest.media_files.len(),
-        additions: loaded.manifest.prompts.len() - conflicts,
-        conflicts,
-        private_prompts: loaded
-            .manifest
-            .prompts
-            .iter()
-            .filter(|prompt| prompt.is_private)
-            .count(),
-        type_definition_additions: definition_plan.inserts.len(),
-        type_definition_conflicts: definition_plan.conflicts,
+    let mut folders = Vec::new();
+    let mut query = conn
+        .prepare("SELECT * FROM folders WHERE id = ?1")
+        .map_err(|e| db_err("failed to prepare folder conflict check", e))?;
+    for folder in &manifest.folders {
+        if let Some(target) = query
+            .query_row([&folder.id], folder_from_row)
+            .optional()
+            .map_err(|e| db_err("failed to inspect folder conflict", e))?
+        {
+            folders.push(target);
+        }
+    }
+    Ok(Targets {
+        prompts,
+        folders,
+        definitions: plan_type_definitions(conn, &manifest.type_definitions)?,
     })
+}
+
+pub(crate) struct BundleImport {
+    loaded: LoadedBundle,
+    targets: Targets,
+}
+
+pub(crate) fn inspect_bundle(conn: &Connection, path: &Path) -> Result<BundleImport, AppError> {
+    let loaded = load_bundle(path)?;
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(|e| db_err("failed to start bundle preview", e))?;
+    let targets = inspect_targets(&tx, &loaded.manifest)?;
+    Ok(BundleImport { loaded, targets })
+}
+
+impl BundleImport {
+    pub(crate) fn preview(&self) -> BundlePreview {
+        let manifest = &self.loaded.manifest;
+        let conflicts = self.targets.prompts.len();
+        BundlePreview {
+            format_version: manifest.format_version,
+            prompts: manifest.prompts.len(),
+            revisions: manifest.revisions.len(),
+            folders: manifest.folders.len(),
+            media_files: manifest.media_files.len(),
+            additions: manifest.prompts.len() - conflicts,
+            conflicts,
+            private_prompts: manifest.prompts.iter().filter(|p| p.is_private).count(),
+            type_definition_additions: self.targets.definitions.inserts.len(),
+            type_definition_conflicts: self.targets.definitions.conflicts,
+        }
+    }
+
+    pub(crate) fn type_definitions(&self) -> usize {
+        self.loaded.manifest.type_definitions.len()
+    }
+
+    pub(crate) fn private_revisions(&self) -> usize {
+        self.loaded
+            .manifest
+            .revisions
+            .iter()
+            .filter(|r| r.is_private)
+            .count()
+    }
+
+    pub(crate) fn authorize(
+        &self,
+        policy: ImportConflictPolicy,
+        key: Option<&[u8]>,
+    ) -> Result<(), AppError> {
+        if self.targets.definitions.conflicts > 0 {
+            return Err(AppError::conflict(
+                "bundle contains a prompt type name with a different base format",
+            ));
+        }
+        if matches!(policy, ImportConflictPolicy::Replace)
+            && key.is_none()
+            && self.targets.prompts.values().any(|p| p.private)
+        {
+            return Err(AppError::unauthorized(
+                "unlock before replacing private prompts",
+            ));
+        }
+        validate_private_bundle_key(&self.loaded.manifest, key)
+    }
+
+    fn check_targets(&self, conn: &Connection) -> Result<Targets, AppError> {
+        let targets = inspect_targets(conn, &self.loaded.manifest)?;
+        if targets != self.targets {
+            return Err(AppError::conflict(
+                "library changed; preview the bundle again",
+            ));
+        }
+        Ok(targets)
+    }
+}
+
+pub fn preview_bundle(conn: &Connection, path: &Path) -> Result<BundlePreview, AppError> {
+    Ok(inspect_bundle(conn, path)?.preview())
 }
 
 fn insert_folder(
@@ -802,6 +1060,7 @@ fn insert_revision(
     prompt_id: &str,
     parent_revision_id: Option<&str>,
     type_definition_id: Option<&str>,
+    folder_id: Option<&str>,
 ) -> Result<(), AppError> {
     tx.execute(
         "INSERT INTO prompt_versions (id,prompt_id,version,system_prompt,user_prompt,messages,variables,title,description,prompt_type,type_definition_id,type_definition_name,type_definition_base_kind,tags,folder_id,images,videos,is_favorite,is_pinned,is_private,source,notes,note,ai_response,source_action,parent_revision_id,created_at) \
@@ -812,7 +1071,7 @@ fn insert_revision(
             enum_wire(&revision.prompt_type)?, type_definition_id,
             revision.type_definition.as_ref().map(|definition| &definition.name),
             revision.type_definition.as_ref().map(|definition| enum_wire(&definition.base_kind)).transpose()?,
-            json(&revision.tags)?, revision.folder_id,
+            json(&revision.tags)?, folder_id,
             json(&revision.images)?, json(&revision.videos)?, revision.is_favorite,
             revision.is_pinned, revision.is_private, revision.source, revision.notes,
             revision.note, revision.ai_response, enum_wire(&revision.source_action)?,
@@ -901,84 +1160,123 @@ pub fn import_bundle(
     media_root: &Path,
     encryption_key: Option<&[u8]>,
 ) -> Result<PortableImportResult, AppError> {
-    let mut media = ImportMedia::new(media_root, &FsImportMediaIo);
-    import_bundle_with_media(
+    let bundle = inspect_bundle(conn, path)?;
+    bundle.authorize(policy, encryption_key)?;
+    let staged = bundle.stage(
         conn,
-        path,
         policy,
         data_root,
         backup_root,
-        &mut media,
-        encryption_key,
-    )
+        ImportMedia::new(media_root, &FsImportMediaIo),
+    )?;
+    staged.commit()
 }
 
-fn import_bundle_with_media(
-    conn: &Connection,
-    path: &Path,
+pub(crate) struct StagedImport<'a> {
+    bundle: &'a BundleImport,
+    conn: &'a Connection,
     policy: ImportConflictPolicy,
-    data_root: &Path,
-    backup_root: &Path,
-    media: &mut ImportMedia<'_>,
-    encryption_key: Option<&[u8]>,
-) -> Result<PortableImportResult, AppError> {
-    let loaded = load_bundle(path)?;
-    validate_private_bundle_key(&loaded.manifest, encryption_key)?;
-    let definition_plan = plan_type_definitions(conn, &loaded.manifest.type_definitions)?;
-    if definition_plan.conflicts > 0 {
-        return Err(AppError::conflict(
-            "bundle contains a prompt type name with a different base format",
-        ));
+    media: ImportMedia<'a>,
+    backup_id: String,
+}
+
+impl BundleImport {
+    pub(crate) fn stage_for<'a>(
+        &'a self,
+        conn: &'a Connection,
+        policy: ImportConflictPolicy,
+        paths: &'a RuntimePaths,
+    ) -> Result<StagedImport<'a>, AppError> {
+        self.stage(
+            conn,
+            policy,
+            &paths.data,
+            &paths.backup,
+            ImportMedia::new(&paths.media, &FsImportMediaIo),
+        )
     }
-    validate_existing_media(media.root, &loaded.media)?;
-    let backup = crate::services::sync::backup_create(data_root, backup_root)?;
-    media.stage(&loaded.media)?;
 
-    let folder_map: HashMap<String, String> = loaded
-        .manifest
-        .folders
-        .iter()
-        .map(|folder| {
-            let id = if matches!(policy, ImportConflictPolicy::Duplicate) {
-                uuid::Uuid::new_v4().to_string()
-            } else {
-                folder.id.clone()
-            };
-            (folder.id.clone(), id)
+    fn stage<'a>(
+        &'a self,
+        conn: &'a Connection,
+        policy: ImportConflictPolicy,
+        data_root: &Path,
+        backup_root: &Path,
+        mut media: ImportMedia<'a>,
+    ) -> Result<StagedImport<'a>, AppError> {
+        validate_existing_media(media.root, &self.loaded)?;
+        self.check_targets(conn)?;
+        let backup = crate::services::sync::backup_create(data_root, backup_root)?;
+        media.stage(&self.loaded)?;
+        Ok(StagedImport {
+            bundle: self,
+            conn,
+            policy,
+            media,
+            backup_id: backup.id,
         })
-        .collect();
-    let prompt_map: HashMap<String, String> = loaded
-        .manifest
-        .prompts
-        .iter()
-        .map(|prompt| {
-            let id = if matches!(policy, ImportConflictPolicy::Duplicate) {
-                uuid::Uuid::new_v4().to_string()
-            } else {
-                prompt.id.clone()
-            };
-            (prompt.id.clone(), id)
-        })
-        .collect();
-    let revision_map: HashMap<String, String> = loaded
-        .manifest
-        .revisions
-        .iter()
-        .map(|revision| {
-            let id = if matches!(policy, ImportConflictPolicy::Duplicate) {
-                uuid::Uuid::new_v4().to_string()
-            } else {
-                revision.id.clone()
-            };
-            (revision.id.clone(), id)
-        })
-        .collect();
+    }
+}
 
-    let result = (|| -> Result<PortableImportResult, AppError> {
+impl StagedImport<'_> {
+    pub(crate) fn commit(self) -> Result<PortableImportResult, AppError> {
+        let Self {
+            bundle,
+            conn,
+            policy,
+            mut media,
+            backup_id,
+        } = self;
+        let loaded = &bundle.loaded;
+
+        let folder_map: HashMap<String, String> = loaded
+            .manifest
+            .folders
+            .iter()
+            .map(|folder| {
+                let id = if matches!(policy, ImportConflictPolicy::Duplicate) {
+                    uuid::Uuid::new_v4().to_string()
+                } else {
+                    folder.id.clone()
+                };
+                (folder.id.clone(), id)
+            })
+            .collect();
+        let prompt_map: HashMap<String, String> = loaded
+            .manifest
+            .prompts
+            .iter()
+            .map(|prompt| {
+                let id = if matches!(policy, ImportConflictPolicy::Duplicate) {
+                    uuid::Uuid::new_v4().to_string()
+                } else {
+                    prompt.id.clone()
+                };
+                (prompt.id.clone(), id)
+            })
+            .collect();
+        let revision_map: HashMap<String, String> = loaded
+            .manifest
+            .revisions
+            .iter()
+            .map(|revision| {
+                let id = if matches!(policy, ImportConflictPolicy::Duplicate) {
+                    uuid::Uuid::new_v4().to_string()
+                } else {
+                    revision.id.clone()
+                };
+                (revision.id.clone(), id)
+            })
+            .collect();
+
         let tx = conn
             .unchecked_transaction()
             .map_err(|error| db_err("failed to start bundle import", error))?;
-        insert_type_definitions(&tx, &definition_plan.inserts)?;
+        // Backup and staging may race another writer. Check the same targets
+        // in the transaction whose snapshot will be used for every mutation.
+        let targets = bundle.check_targets(&tx)?;
+        let mut definition_plan = targets.definitions;
+        insert_type_definitions(&tx, &loaded.manifest.type_definitions, &mut definition_plan)?;
         insert_folders(&tx, &loaded.manifest.folders, &folder_map)?;
 
         let mut added = 0;
@@ -987,13 +1285,7 @@ fn import_bundle_with_media(
         let mut skipped_prompt_ids = HashSet::new();
         let mut replaced_prompt_ids = HashSet::new();
         for prompt in &loaded.manifest.prompts {
-            let exists: bool = tx
-                .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM prompts WHERE id = ?1)",
-                    [&prompt.id],
-                    |row| row.get(0),
-                )
-                .map_err(|error| db_err("failed to check import conflict", error))?;
+            let exists = targets.prompts.contains_key(&prompt.id);
             if exists && matches!(policy, ImportConflictPolicy::Skip) {
                 skipped += 1;
                 skipped_prompt_ids.insert(prompt.id.clone());
@@ -1052,6 +1344,10 @@ fn import_bundle_with_media(
                 &prompt_map[&revision.prompt_id],
                 parent,
                 type_definition_id,
+                revision
+                    .folder_id
+                    .as_ref()
+                    .map(|id| folder_map[id].as_str()),
             )?;
         }
 
@@ -1063,38 +1359,58 @@ fn import_bundle_with_media(
             &replaced_prompt_ids,
         )?;
 
-        media.install()?;
+        media.install(loaded)?;
         tx.commit()
             .map_err(|error| db_err("failed to commit bundle import", error))?;
 
+        media.committed = true;
         Ok(PortableImportResult {
             added,
             skipped,
             replaced,
-            backup_id: backup.id.clone(),
+            backup_id,
         })
-    })();
-
-    media.committed = result.is_ok();
-    result
+    }
 }
 
-fn validate_existing_media(
-    media_root: &Path,
-    media: &[(PathBuf, Vec<u8>)],
-) -> Result<(), AppError> {
-    for (relative, bytes) in media {
-        let destination = media_root.join(relative);
-        if !destination.exists() {
-            continue;
+impl LoadedBundle {
+    fn destinations(&self) -> impl Iterator<Item = (usize, &Path)> {
+        let originals = self
+            .media
+            .iter()
+            .enumerate()
+            .map(|(i, (path, _))| (i, path.as_path()));
+        originals.chain(self.aliases.iter().map(|(i, path)| (*i, path.as_path())))
+    }
+}
+
+fn check_existing_file(destination: &Path, expected: &[u8]) -> Result<(), AppError> {
+    let io_error = |error| AppError::io(format!("failed to inspect existing media: {error}"));
+    let mut file = fs::File::open(destination).map_err(io_error)?;
+    let conflict = || AppError::validation("bundle media conflicts with an existing file");
+    if file.metadata().map_err(io_error)?.len() != expected.len() as u64 {
+        return Err(conflict());
+    }
+    let mut buffer = [0u8; 16 * 1024];
+    for chunk in expected.chunks(buffer.len()) {
+        file.read_exact(&mut buffer[..chunk.len()])
+            .map_err(io_error)?;
+        if &buffer[..chunk.len()] != chunk {
+            return Err(conflict());
         }
-        let existing = fs::read(&destination)
-            .map_err(|error| AppError::io(format!("failed to inspect existing media: {error}")))?;
-        if existing != *bytes {
-            return Err(AppError::validation(format!(
-                "bundle media `{}` conflicts with an existing file",
-                relative.display()
-            )));
+    }
+    Ok(())
+}
+
+fn validate_existing_media(media_root: &Path, bundle: &LoadedBundle) -> Result<(), AppError> {
+    for (index, relative) in bundle.destinations() {
+        check_media_path(media_root, relative)?;
+        let destination = media_root.join(relative);
+        if destination
+            .try_exists()
+            .map_err(|e| AppError::io(format!("failed to inspect media: {e}")))?
+        {
+            check_existing_file(&destination, &bundle.media[index].1)?;
         }
     }
     Ok(())
@@ -1131,7 +1447,7 @@ struct CreatedImportPath {
 struct ImportMedia<'a> {
     root: &'a Path,
     io: &'a dyn ImportMediaIo,
-    staged: Vec<(PathBuf, PathBuf)>,
+    staged: Vec<PathBuf>,
     created: Vec<CreatedImportPath>,
     committed: bool,
 }
@@ -1171,7 +1487,8 @@ impl<'a> ImportMedia<'a> {
         Ok(())
     }
 
-    fn stage(&mut self, media: &[(PathBuf, Vec<u8>)]) -> Result<(), AppError> {
+    fn stage(&mut self, bundle: &LoadedBundle) -> Result<(), AppError> {
+        let media = &bundle.media;
         if media.is_empty() {
             return Ok(());
         }
@@ -1187,7 +1504,7 @@ impl<'a> ImportMedia<'a> {
             directory: true,
             keep_on_commit: false,
         });
-        for (index, (relative, bytes)) in media.iter().enumerate() {
+        for (index, (_, bytes)) in media.iter().enumerate() {
             let path = directory.join(index.to_string());
             let mut file = fs::OpenOptions::new()
                 .write(true)
@@ -1203,15 +1520,15 @@ impl<'a> ImportMedia<'a> {
             self.io
                 .write_staged(&mut file, bytes)
                 .map_err(|error| AppError::io(format!("failed to stage bundle media: {error}")))?;
-            self.staged.push((relative.clone(), path));
+            self.staged.push(path);
         }
         Ok(())
     }
 
-    fn install(&mut self) -> Result<(), AppError> {
-        for index in 0..self.staged.len() {
-            let (relative, staged) = self.staged[index].clone();
-            let destination = self.root.join(&relative);
+    fn install(&mut self, bundle: &LoadedBundle) -> Result<(), AppError> {
+        for (index, relative) in bundle.destinations() {
+            check_media_path(self.root, relative)?;
+            let destination = self.root.join(relative);
             if let Some(parent) = destination.parent() {
                 self.ensure_directory(parent)?;
             }
@@ -1222,18 +1539,7 @@ impl<'a> ImportMedia<'a> {
             {
                 Ok(file) => file,
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                    let existing = fs::read(&destination).map_err(|error| {
-                        AppError::io(format!("failed to inspect existing media: {error}"))
-                    })?;
-                    let incoming = fs::read(&staged).map_err(|error| {
-                        AppError::io(format!("failed to read staged media: {error}"))
-                    })?;
-                    if existing != incoming {
-                        return Err(AppError::validation(format!(
-                            "bundle media `{}` conflicts with an existing file",
-                            relative.display()
-                        )));
-                    }
+                    check_existing_file(&destination, &bundle.media[index].1)?;
                     continue;
                 }
                 Err(error) => {
@@ -1248,9 +1554,11 @@ impl<'a> ImportMedia<'a> {
                 directory: false,
                 keep_on_commit: true,
             });
-            self.io.install(&staged, &mut file).map_err(|error| {
-                AppError::io(format!("failed to install bundle media: {error}"))
-            })?;
+            self.io
+                .install(&self.staged[index], &mut file)
+                .map_err(|error| {
+                    AppError::io(format!("failed to install bundle media: {error}"))
+                })?;
         }
         Ok(())
     }
@@ -1408,16 +1716,17 @@ mod tests {
 
         fn import_with_io(&self, io: &dyn ImportMediaIo) -> Result<PortableImportResult, AppError> {
             let root = self.media();
-            let mut media = ImportMedia::new(&root, io);
-            import_bundle_with_media(
+            let bundle = inspect_bundle(&self.conn, &self.bundle)?;
+            let policy = ImportConflictPolicy::Replace;
+            bundle.authorize(policy, None)?;
+            let staged = bundle.stage(
                 &self.conn,
-                &self.bundle,
-                ImportConflictPolicy::Replace,
+                policy,
                 &self.root.path().join("data"),
                 &self.root.path().join("backups"),
-                &mut media,
-                None,
-            )
+                ImportMedia::new(&root, io),
+            )?;
+            staged.commit()
         }
 
         fn reject_commit(&self) {
@@ -2120,6 +2429,19 @@ mod tests {
                     .map(|snapshot| snapshot.name.as_str()),
                 Some("Storyboard")
             );
+            let exported = root.path().join(format!("re-export-{index}.prompthub"));
+            export_bundle(
+                &target,
+                &root.path().join(format!("media-{index}")),
+                &exported,
+            )
+            .unwrap();
+            let manifest = load_bundle(&exported).unwrap().manifest;
+            // Earlier readers compare the two names byte-for-byte.
+            assert_eq!(
+                manifest.revisions[0].type_definition.as_ref().unwrap().name,
+                manifest.type_definitions[0].name
+            );
         }
     }
 
@@ -2333,6 +2655,121 @@ mod tests {
     }
 
     #[test]
+    fn portable_private_history_checks_the_last_message_even_when_skipped() {
+        use crate::services::security::encrypt;
+        let root = tempfile::tempdir().unwrap();
+        let conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+        prompt::create(
+            &conn,
+            PromptCreate {
+                title: "Public".into(),
+                user_prompt: "public".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let data = load_all(&conn).unwrap();
+        let mut manifest = empty_manifest(FORMAT_VERSION);
+        manifest.prompts = data.prompts;
+        manifest.revisions = data.revisions;
+        let key = [17; 32];
+        let revision = &mut manifest.revisions[0];
+        revision.is_private = true;
+        revision.user_prompt = encrypt("history", &key).unwrap();
+        revision.ai_response = Some(encrypt("response", &key).unwrap());
+        revision.messages = vec![crate::models::PromptMessage {
+            role: "assistant".into(),
+            content: encrypt("different key", &[19; 32]).unwrap(),
+        }];
+        let path = root.path().join("private-history.prompthub");
+        write_bundle(&path, &manifest);
+        let before = database_snapshot(&conn);
+        let backups = root.path().join("backups");
+        for supplied in [None, Some(key.as_slice())] {
+            let err = import_bundle(
+                &conn,
+                &path,
+                ImportConflictPolicy::Skip,
+                &root.path().join("data"),
+                &backups,
+                &root.path().join("media"),
+                supplied,
+            )
+            .unwrap_err();
+            assert_eq!(err.code_str(), "UNAUTHORIZED");
+            assert!(!backups.exists());
+            assert_eq!(database_snapshot(&conn), before);
+        }
+        manifest.revisions[0].messages[0].content = "ENC::plaintext secret".into();
+        write_bundle(&path, &manifest);
+        let error = preview_bundle(&conn, &path).unwrap_err();
+        assert_eq!(error.code_str(), "VALIDATION");
+        assert!(!error.message.contains("plaintext secret"));
+    }
+
+    #[test]
+    fn portable_preview_rejects_unsafe_or_incomplete_history_without_writes() {
+        let fixture = AtomicityFixture::new(&[]);
+        let conn = &fixture.conn;
+        let before = database_snapshot(conn);
+        let mut manifest = load_bundle(&fixture.bundle).unwrap().manifest;
+        for prompt in &mut manifest.prompts {
+            prompt.images.clear();
+        }
+        for revision in &mut manifest.revisions {
+            revision.images.clear();
+        }
+        manifest.media_files.clear();
+        let path = fixture.root.path().join("history.prompthub");
+        write_bundle(&path, &manifest);
+        assert_eq!(preview_bundle(conn, &path).unwrap().conflicts, 2);
+
+        for (reason, change) in [
+            (
+                "private message",
+                (|m: &mut PromptBundleManifest| {
+                    let revision = &mut m.revisions[0];
+                    revision.is_private = true;
+                    revision.user_prompt =
+                        crate::services::security::encrypt("body", &[42; 32]).unwrap();
+                    revision.messages.push(crate::models::PromptMessage {
+                        role: "user".into(),
+                        content: "plaintext secret".into(),
+                    });
+                }) as fn(&mut PromptBundleManifest),
+            ),
+            ("missing media", |m| {
+                m.revisions[0].images.push("missing.png".into())
+            }),
+            ("traversal", |m| {
+                m.prompts[0].videos.push(r"..\escape.mp4".into())
+            }),
+            ("dangling type snapshot", |m| {
+                m.revisions
+                    .iter_mut()
+                    .find(|r| r.type_definition.is_some())
+                    .unwrap()
+                    .type_definition_id = None;
+            }),
+            ("missing revision", |m| {
+                m.revisions.pop();
+            }),
+            ("missing reference source", |m| {
+                m.references[0].source_prompt_id = "unknown".into()
+            }),
+        ] {
+            let mut invalid = manifest.clone();
+            change(&mut invalid);
+            write_bundle(&path, &invalid);
+            let err = preview_bundle(conn, &path).expect_err(reason);
+            assert_eq!(err.code_str(), "VALIDATION", "{reason}");
+            assert!(!err.message.contains("plaintext secret"));
+        }
+        assert_eq!(database_snapshot(conn), before);
+    }
+
+    #[test]
     fn unsupported_format_version_is_validation_and_creates_no_backup() {
         let pool = create_memory_pool().unwrap();
         let conn = pool.get().unwrap();
@@ -2521,6 +2958,29 @@ mod tests {
         assert_eq!(error.code_str(), "VALIDATION");
         assert!(!backups.exists());
         assert!(prompt::list(&target).unwrap().is_empty());
+    }
+
+    #[test]
+    fn portable_export_never_clobbers_previous_files_or_leaves_partial_output() {
+        let root = tempfile::tempdir().unwrap();
+        let conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+        let path = root.path().join("saved.prompthub");
+        let partial = path.with_extension("prompthub.partial");
+        fs::write(&path, b"original").unwrap();
+        fs::write(&partial, b"unrelated").unwrap();
+        assert_eq!(
+            export_bundle(&conn, root.path(), &path)
+                .unwrap_err()
+                .code_str(),
+            "CONFLICT"
+        );
+        assert_eq!(fs::read(&path).unwrap(), b"original");
+        assert_eq!(fs::read(&partial).unwrap(), b"unrelated");
+        let other = root.path().join("empty.prompthub");
+        export_bundle(&conn, root.path(), &other).unwrap();
+        assert_eq!(preview_bundle(&conn, &other).unwrap().prompts, 0);
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 3);
     }
 
     #[test]

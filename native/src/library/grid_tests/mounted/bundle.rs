@@ -1,0 +1,285 @@
+use super::*;
+use nsh_core::{
+    ROOT_ID,
+    file_dialog::{FileRequest, OpenDialogKind},
+};
+use prompthub_core::commands::{
+    portable::{prompt_bundle_export, prompt_bundle_preview},
+    sync::sync_backup_list,
+};
+use std::path::PathBuf;
+
+fn storage(state: Arc<AppState>) -> Window {
+    let context =
+        EngineContext::default().with(palette::Workbench(nsh_core::element::Environment {
+            os: nsh_core::platform::Os::Windows,
+            idiom: nsh_core::platform::Idiom::Desktop,
+            file_requests: true,
+            screen_reader: true,
+            ..Default::default()
+        }));
+    let mut window = Window::with_context(state, SearchQuery::default(), context);
+    window.press("nav-settings");
+    window.press("nav-storage");
+    window
+}
+
+fn press_label(window: &mut Window, label: &str) {
+    let id = window
+        .nodes
+        .iter()
+        .find_map(|(id, props)| {
+            (props.accessibility.label.as_deref() == Some(label)).then_some(*id)
+        })
+        .expect("accessible action");
+    assert!(
+        window
+            .core
+            .component_event(id, EventKind::Press, &EventPayload::None)
+    );
+    window.render();
+}
+
+fn pick(window: &mut Window, paths: Vec<PathBuf>) {
+    // Answer the actual platform request without opening a system dialog.
+    assert!(window.core.component_event(
+        window.id("bundle-choose"),
+        EventKind::Press,
+        &EventPayload::None
+    ));
+    let request = window
+        .core
+        .commit()
+        .unwrap()
+        .items
+        .into_iter()
+        .find_map(|item| {
+            if let MountItem::Command {
+                command: Command::FileRequest { id, request },
+                ..
+            } = item
+            {
+                return Some((id, *request));
+            }
+            None
+        });
+    let Some((id, FileRequest::OpenDialog(dialog))) = request else {
+        panic!("expected file picker")
+    };
+    assert_eq!(dialog.kind, OpenDialogKind::Files);
+    assert!(!dialog.multiple);
+    assert_eq!(dialog.filters[0].extensions, ["prompthub"]);
+    assert!(window.core.component_event(
+        ROOT_ID,
+        EventKind::FileRequest,
+        &EventPayload::file_answer(id, paths)
+    ));
+    window.render();
+}
+
+#[test]
+fn picking_and_cancelling_never_writes_until_confirmed_then_refreshes_the_library() {
+    let source = tempfile::tempdir().unwrap();
+    let source = startup::open(source.path()).unwrap();
+    seed(&source, 1);
+    let out = prompt_bundle_export(None, &source).unwrap();
+    let path = source.paths.backup.join("迁移 テスト.prompthub");
+    std::fs::rename(out.file_path, &path).unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let target = startup::open(root.path()).unwrap();
+    let mut window = storage(target.state.clone());
+
+    pick(&mut window, vec![]);
+    window.until(|w| w.text.values().any(|s| s.contains("Import cancelled")));
+    assert!(window.find("bundle-confirm").is_none());
+
+    pick(&mut window, vec![path.clone()]);
+    window.until(|w| w.find("bundle-confirm").is_some());
+    let preview = &window.text[&window.id("bundle-status")];
+    for field in [
+        "迁移 テスト.prompthub",
+        "v2",
+        "Prompts: 1",
+        "Folders: 0",
+        "Media files: 0",
+        "Revisions: 1",
+        "Private prompts: 0",
+        "Private revisions: 0",
+        "Custom types: 0",
+        "New types: 0",
+        "Type conflicts: 0",
+        "New prompts: 1",
+        "Prompt conflicts: 0",
+    ] {
+        assert!(preview.contains(field), "preview missing {field}");
+    }
+    window.press("bundle-duplicate");
+    window.press("bundle-cancel");
+    assert!(window.find("bundle-confirm").is_none());
+    assert_eq!(
+        fetch_page(SearchQuery::default(), &target).unwrap().total,
+        0
+    );
+    assert!(sync_backup_list(&target).unwrap().is_empty());
+
+    pick(&mut window, vec![path]);
+    window.until(|w| w.find("bundle-confirm").is_some());
+    window.press("bundle-skip");
+    window.press("bundle-confirm");
+    window.until(|w| w.text.values().any(|s| s.contains("Added: 1")));
+    let backups = sync_backup_list(&target).unwrap();
+    assert_eq!(backups.len(), 1);
+    assert!(window.text[&window.id("bundle-status")].contains(&backups[0].id));
+    press_label(&mut window, "Back to library");
+    window.until(|w| w.titles("prompt-row-").len() == 1);
+}
+
+#[test]
+fn confirmation_names_the_selected_policy_and_keeps_the_replaced_prompt_history() {
+    use prompthub_core::commands::version::prompt_version_list;
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let original = seed(&state, 1).pop().unwrap();
+    let file = prompt_bundle_export(None, &state).unwrap().file_path;
+    let mut window = storage(state.state.clone());
+    for (id, policy, outcome, versions, total) in [
+        ("bundle-skip", "Skip", "Skipped: 1", 1, 1),
+        ("bundle-replace", "Replace", "Replaced: 1", 2, 1),
+        ("bundle-duplicate", "Duplicate", "Added: 1", 2, 2),
+    ] {
+        pick(&mut window, vec![PathBuf::from(&file)]);
+        window.until(|w| w.find("bundle-confirm").is_some());
+        assert!(window.text[&window.id("bundle-status")].contains("Prompt conflicts: 1"));
+        window.press(id);
+        assert_eq!(
+            window.label("bundle-confirm"),
+            format!("Confirm import: {policy}")
+        );
+        assert_eq!(
+            window.nodes[&window.id(id)].accessibility.state.pressed,
+            Some(Checked::True)
+        );
+        window.press("bundle-confirm");
+        window.until(|w| w.text[&w.id("bundle-status")].contains(outcome));
+        assert_eq!(
+            prompt_version_list(original.clone(), &state).unwrap().len(),
+            versions
+        );
+        assert_eq!(
+            fetch_page(SearchQuery::default(), &state).unwrap().total,
+            total
+        );
+    }
+}
+
+#[test]
+fn unsafe_previews_offer_a_safe_retry_without_private_data_or_a_write_action() {
+    use prompthub_core::{
+        commands::prompt_type::prompt_type_create, services::prompt_type::PromptTypeCreate,
+    };
+    let source_dir = tempfile::tempdir().unwrap();
+    let source = startup::open(source_dir.path()).unwrap();
+    security_set_master_password("synthetic file passphrase".into(), &source).unwrap();
+    let kind = prompt_type_create(
+        PromptTypeCreate {
+            name: "Story".into(),
+            base_kind: "image".into(),
+        },
+        &source,
+    )
+    .unwrap();
+    prompt_create(
+        PromptCreate {
+            title: "Private fixture title".into(),
+            user_prompt: "Private fixture body".into(),
+            prompt_type: Some("image".into()),
+            type_definition_id: Some(kind.id),
+            is_private: Some(true),
+            ..Default::default()
+        },
+        &source,
+    )
+    .unwrap();
+    let file = PathBuf::from(prompt_bundle_export(None, &source).unwrap().file_path);
+
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let mut window = storage(state.state.clone());
+    pick(
+        &mut window,
+        vec![root.path().join("sensitive-missing.prompthub")],
+    );
+    window.until(|w| w.text.values().any(|s| s.contains("Cannot preview")));
+    assert!(window.find("bundle-confirm").is_none());
+    assert!(
+        window
+            .text
+            .values()
+            .all(|s| !s.contains("sensitive-missing"))
+    );
+    assert_eq!(window.focus, Some(window.id("bundle-choose")));
+
+    pick(&mut window, vec![file.clone()]);
+    window.until(|w| w.find("bundle-cancel").is_some());
+    assert!(window.text.values().any(|s| s.contains("original key")));
+    let summary = &window.text[&window.id("bundle-status")];
+    for count in ["Private prompts: 1", "Private revisions: 1", "New types: 1"] {
+        assert!(summary.contains(count));
+    }
+    assert!(window.find("bundle-confirm").is_none());
+    assert_eq!(window.focus, Some(window.id("bundle-cancel")));
+    window.key("bundle-review", "Escape");
+    assert!(window.find("bundle-cancel").is_none());
+    assert_eq!(window.focus, Some(window.id("bundle-choose")));
+
+    prompt_type_create(
+        PromptTypeCreate {
+            name: "story".into(),
+            base_kind: "text".into(),
+        },
+        &state,
+    )
+    .unwrap();
+    pick(&mut window, vec![file]);
+    window.until(|w| w.find("bundle-cancel").is_some());
+    assert!(window.text[&window.id("bundle-status")].contains("Type conflicts: 1"));
+    assert!(window.text.values().any(|s| s.contains("different format")));
+    assert!(window.find("bundle-confirm").is_none());
+    assert!(
+        window
+            .text
+            .values()
+            .all(|s| !s.contains("Private fixture") && !s.contains("ENC::"))
+    );
+    assert!(sync_backup_list(&state).unwrap().is_empty());
+    assert_eq!(fetch_page(SearchQuery::default(), &state).unwrap().total, 0);
+}
+
+#[test]
+fn export_saves_a_portable_library_in_the_backup_folder_and_reports_its_location() {
+    let root = tempfile::tempdir().unwrap();
+    let desktop = startup::open(root.path()).unwrap();
+    seed(&desktop, 2);
+    let mut window = storage(desktop.state.clone());
+    window.press("bundle-export");
+    window.until(|w| {
+        w.text
+            .values()
+            .any(|s| s.contains(".prompthub") && s.contains("Prompts: 2"))
+    });
+    let path = std::fs::read_dir(&desktop.paths.backup)
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|p| p.extension().is_some_and(|ext| ext == "prompthub"))
+        .unwrap();
+    let path = path.to_str().unwrap();
+    assert!(
+        window
+            .text
+            .values()
+            .any(|s| s.contains(path) && s.contains("Revisions: 2"))
+    );
+    let preview = prompt_bundle_preview(path.into(), &desktop).unwrap();
+    assert_eq!((preview.format_version, preview.prompts), (2, 2));
+}
