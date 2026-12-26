@@ -491,10 +491,8 @@ pub fn update_inner(
     get(conn, id)
 }
 
-fn required_private_key(encryption: &Mutex<EncryptionState>) -> Result<Vec<u8>, AppError> {
-    crate::services::security::unlocked_key(encryption)?.ok_or_else(|| {
-        AppError::unauthorized("unlock the prompt library to access private content")
-    })
+fn required_private_key(key: Option<&[u8]>) -> Result<&[u8], AppError> {
+    key.ok_or_else(|| AppError::unauthorized("unlock the prompt library to access private content"))
 }
 
 fn encrypt_optional(value: Option<String>, key: &[u8]) -> Result<Option<String>, AppError> {
@@ -610,72 +608,79 @@ pub(crate) fn present_version(
 pub fn create_secure(
     conn: &Connection,
     encryption: &Mutex<EncryptionState>,
+    input: PromptCreate,
+) -> Result<Prompt, AppError> {
+    crate::services::security::with_current_key(encryption, |key| create_with_key(conn, key, input))
+}
+
+pub(crate) fn create_with_key(
+    conn: &Connection,
+    key: Option<&[u8]>,
     mut input: PromptCreate,
 ) -> Result<Prompt, AppError> {
     let scan = crate::services::reference::ReferenceScan::from_create(&input);
     if input.is_private.unwrap_or(false) {
-        let key = required_private_key(encryption)?;
-        input.description = encrypt_optional(input.description, &key)?;
-        input.system_prompt = encrypt_optional(input.system_prompt, &key)?;
-        input.user_prompt = crate::services::security::encrypt(&input.user_prompt, &key)?;
-        input.messages = Some(encrypt_messages(input.messages.unwrap_or_default(), &key)?);
-        input.source = encrypt_optional(input.source, &key)?;
-        input.notes = encrypt_optional(input.notes, &key)?;
+        let key = required_private_key(key)?;
+        input.description = encrypt_optional(input.description, key)?;
+        input.system_prompt = encrypt_optional(input.system_prompt, key)?;
+        input.user_prompt = crate::services::security::encrypt(&input.user_prompt, key)?;
+        input.messages = Some(encrypt_messages(input.messages.unwrap_or_default(), key)?);
+        input.source = encrypt_optional(input.source, key)?;
+        input.notes = encrypt_optional(input.notes, key)?;
     }
     let stored = create_inner(conn, input, scan)?;
-    let key = crate::services::security::unlocked_key(encryption)?;
-    present_prompt(stored, key.as_deref())
+    present_prompt(stored, key)
 }
 
 pub fn update_secure(
     conn: &Connection,
     encryption: &Mutex<EncryptionState>,
     id: &str,
+    patch: PromptUpdate,
+) -> Result<Prompt, AppError> {
+    crate::services::security::with_current_key(encryption, |key| {
+        update_with_key(conn, key, id, patch)
+    })
+}
+
+pub(crate) fn update_with_key(
+    conn: &Connection,
+    key: Option<&[u8]>,
+    id: &str,
     mut patch: PromptUpdate,
 ) -> Result<Prompt, AppError> {
-    let existing = get_secure(conn, encryption, id)?;
+    let existing = present_prompt(get(conn, id)?, key)?;
     let scan = crate::services::reference::ReferenceScan::from_update(&patch, &existing);
-    let existing = get(conn, id)?;
     let desired_private = patch.is_private.unwrap_or(existing.is_private);
 
     match (existing.is_private, desired_private) {
         (false, true) => {
-            let key = required_private_key(encryption)?;
-            patch.description = encrypt_optional(
-                patch.description.take().or(existing.description.clone()),
-                &key,
-            )?;
-            patch.system_prompt = encrypt_optional(
-                patch
-                    .system_prompt
-                    .take()
-                    .or(existing.system_prompt.clone()),
-                &key,
-            )?;
+            let key = required_private_key(key)?;
+            patch.description =
+                encrypt_optional(patch.description.take().or(existing.description), key)?;
+            patch.system_prompt =
+                encrypt_optional(patch.system_prompt.take().or(existing.system_prompt), key)?;
             patch.user_prompt = Some(crate::services::security::encrypt(
                 patch
                     .user_prompt
                     .as_deref()
                     .unwrap_or(&existing.user_prompt),
-                &key,
+                key,
             )?);
             patch.messages = Some(encrypt_messages(
-                patch.messages.take().unwrap_or(existing.messages.clone()),
-                &key,
+                patch.messages.take().unwrap_or(existing.messages),
+                key,
             )?);
-            patch.source = encrypt_optional(patch.source.take().or(existing.source.clone()), &key)?;
-            patch.notes = encrypt_optional(patch.notes.take().or(existing.notes.clone()), &key)?;
+            patch.source = encrypt_optional(patch.source.take().or(existing.source), key)?;
+            patch.notes = encrypt_optional(patch.notes.take().or(existing.notes), key)?;
             patch.last_ai_response = encrypt_optional(
-                patch
-                    .last_ai_response
-                    .take()
-                    .or(existing.last_ai_response.clone()),
-                &key,
+                patch.last_ai_response.take().or(existing.last_ai_response),
+                key,
             )?;
         }
         (true, false) => {
-            let key = required_private_key(encryption)?;
-            let current = present_prompt(existing.clone(), Some(&key))?;
+            required_private_key(key)?;
+            let current = existing;
             patch.description = patch.description.or(current.description);
             patch.system_prompt = patch.system_prompt.or(current.system_prompt);
             patch.user_prompt = Some(patch.user_prompt.unwrap_or(current.user_prompt));
@@ -693,28 +698,27 @@ pub fn update_secure(
                 || patch.notes.is_some()
                 || patch.last_ai_response.is_some();
             if touches_content {
-                let key = required_private_key(encryption)?;
-                patch.description = encrypt_optional(patch.description, &key)?;
-                patch.system_prompt = encrypt_optional(patch.system_prompt, &key)?;
+                let key = required_private_key(key)?;
+                patch.description = encrypt_optional(patch.description, key)?;
+                patch.system_prompt = encrypt_optional(patch.system_prompt, key)?;
                 patch.user_prompt = patch
                     .user_prompt
-                    .map(|value| crate::services::security::encrypt(&value, &key))
+                    .map(|value| crate::services::security::encrypt(&value, key))
                     .transpose()?;
                 patch.messages = patch
                     .messages
-                    .map(|messages| encrypt_messages(messages, &key))
+                    .map(|messages| encrypt_messages(messages, key))
                     .transpose()?;
-                patch.source = encrypt_optional(patch.source, &key)?;
-                patch.notes = encrypt_optional(patch.notes, &key)?;
-                patch.last_ai_response = encrypt_optional(patch.last_ai_response, &key)?;
+                patch.source = encrypt_optional(patch.source, key)?;
+                patch.notes = encrypt_optional(patch.notes, key)?;
+                patch.last_ai_response = encrypt_optional(patch.last_ai_response, key)?;
             }
         }
         (false, false) => {}
     }
 
     let stored = update_inner(conn, id, patch, scan)?;
-    let key = crate::services::security::unlocked_key(encryption)?;
-    present_prompt(stored, key.as_deref())
+    present_prompt(stored, key)
 }
 
 pub fn get_secure(

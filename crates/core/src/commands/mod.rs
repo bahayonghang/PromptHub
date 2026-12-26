@@ -77,6 +77,17 @@ fn with_access<T>(
     publication.finish(operation()?)
 }
 
+// Acquire the connection first, then serialize key selection, mutation and
+// result construction with revocation. Never wait for a pool slot under the key lock.
+fn write_with_access<T>(
+    state: &AppState,
+    operation: impl FnOnce(&rusqlite::Connection, Option<&[u8]>) -> Result<T, AppError>,
+) -> Result<T, AppError> {
+    let admitted = state.authorization_snapshot()?;
+    let connection = conn(state)?;
+    state.with_admitted_key(admitted, |key| operation(&connection, key))
+}
+
 pub(crate) fn allow_private_network(state: &AppState) -> bool {
     read_conn(state)
         .ok()

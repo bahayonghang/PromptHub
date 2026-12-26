@@ -30,9 +30,7 @@ pub fn prompt_counts(state: &AppState) -> Result<PromptCounts, AppError> {
 }
 
 pub fn prompt_create(input: PromptCreate, state: &AppState) -> Result<Prompt, AppError> {
-    super::with_access(state, || {
-        conn(state).and_then(|conn| prompt::create_secure(&conn, &state.encryption, input))
-    })
+    super::write_with_access(state, |conn, key| prompt::create_with_key(conn, key, input))
 }
 
 pub fn prompt_update(
@@ -40,8 +38,8 @@ pub fn prompt_update(
     patch: PromptUpdate,
     state: &AppState,
 ) -> Result<Prompt, AppError> {
-    super::with_access(state, || {
-        conn(state).and_then(|conn| prompt::update_secure(&conn, &state.encryption, &id, patch))
+    super::write_with_access(state, |conn, key| {
+        prompt::update_with_key(conn, key, &id, patch)
     })
 }
 
@@ -50,12 +48,9 @@ pub fn prompt_delete(id: String, state: &AppState) -> Result<(), AppError> {
 }
 
 pub fn prompt_duplicate(id: String, state: &AppState) -> Result<Prompt, AppError> {
-    super::with_access(state, || {
-        conn(state).and_then(|conn| {
-            let duplicated = prompt::duplicate(&conn, &id)?;
-            let key = crate::services::security::unlocked_key(&state.encryption)?;
-            prompt::present_prompt(duplicated, key.as_deref())
-        })
+    super::write_with_access(state, |conn, key| {
+        let duplicated = prompt::duplicate(conn, &id)?;
+        prompt::present_prompt(duplicated, key)
     })
 }
 

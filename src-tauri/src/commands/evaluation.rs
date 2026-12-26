@@ -23,8 +23,10 @@ pub fn render(
     prompt_revision_id: String,
     inputs: std::collections::BTreeMap<String, String>,
     state: tauri::State<'_, AppState>,
-) -> CommandResult<RenderedPrompt> {
-    operations::render(prompt_revision_id, inputs, &state).into()
+) -> super::LibraryResponse<RenderedPrompt> {
+    super::library_reply(&state, || {
+        operations::render(prompt_revision_id, inputs, &state)
+    })
 }
 
 #[tauri::command(rename = "evaluation.run")]
@@ -32,21 +34,20 @@ pub async fn run<R: tauri::Runtime>(
     request_id: String,
     input: PromptRunInput,
     app: tauri::AppHandle<R>,
-) -> CommandResult<PromptRun> {
+) -> super::LibraryResponse<PromptRun> {
     let sink = super::events::TauriEvaluationEventSink::new(app.clone(), request_id.clone());
-    operations::run(&request_id, input, &app.state::<AppState>(), &sink)
-        .await
-        .into()
+    let state = app.state::<AppState>();
+    super::library_reply_async(&state, operations::run(&request_id, input, &state, &sink)).await
 }
 
 #[tauri::command(rename = "evaluation.runList")]
-pub fn run_list(state: tauri::State<'_, AppState>) -> CommandResult<Vec<PromptRun>> {
-    operations::run_list(&state).into()
+pub fn run_list(state: tauri::State<'_, AppState>) -> super::LibraryResponse<Vec<PromptRun>> {
+    super::library_reply(&state, || operations::run_list(&state))
 }
 
 #[tauri::command(rename = "evaluation.runGet")]
-pub fn run_get(id: String, state: tauri::State<'_, AppState>) -> CommandResult<PromptRun> {
-    operations::run_get(id, &state).into()
+pub fn run_get(id: String, state: tauri::State<'_, AppState>) -> super::LibraryResponse<PromptRun> {
+    super::library_reply(&state, || operations::run_get(id, &state))
 }
 
 #[tauri::command(rename = "evaluation.cancel")]
@@ -95,11 +96,14 @@ pub async fn matrix_run<R: tauri::Runtime>(
     request_id: String,
     input: EvaluationMatrixInput,
     app: tauri::AppHandle<R>,
-) -> CommandResult<EvaluationRunDetail> {
+) -> super::LibraryResponse<EvaluationRunDetail> {
     let sink = super::events::TauriEvaluationEventSink::new(app.clone(), request_id.clone());
-    operations::matrix_run(&request_id, input, &app.state::<AppState>(), &sink)
-        .await
-        .into()
+    let state = app.state::<AppState>();
+    super::library_reply_async(
+        &state,
+        operations::matrix_run(&request_id, input, &state, &sink),
+    )
+    .await
 }
 
 #[tauri::command(rename = "evaluation.matrixRetry")]
@@ -107,11 +111,14 @@ pub async fn matrix_retry<R: tauri::Runtime>(
     request_id: String,
     id: String,
     app: tauri::AppHandle<R>,
-) -> CommandResult<EvaluationRunDetail> {
+) -> super::LibraryResponse<EvaluationRunDetail> {
     let sink = super::events::TauriEvaluationEventSink::new(app.clone(), request_id.clone());
-    operations::matrix_retry(&request_id, id, &app.state::<AppState>(), &sink)
-        .await
-        .into()
+    let state = app.state::<AppState>();
+    super::library_reply_async(
+        &state,
+        operations::matrix_retry(&request_id, id, &state, &sink),
+    )
+    .await
 }
 
 #[tauri::command(rename = "evaluation.matrixList")]

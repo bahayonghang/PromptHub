@@ -8,21 +8,21 @@ use prompthub_core::{
 use std::collections::HashMap;
 
 #[tauri::command(rename = "prompt.list")]
-pub fn prompt_list(state: tauri::State<'_, AppState>) -> CommandResult<Vec<Prompt>> {
-    operations::prompt_list(&state).into()
+pub fn prompt_list(state: tauri::State<'_, AppState>) -> super::LibraryResponse<Vec<Prompt>> {
+    super::library_reply(&state, || operations::prompt_list(&state))
 }
 
 #[tauri::command(rename = "prompt.get")]
-pub fn prompt_get(id: String, state: tauri::State<'_, AppState>) -> CommandResult<Prompt> {
-    operations::prompt_get(id, &state).into()
+pub fn prompt_get(id: String, state: tauri::State<'_, AppState>) -> super::LibraryResponse<Prompt> {
+    super::library_reply(&state, || operations::prompt_get(id, &state))
 }
 
 #[tauri::command(rename = "prompt.search")]
 pub fn prompt_search(
     query: SearchQuery,
     state: tauri::State<'_, AppState>,
-) -> CommandResult<PromptPage> {
-    operations::prompt_search(query, &state).into()
+) -> super::LibraryResponse<PromptPage> {
+    super::library_reply(&state, || operations::prompt_search(query, &state))
 }
 
 #[tauri::command(rename = "prompt.counts")]
@@ -34,8 +34,8 @@ pub fn prompt_counts(state: tauri::State<'_, AppState>) -> CommandResult<PromptC
 pub fn prompt_create(
     input: PromptCreate,
     state: tauri::State<'_, AppState>,
-) -> CommandResult<Prompt> {
-    operations::prompt_create(input, &state).into()
+) -> super::LibraryResponse<Prompt> {
+    super::library_reply(&state, || operations::prompt_create(input, &state))
 }
 
 #[tauri::command(rename = "prompt.update")]
@@ -43,8 +43,8 @@ pub fn prompt_update(
     id: String,
     patch: PromptUpdate,
     state: tauri::State<'_, AppState>,
-) -> CommandResult<Prompt> {
-    operations::prompt_update(id, patch, &state).into()
+) -> super::LibraryResponse<Prompt> {
+    super::library_reply(&state, || operations::prompt_update(id, patch, &state))
 }
 
 #[tauri::command(rename = "prompt.delete")]
@@ -53,8 +53,11 @@ pub fn prompt_delete(id: String, state: tauri::State<'_, AppState>) -> CommandRe
 }
 
 #[tauri::command(rename = "prompt.duplicate")]
-pub fn prompt_duplicate(id: String, state: tauri::State<'_, AppState>) -> CommandResult<Prompt> {
-    operations::prompt_duplicate(id, &state).into()
+pub fn prompt_duplicate(
+    id: String,
+    state: tauri::State<'_, AppState>,
+) -> super::LibraryResponse<Prompt> {
+    super::library_reply(&state, || operations::prompt_duplicate(id, &state))
 }
 
 #[tauri::command(rename = "prompt.batchMove")]
@@ -88,8 +91,8 @@ pub fn prompt_copy(
     id: String,
     values: HashMap<String, String>,
     state: tauri::State<'_, AppState>,
-) -> CommandResult<PromptCopy> {
-    operations::prompt_copy(id, values, &state).into()
+) -> super::LibraryResponse<PromptCopy> {
+    super::library_reply(&state, || operations::prompt_copy(id, values, &state))
 }
 
 #[tauri::command(rename = "prompt.incrementUsage")]

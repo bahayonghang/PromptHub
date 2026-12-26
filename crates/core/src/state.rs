@@ -101,6 +101,11 @@ impl AuthorizationSnapshot {
 pub struct AuthorizationSubscription(watch::Receiver<AuthorizationSnapshot>);
 
 impl AuthorizationSubscription {
+    /// False after any transition since subscription or the last observed change.
+    /// The synchronous desktop reply intentionally never advances this cursor.
+    pub fn is_current(&self) -> bool {
+        matches!(self.0.has_changed(), Ok(false))
+    }
     /// Reads the latest snapshot and marks it seen.
     pub fn load(&mut self) -> AuthorizationSnapshot {
         *self.0.borrow_and_update()
@@ -331,6 +336,20 @@ impl AppState {
         }
         publish();
         Ok(true)
+    }
+
+    pub(crate) fn with_admitted_key<T>(
+        &self,
+        admitted: AuthorizationSnapshot,
+        operation: impl FnOnce(Option<&[u8]>) -> Result<T, AppError>,
+    ) -> Result<T, AppError> {
+        let state = logging::lock_mutex(&self.encryption, "encryption state")?;
+        if *state.authorization.borrow() != admitted {
+            return Err(AppError::unauthorized(
+                "library access changed before mutation",
+            ));
+        }
+        operation(state.derived_key.as_deref())
     }
 
     pub fn owns_root(&self) -> bool {
@@ -782,8 +801,18 @@ mod tests {
             // Hold the pool lock until the real command has acquired its lease.
             let paused = state.pool.lock().unwrap();
             let pending = scope.spawn(|| prompt_get(private.id.clone(), &state));
+            let write = scope.spawn(|| {
+                crate::commands::prompt::prompt_update(
+                    private.id.clone(),
+                    prompt::PromptUpdate {
+                        is_private: Some(false),
+                        ..Default::default()
+                    },
+                    &state,
+                )
+            });
             let deadline = std::time::Instant::now() + Duration::from_secs(5);
-            while state.operations.admission.lock().unwrap().active == 0 {
+            while state.operations.admission.lock().unwrap().active != 2 {
                 assert!(std::time::Instant::now() < deadline, "read did not enter");
                 std::thread::yield_now();
             }
@@ -795,9 +824,17 @@ mod tests {
                 pending.join().unwrap().unwrap_err().code_str(),
                 "UNAUTHORIZED"
             );
+            assert_eq!(
+                write.join().unwrap().unwrap_err().code_str(),
+                "UNAUTHORIZED"
+            );
         });
         let fresh = prompt_get(private.id, &state).unwrap();
         assert_eq!(fresh.user_prompt, "revoked body");
+        assert!(
+            fresh.is_private,
+            "a rejected update must not publish the row"
+        );
     }
 
     #[test]
