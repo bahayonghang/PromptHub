@@ -653,6 +653,35 @@ fn restart_waits_for_the_final_draft_and_never_replays_after_later_typing() {
 }
 
 #[test]
+fn explicit_quit_replaces_restart_before_and_during_a_guarded_save() {
+    for while_saving in [true, false] {
+        fixture(|editor, state| {
+            let id = create(state, "Initial", false);
+            perform(editor, state, Action::Go(Intent::Open(id.clone())));
+            editor.title.set("Final".into());
+            let access = state.authorization_snapshot().unwrap();
+            editor.act(Action::Go(Intent::Restart(access, 1)), state);
+            let quit = || Action::Go(Intent::Quit);
+            if !while_saving {
+                assert!(matches!(editor.act(quit(), state), Effect::None));
+                assert!(editor.layer.get() == Layer::Changes);
+            }
+            let Effect::Run(job) = editor.act(Action::Save, state) else {
+                panic!("expected save");
+            };
+            if while_saving {
+                assert!(matches!(editor.act(quit(), state), Effect::None));
+            }
+            assert!(matches!(
+                editor.complete(job.ticket, job.run(state), state),
+                Effect::Quit
+            ));
+            assert_eq!(prompt_get(id, state).unwrap().title, "Final");
+        });
+    }
+}
+
+#[test]
 fn stale_restart_cannot_discard_a_draft_after_authorization_changes() {
     fixture(|editor, state| {
         let key = "isolated restart fixture";

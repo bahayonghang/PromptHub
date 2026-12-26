@@ -351,6 +351,14 @@ impl Session {
 
     pub fn act(&mut self, action: Action, state: &AppState) -> Effect {
         self.check_access(state);
+        // Explicit Quit invalidates the install epoch, even while the user is
+        // deciding what to save. It must still honor that decision and its result.
+        if matches!(action, Action::Go(Intent::Quit))
+            && matches!(self.next, Some(Intent::Restart(..)))
+        {
+            self.next = Some(Intent::Quit);
+            return Effect::None;
+        }
         if self.status.get_untracked().writing() {
             if self.next.is_none() {
                 let saving = self.status.get_untracked() == Status::Saving;
