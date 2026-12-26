@@ -2,6 +2,38 @@ using System.Security.Cryptography;
 
 readonly record struct Box(int X, int Y, int Width, int Height);
 
+// UIA may expose the next layout before it is visible. Require two distinct
+// title glyph regions to move, not just a color, toolbar or footer change.
+sealed class LayoutProof
+{
+    readonly Box[] source;
+    readonly byte[][] outlines;
+
+    internal LayoutProof(Pixels image, Box[] titles)
+    {
+        source = titles;
+        outlines = [image.Edges(titles[0]), image.Edges(titles[1])];
+    }
+
+    internal bool Moved(Pixels image, Box[] target)
+    {
+        for (int i = 0; i < 2; i++)
+        {
+            var before = outlines[i];
+            var after = image.Edges(source[i]);
+            int oldInk = 0, removed = 0;
+            for (int j = 0; j < before.Length; j++)
+            {
+                oldInk += before[j];
+                if (before[j] != 0 && after[j] == 0) removed++;
+            }
+            if (source[i] == target[i] || oldInk < 24 || removed * 2 < oldInk ||
+                image.Edges(target[i]).Count(edge => edge != 0) < 24) return false;
+        }
+        return true;
+    }
+}
+
 // Borrow the mapped image only during readback. Never write pixels to disk.
 readonly unsafe struct Pixels(nint address, int pitch, int width, int height, int left = 0, int top = 0)
 {
@@ -11,6 +43,26 @@ readonly unsafe struct Pixels(nint address, int pitch, int width, int height, in
         if (x < 0 || y < 0 || box.Width <= 0 || box.Height <= 0 ||
             x + box.Width > width || y + box.Height > height) throw new InvalidDataException();
         return new((void*)(address + (y + dy) * pitch + x * 4), box.Width * 4);
+    }
+
+    // Detect horizontal luminance transitions across the fixed PHxxxxx prefix.
+    // Local contrast excludes a uniform hover tint and ignores alpha.
+    internal byte[] Edges(Box box)
+    {
+        byte[] edges = new byte[box.Width * box.Height];
+        for (int y = 0; y < box.Height; y++)
+        {
+            var row = Row(box, y);
+            int previous = 0;
+            for (int x = 0; x < box.Width; x++)
+            {
+                int i = x * 4;
+                int intensity = row[i] + 2 * row[i + 1] + row[i + 2];
+                if (x > 0 && Math.Abs(intensity - previous) >= 320) edges[y * box.Width + x] = 1;
+                previous = intensity;
+            }
+        }
+        return edges;
     }
 
     internal byte[] Crop(Box box)

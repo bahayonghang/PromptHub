@@ -99,6 +99,18 @@ sealed class Library
         if (!search.Current.HasKeyboardFocus) throw new InvalidDataException();
     }
 
+    internal Box[] FirstTitles()
+    {
+        if (titles.Length < 2 || client.Width != 1200) throw new InvalidDataException();
+        Box Patch(AutomationElement item)
+        {
+            var rect = item.Cached.BoundingRectangle;
+            if (!Usable(item) || rect.Width < 54 || rect.Height < 14) throw new InvalidDataException();
+            return new Box((int)rect.Left, (int)rect.Top, 54, (int)Math.Min(22, rect.Height));
+        }
+        return [Patch(titles[0]), Patch(titles[1])];
+    }
+
     internal void CheckAnchor()
     {
         if (titles.Length == 0) return;

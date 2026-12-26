@@ -1,8 +1,39 @@
 // No display, library, capture API or input is accessed by this command.
 static class PixelChecks
 {
+    static unsafe bool TitleMovement()
+    {
+        // A changed hover background or single title is not a page layout switch.
+        var pixels = Enumerable.Repeat(0xffffffffu, 160 * 80).ToArray();
+        Box[] list = [new(4, 4, 52, 18), new(4, 48, 52, 18)];
+        Box[] grid = [new(10, 24, 52, 18), new(92, 24, 52, 18)];
+        void Ink(Box area)
+        {
+            for (int y = 3; y < 15; y++)
+                for (int x = 2; x < 50; x += 5) pixels[(area.Y + y) * 160 + area.X + x] = 0xff303030;
+        }
+        foreach (var box in list) Ink(box);
+        fixed (uint* ptr = pixels)
+        {
+            var image = new Pixels((nint)ptr, 160 * 4, 160, 80);
+            var source = new LayoutProof(image, list);
+            Array.Fill(pixels, 0xffb0b0b0u, 0, 160);
+            if (source.Moved(image, grid)) return false;
+            foreach (var box in grid) Ink(box);
+            if (source.Moved(image, grid)) return false;
+            Array.Fill(pixels, 0xffffffffu);
+            foreach (var box in grid) Ink(box);
+            if (!source.Moved(image, grid)) return false;
+            var back = new LayoutProof(image, grid);
+            Array.Fill(pixels, 0xffffffffu);
+            foreach (var box in list) Ink(box);
+            return back.Moved(image, list);
+        }
+    }
+
     internal static int Run()
     {
+        if (!TitleMovement()) return 8;
         byte[] text = new byte[40 * 20 * 4];
         byte[] blink = (byte[])text.Clone();
         for (int y = 1; y < 18; y++) blink[(y * 40 + 21) * 4] = 255;

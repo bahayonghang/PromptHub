@@ -50,12 +50,19 @@ sealed class Trace(Desktop desktop, StreamWriter output)
         return Desktop.Snapshot(area, (time, pixels) => Inspect(time, pixels, body, glyph));
     }
 
-    Proof Verify(Library page, JsonElement action, Func<Library> read, Box? glyph)
+    Proof Verify(Library page, JsonElement action, Func<Library> read, Box? glyph, LayoutProof? layout = null)
     {
         page.Result.Expect(action);
         page.CheckAnchor();
         long uia = Stopwatch.GetTimestamp();
         var first = Snapshot(page.Body, glyph);
+        if (layout != null)
+        {
+            var titles = page.FirstTitles();
+            if (!Desktop.Snapshot(page.Body, (_, pixels) =>
+                pixels.Hash(page.Body).AsSpan().SequenceEqual(first.Body) && layout.Moved(pixels, titles)))
+                throw new InvalidDataException();
+        }
         Thread.Sleep(250);
         var check = read();
         check.Result.Expect(action);
@@ -125,13 +132,19 @@ sealed class Trace(Desktop desktop, StreamWriter output)
         Func<long> activate, Func<Library> read, bool search)
     {
         Box? glyph = search ? source.Glyph : null;
+        LayoutProof? layout = null;
+        if (name is "grid-list" or "list-grid")
+        {
+            var titles = source.FirstTitles();
+            layout = Desktop.Snapshot(source.Body, (_, pixels) => new LayoutProof(pixels, titles));
+        }
         var baseline = Snapshot(source.Body, glyph);
         desktop.Observe((stamp, pixels) => frames.Add(Inspect(stamp, pixels, source.Body, glyph)));
         long start = activate();
         Thread.Sleep(850);
         var target = read();
         if (target.Body != source.Body || target.Glyph != source.Glyph) throw new InvalidDataException();
-        var proof = Verify(target, action, read, glyph);
+        var proof = Verify(target, action, read, glyph, layout);
         long end = Stopwatch.GetTimestamp();
         var images = Classify(frames, start, end, glyph?.Width ?? 0, baseline, proof,
             source.Result.total != target.Result.total);
