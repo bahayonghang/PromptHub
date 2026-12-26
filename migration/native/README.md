@@ -41,7 +41,7 @@ python -B -X utf8 native/tests/desktop_pair.py --desktop <native-executable> --h
 
 The script stages the pair and skill outside the checkout and drives the two host test executables through their startup adapters. It resolves the default root without opening it. All library operations, including simulated crashes and concurrent launches, use disposable roots. This checks the launcher and local transport without a GUI. It cannot establish visible focus, tray behavior, or installed discovery. Verify those separately on the running product.
 
-### Native workbench checks (#23, #26, #27, #33, #39, #40)
+### Native workbench checks (#23, #26, #27, #32, #33, #39, #40)
 
 Use the opt-in Release pair from `just native-check`, not the pinned comparator.
 Start with an isolated v1 sample of 25. In the library, Tab to a row, press
@@ -68,6 +68,14 @@ save and a window close request. Duplicate the saved Prompt, cancel one
 deletion, then confirm another. Check the original, the nearest surviving
 row and keyboard focus after each dismissal. Check undo, redo, long text
 and Enter during real IME composition separately from ordinary text entry.
+
+Open Dashboard before and after a successful copy. Check the lifetime
+total, the seven daily counts for the Prompt and the local date in Daily
+usage. A pre-existing total without events must not populate the chart.
+Verify Distribution and Recent edits at minimum width. Delete a synthetic
+Prompt and reopen Dashboard to check that its events have disappeared.
+Run `just test-timezones` and the Rust Dashboard tests for local midnight,
+daylight saving transitions and concurrent copies.
 
 In Appearance, window zoom and increased contrast do not change Windows or
 the saved font size. Change the language, theme and font order, quit and

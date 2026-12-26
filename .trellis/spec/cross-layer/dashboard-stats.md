@@ -64,11 +64,17 @@ ten characters if they match the date-label shape; otherwise return the input.
 Shape recognition does not add calendar-validity checks. These rules apply to
 Claude Code, Codex, Grok Build, Kimi Code, and OMP.
 
+The native Dashboard reads the same typed command on a worker. A single
+SQLite read transaction covers every section. A copy committed mid-read
+appears in both the lifetime total and the event series on the next refresh,
+never in just one section. Use `local_day_label` for edit instants and
+display trend dates as supplied. Only publish to the live, authorized view.
+
 ### 4. Validation & Error Matrix
 
 | Condition | Behavior |
 |-----------|----------|
-| Empty library | Zeroed totals, empty distributions/trend; the view renders `EmptyState` |
+| Empty library | Zero totals, empty distributions, 30 zero-filled days. Show the empty library state, not the zero-event hint. |
 | All-zero trend | Frontend shows the "counted since this version" hint, not an empty chart |
 | Malformed `tags` JSON row | Row skipped in tag aggregation (`tag_rows`); never breaks stats |
 | Prompt deleted | Its events cascade-delete; the trend reflects the surviving library |
