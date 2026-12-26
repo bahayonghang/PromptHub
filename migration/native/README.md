@@ -170,6 +170,26 @@ transfers text but does not create a record or usage. Missing input,
 cancellation and denial leave both the clipboard sequence and usage
 unchanged. Save only the comparison result and count deltas.
 
+### Command palette (#34)
+
+Use the rail or Ctrl+K (Command+K on macOS) from the library, Dashboard and
+Settings. Start with Favorites active. Find an item outside that filter and
+close the editor: the scoped library or original destination must return.
+Search for a missing title; New, Favorites, Toggle view and Toggle theme remain
+available. Invoke Toggle view while suggestions load and again after they
+appear. Both must change the layout, never open a similarly positioned result.
+
+With five hits, repeat eight Down and eight Up movements five times. Check the
+selected accessible option after each movement, then compose and commit a CJK
+query without refocusing the input. Escape dismisses just the palette. Repeat
+from a dirty editor with an off-page result; exercise Keep editing, Discard,
+Save and an isolated write failure. A failed save must preserve the draft and
+must not replay a pending destination when the editor is closed later.
+
+In a fresh empty library, test New with Ctrl+N before focusing anything, then
+close and press Ctrl+F. Type into search and use Ctrl+N again. Neither path
+requires a selected row. On macOS substitute Command for Ctrl.
+
 ### Dashboard and preferences
 
 Open Dashboard before and after a successful copy. Check the lifetime
