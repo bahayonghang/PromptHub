@@ -1,11 +1,10 @@
 # PromptHub Desktop task runner.
 # Run `just` (or `just --list`) to see all recipes.
-# Frontend tooling uses the root package.json; the Rust backend lives in src-tauri/.
+# Frontend tooling uses the root package.json; the Rust workspace includes core, helper and Tauri.
 
 set windows-shell := ["cmd.exe", "/c"]
 
-# Path to the Rust backend manifest (avoids `cd` so recipes stay shell-agnostic).
-manifest := "src-tauri/Cargo.toml"
+
 
 # List available recipes.
 default:
@@ -126,7 +125,7 @@ alias tdev := dev
 build:
     npm run build
 
-# Package desktop installers into src-tauri/target/release/bundle/.
+# Package desktop installers into target/release/bundle/.
 tauri-build:
     npm run tauri build
 
@@ -198,9 +197,21 @@ alias tinstall := install
 test:
     npm run test
 
-# Backend unit + property tests.
-test-rust:
-    cargo test --locked --manifest-path {{manifest}} --features helper-bin
+# Independent, locked builds: the helper must not pull a desktop build script.
+[script("node")]
+check-shared:
+    const { execFileSync } = require("node:child_process");
+    for (const name of ["prompthub-core", "prompthub-helper"]) {
+      const args = ["--locked", "-p", name];
+      const graph = execFileSync("cargo", ["tree", ...args, "--edges", "normal,build", "--prefix", "none", "--format", "{p}"], { encoding: "utf8" });
+      const ui = graph.split(/\r?\n/).find(line => /^(tauri|wry|gpui|nsh|webview2|webkit2gtk)(-| |$)/.test(line));
+      if (ui) throw new Error(name + " must build without a UI runtime: " + ui);
+      execFileSync("cargo", ["build", ...args], { stdio: "inherit" });
+    }
+
+# Include standalone helper processes, core properties and legacy wire tests.
+test-rust: check-shared
+    cargo test --locked --workspace
 
 # Standalone skill discovery, compatibility and write receipt handling.
 test-skill:
@@ -230,15 +241,15 @@ check-workflows:
 
 # Format Rust code in place.
 fmt:
-    cargo fmt --manifest-path {{manifest}}
+    cargo fmt --all
 
 # Verify Rust formatting without writing (CI-friendly).
 fmt-check:
-    cargo fmt --manifest-path {{manifest}} --check
+    cargo fmt --all --check
 
 # Lint Rust code; warnings fail the build.
 clippy:
-    cargo clippy --locked --manifest-path {{manifest}} --features helper-bin --all-targets -- -D warnings
+    cargo clippy --locked --workspace --all-targets -- -D warnings
 
 # --- CI ---
 

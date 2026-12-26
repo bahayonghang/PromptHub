@@ -120,7 +120,7 @@ npm run tauri dev
 npm run tauri build
 ```
 
-构建产物会输出到 `src-tauri/target/release/bundle/`，按宿主操作系统生成对应安装包（Windows: nsis / msi，macOS: app / dmg，Linux: appimage / deb）。
+构建产物会输出到 `target/release/bundle/`，按宿主操作系统生成对应安装包（Windows: nsis / msi，macOS: app / dmg，Linux: appimage / deb）。
 
 ## 常用命令
 
@@ -132,7 +132,7 @@ npm run tauri build
 | `npm run tauri build` | 构建桌面端安装包 |
 | `npm run preview` | 预览前端生产构建 |
 | `npm run test` | 运行前端 Vitest 测试 |
-| `cargo test` | 运行 Rust 后端测试（在 `src-tauri/` 目录） |
+| `just test-rust` | Build the standalone core and helper, then test all three Rust packages |
 | `just skills-install` | 按 `skills-lock.json` 将项目技能安装到 `.agents/skills/` 与 `.claude/skills/`（可传参指定其他 agents） |
 | `just test-harness` | Python adapter, phase-renderer and structural-checker regression tests |
 | `just check-harness` | Verify shared instructions, sibling imports and documented rule paths |
@@ -149,7 +149,7 @@ PR verification also provisions Python and checks workflow syntax with actionlin
 `.github/workflows/security-audit.yml` runs independent npm and Cargo audit jobs
 on a weekly schedule or manual dispatch. Each job retains its own receipt and
 failure status. Audit findings are not suppressed by a product-test failure.
-Run `npm audit --json` and `cargo audit --file src-tauri/Cargo.lock --json` locally
+Run `npm audit --json` and `cargo audit --file Cargo.lock --json` locally
 when dependencies change. Local/static passes do not prove hosted CI, native
 WebView, fresh harness sessions, or signed updates. Supported toolchain versions
 remain Node 24 and Rust 1.90.
@@ -173,12 +173,12 @@ PromptHub/
 │   ├── runtime/            # Runtime Bridge —— 前端访问后端的唯一入口
 │   ├── store/              # Zustand 状态
 │   └── theme/              # 主题与设计 token
-├── src-tauri/              # Rust 后端（Tauri）
-│   ├── src/
-│   │   ├── commands/       # Tauri 命令层（替代 Electron IPC）
-│   │   ├── services/       # 业务逻辑（prompt / rules / ai / sync …）
-│   │   ├── models/         # 领域模型
-│   │   └── storage/        # SQLite 存储引擎 + FTS
+├── Cargo.toml              # Rust 1.90 workspace and release version
+├── crates/
+│   ├── core/               # Typed operations, services, storage, ownership and helper protocol
+│   └── helper/             # Standalone desktop helper and process tests
+├── src-tauri/              # Tauri desktop host
+│   ├── src/                # Runtime Bridge commands, events, windows and updater
 │   ├── Cargo.toml
 │   └── tauri.conf.json
 ├── ref/PromptHub/          # 只读参考实现（原 Electron 版本）

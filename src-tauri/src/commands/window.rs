@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::Ordering;
 
 use serde_json::json;
@@ -9,18 +9,16 @@ use tauri_plugin_autostart::ManagerExt as AutoStartExt;
 use tauri_plugin_global_shortcut::GlobalShortcutExt;
 use tauri_plugin_notification::{NotificationExt, PermissionState};
 
-use crate::error::{AppError, CommandResult};
-use crate::logging::lock_mutex;
-use crate::services::settings;
-use crate::services::window::{
+use prompthub_core::commands::{settings, system};
+use prompthub_core::error::{AppError, CommandResult};
+use prompthub_core::logging::lock_mutex;
+use prompthub_core::services::window::{
     self, CloseDecision, PlatformFeature, RuntimePathsReport, Shortcut, ShortcutMode,
     ShortcutRegistry,
 };
-use crate::state::AppState;
+use prompthub_core::state::AppState;
 
-use super::{
-    conn, ensure_ready, into_command, read_operation, write_operation, CommandRuntimeState,
-};
+use super::{ensure_ready, into_command, DesktopRuntime};
 
 fn main_window<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
@@ -34,7 +32,7 @@ fn map_tauri_error(context: &str, error: tauri::Error) -> AppError {
 }
 
 /// Seeds the runtime close-action mutex from persisted Settings (None → Ask).
-pub fn seed_close_action_from_settings(runtime: &CommandRuntimeState, stored: Option<&str>) {
+pub fn seed_close_action_from_settings(runtime: &DesktopRuntime, stored: Option<&str>) {
     let action = stored
         .and_then(|raw| window::parse_close_action(raw).ok())
         .unwrap_or(window::CloseAction::Ask);
@@ -45,7 +43,7 @@ pub fn seed_close_action_from_settings(runtime: &CommandRuntimeState, stored: Op
 
 /// Writes the parsed close action into the runtime mutex (Req 20.4).
 pub fn apply_runtime_close_action(
-    runtime: &CommandRuntimeState,
+    runtime: &DesktopRuntime,
     stored: Option<&str>,
 ) -> Result<(), AppError> {
     let action = match stored {
@@ -59,7 +57,7 @@ pub fn apply_runtime_close_action(
 /// Shared close-action side effects for `window.close` and native CloseRequested.
 pub fn apply_close<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
-    runtime: &CommandRuntimeState,
+    runtime: &DesktopRuntime,
 ) -> Result<CloseDecision, AppError> {
     let action = *lock_mutex(&runtime.close_action, "close action")?;
     let decision = action.decision();
@@ -79,7 +77,7 @@ pub fn apply_close<R: tauri::Runtime>(
 
 fn hide_or_minimize<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
-    runtime: &CommandRuntimeState,
+    runtime: &DesktopRuntime,
 ) -> Result<(), AppError> {
     let window = main_window(app)?;
     if runtime.tray_available.load(Ordering::Relaxed) {
@@ -164,14 +162,10 @@ pub fn setup_tray<R: tauri::Runtime>(
         })
         .build(app)
         .map_err(|e| map_tauri_error("failed to create tray icon", e))?;
-    app.state::<CommandRuntimeState>()
+    app.state::<DesktopRuntime>()
         .tray_available
         .store(true, Ordering::Relaxed);
     Ok(())
-}
-
-fn cache_dir(state: &AppState) -> PathBuf {
-    state.paths.data.join("cache")
 }
 
 #[tauri::command(rename = "window.minimize")]
@@ -214,7 +208,7 @@ pub fn window_restore<R: tauri::Runtime>(
 pub fn window_close<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     state: tauri::State<'_, AppState>,
-    runtime: tauri::State<'_, CommandRuntimeState>,
+    runtime: tauri::State<'_, DesktopRuntime>,
 ) -> CommandResult<()> {
     into_command(ensure_ready(&state).and_then(|_| apply_close(&app, &runtime).map(|_| ())))
 }
@@ -231,7 +225,7 @@ pub fn window_quit<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> CommandResult
 pub fn window_hide<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     state: tauri::State<'_, AppState>,
-    runtime: tauri::State<'_, CommandRuntimeState>,
+    runtime: tauri::State<'_, DesktopRuntime>,
 ) -> CommandResult<()> {
     into_command(ensure_ready(&state).and_then(|_| hide_or_minimize(&app, &runtime)))
 }
@@ -314,16 +308,11 @@ pub fn window_toggle_fullscreen<R: tauri::Runtime>(
 pub fn window_set_close_action(
     action: String,
     state: tauri::State<'_, AppState>,
-    runtime: tauri::State<'_, CommandRuntimeState>,
+    runtime: tauri::State<'_, DesktopRuntime>,
 ) -> CommandResult<()> {
     into_command(ensure_ready(&state).and_then(|_| {
         let parsed = window::parse_close_action(&action)?;
-        let conn = conn(&state)?;
-        settings::update(
-            &conn,
-            &state.encryption,
-            &json!({ "closeAction": parsed.as_str() }),
-        )?;
+        settings::settings_update(&json!({ "closeAction": parsed.as_str() }), &state)?;
         *lock_mutex(&runtime.close_action, "close action")? = parsed;
         Ok(())
     }))
@@ -335,19 +324,21 @@ pub fn window_set_auto_launch<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     state: tauri::State<'_, AppState>,
 ) -> CommandResult<()> {
-    into_command(ensure_ready(&state).and_then(|_| {
-        if !window::probe_capabilities().auto_launch {
-            return Err(window::capability_unavailable_error(
-                PlatformFeature::AutoLaunch,
-            ));
-        }
-        let result = if enabled {
-            app.autolaunch().enable()
-        } else {
-            app.autolaunch().disable()
-        };
-        result.map_err(|e| AppError::internal(format!("failed to set auto launch: {e}")))
-    }))
+    into_command(
+        system::require_capability(
+            &state,
+            window::probe_capabilities(),
+            PlatformFeature::AutoLaunch,
+        )
+        .and_then(|_| {
+            let result = if enabled {
+                app.autolaunch().enable()
+            } else {
+                app.autolaunch().disable()
+            };
+            result.map_err(|e| AppError::internal(format!("failed to set auto launch: {e}")))
+        }),
+    )
 }
 
 #[tauri::command(rename = "shortcut.register")]
@@ -355,45 +346,48 @@ pub fn window_shortcut_register<R: tauri::Runtime>(
     shortcuts: Vec<Shortcut>,
     app: tauri::AppHandle<R>,
     state: tauri::State<'_, AppState>,
-    runtime: tauri::State<'_, CommandRuntimeState>,
+    runtime: tauri::State<'_, DesktopRuntime>,
 ) -> CommandResult<()> {
-    into_command(ensure_ready(&state).and_then(|_| {
-        if !window::probe_capabilities().shortcuts {
-            return Err(window::capability_unavailable_error(
-                PlatformFeature::Shortcuts,
-            ));
-        }
-        let registry = ShortcutRegistry::register_all(shortcuts)?;
-        app.global_shortcut()
-            .unregister_all()
-            .map_err(|e| AppError::internal(format!("failed to unregister shortcuts: {e}")))?;
-        for shortcut in registry.shortcuts() {
-            if shortcut.mode == ShortcutMode::Global {
-                let action = shortcut.action.clone();
-                app.global_shortcut()
-                    .on_shortcut(
-                        shortcut.accelerator.as_str(),
-                        move |app, _shortcut, event| {
-                            if event.state() == tauri_plugin_global_shortcut::ShortcutState::Pressed
-                            {
-                                super::events::emit_shortcut_triggered(app, action.clone());
-                            }
-                        },
-                    )
-                    .map_err(|e| {
-                        AppError::conflict(format!(
-                            "failed to register shortcut `{}`: {e}",
-                            shortcut.accelerator
-                        ))
-                    })?;
+    into_command(
+        system::require_capability(
+            &state,
+            window::probe_capabilities(),
+            PlatformFeature::Shortcuts,
+        )
+        .and_then(|_| {
+            let registry = ShortcutRegistry::register_all(shortcuts)?;
+            app.global_shortcut()
+                .unregister_all()
+                .map_err(|e| AppError::internal(format!("failed to unregister shortcuts: {e}")))?;
+            for shortcut in registry.shortcuts() {
+                if shortcut.mode == ShortcutMode::Global {
+                    let action = shortcut.action.clone();
+                    app.global_shortcut()
+                        .on_shortcut(
+                            shortcut.accelerator.as_str(),
+                            move |app, _shortcut, event| {
+                                if event.state()
+                                    == tauri_plugin_global_shortcut::ShortcutState::Pressed
+                                {
+                                    super::events::emit_shortcut_triggered(app, action.clone());
+                                }
+                            },
+                        )
+                        .map_err(|e| {
+                            AppError::conflict(format!(
+                                "failed to register shortcut `{}`: {e}",
+                                shortcut.accelerator
+                            ))
+                        })?;
+                }
             }
-        }
-        *runtime
-            .shortcuts
-            .lock()
-            .map_err(|_| AppError::internal("shortcut registry lock is poisoned"))? = registry;
-        Ok(())
-    }))
+            *runtime
+                .shortcuts
+                .lock()
+                .map_err(|_| AppError::internal("shortcut registry lock is poisoned"))? = registry;
+            Ok(())
+        }),
+    )
 }
 
 #[tauri::command(rename = "app.showNotification")]
@@ -403,43 +397,45 @@ pub fn window_show_notification<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     state: tauri::State<'_, AppState>,
 ) -> CommandResult<()> {
-    into_command(ensure_ready(&state).and_then(|_| {
-        if !window::probe_capabilities().notifications {
-            return Err(window::capability_unavailable_error(
-                PlatformFeature::Notifications,
-            ));
-        }
-        let payload = window::validate_notification(&title, &body)?;
-        let permission = app.notification().request_permission().map_err(|e| {
-            AppError::internal(format!("failed to request notification permission: {e}"))
-        })?;
-        if permission != PermissionState::Granted {
-            return Err(window::notification_permission_denied());
-        }
-        app.notification()
-            .builder()
-            .title(payload.title)
-            .body(payload.body)
-            .show()
-            .map_err(|e| AppError::internal(format!("failed to show notification: {e}")))
-    }))
+    into_command(
+        system::require_capability(
+            &state,
+            window::probe_capabilities(),
+            PlatformFeature::Notifications,
+        )
+        .and_then(|_| {
+            let payload = window::validate_notification(&title, &body)?;
+            let permission = app.notification().request_permission().map_err(|e| {
+                AppError::internal(format!("failed to request notification permission: {e}"))
+            })?;
+            if permission != PermissionState::Granted {
+                return Err(window::notification_permission_denied());
+            }
+            app.notification()
+                .builder()
+                .title(payload.title)
+                .body(payload.body)
+                .show()
+                .map_err(|e| AppError::internal(format!("failed to show notification: {e}")))
+        }),
+    )
 }
 
 #[tauri::command(rename = "app.getCacheSize")]
 pub fn window_get_cache_size(state: tauri::State<'_, AppState>) -> CommandResult<u64> {
-    into_command(read_operation(&state).map(|_lease| window::get_cache_size(&cache_dir(&state))))
+    system::cache_size(&state).into()
 }
 
 #[tauri::command(rename = "app.clearCache")]
 pub fn window_clear_cache(state: tauri::State<'_, AppState>) -> CommandResult<u64> {
-    into_command(write_operation(&state).and_then(|_lease| window::clear_cache(&cache_dir(&state))))
+    system::clear_cache(&state).into()
 }
 
 #[tauri::command(rename = "app.getRuntimePaths")]
 pub fn window_get_runtime_paths(
     state: tauri::State<'_, AppState>,
 ) -> CommandResult<RuntimePathsReport> {
-    into_command(ensure_ready(&state).map(|_| window::get_runtime_paths(&state.paths)))
+    system::runtime_paths(&state).into()
 }
 
 #[tauri::command(rename = "app.openPath")]

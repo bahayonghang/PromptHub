@@ -14,8 +14,8 @@ const destination = join(output, "prompthub-helper-" + target + (target.includes
 
 async function build(triple) {
   const args = [
-    "build", "--locked", "--manifest-path", "src-tauri/Cargo.toml",
-    "--bin", "prompthub-helper", "--features", "helper-bin", "--message-format=json-render-diagnostics",
+    "build", "--locked", "--manifest-path", "crates/helper/Cargo.toml",
+    "--bin", "prompthub-helper", "--message-format=json-render-diagnostics",
   ];
   if (process.env.TAURI_ENV_DEBUG !== "true") args.push("--release");
   if (triple !== host || process.env.CARGO_BUILD_TARGET) args.push("--target", triple);

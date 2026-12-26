@@ -4,8 +4,8 @@
 
 Apply this contract to data-directory selection, startup, backup restore,
 recovery, and commands that hold database or filesystem resources. It applies
-to Claude Code, Codex, Grok Build, Kimi Code, and Oh My Pi (OMP). The command
-layer owns admission and runtime state. The data-path service owns validation,
+to Claude Code, Codex, Grok Build, Kimi Code, and Oh My Pi (OMP). The Tauri-free operations in `crates/core/src/commands/` own admission and
+runtime state. The data-path service owns validation,
 snapshots, replacement, and pointer publication without Tauri.
 
 Only the directory containing `prompthub.db` moves. Media, rule, backup, and

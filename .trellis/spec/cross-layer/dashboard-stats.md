@@ -15,7 +15,7 @@ request/response contract, so code-spec depth is mandatory.
 dashboard.stats() -> DashboardStats
 ```
 
-Schema v8 (`src-tauri/src/storage/mod.rs`):
+Schema v8 (`crates/core/src/storage/mod.rs`):
 
 ```sql
 CREATE TABLE prompt_usage_events (
@@ -34,7 +34,7 @@ backfilled; the trend starts at the version that shipped the table.
 
 ### 3. Contracts
 
-`DashboardStats` (camelCase on the wire, `src-tauri/src/models/dashboard.rs`):
+`DashboardStats` (camelCase on the wire, `crates/core/src/models/dashboard.rs`):
 
 - `totals`: `{ prompts, favorites, versions, totalUsage }`; `totalUsage` is
   `SUM(usage_count)` and includes pre-events history.

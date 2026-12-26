@@ -6,23 +6,30 @@
     allow(unknown_lints, linker_messages)
 )]
 
-pub mod error;
-pub mod helper;
-pub mod logging;
-pub mod ownership;
-pub mod state;
-
 #[cfg(target_os = "linux")]
 mod appimage_install;
 pub mod commands;
-pub mod models;
-pub mod services;
-pub mod storage;
+mod updater;
+
+use prompthub_core::{
+    commands::{self as operations, startup},
+    helper, identity, ownership,
+};
 
 use tauri::{Emitter, Manager};
 
-use crate::services::window::{self, CapabilityDegradation, CloseDecision, PlatformFeature};
-use crate::state::AppState;
+use prompthub_core::services::window::{
+    self, CapabilityDegradation, CloseDecision, PlatformFeature,
+};
+use prompthub_core::state::AppState;
+
+struct DesktopHost<R: tauri::Runtime>(tauri::AppHandle<R>);
+
+impl<R: tauri::Runtime> AsRef<AppState> for DesktopHost<R> {
+    fn as_ref(&self) -> &AppState {
+        self.0.state::<AppState>().inner()
+    }
+}
 
 /// Tauri event emitted to the Frontend when the startup sequence fails fatally,
 /// carrying the human-readable reason so the Frontend can show a fatal error
@@ -38,23 +45,9 @@ const EVENT_CAPABILITY_DEGRADED: &str = "app:capability-degraded";
 
 /// Resolves the per-user application-data root, builds runtime paths beneath
 /// it, and returns the not-yet-ready [`AppState`] to manage.
-///
-/// Uses the Tauri `path` API's `app_data_dir`, the platform's conventional
-/// per-user application-data location (Requirement 23.2). The five runtime
-/// subdirectories are resolved by the Data_Path_Manager so the resolved set
-/// matches the Window_Manager's `get_runtime_paths` report (Req 20.9).
-fn build_app_state<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-    isolated: Option<std::path::PathBuf>,
-) -> AppState {
-    match ownership::app_base(isolated, || {
-        app.path().app_data_dir().map_err(|error| {
-            crate::error::AppError::io(format!(
-                "failed to resolve platform application-data directory: {error}"
-            ))
-        })
-    }) {
-        Ok(base) => commands::startup::state_from_base(&base),
+fn build_app_state(isolated: Option<std::path::PathBuf>) -> AppState {
+    match ownership::app_base(isolated) {
+        Ok(base) => startup::state_from_base(&base),
         Err(error) => {
             let state = AppState::default();
             state.set_init_error(error);
@@ -88,6 +81,13 @@ fn announce_capability_degradations<R: tauri::Runtime>(
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let mut context = tauri::generate_context!();
+    if !identity::matches(
+        &context.config().identifier,
+        &context.package_info().version.to_string(),
+    ) {
+        eprintln!("PromptHub startup failed: desktop and helper release identity differ");
+        return;
+    }
     // The native single-instance plugin registers before setup on every OS.
     // Select its identity first, so an isolated launch never focuses another root.
     let isolated = match ownership::isolated_base().and_then(|base| {
@@ -122,18 +122,19 @@ pub fn run() {
             // the fatal error is recorded on the state, and an `app:init-failed`
             // event is emitted so the Frontend can show a fatal error surface
             // (Requirements 4.6, 4.7, 23.1, 23.3).
-            let state = build_app_state(app.handle(), isolated);
+            let state = build_app_state(isolated);
             #[cfg(target_os = "linux")]
             if let Err(error) = appimage_install::register() {
                 eprintln!("PromptHub AppImage helper registration failed: {error}");
             }
             if state.paths.log.is_absolute() {
-                crate::logging::init(&state.paths.log);
+                prompthub_core::logging::init(&state.paths.log);
             }
             app.manage(state);
-            app.manage(commands::CommandRuntimeState::default());
-            if app.state::<AppState>().root_owner().is_some() {
-                match helper::ipc::DesktopEndpoint::start_managed(app.handle().clone()) {
+            app.manage(commands::DesktopRuntime::default());
+            app.manage(operations::CommandRuntimeState::default());
+            if app.state::<AppState>().owns_root() {
+                match helper::ipc::DesktopEndpoint::start(DesktopHost(app.handle().clone())) {
                     Ok(endpoint) => {
                         app.manage(endpoint);
                     }
@@ -145,18 +146,16 @@ pub fn run() {
             let mut stored_close_action: Option<String> = None;
             {
                 let state = app.state::<AppState>();
-                if let Err(error) = commands::startup::run_startup(&state) {
+                if let Err(error) = startup::run_startup(&state) {
                     eprintln!("PromptHub startup failed: {error}");
                     let _ = app.emit(EVENT_INIT_FAILED, error.to_string());
-                } else if let Ok(settings) =
-                    commands::conn(&state).and_then(|conn| crate::services::settings::get(&conn))
-                {
+                } else if let Ok(settings) = operations::settings::settings_get(&state) {
                     tray_language = settings.language;
                     stored_close_action = settings.close_action;
                 }
             }
             {
-                let runtime = app.state::<commands::CommandRuntimeState>();
+                let runtime = app.state::<commands::DesktopRuntime>();
                 commands::window::seed_close_action_from_settings(
                     &runtime,
                     stored_close_action.as_deref(),
@@ -187,7 +186,7 @@ pub fn run() {
                 return;
             };
             let app = window.app_handle();
-            let runtime = app.state::<commands::CommandRuntimeState>();
+            let runtime = app.state::<commands::DesktopRuntime>();
             match commands::window::apply_close(app, &runtime) {
                 Ok(CloseDecision::Terminate) => {}
                 _ => api.prevent_close(),

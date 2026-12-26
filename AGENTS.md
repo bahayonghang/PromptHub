@@ -35,7 +35,7 @@ Managed by mini-trellis. Edits outside this block are preserved.
 
 - Root `AGENTS.md` holds the rules for the whole repository.
 - `src/AGENTS.md` adds the React/TypeScript rules. `src-tauri/AGENTS.md` adds the
-  Rust/Tauri rules.
+  Rust/Tauri rules, including shared operations under `crates/`. Read that file before editing either Rust package there.
 - Codex loads one instruction file per directory, from the repository root down to
   your working directory. It does not load a file below that directory.
 - Claude Code loads the root `CLAUDE.md` at launch. It loads a nested `CLAUDE.md`
@@ -50,8 +50,8 @@ Managed by mini-trellis. Edits outside this block are preserved.
 ## What this repo is
 
 PromptHub Desktop is a local-first Tauri 2 app for AI prompts, prompt versions,
-and platform rules. The Rust backend in `src-tauri/` reimplements the original
-Electron main process. The React frontend in `src/` reaches the backend only
+and platform rules. `crates/core/` serves both the Tauri host in `src-tauri/`
+and `crates/helper/`. The React frontend in `src/` reaches the backend only
 through the Runtime Bridge (`src/runtime`). `ref/PromptHub` keeps the original
 Electron app as a read-only reference.
 
@@ -69,14 +69,14 @@ list.
 | Change                   | Run before you report the work as done            |
 | ------------------------ | ------------------------------------------------- |
 | Frontend (`src/**`)      | `just build` and `just test`                      |
-| Backend (`src-tauri/**`) | `just fmt-check`, `just clippy`, `just test-rust` |
+| Backend (`src-tauri/**`, `crates/**`) | `just fmt-check`, `just clippy`, `just test-rust` |
 | Harness / instructions | `just test-harness` and `just check-harness` |
 | Dashboard date handling | `just test-timezones` plus frontend gates |
 | Workflow YAML | `actionlint` plus the affected recipe checks |
 | Broad or cross-boundary  | `just ci`                                         |
 
 While you iterate, use a narrower command: `npx vitest run <path>` for one
-frontend test file, or `cargo test <name> --manifest-path src-tauri/Cargo.toml`
+frontend test file, or `cargo test --locked -p prompthub-core <name>`
 for one backend test.
 
 ## Cross-boundary contract
@@ -84,9 +84,9 @@ for one backend test.
 - The frontend never imports `@tauri-apps/api` outside `src/runtime`. Every
   backend call and every event subscription goes through the Runtime Bridge.
 - Wire names are `domain.action`. Backend commands return the `CommandResult<T>`
-  envelope and use the `ErrorCode` taxonomy in `src-tauri/src/error.rs`. The
+  envelope and use the `ErrorCode` taxonomy in `crates/core/src/error.rs`. The
   string codes are a stable contract.
-- Services under `src-tauri/src/services/` must not depend on Tauri.
+- Services under `crates/core/src/services/` must not depend on Tauri.
 
 ## Code conventions
 
@@ -98,7 +98,7 @@ for one backend test.
 ## Safety and permissions
 
 - Never edit `ref/PromptHub/**`. It is a read-only reference implementation.
-- Never hand-edit generated output: `dist/`, `src-tauri/target/`, or
+- Never hand-edit generated output: `dist/`, `target/`, `src-tauri/target/`, or
   `src-tauri/gen/schemas/`.
 - Treat `.trellis/workspace/**` as session and journal state. Use the Trellis
   scripts for task lifecycle changes.
