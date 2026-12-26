@@ -54,7 +54,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::error::AppError;
+use crate::error::{AppError, LibraryFailure};
 use crate::state::RuntimePaths;
 use crate::storage::time::{millis_to_iso8601, now_millis};
 
@@ -114,7 +114,11 @@ fn directory_entries(paths: &RuntimePaths) -> [(&'static str, &Path); 5] {
 /// (Req 23.3); no existing data is modified.
 pub fn ensure_directories(paths: &RuntimePaths) -> Result<(), AppError> {
     for (label, dir) in directory_entries(paths) {
-        ensure_writable_dir(label, dir)?;
+        ensure_writable_dir(label, dir).map_err(|error| match label {
+            "backup" => error.with_library_failure(LibraryFailure::BackupDirectoryUnavailable),
+            "data" => error.with_library_failure(LibraryFailure::DirectoryUnavailable),
+            _ => error,
+        })?;
     }
     Ok(())
 }
@@ -198,18 +202,22 @@ pub(crate) fn read_configured_path(config_path: &Path) -> Result<Option<PathBuf>
             return Ok(None)
         }
         Err(e) => {
-            return Err(AppError::io(format!(
-                "failed to read data-path config: {e}"
-            )))
+            return Err(
+                AppError::io(format!("failed to read data-path config: {e}"))
+                    .with_library_failure(LibraryFailure::UnreadablePointer),
+            )
         }
     };
-    let parsed: DataPathConfig = serde_json::from_str(&raw)
-        .map_err(|e| AppError::validation(format!("invalid data-path config: {e}")))?;
+    let parsed: DataPathConfig = serde_json::from_str(&raw).map_err(|e| {
+        AppError::validation(format!("invalid data-path config: {e}"))
+            .with_library_failure(LibraryFailure::InvalidPointer)
+    })?;
     let path = PathBuf::from(parsed.data_path);
     if !path.is_absolute() {
-        return Err(AppError::validation(
-            "configured data directory must be absolute",
-        ));
+        return Err(
+            AppError::validation("configured data directory must be absolute")
+                .with_library_failure(LibraryFailure::InvalidPointer),
+        );
     }
     Ok(Some(path))
 }
@@ -231,9 +239,10 @@ pub fn resolve_startup_paths(base: &Path) -> Result<RuntimePaths, AppError> {
             Ok(_) => validate_database_directory(&paths.data)?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => {
-                return Err(AppError::io(format!(
-                    "cannot inspect default database: {e}"
-                )))
+                return Err(
+                    AppError::io(format!("cannot inspect default database: {e}"))
+                        .with_library_failure(LibraryFailure::DatabaseAccess),
+                )
             }
         }
     }
@@ -261,7 +270,8 @@ pub(crate) fn validate_fixed_roots(paths: &RuntimePaths, target: &Path) -> Resul
         if target.starts_with(&root) || root.starts_with(&target) {
             return Err(AppError::validation(
                 "selected data directory overlaps a fixed runtime directory",
-            ));
+            )
+            .with_library_failure(LibraryFailure::InvalidPointer));
         }
     }
     Ok(())
@@ -274,29 +284,42 @@ pub fn validate_database_directory(dir: &Path) -> Result<(), AppError> {
         return Err(AppError::validation(format!(
             "data directory is unavailable: {}",
             dir.display()
-        )));
+        ))
+        .with_library_failure(LibraryFailure::DirectoryUnavailable));
     }
     let db = dir.join(DATABASE_FILE_NAME);
     if !fs::symlink_metadata(&db).is_ok_and(|meta| meta.is_file()) {
         return Err(AppError::validation(format!(
             "PromptHub database is missing: {}",
             db.display()
-        )));
+        ))
+        .with_library_failure(LibraryFailure::MissingDatabase));
     }
     let conn =
         rusqlite::Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
-            .map_err(|e| AppError::validation(format!("failed to read selected database: {e}")))?;
+            .map_err(|e| {
+                AppError::validation(format!("failed to read selected database: {e}"))
+                    .with_library_failure(LibraryFailure::DatabaseAccess)
+            })?;
     validate_database(&conn)
 }
 
 pub(crate) fn validate_database(conn: &rusqlite::Connection) -> Result<(), AppError> {
+    let invalid = |message| {
+        AppError::validation(message).with_library_failure(LibraryFailure::CorruptDatabase)
+    };
     let version: i64 = conn
         .query_row("PRAGMA user_version", [], |r| r.get(0))
-        .map_err(|e| AppError::validation(format!("invalid selected database: {e}")))?;
+        .map_err(|e| invalid(format!("invalid selected database: {e}")))?;
     if !(0..=crate::storage::CURRENT_SCHEMA_VERSION as i64).contains(&version) {
         return Err(AppError::validation(format!(
             "unsupported selected database version: {version}"
-        )));
+        ))
+        .with_library_failure(if version < 0 {
+            LibraryFailure::CorruptDatabase
+        } else {
+            LibraryFailure::NewerDatabase
+        }));
     }
     for (table, columns) in [
         (
@@ -310,31 +333,32 @@ pub(crate) fn validate_database(conn: &rusqlite::Connection) -> Result<(), AppEr
     ] {
         let mut statement = conn
             .prepare(&format!("PRAGMA table_info({table})"))
-            .map_err(|e| AppError::validation(format!("invalid database identity: {e}")))?;
+            .map_err(|e| invalid(format!("invalid database identity: {e}")))?;
         let names = statement
             .query_map([], |r| r.get::<_, String>(1))
-            .map_err(|e| AppError::validation(format!("invalid database identity: {e}")))?
+            .map_err(|e| invalid(format!("invalid database identity: {e}")))?
             .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| AppError::validation(format!("invalid database identity: {e}")))?;
+            .map_err(|e| invalid(format!("invalid database identity: {e}")))?;
         if columns
             .iter()
             .any(|column| !names.iter().any(|name| name == column))
         {
             return Err(AppError::validation(
                 "selected database is not a supported PromptHub library",
-            ));
+            )
+            .with_library_failure(LibraryFailure::ForeignDatabase));
         }
     }
     let mut statement = conn
         .prepare("PRAGMA integrity_check")
-        .map_err(|e| AppError::validation(format!("database integrity check failed: {e}")))?;
+        .map_err(|e| invalid(format!("database integrity check failed: {e}")))?;
     let results = statement
         .query_map([], |r| r.get::<_, String>(0))
-        .map_err(|e| AppError::validation(format!("database integrity check failed: {e}")))?
+        .map_err(|e| invalid(format!("database integrity check failed: {e}")))?
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| AppError::validation(format!("database integrity check failed: {e}")))?;
+        .map_err(|e| invalid(format!("database integrity check failed: {e}")))?;
     if results != ["ok"] {
-        return Err(AppError::validation(format!(
+        return Err(invalid(format!(
             "database integrity check failed: {}",
             results.join("; ")
         )));
@@ -349,8 +373,12 @@ fn validate_usable_directory(dir: &Path) -> Result<(), AppError> {
         .read(true)
         .write(true)
         .open(dir.join(DATABASE_FILE_NAME))
-        .map_err(|e| AppError::io(format!("selected database is not writable: {e}")))?;
+        .map_err(|e| {
+            AppError::io(format!("selected database is not writable: {e}"))
+                .with_library_failure(LibraryFailure::DatabaseAccess)
+        })?;
     ensure_writable_dir("selected data", dir)
+        .map_err(|error| error.with_library_failure(LibraryFailure::DirectoryUnavailable))
 }
 
 /// Flush a unique sibling file, validate JSON, then replace the pointer.

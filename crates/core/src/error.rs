@@ -80,6 +80,24 @@ impl fmt::Display for ErrorCode {
     }
 }
 
+/// In-process causes for opening a library. Unlike the diagnostic message,
+/// these carry no filenames, SQLite output or user-provided values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LibraryFailure {
+    InvalidPointer,
+    UnreadablePointer,
+    DirectoryUnavailable,
+    MissingDatabase,
+    ForeignDatabase,
+    CorruptDatabase,
+    NewerDatabase,
+    DatabaseAccess,
+    Owned,
+    BackupDirectoryUnavailable,
+    Backup,
+    Endpoint,
+}
+
 /// A structured backend error carrying a stable [`ErrorCode`], a human-readable
 /// message, and optional structured details.
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -90,6 +108,9 @@ pub struct AppError {
     pub message: String,
     /// Optional structured context (omitted from the wire format when `None`).
     pub details: Option<Value>,
+    /// Local presentation only. Neither accepted from nor sent to wire peers.
+    #[serde(skip)]
+    pub library_failure: Option<LibraryFailure>,
 }
 
 impl AppError {
@@ -99,7 +120,13 @@ impl AppError {
             code,
             message: message.into(),
             details: None,
+            library_failure: None,
         }
+    }
+
+    pub fn with_library_failure(mut self, cause: LibraryFailure) -> Self {
+        self.library_failure = Some(cause);
+        self
     }
 
     /// Attaches structured details, replacing any previously set details.
@@ -279,6 +306,20 @@ mod tests {
                 "details": { "field": "title" }
             })
         );
+    }
+
+    #[test]
+    fn local_library_cause_is_not_a_wire_field() {
+        let error = AppError::validation("unsupported database")
+            .with_library_failure(LibraryFailure::ForeignDatabase);
+        let mut wire = serde_json::to_value(&error).unwrap();
+        assert_eq!(
+            wire,
+            json!({"code":"VALIDATION","message":"unsupported database"})
+        );
+        wire["library_failure"] = json!("Owned");
+        let received: AppError = serde_json::from_value(wire).unwrap();
+        assert_eq!(received.library_failure, None);
     }
 
     #[test]

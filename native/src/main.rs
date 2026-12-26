@@ -35,7 +35,7 @@ use nsh_core::{
     prelude::{Component, IntoElement, NoEvent, Scope},
 };
 use nsh_platform_gpui::{AppOptions, AppSource, CacheOptions, Root, run_app};
-use prompthub_core::identity::APPLICATION_ID;
+use prompthub_core::{error::LibraryFailure, identity::APPLICATION_ID};
 use prompthub_native::startup;
 
 // In NSH's window model v2 the root is an invisible application host.
@@ -77,16 +77,28 @@ fn main() -> ExitCode {
         eprintln!("PromptHub: {message}");
         return ExitCode::FAILURE;
     }
-    let claim = match startup::claim() {
-        Ok(Some(claim)) => claim,
+    let (base, launch) = match startup::claim() {
+        Ok(Some(claim)) => (
+            Some(claim.base().to_path_buf()),
+            startup::Launch::new(claim),
+        ),
         Ok(None) => return ExitCode::SUCCESS,
+        // The update supervisor waits for its child to exit before rollback.
+        Err(error)
+            if error.library_failure == Some(LibraryFailure::Owned)
+                && std::env::var_os("PROMPTHUB_MANAGED_SLOT").is_none() =>
+        {
+            (None, startup::Launch::failed(error))
+        }
         Err(error) => {
             eprintln!("PromptHub launch failed: {}", error.code_str());
             return ExitCode::FAILURE;
         }
     };
     #[cfg(target_os = "linux")]
-    if let Err(error) = appimage::register() {
+    if base.is_some()
+        && let Err(error) = appimage::register()
+    {
         eprintln!(
             "Cannot register the PromptHub AppImage helper ({}). Check installation permissions and extended attributes.",
             error.kind()
@@ -109,13 +121,13 @@ fn main() -> ExitCode {
         .app_id(APPLICATION_ID)
         .capabilities(capabilities)
         .main_window(window);
-    let base = claim.base().to_path_buf();
-    let context = nsh_core::element::EngineContext::default().with(startup::Launch::new(claim));
+    let claim_failed = base.is_none();
+    let context = nsh_core::element::EngineContext::default().with(launch);
     let options = AppOptions {
         title: "PromptHub".into(),
         app_id: APPLICATION_ID.into(),
         size: (1200, 800),
-        data_dir: Some(base),
+        data_dir: base,
         context: context.clone(),
         cache: CacheOptions::off(),
         ..Default::default()
@@ -123,5 +135,8 @@ fn main() -> ExitCode {
     let result = run_app(AppSource::Rust(root), options);
     // The renderer has exited; join any startup or in-flight helper worker here.
     context.get::<startup::Launch>().unwrap().shutdown();
+    if claim_failed {
+        return ExitCode::FAILURE;
+    }
     prompthub_native::update::exit_code(result)
 }

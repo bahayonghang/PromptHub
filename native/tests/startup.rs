@@ -9,7 +9,8 @@ use prompthub_core::models::SearchQuery;
 use prompthub_core::services::data_path::{DATABASE_FILE_NAME, bootstrap_config_path};
 use prompthub_core::services::prompt::PromptCreate;
 use prompthub_core::storage::{self, CURRENT_SCHEMA_VERSION};
-use prompthub_native::startup::open;
+use prompthub_native::locale::LibraryText;
+use prompthub_native::startup::{Launch, open};
 use rusqlite::{Connection, OpenFlags};
 use tempfile::TempDir;
 
@@ -109,10 +110,13 @@ fn missing_pointer_opens_an_empty_library_and_saved_titles_survive_restart() {
     assert_eq!(page.items[0].title, "Travel notes");
 }
 
-fn assert_failure(base: &Path, code: ErrorCode, reason: &str) {
+fn assert_failure(base: &Path, code: ErrorCode, reason: &str, summary: &str) {
     let error = open(base).err().expect("startup should fail");
     assert_eq!(error.code, code, "{error}");
     assert!(error.message.contains(reason), "{error}");
+    let message = LibraryText::for_tag("en").failure_message(&error);
+    assert!(message.contains(summary), "{message}");
+    assert!(!message.contains(base.to_string_lossy().as_ref()));
 }
 
 #[test]
@@ -121,12 +125,18 @@ fn ownership_precedes_pointer_validation_and_is_released_on_drop() {
     let state = open(root.path()).unwrap();
     let pointer = bootstrap_config_path(root.path());
     fs::write(&pointer, "{").unwrap();
-    assert_failure(root.path(), ErrorCode::Conflict, "owns this library");
+    assert_failure(
+        root.path(),
+        ErrorCode::Conflict,
+        "owns this library",
+        "Another process is using this library",
+    );
     drop(state);
     assert_failure(
         root.path(),
         ErrorCode::Validation,
         "invalid data-path config",
+        "The data directory setting is invalid",
     );
     fs::remove_file(pointer).unwrap();
     let reopened = open(root.path()).unwrap();
@@ -144,8 +154,51 @@ fn malformed_pointer_never_creates_a_default_library() {
         root.path(),
         ErrorCode::Validation,
         "invalid data-path config",
+        "The data directory setting is invalid",
     );
     assert_eq!(fs::read_to_string(pointer).unwrap(), "{");
+    assert!(!root.path().join("data/prompthub.db").exists());
+}
+
+#[test]
+fn failed_claim_cannot_open_the_library_even_after_the_owner_exits() {
+    let root = TempDir::new().unwrap();
+    let owner = prompthub_core::ownership::try_acquire(root.path())
+        .unwrap()
+        .unwrap();
+    let claim = prompthub_core::commands::startup::claim_desktop(root.path().into());
+    let error = claim
+        .err()
+        .expect("offline ownership must block desktop startup");
+    assert_eq!(error.code, ErrorCode::Conflict);
+    let launch = Launch::failed(error);
+    drop(owner);
+    let error = launch
+        .open()
+        .err()
+        .expect("must not retry the failed claim");
+    assert!(
+        LibraryText::for_tag("en")
+            .failure_message(&error)
+            .contains("Another process")
+    );
+    assert!(!root.path().join("data").exists());
+    launch.shutdown();
+    drop(open(root.path()).unwrap());
+}
+
+#[test]
+fn a_missing_directory_is_not_a_missing_database_or_a_first_run() {
+    let root = TempDir::new().unwrap();
+    let missing = root.path().join("private-location");
+    select_library(root.path(), &missing);
+    assert_failure(
+        root.path(),
+        ErrorCode::Validation,
+        "directory is unavailable",
+        "The data directory is unavailable",
+    );
+    assert!(!missing.exists());
     assert!(!root.path().join("data/prompthub.db").exists());
 }
 
@@ -185,7 +238,7 @@ fn select_library(base: &Path, selected: &Path) -> PathBuf {
     selected.join(DATABASE_FILE_NAME)
 }
 
-fn rejected_selection(seed: impl FnOnce(&Path), reason: &str) {
+fn rejected_selection(seed: impl FnOnce(&Path), reason: &str, summary: &str) {
     let root = TempDir::new().unwrap();
     let selected = TempDir::new().unwrap();
     let db = select_library(root.path(), selected.path());
@@ -193,7 +246,7 @@ fn rejected_selection(seed: impl FnOnce(&Path), reason: &str) {
     let original = db.exists().then(|| fs::read(&db).unwrap());
     let pointer = bootstrap_config_path(root.path());
     let config = fs::read(&pointer).unwrap();
-    assert_failure(root.path(), ErrorCode::Validation, reason);
+    assert_failure(root.path(), ErrorCode::Validation, reason, summary);
     assert_eq!(fs::read(pointer).unwrap(), config);
     assert!(!root.path().join("data/prompthub.db").exists());
     match original {
@@ -204,11 +257,20 @@ fn rejected_selection(seed: impl FnOnce(&Path), reason: &str) {
 
 #[test]
 fn invalid_selected_databases_are_not_replaced_or_bypassed() {
-    rejected_selection(|_| {}, "database is missing");
-    rejected_selection(foreign_database, "not a supported PromptHub library");
+    rejected_selection(
+        |_| {},
+        "database is missing",
+        "The selected database is missing",
+    );
+    rejected_selection(
+        foreign_database,
+        "not a supported PromptHub library",
+        "not a PromptHub library",
+    );
     rejected_selection(
         |db| fs::write(db, b"not SQLite").unwrap(),
         "invalid selected database",
+        "damaged",
     );
     rejected_selection(
         |db| {
@@ -218,6 +280,7 @@ fn invalid_selected_databases_are_not_replaced_or_bypassed() {
                 .unwrap();
         },
         "unsupported selected database version",
+        "newer version of PromptHub",
     );
 }
 
@@ -268,6 +331,25 @@ fn selected_library_is_backed_up_before_upgrade_and_ready_for_search_and_run_his
     assert!(run.error.unwrap().contains("interrupted"));
 }
 
+#[test]
+fn unavailable_backup_folder_blocks_upgrade_without_disclosing_the_path() {
+    let root = TempDir::new().unwrap();
+    let selected = TempDir::new().unwrap();
+    let db = select_library(root.path(), selected.path());
+    seed_v7(&db);
+    let blocker = root.path().join("backup");
+    fs::write(&blocker, b"keep").unwrap();
+    assert_failure(
+        root.path(),
+        ErrorCode::Io,
+        "backup directory",
+        "The backup directory is unavailable",
+    );
+    assert_eq!(version(&db), 7);
+    assert_eq!(fs::read(blocker).unwrap(), b"keep");
+    assert!(!root.path().join("data/prompthub.db").exists());
+}
+
 #[cfg(windows)]
 #[test]
 fn failed_safety_backup_leaves_the_selected_library_untouched() {
@@ -287,7 +369,12 @@ fn failed_safety_backup_leaves_the_selected_library_untouched() {
         .share_mode(0)
         .open(selected.path().join("notes.txt"))
         .unwrap();
-    assert_failure(root.path(), ErrorCode::Io, "requires a safety backup");
+    assert_failure(
+        root.path(),
+        ErrorCode::Io,
+        "requires a safety backup",
+        "safety backup failed",
+    );
     assert!(fs::read(&db).unwrap() == original);
     assert_eq!(fs::read(pointer).unwrap(), config);
     assert!(!root.path().join("data/prompthub.db").exists());

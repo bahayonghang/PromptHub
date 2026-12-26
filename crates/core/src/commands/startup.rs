@@ -33,7 +33,7 @@
 //! `AppHandle`-bound glue — resolving the per-user application-data root via the
 //! Tauri `path` API — lives in [`crate::run`].
 
-use crate::error::AppError;
+use crate::error::{AppError, LibraryFailure};
 use crate::services::data_path;
 use crate::services::sync;
 use crate::state::AppState;
@@ -65,6 +65,7 @@ fn acquire(base: &std::path::Path) -> Result<crate::ownership::Ownership, AppErr
         AppError::conflict(
             "Another PromptHub process owns this library. Reopen PromptHub after it finishes.",
         )
+        .with_library_failure(LibraryFailure::Owned)
     })
 }
 
@@ -131,6 +132,7 @@ pub fn initialize_storage(paths: &crate::state::RuntimePaths) -> Result<DbPool, 
                 AppError::io(format!(
                     "schema migration requires a safety backup: {error}"
                 ))
+                .with_library_failure(LibraryFailure::Backup)
             })?;
         }
     }
@@ -164,7 +166,7 @@ pub fn run_startup(state: &AppState) -> Result<(), AppError> {
             &state.paths.log,
             crate::logging::Level::Error,
             "startup",
-            format!("startup failed: {error}"),
+            format!("startup failed: {} {:?}", error.code, error.library_failure),
         );
         state.set_init_error(error.clone());
         return Err(error);

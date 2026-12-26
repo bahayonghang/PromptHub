@@ -82,7 +82,7 @@ impl Screen {
     fn message(&self, copy: &LibraryText, no_results: Option<&str>) -> String {
         match self {
             Self::Loading => copy.loading.to_owned(),
-            Self::Failed(error) => format!("{} · {}", copy.failed, error.code_str()),
+            Self::Failed(error) => copy.failure_message(error),
             Self::Ready { page, .. } if page.items.is_empty() => {
                 format!("{} · 0", no_results.unwrap_or(copy.empty))
             }
@@ -562,4 +562,36 @@ fn status(screen: &Screen, copy: &LibraryText, colors: Palette, surface: Surface
             summary.child(text(copy.refreshed).accessibility_live_region(|| LiveRegion::Polite));
     }
     summary.into_element()
+}
+
+#[cfg(test)]
+mod failure_tests {
+    use super::*;
+    use prompthub_core::services::data_path::{DATABASE_FILE_NAME, validate_database_directory};
+
+    #[test]
+    fn library_status_distinguishes_validation_failures_without_showing_diagnostics() {
+        let root = tempfile::TempDir::new().unwrap();
+        let directory = root.path().join("private-location");
+        std::fs::create_dir(&directory).unwrap();
+        let rejected = || {
+            let error = validate_database_directory(&directory).unwrap_err();
+            assert_eq!(error.code_str(), "VALIDATION");
+            Screen::Failed(error.with_details(serde_json::json!({"private": "private-details"})))
+        };
+        let missing = rejected();
+        std::fs::write(directory.join(DATABASE_FILE_NAME), b"not SQLite").unwrap();
+        let corrupt = rejected();
+        for tag in locale::LANGUAGES {
+            let copy = LibraryText::for_tag(tag);
+            let missing = missing.message(copy, None);
+            let corrupt = corrupt.message(copy, None);
+            assert_ne!(missing, corrupt, "{tag}");
+            for message in [&missing, &corrupt] {
+                assert!(message.contains("VALIDATION"), "{tag}");
+                assert!(!message.contains("private-"), "{tag}");
+                assert!(!message.contains("invalid selected database"), "{tag}");
+            }
+        }
+    }
 }

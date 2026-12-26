@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use prompthub_core::commands::startup::{
     DesktopClaim, claim_desktop, run_startup, state_from_base,
 };
-use prompthub_core::error::AppError;
+use prompthub_core::error::{AppError, LibraryFailure};
 use prompthub_core::helper::ipc::DesktopEndpoint;
 use prompthub_core::state::AppState;
 
@@ -47,6 +47,12 @@ enum LaunchState {
 impl Launch {
     pub fn new(claim: DesktopClaim) -> Self {
         Self(Mutex::new(LaunchState::Pending(claim)))
+    }
+
+    /// A failed claim can show a reason and quit, but it can never retry,
+    /// resolve the pointer or bind a helper listener.
+    pub fn failed(error: AppError) -> Self {
+        Self(Mutex::new(LaunchState::Opened(Err(error))))
     }
 
     pub fn open(&self) -> Result<Arc<Desktop>, AppError> {
@@ -94,8 +100,10 @@ fn bind(state: AppState) -> Result<Arc<Desktop>, AppError> {
     if let Some(error) = state.init_failure() {
         return Err(error);
     }
-    let endpoint = DesktopEndpoint::start(state.clone())
-        .map_err(|error| AppError::io(format!("Could not start the desktop endpoint: {error}")))?;
+    let endpoint = DesktopEndpoint::start(state.clone()).map_err(|error| {
+        AppError::io(format!("Could not start the desktop endpoint: {error}"))
+            .with_library_failure(LibraryFailure::Endpoint)
+    })?;
     run_startup(&state)?;
     Ok(Arc::new(Desktop { endpoint, state }))
 }

@@ -1,5 +1,7 @@
 use std::fmt::Write;
 
+use prompthub_core::error::{AppError, LibraryFailure};
+
 pub const LANGUAGES: [&str; 7] = ["en", "zh", "zh-TW", "ja", "de", "es", "fr"];
 
 pub fn normalize(tag: &str) -> &'static str {
@@ -94,6 +96,18 @@ catalog!(
     loading,
     empty,
     failed,
+    invalid_pointer,
+    unreadable_pointer,
+    directory_unavailable,
+    missing_database,
+    foreign_database,
+    corrupt_database,
+    newer_database,
+    database_access,
+    owned,
+    backup_directory_unavailable,
+    backup_failed,
+    endpoint_failed,
     refresh,
     refreshed,
     quit,
@@ -129,6 +143,27 @@ fn valid_range(template: &str) -> bool {
 }
 
 impl LibraryText {
+    /// The same string feeds the visible status and its live announcement.
+    /// Diagnostics and structured details may contain private data.
+    pub fn failure_message(&self, error: &AppError) -> String {
+        let reason = match error.library_failure {
+            Some(LibraryFailure::InvalidPointer) => self.invalid_pointer,
+            Some(LibraryFailure::UnreadablePointer) => self.unreadable_pointer,
+            Some(LibraryFailure::DirectoryUnavailable) => self.directory_unavailable,
+            Some(LibraryFailure::MissingDatabase) => self.missing_database,
+            Some(LibraryFailure::ForeignDatabase) => self.foreign_database,
+            Some(LibraryFailure::CorruptDatabase) => self.corrupt_database,
+            Some(LibraryFailure::NewerDatabase) => self.newer_database,
+            Some(LibraryFailure::DatabaseAccess) => self.database_access,
+            Some(LibraryFailure::Owned) => self.owned,
+            Some(LibraryFailure::BackupDirectoryUnavailable) => self.backup_directory_unavailable,
+            Some(LibraryFailure::Backup) => self.backup_failed,
+            Some(LibraryFailure::Endpoint) => self.endpoint_failed,
+            None => return format!("{} · {}", self.failed, error.code),
+        };
+        format!("{} · {reason} · {}", self.failed, error.code)
+    }
+
     pub fn page_range(&self, first: u64, last: u64, total: u64) -> String {
         let mut result = String::with_capacity(self.range.len());
         let mut rest = self.range;
@@ -188,6 +223,19 @@ mod tests {
                 let error = LibraryText::parse(changed).unwrap_err();
                 assert_eq!(error, "range", "{tag}: {invalid}");
             }
+        }
+    }
+
+    #[test]
+    fn unrelated_failures_never_show_or_infer_a_cause_from_diagnostics() {
+        let error = AppError::validation("PromptHub database is missing: private-location")
+            .with_details(serde_json::json!({"reason":"MissingDatabase"}));
+        for tag in LANGUAGES {
+            let text = LibraryText::for_tag(tag);
+            assert_eq!(
+                text.failure_message(&error),
+                format!("{} · VALIDATION", text.failed)
+            );
         }
     }
 
