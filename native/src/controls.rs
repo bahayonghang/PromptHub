@@ -97,6 +97,7 @@ pub fn action(
         .active(|s| s.bg(rgb(colors.rail)))
         .child(
             text(caption)
+                .max_w_full()
                 .text_color(rgb(colors.accent))
                 .font_weight(FontWeight::SEMIBOLD),
         )

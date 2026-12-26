@@ -13,17 +13,48 @@ record Page(string[] pageIds, int total, string? anchor, string layout)
     }
 }
 
+// Both providers share exactly one input / presentation pipeline. A virtual
+// provider can verify only the mounted prefix until observation has stopped.
+abstract class Library
+{
+    internal abstract Page Result { get; }
+    internal abstract Box Body { get; }
+    internal abstract Box Glyph { get; }
+    internal virtual Box Count => new(Body.X, Body.Y + Body.Height - 28, 150, 24);
+    internal abstract long Click(string label);
+    internal abstract void FocusSearch();
+    internal abstract Box[] FirstTitles();
+    internal abstract void CheckAnchor();
+    internal abstract object Window();
+    internal abstract (int offset, int range) Geometry(Page page);
+    internal abstract void Top();
+    internal abstract void Center(Page page);
+
+    internal virtual void ExpectViewport(JsonElement action)
+    {
+        Result.Expect(action);
+        CheckAnchor();
+    }
+
+    internal virtual Page Complete(JsonElement action)
+    {
+        ExpectViewport(action);
+        return Result;
+    }
+}
+
 // Cache one UIA tree read per observation. Text, names and rectangles never
 // cross the evidence boundary; only fixture IDs and constrained observations do.
-sealed class Library
+sealed class WebLibrary : Library
 {
     readonly AutomationElement[] elements, titles;
     readonly Input input;
     readonly Box client;
     readonly AutomationElement search;
     readonly (AutomationElement node, ScrollPattern pattern)? scroll;
-    internal readonly Page Result;
-    internal readonly Box Body, Glyph;
+    internal override Page Result { get; }
+    internal override Box Body { get; }
+    internal override Box Glyph { get; }
     static readonly Regex Title = new(@"^PH[0-9]{5} ");
     static readonly Regex Range = new(@"^([01])-([0-9]+) of ([0-9]+)$");
 
@@ -31,7 +62,7 @@ sealed class Library
     static bool Usable(AutomationElement element) => element.Cached.IsEnabled && !element.Cached.IsOffscreen
         && !element.Cached.BoundingRectangle.IsEmpty;
 
-    internal Library(nint window, Input input, string keyword = "")
+    internal WebLibrary(nint window, Input input, string keyword = "")
     {
         this.input = input;
         client = input.Client();
@@ -90,16 +121,16 @@ sealed class Library
         return ((TogglePattern)button.GetCurrentPattern(TogglePattern.Pattern)).Current.ToggleState == ToggleState.On;
     }
 
-    internal long Click(string label) => input.Click(Named(label) ?? throw new InvalidDataException());
+    internal override long Click(string label) => input.Click(Named(label) ?? throw new InvalidDataException());
 
-    internal void FocusSearch()
+    internal override void FocusSearch()
     {
         input.Click(search);
         Thread.Sleep(150);
         if (!search.Current.HasKeyboardFocus) throw new InvalidDataException();
     }
 
-    internal Box[] FirstTitles()
+    internal override Box[] FirstTitles()
     {
         if (titles.Length < 2 || client.Width != 1200) throw new InvalidDataException();
         Box Patch(AutomationElement item)
@@ -111,7 +142,7 @@ sealed class Library
         return [Patch(titles[0]), Patch(titles[1])];
     }
 
-    internal void CheckAnchor()
+    internal override void CheckAnchor()
     {
         if (titles.Length == 0) return;
         var first = titles[0];
@@ -133,7 +164,7 @@ sealed class Library
         return null;
     }
 
-    internal (int offset, int range) Geometry()
+    internal override (int offset, int range) Geometry(Page page)
     {
         var (parent, pattern) = scroll ?? throw new InvalidDataException();
         var panel = pattern.Current;
@@ -142,14 +173,14 @@ sealed class Library
         return ((int)Math.Round(extent * panel.VerticalScrollPercent / 100), extent);
     }
 
-    internal void Top()
+    internal override void Top()
     {
         (scroll ?? throw new InvalidDataException()).pattern.SetScrollPercent(ScrollPattern.NoScroll, 0);
         Thread.Sleep(350);
         CheckAnchor();
     }
 
-    internal void Center()
+    internal override void Center(Page page)
     {
         (scroll ?? throw new InvalidDataException()).pattern.SetScrollPercent(ScrollPattern.NoScroll, 50);
         // Keep the pointer on the sticky column header, outside moving rows.
@@ -157,7 +188,7 @@ sealed class Library
         Thread.Sleep(350);
     }
 
-    internal object Window()
+    internal override object Window()
     {
         CheckAnchor();
         // Never scroll the sidebar while observing the initial viewport.
@@ -196,6 +227,6 @@ sealed class Library
             rows.Add(new { id = title.Cached.Name[..7], open = Usable(title), copy = Usable(copy), favorite = Usable(star) });
         }
         if (rows.Count == 0) throw new InvalidDataException();
-        return new { width = client.Width, height = client.Height, offset = Geometry().offset, rows, controls };
+        return new { width = client.Width, height = client.Height, offset = Geometry(Result).offset, rows, controls };
     }
 }

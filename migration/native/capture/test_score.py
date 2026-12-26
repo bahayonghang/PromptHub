@@ -144,6 +144,7 @@ class RecorderTests(unittest.TestCase):
         self.assertEqual(motion(trace, INITIAL, 1000, warm=False), [20] * 500)
         for change in [
             {"frames": trace["frames"][:-2]}, {"inputs": []}, {"range": 500},
+            {"frames": trace["frames"] + [[11035, 396]]},
             {"inputs": [[t, 1] for t, _ in trace["inputs"]]},
             {"inputs": [[t, -d] for t, d in trace["inputs"]]},
             {"inputs": trace["inputs"] + [[11045, 1]]},

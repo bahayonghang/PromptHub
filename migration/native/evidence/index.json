@@ -153,6 +153,14 @@
       "package": "release",
       "status": "built-not-qualified",
       "summary": "windows-x86_64-native-42.json"
+    },
+    {
+      "issue": 43,
+      "os": "windows",
+      "architecture": "x86_64",
+      "package": "release",
+      "status": "built-not-qualified",
+      "summary": "windows-x86_64-native-43.json"
     }
   ],
   "installed": [

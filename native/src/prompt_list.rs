@@ -391,6 +391,10 @@ impl ListView {
 
     fn activate(self, index: usize) {
         self.select(index);
+        // UIA Select does not carry the pointer's implicit keyboard focus.
+        // The next arrow, edit or copy must belong to the selected cell.
+        self.pending_focus.replace(None);
+        self.target(index).focus();
         self.session.with(|s| {
             if s.organize.batch.get_untracked() && !s.modal_active() {
                 self.rows.with(|rows| {
@@ -615,7 +619,7 @@ impl ListView {
             .border_color(rgb(colors.line))
             .style_when(chosen, |s| s.bg(rgb(colors.rail)))
             .hover(|s| s.bg(rgb(colors.rail)));
-        if grid {
+        if self.geometry.stacked {
             cell.flex_col().border_r(px(1.)).child(main).child(
                 view()
                     .flex_row()

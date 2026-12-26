@@ -12,25 +12,29 @@ pub(super) struct Geometry {
     pub layout: Layout,
     pub columns: usize,
     pub height: f32,
+    pub stacked: bool,
 }
 
 impl Geometry {
     pub fn new(layout: Layout, design: Design, width: f32) -> Self {
         let row = super::row_height(design);
-        let (columns, height) = match layout {
-            Layout::List => (1, row),
-            Layout::Grid => {
-                // Title and summary above a fixed action band. Reserve room for
-                // localized Details and Copy without taking it from the title.
-                let columns = (width / (280. * design.scale)).floor() as usize;
-                let actions = (20. * design.scale / 4.).ceil() * 4. + 24.;
-                (columns.clamp(1, 5), row + actions)
-            }
+        let columns = match layout {
+            Layout::List => 1,
+            Layout::Grid => ((width / (280. * design.scale)).floor() as usize).clamp(1, 5),
+        };
+        // Keep a readable title beside localized actions, or move the actions
+        // below it. A folded list still has one column and list semantics.
+        let stacked = layout == Layout::Grid || (width > 0. && width < 400. * design.scale);
+        let height = if stacked {
+            row + (20. * design.scale / 4.).ceil() * 4. + 24.
+        } else {
+            row
         };
         Self {
             layout,
             columns,
             height,
+            stacked,
         }
     }
 
@@ -115,4 +119,40 @@ impl Position {
         self.current = Some((next, offset));
         offset
     }
+}
+
+#[test]
+fn enlarging_a_narrow_list_reserves_the_action_band_without_changing_arrow_keys() {
+    let design = Design {
+        colors: crate::design::Palette {
+            sheet: 0xffffff,
+            rail: 0xeeeeee,
+            ink: 0,
+            muted: 0x444444,
+            accent: 0x0000ff,
+            line: 0x888888,
+        },
+        scale: 2.,
+        enlarged: true,
+        compact: false,
+        comfortable: false,
+        reduced_motion: true,
+    };
+    let wide = Geometry::new(Layout::List, design, 936.);
+    let narrow = Geometry::new(Layout::List, design, 536.);
+    let card = Geometry::new(Layout::Grid, design, 536.);
+    assert!(narrow.height > wide.height);
+    assert_eq!(narrow.height, card.height);
+    assert_eq!(narrow.destination("ArrowRight", 4, 24, (3, 5)), None);
+    assert_eq!(narrow.destination("ArrowDown", 4, 24, (3, 5)), Some(5));
+    let mut position = Position::default();
+    let view = Viewport {
+        height: 352.,
+        offset: 327.,
+    };
+    position.switch(wide, view, 25, Some(5));
+    let offset = position.switch(narrow, view, 25, Some(5));
+    let resized = Viewport { offset, ..view };
+    assert_eq!(narrow.reveal(resized, 5), offset);
+    assert_eq!(position.switch(wide, resized, 25, Some(5)), view.offset);
 }

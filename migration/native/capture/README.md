@@ -1,4 +1,4 @@
-# Windows reference capture · v2
+# Windows reference and native capture · v2
 
 **Not a measurement.** No operator session or qualified sample set is bundled. An executable that compiles, synthetic tests, or a successful score alone does not qualify a reference. See the [reference build, profile, archive and retrieval procedure](../README.md) and [fixture contract](../fixtures/README.md). This tool does not change the product, invoke a debug hook, attach DevTools, set Windows preferences, or install anything.
 
@@ -7,7 +7,7 @@
 Run from the migration checkout root. Python 3.12+ uses only the standard library. Building the separate x64 recorder requires an existing Windows .NET 10 SDK and Windows Desktop reference pack. Use a temporary directory **outside Git**. PowerShell:
 
 ```powershell
-python -B -m unittest discover -s migration/native/capture -p test_score.py -v
+python -B -m unittest discover -s migration/native/capture -v
 $tools = Join-Path $env:TEMP ('ph-capture-' + [guid]::NewGuid().ToString('N'))
 dotnet build migration/native/capture/Recorder.csproj -c Release --artifacts-path $tools
 if ($LASTEXITCODE) { throw 'Recorder build failed' }
@@ -71,7 +71,64 @@ At both sizes `controls` records `visible` and `actionable` separately for searc
 
 Replay `cases` in pinned order. Verify the source page before activation. For `list-grid` use List → Grid; `grid-list` first selects Grid outside the timer, then activates List. Each times the target layout with its expected IDs and anchor. Reset by clearing search, selecting the unrestricted saved view, returning to list or returning to top, outside the timer. Run 0 is ten mandatory **unscored** actions per case. Runs 1–3 each contain 100 sequential actions per search, filter and switch direction. Scroll instead warms with ten one-second sweeps, then three independent continuous 10-second movements. Start at 50% via UIA, wheel over the sticky header, reverse every half-second or at the inner third and stay within 20–80%. Estimate pixel translation by matching nonflat scanlines across successive desktop images in a 550×390 moving strip; reject ambiguous matches, >64-pixel jumps, nonmoving or missing intervals over 100 ms, insufficient movement, unmatched wheel direction or endpoint drift. Stationary updates never earn fast samples: the gap to the next movement stays in the interval. Include the first complete interval crossing ten seconds.
 
-**Limits:** Only this legacy English, default-density presentation is supported. The frame classifier correlates exact visible pixels with a settled UIA tree; it is not per-frame semantic OCR. It cannot identify an intervening wrong offscreen row or every transient wrong same-count page before convergence. Ambiguous layout, caret, animation, unexpected selection/occlusion or a provider that hides rows must block operator acceptance; do not infer success or replace observations with expected IDs. Independently watch for stale pages, preedit searches and focus loss; keep cancellation and race runs separate. A different renderer needs its own observed UIA adapter and method-equivalence check, not a bypass. The recorder cannot certify physical display behavior, a genuine IME configuration, binary provenance, or machine identity without the operator.
+**Limits:** The reference adapter supports only the legacy English, default-density presentation; the native adapter is separate. The frame classifier correlates exact visible pixels with a settled UIA tree; it is not per-frame semantic OCR. It cannot identify an intervening wrong offscreen row or every transient wrong same-count page before convergence. Ambiguous layout, caret, animation, unexpected selection/occlusion or a provider that hides rows must block operator acceptance; do not infer success or replace observations with expected IDs. Independently watch for stale pages, preedit searches and focus loss; keep cancellation and race runs separate. Check method equivalence on both renderers. The recorder cannot certify physical display behavior, a genuine IME configuration, binary provenance, or machine identity without the operator.
+
+## Matched NSH capture (#43)
+
+Use the **same reviewed recorder DLL**, hardware, display, power state, 60 Hz
+session, 1200×800 logical client area, starting selection and offset, fixture
+generator, warmups and run order as for the reference. Validate the archived
+reference inputs and binaries before starting. Use a disposable Windows
+account with permission for a real-time DXGI ETW session. Stage the exact
+Release native executable and matching helper together. Never use a default
+user profile or an installed production pair. Record approved lowercase
+SHA-256 values independently, not by trusting a header in a trace.
+
+```powershell
+$build = Read-Host 'Full native commit'
+$reference = '4223c27d85e8c1bfb6db522704b8c10c7ef28c08'
+$native = Read-Host 'Disposable Release native executable'
+$nativeSha = Read-Host 'Approved native executable SHA-256'
+$helperSha = Read-Host 'Approved paired helper SHA-256'
+$recorderSha = Read-Host 'Approved recorder DLL SHA-256'
+if ((Get-FileHash $recorder -Algorithm SHA256).Hash -ne $recorderSha) { throw 'Recorder mismatch' }
+foreach ($size in 25,10000) {
+  $fixture = python -B migration/native/fixtures/generate.py --size $size
+  if ($LASTEXITCODE) { throw 'Fixture failed' }
+  $dest = Join-Path $archive "native-$size.jsonl"
+  dotnet $recorder --disposable-native $native $nativeSha $helperSha $build $reference $fixture $machine $dest
+  if ($LASTEXITCODE) { throw 'Discard the invalid set, not individual actions' }
+}
+```
+
+Keep the product foreground, with no focused caret, pending work or animation
+during idle capture. A DXGI presentation is not a desktop screenshot change.
+Lost ETW events, partial observation or a foreground change cannot count as
+zero presents. Preserve both raw sets outside Git. Use the independently
+retained hashes for all four inputs, with a **new** output path:
+
+```powershell
+python -B migration/native/capture/compare.py `
+  --reference-small $small $ref25Digest --reference-large $large $ref10000Digest `
+  --native-small (Join-Path $archive 'native-25.jsonl') $native25Digest `
+  --native-large (Join-Path $archive 'native-10000.jsonl') $native10000Digest `
+  --reference-exe-sha256 $sha --native-exe-sha256 $nativeSha `
+  --native-helper-sha256 $helperSha --recorder-sha256 $recorderSha `
+  --native-commit $build --output (Join-Path $archive 'comparison.json')
+```
+
+Exit 2 rejects the inputs; 1 records a budget miss; 0 still requires operator
+review. Never treat an existing output as a new receipt. Preserve failures.
+On a miss, reproduce **separately**, one operation at a time, with symbols and
+Windows Performance Recorder CPU sampling, scheduling and graphics events
+in the isolated account. Align QPC endpoints for input, the 40 ms committed
+search timer (not IME preedit), worker dispatch, `fetch_page` SQL/count and
+mapping, `Screen::deliver`, row projection, GPUI layout and DXGI display.
+Follow ready/wait intervals and overlapping branches in WPA; do not sum
+concurrent spans or infer a database delay from an end-to-end percentile.
+If stacks or endpoints are ambiguous, leave attribution unknown. Never
+archive the ETL, stack strings or query parameters. Recheck each change on
+the original uninstrumented pair and both sizes, without discarding outliers.
 
 ## Offline score and retention
 
