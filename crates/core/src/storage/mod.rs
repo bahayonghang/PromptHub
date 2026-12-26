@@ -45,7 +45,7 @@ pub type DbPool = Pool<SqliteConnectionManager>;
 /// Gives writers up to this long to acquire the database lock before returning
 /// `SQLITE_BUSY`, which smooths over brief contention between pooled connections
 /// under WAL.
-const BUSY_TIMEOUT_MS: u64 = 5_000;
+pub(crate) const BUSY_TIMEOUT_MS: u64 = 5_000;
 
 /// Latest ordered schema migration understood by this binary.
 pub const CURRENT_SCHEMA_VERSION: u32 = 8;

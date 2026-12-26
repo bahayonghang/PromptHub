@@ -3,6 +3,7 @@
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use rusqlite::{config::DbConfig, Connection, OpenFlags};
 
@@ -105,7 +106,54 @@ fn open_reader(db: &Path) -> Result<Connection, AppError> {
     .map_err(|_| invalid_library())
 }
 
-pub(super) fn inspect(base: &Path) -> Result<(PathBuf, Connection), AppError> {
+// The non-creating SQLite readers above deliberately bypass the normal VFS
+// locks. Before using one, check for a writer outside PromptHub's ownership
+// domain. SQLite reserves bytes in the database (rollback) or SHM (WAL).
+#[cfg(windows)]
+fn writer_present(file: &fs::File) -> std::io::Result<bool> {
+    match file.try_lock_shared() {
+        Ok(()) => Ok(false), // The file closes immediately after this probe.
+        Err(fs::TryLockError::WouldBlock) => Ok(true),
+        Err(fs::TryLockError::Error(error)) => Err(error),
+    }
+}
+
+#[cfg(unix)]
+fn writer_present(file: &fs::File) -> std::io::Result<bool> {
+    use std::os::fd::AsRawFd;
+    // SQLite uses POSIX record locks, not flock. A zero length covers the
+    // entire file, including lock bytes beyond EOF. F_GETLK takes no lock.
+    let mut query: libc::flock = unsafe { std::mem::zeroed() };
+    query.l_type = libc::F_RDLCK as _;
+    query.l_whence = libc::SEEK_SET as _;
+    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETLK, &mut query) } == -1 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(i32::from(query.l_type) != libc::F_UNLCK)
+}
+
+fn check_idle(db: &Path, write: bool) -> Result<(), AppError> {
+    let shm = db.with_file_name(format!("{}-shm", data_path::DATABASE_FILE_NAME));
+    let deadline = Instant::now() + Duration::from_millis(storage::BUSY_TIMEOUT_MS);
+    loop {
+        let busy = |path: &Path| match fs::File::open(path) {
+            Ok(file) => writer_present(&file).map_err(|_| invalid_library()),
+            Err(e) if path == shm && e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(_) => Err(invalid_library()),
+        };
+        if !busy(db)? && !busy(&shm)? {
+            return Ok(());
+        }
+        // Allow the normal write contention interval before inspecting a
+        // snapshot. This is not the separate two-second helper admission gate.
+        if !write || Instant::now() >= deadline {
+            return Err(AppError::conflict("The selected library is busy."));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+pub(super) fn inspect(base: &Path, write: bool) -> Result<(PathBuf, Connection), AppError> {
     let dir = data_path::selected_directory(base)
         .map_err(|err| {
             AppError::new(
@@ -120,6 +168,7 @@ pub(super) fn inspect(base: &Path) -> Result<(PathBuf, Connection), AppError> {
     if !metadata.is_file() || metadata.len() == 0 {
         return Err(invalid_library());
     }
+    check_idle(&db, write)?;
     let reader = open_reader(&db)?;
     validate_schema(&reader)?;
     if metadata.permissions().readonly() {
