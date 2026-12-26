@@ -4906,7 +4906,9 @@ dependencies = [
 name = "prompthub-native"
 version = "1.0.0"
 dependencies = [
+ "async-io",
  "ed25519-dalek",
+ "futures-lite",
  "getrandom 0.4.4",
  "gpui-fast",
  "gpui-fast-platform",
@@ -4914,15 +4916,22 @@ dependencies = [
  "nsh-core",
  "nsh-platform-gpui",
  "object",
+ "png",
  "prompthub-core",
  "reqwest",
  "rusqlite",
+ "rustix",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
  "tokio",
+ "wayland-client",
+ "wgpu",
  "windows",
+ "x11rb",
+ "xkeysym",
+ "zbus 5.19.0",
 ]
 
 [[package]]
