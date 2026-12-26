@@ -65,15 +65,43 @@ Use the matching Tauri 2 build prerequisites. Capture the exact OS, SDK, compile
 | macOS universal | Xcode command line tools including `lipo`; `rustup target add --toolchain 1.90.0 x86_64-apple-darwin aarch64-apple-darwin` then `npm run tauri -- build --target universal-apple-darwin --bundles app,dmg -- --locked` |
 | Linux x86_64 | GCC/build tools, WebKitGTK 4.1, GTK, Ayatana AppIndicator, librsvg, OpenSSL development packages, deb and AppImage tooling. `npm run tauri -- build --target x86_64-unknown-linux-gnu --bundles deb,appimage -- --locked` |
 
+For a non-installed Windows comparator only, use `npm run tauri -- build --no-bundle --target x86_64-pc-windows-msvc -- --locked`, then `node scripts/stage-helper.mjs` with `TAURI_ENV_TARGET_TRIPLE=x86_64-pc-windows-msvc` and no debug override. This does not build, install or qualify either installer.
+
 The Tauri hook builds the frontend and stages `prompthub-helper` using locked Cargo and `helper-bin`, including both macOS slices. Look under `src-tauri/target/<target>/release/` and its `bundle/` directory with the default Cargo target directory. Check the actual bundled helper, not merely the staging file. For Windows reference capture identify the exact Release `prompthub.exe`; distinguish this from an installed NSIS/MSI result. Record tool versions, commands, package metadata, binary SHA-256s and matching skill identity. Validate version 1.0.0, protocol 1 and `com.prompthub.desktop` against the artifacts before using them. No build or successful install is asserted here.
 
 ## Measurement and attribution
+
+For the **unscored** Windows profile only, run `python -B migration/native/profile/prepare.py`.
+Use an isolated temporary directory with no ancestor `node_modules` (set `TMP`
+and `TEMP` for this command if necessary). Ambient Node typings can otherwise
+change the pinned TypeScript tests. The script exports the fixed revision into
+a new temporary directory outside Git
+and adds only the [diagnostic probes](profile/). Keep `unscored.json` and its
+SHA-256 with the diagnostics. From that export run `npm ci`, `npm run build`
+and `cargo +1.90.0 build --release --locked --manifest-path src-tauri/Cargo.toml`.
+Never install, stage or score this executable. Use a separate fresh generated
+fixture in the disposable account. Set `PROMPTHUB_TEST_APP_DATA_ROOT` **only
+for that child**. The probe build refuses a missing override, a non-generator
+temporary location or an existing trace. Never use the normal profile.
+
+Collect WebView User Timing entries beginning `ph:` in the operator's renderer
+timeline; names are fixed, not user input. Pair each `send` with its `settle`
+by operation and ordinal. `join:settled` marks the current five-way join,
+`page:publish` precedes store publication, and `react:commit` is a layout
+effect, not display. Capture actual compositor/display events separately.
+After orderly full exit, copy `host-timing.csv` from the disposable fixture
+root to the offline archive. Require a positive `frequency` header, a final
+`complete` line and the expected spans for every interaction. Rows are
+`kind,startQpc,endQpc` in completion order; pair nested intervals by time.
+The fixed-size buffer rejects more than 8,192 spans. Missing, overlapping
+ambiguous, or incomplete records invalidate attribution. No probe ran on
+the scored executable. These sources are not a measured profile.
 
 For scored runs use the untouched Release executable and the [capture procedure](capture/). Pair on the same hardware, 60 Hz, 1200×800 logical window, default settings and identical logical dataset digest. Capture offset, selection, visible IDs and controls at default and 800×600 minimum. Keep startup separately; for each case and size warm up 10 times, then pool three runs of 100 valid actions, nearest-rank p95 at rank 285. For motion pool frame intervals from three 10-second moving traces, reversing before boundaries. A wrong, stale, missing or unmatched result invalidates the run, not just the sample. Record list→grid and grid→list separately. Compare the first correct displayed page or view, not IPC resolution. Keep an idle foreground trace separate for #43.
 
 ### Source observations, not measurements
 
-All paths below refer to the pin. `store` = `src/features/prompts/promptStore.ts`, `view` = `src/features/prompts/PromptsView.tsx`, `sql` = `src-tauri/src/services/prompt.rs`. These are candidate span boundaries, **not** installed instrumentation.
+All paths below refer to the pin. `store` = `src/features/prompts/promptStore.ts`, `view` = `src/features/prompts/PromptsView.tsx`, `sql` = `src-tauri/src/services/prompt.rs`. The probes exist only in the diagnostic export, never in the scored build.
 
 | Span in the unavailable report | Start → end or child boundaries |
 | --- | --- |
@@ -89,7 +117,7 @@ All paths below refer to the pin. `store` = `src/features/prompts/promptStore.ts
 ### Diagnostic replay, separate from scoring
 
 1. Use the same machine and clean fixture copies as the qualified run. Assign a scenario ID, input ordinal and dataset digest. Record a process-start marker, the first visible page, a quiet committed narrow search, a quick second edit before the timer expires, a folder change, both switches and one star mutation. Repeat per size. Use an external OS input/display trace as in [capture](capture/); timestamp input, not the UIA readback. Do not tune the reference.
-2. In a **separate unscored diagnostic build** of the pin, add only timing probes at the table boundaries. The Release profile strips symbols and uses LTO; a host CPU sample alone cannot identify JavaScript waits. Mark frontend begin/end with `performance.mark` and `performance.now()` around each call and publication, with a per-load/search generation and a counter per command. Mark bridge send and settle at `src/runtime/index.ts:120-146`. Collect renderer timeline events for task scheduling, React commit, layout, paint and compositing with screenshots, network payload capture and heap snapshots disabled. A paint event is not proof of display.
+2. Use the **separate unscored diagnostic build** above. The Release profile strips symbols and uses LTO; a host CPU sample alone cannot identify JavaScript waits. Derive ordinals from the ordered User Timing marks, including send and settle at `src/runtime/index.ts:120-146`. Invalidate ambiguous joins. Collect task scheduling, React commit, layout, paint and compositing events with screenshots, network payload capture and heap snapshots disabled. A paint event is not proof of display.
 3. On Windows record `QueryPerformanceCounter` ticks and frequency in the host around command entry, `read_conn` acquisition, each SQL interval, result mapping and return (`src-tauri/src/commands/prompt.rs:22-34,130-133`). Keep fixed event names, ordinals, counts and durations only. Never enable SQL text, argument dumps, bodies, keystrokes or bind-value tracing. Buffer in memory and export sanitized data after the run. Record the probe diff digest and diagnostic executable digest separately. If a compliant trace cannot be collected, leave the spans unavailable.
 4. Match command name and ordinal in a single controlled interaction at a time. Calibrate the renderer monotonic clock against host QPC before and after the sequence using paired send/receive marks around `app_status`, bounding offset by the two endpoints and recording uncertainty. Join to input and displayed frame IDs on the same QPC timeline. Reject ambiguous overlaps, excessive clock uncertainty, missing endpoints or wrong pages. For each interval use `1000 × (endTick − startTick) / frequency` in ms. Report the slowest joined branch and residual scheduling gaps, not the sum of overlapping requests. Report per-size counts, timings, missing spans and hypotheses alongside the trace manifest. Never substitute this instrumented run for the unmodified comparator.
 
