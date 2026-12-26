@@ -1,10 +1,6 @@
 use std::rc::Rc;
 
-use nsh_core::{
-    element::{after_render, desktop},
-    keymap::Keystroke,
-    prelude::*,
-};
+use nsh_core::{element::after_render, keymap::Keystroke, prelude::*};
 use prompthub_native::{
     locale::LibraryText,
     routes::{self, DESTINATIONS, Destination, FocusTarget, Location},
@@ -48,6 +44,7 @@ pub fn mount(surface: Surface) -> impl IntoElement {
         settings: focus_ref(),
     };
     view()
+        .relative()
         .size_full()
         .flex_col()
         .bg(move || rgb(surface.design.get().colors.sheet))
@@ -59,20 +56,28 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                 .with(|saved| design::font_family(saved, surface.language.get()))
         })
         .capture_keys(move || {
-            if navigation.current.get().location == Location::Library {
-                KeyCapture::None
-            } else {
+            if navigation.current.get().location != Location::Library {
                 KeyCapture::keys([Keystroke::parse_with("escape", false).expect("Escape binding")])
+            } else if surface.session.get().is_some_and(|s| !s.modal_active()) {
+                KeyCapture::keys([Keystroke::parse_with("mod+n", cfg!(target_os = "macos"))
+                    .expect("new prompt binding")])
+            } else {
+                KeyCapture::None
             }
         })
         .on_key_down(move |event: &KeyEvent| {
-            if event.default_prevented
-                && !event.is_composing
-                && !event.repeat
-                && event.key.as_str() == "Escape"
-                && navigation.current.get_untracked().location != Location::Library
-            {
+            if !event.default_prevented || event.is_composing || event.repeat {
+                return;
+            }
+            let library = navigation.current.get_untracked().location == Location::Library;
+            if event.key.as_str() == "Escape" && !library {
                 navigation.leave_settings();
+            } else if library
+                && event.key.as_str().eq_ignore_ascii_case("n")
+                && event.modifiers.holds_shortcut()
+                && let Some(live) = surface.session.get_untracked()
+            {
+                live.create();
             }
         })
         .child(dynamic(move || header(surface, navigation)))
@@ -115,6 +120,12 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                     .child(view().flex_col().p_5().gap_4().child(content)),
             )
             .into_element()
+        }))
+        .child(dynamic(move || {
+            surface.session.get().map(|live| live.copy.overlay())
+        }))
+        .child(dynamic(move || {
+            surface.session.get().map(|live| live.editor.overlay())
         }))
 }
 
@@ -182,7 +193,9 @@ fn header(surface: Surface, navigation: Navigation) -> View {
         }
         _ => {}
     }
-    bar.child(action(copy.quit, copy.quit_label, colors, desktop::quit))
+    bar.child(action(copy.quit, copy.quit_label, colors, move || {
+        surface.quit()
+    }))
 }
 
 fn rail(
@@ -217,7 +230,15 @@ fn rail(
             .child(text(copy.settings).font_weight(FontWeight::SEMIBOLD).px_2())
             .child(scroll().flex_1().child(items));
     }
-    rail = rail.child(destination_link(current, current, copy, navigation, colors));
+    let title = session.editor.new_label();
+    let live = session.clone();
+    rail = rail
+        .child(destination_link(current, current, copy, navigation, colors))
+        .child(
+            action(title, title, colors, move || live.create())
+                .test_id("prompt-new")
+                .element_ref(&session.new_button),
+        );
     let mut folders = view().gap_1().p_1();
     let filter = session.active_folder();
     if let Some(active) = filter.as_ref() {

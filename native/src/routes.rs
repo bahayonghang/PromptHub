@@ -1,5 +1,19 @@
 //! Only destinations with a live view belong in navigation or keyboard routing.
 use crate::locale::LibraryText;
+use nsh_core::{
+    element::KeyOptions,
+    keymap::{OverFocused, When},
+};
+
+/// Route the top modal's commands even when a native text field has focus.
+/// Remove the bindings during composition so Escape stays with the IME.
+pub fn modal_keys() -> KeyOptions {
+    KeyOptions {
+        when: When::Always,
+        over_focused: OverFocused::Always,
+        ..Default::default()
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FocusTarget {

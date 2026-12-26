@@ -29,7 +29,7 @@ pub fn focus_ref() -> ElementRef {
 }
 
 pub fn action(
-    caption: impl Into<SharedString>,
+    caption: impl IntoReactive<SharedString>,
     label: impl Into<SharedString>,
     colors: Palette,
     press: impl Fn() + 'static,
@@ -56,7 +56,7 @@ pub fn action(
         })
         .active(|s| s.bg(rgb(colors.rail)))
         .child(
-            text(caption.into())
+            text(caption)
                 .text_color(rgb(colors.accent))
                 .font_weight(FontWeight::SEMIBOLD),
         )

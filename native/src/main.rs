@@ -1,11 +1,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod controls;
+mod copy;
 mod design;
+mod editor;
 mod library;
 mod maintenance;
 mod preferences;
 mod prompt_list;
+mod return_point;
 mod transfer;
 mod workbench;
 
@@ -15,7 +18,7 @@ pub use prompthub_native::catalog;
 
 use nsh_core::{
     access::{Capabilities, WindowsGrant},
-    desktop::{MainWindowOptions, WindowKind, WindowLevel},
+    desktop::{MainWindowOptions, WindowAttributes, WindowKind, WindowLevel},
     element::desktop,
     geometry::{px, size},
     prelude::{Component, IntoElement, NoEvent, Scope},
@@ -32,8 +35,12 @@ impl Component for Desktop {
     type Event = NoEvent;
 
     fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+        // Route title-bar, taskbar and keyboard close through the draft guard.
+        let mut attributes = WindowAttributes::default();
+        attributes.close_on_press = Some(false);
         desktop::window()
             .id("main")
+            .attributes(attributes)
             .content(|| library::Library::element(()))
     }
 }

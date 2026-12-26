@@ -64,6 +64,11 @@ pub struct Read {
 }
 
 impl Read {
+    /// The same admission governs a queued mutation and its UI completion.
+    pub fn authorization(&self) -> AuthorizationSnapshot {
+        self.authorization
+    }
+
     /// Called on the view's thread. Only swap state in `commit`: do not
     /// call back into the core while it holds the authorization mutex.
     pub fn publish(self, state: &AppState, commit: impl FnOnce()) -> Result<bool, AppError> {

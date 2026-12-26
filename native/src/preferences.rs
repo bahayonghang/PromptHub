@@ -233,7 +233,7 @@ impl Editor {
 
     fn button(
         self: &Rc<Self>,
-        caption: impl Into<SharedString>,
+        caption: impl IntoReactive<SharedString>,
         label: impl Into<SharedString>,
         colors: Palette,
         change: Change,

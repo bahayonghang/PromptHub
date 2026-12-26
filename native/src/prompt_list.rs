@@ -1,4 +1,4 @@
-use std::{fmt::Write, sync::LazyLock};
+use std::{fmt::Write, rc::Rc, sync::LazyLock};
 
 use nsh_core::{
     element::{after_render, modal},
@@ -8,7 +8,7 @@ use nsh_core::{
 use prompthub_core::models::{PromptListItem, PromptPage, PromptType};
 use prompthub_native::locale::LibraryText;
 
-use crate::{controls::action, design::Design};
+use crate::{controls::action, design::Design, library::Session};
 
 crate::catalog!(
     ListText, "list", details, close, kind, text_kind, image_kind, video_kind, updated, uses,
@@ -77,6 +77,10 @@ impl Row {
         .flatten()
     }
 
+    fn editable(&self) -> bool {
+        !self.locked && self.kind == PromptType::Text
+    }
+
     fn selected(&self, id: Option<&str>) -> bool {
         id == Some(self.id.as_str())
     }
@@ -118,7 +122,7 @@ impl Row {
         line
     }
 
-    fn metadata(&self, words: &ListText) -> String {
+    fn metadata(&self, words: &ListText, usage: i64) -> String {
         let mut details = format!(
             "{}: {}\n{}: {}\n{}: {}\n{}: {}",
             words.kind,
@@ -126,7 +130,7 @@ impl Row {
             words.updated,
             self.updated,
             words.uses,
-            self.usage,
+            usage,
             words.revision,
             self.revision,
         );
@@ -154,6 +158,7 @@ fn first_line(value: &str) -> &str {
 // library, and neither its identity nor the dialog belongs to a recycled cell.
 #[derive(Clone, Copy)]
 struct ListView {
+    session: Stored<Rc<Session>>,
     rows: Stored<Vec<Row>>,
     selected: Signal<Option<String>>,
     details: Signal<Option<usize>>,
@@ -171,21 +176,29 @@ pub fn content(
     design: Design,
     language: &'static str,
     selected: Signal<Option<String>>,
+    session: Rc<Session>,
 ) -> AnyElement {
     let count = page.items.len();
+    let height = row_height(design);
+    let resume = session.resume.replace(None);
+    let viewport = session.viewport;
+    let previous = resume.map(|r| r.viewport).unwrap_or_default();
+    let focus = resume.and_then(|r| r.index);
+    let offset = focus.map_or(previous.offset, |i| previous.reveal(i, height));
+    viewport.replace(crate::return_point::Viewport { offset, ..previous });
     let state = ListView {
+        details: session.details,
+        session: stored(session),
         rows: stored(page.items.iter().map(Row::from).collect()),
         selected,
-        details: signal(None),
         list: element_ref(),
         targets: stored((0..count).map(|_| element_ref()).collect()),
         visible: stored(None),
-        pending_focus: stored(None),
+        pending_focus: stored(focus),
         design,
         words: ListText::for_tag(language),
         library: LibraryText::for_tag(language),
     };
-    let height = row_height(design);
     let prompts = list(count, move |at| {
         // The binding follows the cell's current position, including its
         // static automation IDs, element refs and both activation targets.
@@ -202,6 +215,13 @@ pub fn content(
     .key_at(move |index| state.rows.with(|rows| rows[index].id.clone()))
     .element_ref(&state.list)
     .estimated_item_size(px(height))
+    .content_offset(point(px(0.), px(offset)))
+    .on_scroll(move |event: &ScrollEvent| {
+        viewport.replace(crate::return_point::Viewport {
+            offset: event.offset.y.0,
+            height: event.size.height.0,
+        });
+    })
     .viewability(Viewability {
         // As in NSH's listbox, tolerate subpixel rounding for focus moves
         // at fractional DPI. This is not a count of fully displayed rows.
@@ -210,6 +230,14 @@ pub fn content(
     })
     .on_viewable_items_change(move |items: &ViewableItems| {
         state.visible.replace(items.viewable);
+        if let Some((first, last)) = items.viewable
+            && viewport.get().height == 0.
+        {
+            viewport.replace(crate::return_point::Viewport {
+                offset,
+                height: (last + 1 - first) as f32 * height,
+            });
+        }
         if let Some(index) = state.pending_focus.get()
             && items.indices().contains(&index)
         {
@@ -282,8 +310,27 @@ impl ListView {
     }
 
     fn open(self, index: usize) {
+        if self.session.with(|s| s.copy.active()) {
+            return;
+        }
         self.select(index);
         self.details.set(Some(index));
+    }
+
+    fn edit(self, index: usize) {
+        if self.session.with(|s| s.copy.active() || s.editor.active()) {
+            return;
+        }
+        if !self.rows.with(|rows| rows[index].editable()) {
+            return self.open(index);
+        }
+        let ids = self
+            .rows
+            .with(|rows| rows.iter().map(|row| row.id.clone()).collect());
+        self.select(index);
+        self.details.set(None);
+        self.session
+            .with(|live| live.edit(index, ids, self.target(index)));
     }
 
     fn navigate(self, index: usize, event: &KeyEvent) {
@@ -300,7 +347,16 @@ impl ListView {
             "End" => end,
             "PageUp" => index.saturating_sub(step),
             "PageDown" => (index + step).min(end),
-            "Enter" if !event.repeat => return self.open(index),
+            "Enter" if !event.repeat && event.modifiers.holds_shortcut() => {
+                let (id, locked) = self.rows.with(|rows| {
+                    let row = &rows[index];
+                    (row.id.clone(), row.locked)
+                });
+                self.session
+                    .with(|s| s.copy.start(id, locked, self.target(index)));
+                return;
+            }
+            "Enter" if !event.repeat => return self.edit(index),
             _ => return,
         };
         self.select(target);
@@ -318,8 +374,19 @@ impl ListView {
     }
 
     fn cell(self, index: usize, row: &Row, height: f32, chosen: Memo<bool>) -> View {
-        static ROW_KEYS: LazyLock<KeyCapture> =
-            LazyLock::new(|| capture(navigation_keys().chain([Key::Enter])));
+        static ROW_KEYS: LazyLock<KeyCapture> = LazyLock::new(|| {
+            let copy = Keystroke::parse_with("mod+enter", cfg!(target_os = "macos"))
+                .expect("copy shortcut");
+            KeyCapture::keys(
+                navigation_keys()
+                    .chain([Key::Enter])
+                    .map(|key| Keystroke {
+                        key,
+                        modifiers: Default::default(),
+                    })
+                    .chain([copy]),
+            )
+        });
         let colors = self.design.colors;
         let words = self.words;
         let target = self.target(index);
@@ -391,6 +458,10 @@ impl ListView {
             .hover(|s| s.bg(rgb(colors.rail)))
             .child(main)
             .child(details)
+            .child(self.session.with(|s| {
+                s.copy
+                    .button(row.id.clone(), row.title.clone(), row.locked, colors)
+            }))
     }
 
     fn dialog(self, index: usize, row: &Row) -> Dialog {
@@ -401,6 +472,9 @@ impl ListView {
             self.details.set(None);
             after_render(move || target.focus());
         };
+        let usage = self
+            .session
+            .with(|s| s.copy.count(row.id.as_str(), row.usage));
         let body = element_ref();
         let mut fields = scroll()
             .element_ref(&body)
@@ -412,9 +486,14 @@ impl ListView {
                     .text_base()
                     .font_weight(FontWeight::SEMIBOLD),
             )
-            .child(text(row.metadata(words)).tabular_nums().mt_3());
+            .child(text(row.metadata(words, usage)).tabular_nums().mt_3());
         if let Some(description) = &row.description {
             fields = fields.child(text(description.clone()).mt_3());
+        }
+        let mut commands = view().flex_row().flex_wrap().justify_end().gap_2();
+        if row.editable() {
+            let edit = self.session.with(|s| s.editor.edit_label());
+            commands = commands.child(action(edit, edit, colors, move || self.edit(index)));
         }
         let panel = view()
             .test_id(&format!("prompt-info-{}", row.id))
@@ -449,7 +528,7 @@ impl ListView {
             .p_5()
             .gap_4()
             .child(fields)
-            .child(action(words.close, words.close, colors, close).self_end());
+            .child(commands.child(action(words.close, words.close, colors, close)));
         modal()
             .animation(ModalAnimation::None)
             .on_cancel(close)
@@ -501,7 +580,7 @@ mod tests {
             row.subtitle(words).as_str(),
             "Pinned · Text · alpha, beta +1"
         );
-        let details = row.metadata(words);
+        let details = row.metadata(words, row.usage);
         assert!(details.contains("alpha, beta, 发布"));
         assert!(details.contains("2026-05-04T15:20:10Z"));
         assert!(details.contains("Revision: 9"));
@@ -542,6 +621,6 @@ mod tests {
             "Locked · Pinned · Text · alpha, beta +1"
         );
         assert!(row.description.is_none());
-        assert!(!row.metadata(words).contains("First line"));
+        assert!(!row.metadata(words, row.usage).contains("First line"));
     }
 }
