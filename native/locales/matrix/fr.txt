@@ -27,3 +27,4 @@ exact_output=Sortie exacte attendue
 must_contain=La sortie doit contenir
 observed=Valeur observée
 required=condition
+non_finite=La sortie doit être un nombre fini.

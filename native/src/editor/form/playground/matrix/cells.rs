@@ -311,7 +311,7 @@ impl Cells {
                 .child(label(matrix.caption(&data.run, cell)))
                 .child(text(format!("{} · {}", cell.test_case_id, cell.id)));
             if let Some(message) = &cell.error {
-                body = body.child(text(message.clone()).test_id("matrix-error"));
+                body = body.child(text(play.w.failure(message)).test_id("matrix-error"));
             }
             for (i, result) in cell.results.iter().enumerate() {
                 body = body

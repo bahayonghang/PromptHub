@@ -42,6 +42,9 @@ fn localized<'a>(
         ("exact", _) => ("Expected exact output ", w.exact_output),
         ("contains", _) => ("Expected output to contain ", w.must_contain),
         ("regex", _) => ("Pattern ", terms.pattern),
+        ("numeric", "numeric evaluator output must be a finite number") => {
+            return Cow::Borrowed(w.non_finite);
+        }
         ("numeric", _) => {
             if let Some((observed, threshold)) = value
                 .strip_prefix("Observed ")
@@ -88,4 +91,11 @@ fn labels_translate_without_interpreting_recorded_text() {
         "预期输出包含 `Awaiting manual review`"
     );
     assert_eq!(zh("manual", "Pattern `draft`"), "Pattern `draft`");
+    assert_eq!(
+        zh(
+            "numeric",
+            "numeric evaluator output must be a finite number"
+        ),
+        "输出必须是有限数值"
+    );
 }

@@ -27,3 +27,4 @@ exact_output=Erwartete exakte Ausgabe
 must_contain=Ausgabe muss enthalten
 observed=Gemessen
 required=erforderlich
+non_finite=Die Ausgabe muss eine endliche Zahl sein.

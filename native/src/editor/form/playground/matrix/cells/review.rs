@@ -255,7 +255,7 @@ impl Cells {
             }
         });
         if let Some(message) = &cell.error {
-            let _ = write!(value, "\n{message}");
+            let _ = write!(value, "\n{}", matrix.play.w.failure(message));
         }
         let Some(child) = &item.child else {
             let _ = write!(value, "\n{}", matrix.words.no_child);

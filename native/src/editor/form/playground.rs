@@ -61,8 +61,91 @@ crate::catalog!(
     blocked,
     failed,
     usage,
-    again
+    again,
+    missing_variable,
+    timeout,
+    unreachable,
+    bad_response,
+    redirect,
+    interrupted,
+    run_failure,
 );
+
+// v8 stores historical provider messages as text. Only render known safe
+// fields, never nested transport diagnostics, URLs or request parameters.
+impl Words {
+    fn failure(&self, message: &str) -> String {
+        if let Some(name) = message
+            .strip_prefix("[VALIDATION] required variable ")
+            .and_then(|s| s.strip_suffix(" is missing"))
+            .filter(|s| s.starts_with('`') && s.ends_with('`'))
+        {
+            return format!("{} {name}", self.missing_variable);
+        }
+        if let Some(status) = message
+            .strip_prefix("provider returned HTTP ")
+            .and_then(|s| s.parse::<u16>().ok())
+            .filter(|s| (100..=599).contains(s))
+        {
+            return format!("HTTP {status}");
+        }
+        match message {
+            "provider request timed out" => self.timeout,
+            "interrupted by application restart" => self.interrupted,
+            "only HTTP and HTTPS outbound URLs are allowed" => self.blocked,
+            "provider redirect omitted Location" | "too many provider redirects" => self.redirect,
+            "provider response omitted message content" | "provider returned invalid UTF-8" => {
+                self.bad_response
+            }
+            _ if message.starts_with("invalid provider redirect:") => self.redirect,
+            _ if message.starts_with("invalid provider response:")
+                || message.starts_with("invalid provider stream event:") =>
+            {
+                self.bad_response
+            }
+            _ if message.starts_with("[SSRF_BLOCKED]")
+                || message.ends_with(" resolves to a non-public address")
+                || message.ends_with(" names the local machine") =>
+            {
+                self.blocked
+            }
+            _ if message.starts_with("[UNAUTHORIZED]") || message.starts_with("[LOCKED]") => {
+                self.unlock
+            }
+            _ if message.starts_with("provider request failed:")
+                || message.starts_with("failed to resolve host ")
+                || message.starts_with("failed to read provider stream:")
+                || message.ends_with(" did not resolve to an address") =>
+            {
+                self.unreachable
+            }
+            _ => self.run_failure,
+        }
+        .to_owned()
+    }
+}
+
+#[test]
+fn recorded_failures_are_localized_without_transport_details() {
+    let zh = Words::for_tag("zh");
+    assert_eq!(
+        zh.failure("[VALIDATION] required variable `城市` is missing"),
+        "缺少必填变量 `城市`"
+    );
+    assert_eq!(zh.failure("provider request timed out"), "请求服务超时。");
+    assert_eq!(
+        zh.failure("provider returned HTTP 429?token=value"),
+        zh.run_failure
+    );
+    assert_eq!(
+        zh.failure("host `example.invalid` resolves to a non-public address"),
+        zh.blocked
+    );
+    assert_eq!(
+        zh.failure("invalid provider stream event: sensitive"),
+        zh.bad_response
+    );
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Section {

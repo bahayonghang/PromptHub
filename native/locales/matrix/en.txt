@@ -27,3 +27,4 @@ exact_output=Expected exact output
 must_contain=Expected output to contain
 observed=Observed
 required=must be
+non_finite=Output must be a finite number.

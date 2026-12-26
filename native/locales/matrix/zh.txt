@@ -27,3 +27,4 @@ exact_output=预期完全匹配
 must_contain=预期输出包含
 observed=实际值
 required=要求
+non_finite=输出必须是有限数值

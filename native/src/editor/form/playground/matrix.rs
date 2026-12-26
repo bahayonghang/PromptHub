@@ -39,7 +39,8 @@ crate::catalog!(
     exact_output,
     must_contain,
     observed,
-    required
+    required,
+    non_finite,
 );
 
 struct Catalog {

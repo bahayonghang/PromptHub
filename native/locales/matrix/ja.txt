@@ -27,3 +27,4 @@ exact_output=完全一致する出力
 must_contain=出力に含める文字列
 observed=実測値
 required=条件
+non_finite=出力は有限の数値である必要があります。

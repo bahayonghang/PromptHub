@@ -178,6 +178,47 @@ fn playground_stream_accepts_input_before_completion_and_cancels_without_partial
 }
 
 #[test]
+fn history_explains_recorded_failures_without_exposing_urls() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let id = seed(&state, 1).pop().unwrap();
+    let mut window = Window::new(state.state.clone(), by_title());
+    window.key(&format!("prompt-row-{id}"), "Enter");
+    window.until(|w| w.find("editor-playground").is_some());
+    window.press("editor-playground");
+    window.until(|w| w.find("play-profiles").is_some());
+    window.press("play-profiles");
+    window.type_value("play-name", "Offline");
+    window.press("play-save");
+    window.until(|w| w.find("play-profile-0").is_some());
+    window.press("play-setup");
+    window.press("play-run");
+    window.until(|w| w.find("play-result").is_some());
+    let pool = state.pool.lock().unwrap().clone().unwrap();
+    let db = pool.get().unwrap();
+    for (message, explanation) in [
+        ("provider returned HTTP 429", "HTTP 429"),
+        (
+            "provider request failed: https://example.org/?key=not-for-display",
+            "Could not reach the provider.",
+        ),
+    ] {
+        db.execute(
+            "UPDATE prompt_runs SET status='error', output=NULL, error=?1",
+            [message],
+        )
+        .unwrap();
+        window.press("play-history");
+        window.until(|w| w.find("play-record-0").is_some());
+        window.press("play-record-0");
+        window.until(|w| w.find("play-result").is_some());
+        assert!(window.text[&window.id("play-error")].contains(explanation));
+        assert!(!window.text.values().any(|s| s.contains("not-for-display")));
+        window.press("play-setup");
+    }
+}
+
+#[test]
 fn playground_blocks_local_destinations_and_keeps_profile_revisions() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();

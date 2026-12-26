@@ -366,6 +366,9 @@ impl Play {
                             .accessibility_live_region(|| LiveRegion::Polite),
                     )
                     .child(text(format!("{} · {}", record.started_at, record.id)));
+                if let Some(message) = &record.error {
+                    body = body.child(text(self.w.failure(message)).test_id("play-error"));
+                }
                 if record.output.is_some() {
                     body = body.child(self.output(Output::Record(stored(record.clone()))));
                 }
