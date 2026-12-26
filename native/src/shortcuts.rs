@@ -1,6 +1,8 @@
 //! Session-only user bindings. Fixed editor commands belong to the editor.
 #[cfg(any(windows, target_os = "macos", test))]
 mod globals;
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(any(target_os = "macos", test))]
 mod macos;
 mod panel;
@@ -9,9 +11,13 @@ mod plan;
 mod windows;
 mod words;
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(target_os = "linux")]
+use linux::Listener;
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 use std::cell::RefCell;
 use std::{rc::Rc, sync::Arc};
+#[cfg(windows)]
+use windows::Listener;
 
 use nsh_core::{element::on_key_with, prelude::*};
 use prompthub_core::error::{AppError, ErrorCode};
@@ -34,8 +40,8 @@ pub struct Bindings {
     active: Signal<Arc<Plan>>,
     last: Signal<Option<Action>>,
     feedback: Signal<Feedback>,
-    #[cfg(windows)]
-    listener: RefCell<Option<windows::Listener>>,
+    #[cfg(any(windows, target_os = "linux"))]
+    listener: RefCell<Option<Listener>>,
     #[cfg(target_os = "macos")]
     listener: RefCell<macos::Listener>,
 }
@@ -47,7 +53,7 @@ impl Bindings {
             active: signal(Arc::default()),
             last: signal(None),
             feedback: signal(Feedback::Idle),
-            #[cfg(any(windows, target_os = "macos"))]
+            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
             listener: RefCell::default(),
         })
     }
@@ -116,7 +122,7 @@ impl Bindings {
         });
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     async fn install(&self, next: &Arc<Plan>) -> Result<(), AppError> {
         let listener = self.listener.take();
         let global = next.global().next().is_some();
@@ -131,7 +137,7 @@ impl Bindings {
                 let result = existing.replace(next);
                 return (Some(existing), result);
             }
-            let started = windows::Listener::start(sender).and_then(|mut listener| {
+            let started = Listener::start(sender).and_then(|mut listener| {
                 listener.replace(next)?;
                 Ok(listener)
             });
@@ -162,7 +168,7 @@ impl Bindings {
         result
     }
 
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     async fn install(&self, _: &Arc<Plan>) -> Result<(), AppError> {
         use prompthub_core::services::window::{PlatformFeature, capability_unavailable_error};
         Err(capability_unavailable_error(PlatformFeature::Shortcuts))

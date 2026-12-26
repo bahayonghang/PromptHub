@@ -7,7 +7,10 @@ mod platform;
 #[cfg(target_os = "macos")]
 #[path = "system/macos.rs"]
 mod platform;
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(target_os = "linux")]
+#[path = "system/linux.rs"]
+mod platform;
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 #[path = "system/unsupported.rs"]
 mod platform;
 mod work;

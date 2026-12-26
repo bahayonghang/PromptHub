@@ -29,6 +29,9 @@ const FORMATS: [&str; 2] = ["deb", "appimage"];
 #[cfg(target_os = "macos")]
 #[path = "package_replay/macos.rs"]
 mod platform;
+#[cfg(target_os = "linux")]
+#[path = "package_replay/linux.rs"]
+mod platform;
 
 fn ephemeral() -> SigningKey {
     let mut seed = [0; 32];
@@ -85,6 +88,7 @@ struct Release {
     protocol: u8,
     package: String,
     previous: String,
+    previous_package: String,
     version: String,
     from: Pair,
     to: Pair,
@@ -93,7 +97,14 @@ struct Release {
 }
 
 impl Release {
-    fn new(kind: &str, version: &str, from: Pair, to: Pair, path: &Path) -> Result<Self> {
+    fn new(
+        kind: &str,
+        version: &str,
+        previous_package: String,
+        from: Pair,
+        to: Pair,
+        path: &Path,
+    ) -> Result<Self> {
         let file = pinned(path)?;
         Ok(Self {
             app: identity::APPLICATION_ID.into(),
@@ -103,6 +114,7 @@ impl Release {
             protocol: 1,
             package: kind.into(),
             previous: identity::VERSION.into(),
+            previous_package,
             version: version.into(),
             from,
             to,
@@ -140,6 +152,7 @@ fn check(key: &VerifyingKey, kind: &str, signed: &[u8], path: &Path) -> Result<C
             .from
             .iter()
             .chain(&release.to)
+            .chain([&release.previous_package])
             .any(|hash| hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()))
         || !(1..=LIMIT).contains(&release.size)
     {
@@ -165,7 +178,7 @@ fn prepare(before: &Path, after: &Path) -> Result<()> {
     let old = manifest(before)?;
     let new = manifest(after)?;
     for kind in FORMATS {
-        let receipt = |root: &Path, data: &serde_json::Value| -> Result<(Pair, PathBuf)> {
+        let receipt = |root: &Path, data: &serde_json::Value| -> Result<(Pair, PathBuf, String)> {
             let rows = data["artifacts"].as_array().ok_or("No receipts")?;
             let row = rows
                 .iter()
@@ -184,15 +197,19 @@ fn prepare(before: &Path, after: &Path) -> Result<()> {
             {
                 return Err("Receipt does not describe these bytes".into());
             }
-            Ok((hashes, path))
+            Ok((
+                hashes,
+                path,
+                row["sha256"].as_str().ok_or("Missing digest")?.into(),
+            ))
         };
-        let (from, _) = receipt(before, &old)?;
-        let (to, path) = receipt(after, &new)?;
+        let (from, _, previous_package) = receipt(before, &old)?;
+        let (to, path, _) = receipt(after, &new)?;
         let version = new["version"].as_str().ok_or("No release version")?;
         if old["version"] != identity::VERSION || from.iter().zip(&to).any(|(a, b)| a == b) {
             return Err("Unchanged or mismatched release component".into());
         }
-        let release = Release::new(kind, version, from, to, &path)?;
+        let release = Release::new(kind, version, previous_package, from, to, &path)?;
         let bytes = serde_json::to_vec(&release)?;
         let signed = [key.sign(&bytes).to_bytes().as_slice(), &bytes].concat();
         check(&key.verifying_key(), kind, &signed, &path)?;
@@ -202,10 +219,10 @@ fn prepare(before: &Path, after: &Path) -> Result<()> {
     Ok(())
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 fn apply(checked: Checked, install: &Path) -> Result<()> {
     if !cfg!(any(
         all(windows, target_arch = "x86_64"),
+        all(target_os = "linux", target_arch = "x86_64"),
         all(
             target_os = "macos",
             any(target_arch = "aarch64", target_arch = "x86_64")
@@ -224,7 +241,7 @@ fn apply(checked: Checked, install: &Path) -> Result<()> {
         .ok_or("Exit desktop, tray and helper first")?;
     #[cfg(windows)]
     let program = activate(&checked, install)?;
-    #[cfg(target_os = "macos")]
+    #[cfg(unix)]
     let program = {
         let scratch = tempfile::tempdir()?;
         let package = checked.copy_verified(scratch.path())?;
@@ -237,7 +254,7 @@ fn apply(checked: Checked, install: &Path) -> Result<()> {
     Ok(())
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 impl Checked {
     // Installer tools reopen their inputs by name. Give them a private
     // verified copy, not a path that could have changed after the check.
@@ -306,7 +323,6 @@ fn main() -> Result<()> {
             println!("Verified {kind} {}", checked.release.version);
             Ok(())
         }
-        #[cfg(any(windows, target_os = "macos"))]
         ("apply-disposable", [install]) => apply(checked, Path::new(install)),
         _ => Err("No installation requested".into()),
     }
@@ -324,7 +340,15 @@ mod tests {
         let key = ephemeral();
         let pair = ["a".repeat(64), "b".repeat(64), "c".repeat(64)];
         let [other, target] = FORMATS;
-        let mut release = Release::new(target, "1.0.1", pair.clone(), pair, &artifact).unwrap();
+        let mut release = Release::new(
+            target,
+            "1.0.1",
+            "d".repeat(64),
+            pair.clone(),
+            pair,
+            &artifact,
+        )
+        .unwrap();
         let verify = |release: &Release, kind: &str| {
             let bytes = serde_json::to_vec(release).unwrap();
             let signed = [key.sign(&bytes).to_bytes().as_slice(), &bytes].concat();

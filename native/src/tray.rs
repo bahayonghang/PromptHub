@@ -7,6 +7,9 @@ use std::sync::{
 use std::{sync::mpsc, thread};
 use tokio::sync::mpsc::UnboundedSender;
 
+#[cfg(target_os = "linux")]
+#[path = "tray/linux.rs"]
+mod linux;
 #[cfg(target_os = "macos")]
 #[path = "tray/macos.rs"]
 mod macos;
@@ -64,6 +67,8 @@ pub struct Tray {
     status: Option<Arc<dispatch2::MainThreadBound<macos::Status>>>,
     #[cfg(any(not(target_os = "macos"), test))]
     worker: Option<Worker>,
+    #[cfg(target_os = "linux")]
+    refresh_menu: bool,
 }
 
 #[cfg(any(not(target_os = "macos"), test))]
@@ -100,7 +105,14 @@ impl Tray {
         })
     }
 
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "linux")]
+    pub fn start(language: &'static str, sender: UnboundedSender<Event>) -> Result<Self, AppError> {
+        let mut tray = Self::with_backend(language, sender, linux::install)?;
+        tray.refresh_menu = true;
+        Ok(tray)
+    }
+
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     pub fn start(_: &'static str, _: UnboundedSender<Event>) -> Result<Self, AppError> {
         use prompthub_core::services::window::{PlatformFeature, capability_unavailable_error};
         Err(capability_unavailable_error(PlatformFeature::Tray))
@@ -108,6 +120,12 @@ impl Tray {
 
     pub fn language(&self, language: &'static str) {
         *self.control.language.lock().unwrap() = language;
+        #[cfg(target_os = "linux")]
+        if self.refresh_menu
+            && let Some(worker) = &self.worker
+        {
+            (worker.wake)();
+        }
         #[cfg(target_os = "macos")]
         if let Some(status) = self.status.clone() {
             dispatch2::DispatchQueue::main().exec_async(move || {
@@ -155,6 +173,8 @@ impl Tray {
                 control,
                 #[cfg(target_os = "macos")]
                 status: None,
+                #[cfg(target_os = "linux")]
+                refresh_menu: false,
                 worker: Some(Worker {
                     wake: Box::new(wake),
                     thread: worker,

@@ -277,6 +277,7 @@ native-test:
     python -B -X utf8 -m unittest discover -s ../migration/native -p "test_*.py"
     python -B -X utf8 -m unittest discover -s ../migration/native/package/windows
     python -B -X utf8 -m unittest discover -s ../migration/native/package/macos
+    python -B -X utf8 -m unittest discover -s ../migration/native/package/linux
     cargo test --locked
     cargo test --locked --example package_replay
 
@@ -289,6 +290,10 @@ native-windows output: native-build
 # Builds both slices in a temporary, locked target directory on macOS.
 native-macos output: native-graph
     python3 -B migration/native/package/macos/build.py "{{output}}"
+
+# Supply the independently pinned Type 2 runtime; never download it during assembly.
+native-linux output runtime: native-build
+    python3 -B migration/native/package/linux/build.py "{{output}}" --runtime "{{runtime}}"
 
 [working-directory: "native"]
 native-run: native-build
