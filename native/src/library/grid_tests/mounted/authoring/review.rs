@@ -198,6 +198,7 @@ fn manual_decisions_require_save_and_refresh_counts_without_losing_the_pair() {
     window.press("review-save-0");
     window.press("review-pass-0");
     window.press("review-cancel-0");
+    assert_eq!(window.focus, Some(window.id("matrix-cell-2")));
     window.press("review-save-0");
     assert_eq!(api::matrix_get(run.id.clone(), &state).unwrap(), original);
     assert_eq!(

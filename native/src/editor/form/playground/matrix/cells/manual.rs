@@ -81,6 +81,9 @@ impl Cells {
                         if !play.busy.get_untracked() {
                             decision.set(None);
                             play.notice.set(String::new());
+                            // Cancel is now disabled. Keep keyboard navigation in the matrix.
+                            let slot = self.selected.get_untracked() % PAGE;
+                            self.targets.with(|targets| targets[slot].focus());
                         }
                     },
                 )
