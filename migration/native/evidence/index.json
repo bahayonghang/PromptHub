@@ -209,6 +209,14 @@
       "package": "deb+appimage",
       "status": "not-built-on-target",
       "summary": "linux-x86_64-native-46.json"
+    },
+    {
+      "issue": 47,
+      "os": "windows",
+      "architecture": "x86_64",
+      "package": "nsis+msi",
+      "status": "staged-not-qualified",
+      "summary": "rollback-native-47.json"
     }
   ],
   "installed": [

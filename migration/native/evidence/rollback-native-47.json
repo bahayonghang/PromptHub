@@ -1,0 +1,170 @@
+{
+  "schemaVersion": 1,
+  "id": "rollback-native-47",
+  "commit": "74a50da68b456c16c6498502fb5ee43f3ea76b0d",
+  "issue": 47,
+  "os": "windows",
+  "architecture": "x86_64",
+  "package": "nsis+msi",
+  "status": "staged-not-qualified",
+  "reference": "4223c27d85e8c1bfb6db522704b8c10c7ef28c08",
+  "valid": false,
+  "installed": false,
+  "signOff": null,
+  "defaultHost": "tauri",
+  "builds": {
+    "candidate": {
+      "schemaVersion": 1,
+      "reference": false,
+      "version": "1.0.0",
+      "artifacts": [
+        {
+          "package": "nsis",
+          "file": "PromptHub-setup.exe",
+          "size": 13270456,
+          "sha256": "c7ec839654eed4ef251bcb1bd09f827e4e2a538c43fd49e1a031b9eeb60a7df6",
+          "registration": {
+            "scope": "HKCU",
+            "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\PromptHub",
+            "DisplayName": "PromptHub",
+            "Publisher": "prompthub",
+            "DisplayVersion": "1.0.0",
+            "InstallLocation": "$INSTDIR",
+            "UninstallString": "$INSTDIR\\uninstall.exe"
+          },
+          "payload": {
+            "prompthub.exe": "be50ec068fd45776d9477fb37a5ea2a6563cde6eb33479b8662e5a404b625314",
+            "prompthub-helper.exe": "933c37e5d311fe67d7afa5545907b606d6c1bebf6e812a48009c8e127d843ea5",
+            "invoke.py": "ce2ac5b706887d9418e99fd0484ead22bc37a5da712c8d838c28f1f52528ee18"
+          }
+        },
+        {
+          "package": "msi",
+          "file": "PromptHub.msi",
+          "size": 18948096,
+          "sha256": "6b7a2c421141191e181ba904b450be8e292617cc3b12c4c97e3467f9b37f34fa",
+          "registration": {
+            "scope": "HKLM",
+            "ProductCode": "{D071EF5D-C02A-4E3E-99A9-161361C10F5D}",
+            "ProductName": "PromptHub",
+            "Manufacturer": "prompthub",
+            "ProductVersion": "1.0.0",
+            "ALLUSERS": "1",
+            "UpgradeCode": "{EE444147-0F98-5A7B-8173-4FD1973E1CDF}"
+          },
+          "payload": {
+            "prompthub.exe": "be50ec068fd45776d9477fb37a5ea2a6563cde6eb33479b8662e5a404b625314",
+            "prompthub-helper.exe": "933c37e5d311fe67d7afa5545907b606d6c1bebf6e812a48009c8e127d843ea5",
+            "invoke.py": "ce2ac5b706887d9418e99fd0484ead22bc37a5da712c8d838c28f1f52528ee18"
+          }
+        }
+      ]
+    },
+    "disposable": {
+      "schemaVersion": 1,
+      "reference": false,
+      "version": "1.0.1",
+      "artifacts": [
+        {
+          "package": "nsis",
+          "file": "PromptHub-setup.exe",
+          "size": 13261303,
+          "sha256": "eb6c2408f5b797d017e23de89703c91a895235b20f9283c046e93960542c7064",
+          "registration": {
+            "scope": "HKCU",
+            "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\PromptHub",
+            "DisplayName": "PromptHub",
+            "Publisher": "prompthub",
+            "DisplayVersion": "1.0.1",
+            "InstallLocation": "$INSTDIR",
+            "UninstallString": "$INSTDIR\\uninstall.exe"
+          },
+          "payload": {
+            "prompthub.exe": "7bf7745e588e4628518b194c80097724e4a7c5853bc76c2eab78f0cadc194e02",
+            "prompthub-helper.exe": "878766b0b7a23b11cab1e4bedbb04d68df6111666e3cbd3086c2eecc46d97d0d",
+            "invoke.py": "147243c321951993670e87a1f22cf71c2a36b1606b69e76a57e48bbd72f9c1dd"
+          }
+        },
+        {
+          "package": "msi",
+          "file": "PromptHub.msi",
+          "size": 18948096,
+          "sha256": "372b1be500ff3aaf36172b3e4a6ea1d50bd9e8253d31e7d403fa245c9dd1bb17",
+          "registration": {
+            "scope": "HKLM",
+            "ProductCode": "{8433047F-21D0-4858-9294-F1645F658FD0}",
+            "ProductName": "PromptHub",
+            "Manufacturer": "prompthub",
+            "ProductVersion": "1.0.1",
+            "ALLUSERS": "1",
+            "UpgradeCode": "{EE444147-0F98-5A7B-8173-4FD1973E1CDF}"
+          },
+          "payload": {
+            "prompthub.exe": "7bf7745e588e4628518b194c80097724e4a7c5853bc76c2eab78f0cadc194e02",
+            "prompthub-helper.exe": "878766b0b7a23b11cab1e4bedbb04d68df6111666e3cbd3086c2eecc46d97d0d",
+            "invoke.py": "147243c321951993670e87a1f22cf71c2a36b1606b69e76a57e48bbd72f9c1dd"
+          }
+        }
+      ]
+    },
+    "reference": [
+      {
+        "id": "windows-x86_64-nsis",
+        "buildId": "tauri-1.0.0-windows-x86_64-nsis-4223c27",
+        "manifestId": "windows-x86_64-nsis/manifest.json",
+        "manifestSha256": "f9aebbbc3fb71d801d3bdf157a1a6e16817dce0d79b0cfb3c0e091d18aed336e",
+        "evidenceIds": [
+          "reference-windows-x86_64-nsis-4223c27"
+        ]
+      },
+      {
+        "id": "windows-x86_64-msi",
+        "buildId": "tauri-1.0.0-windows-x86_64-msi-4223c27",
+        "manifestId": "windows-x86_64-msi/manifest.json",
+        "manifestSha256": "a8c4bd2b3d51cfad9e03fed4f0563801c571abf21d2b5074fbc6dc799a4ab40d",
+        "evidenceIds": [
+          "reference-windows-x86_64-msi-4223c27"
+        ]
+      }
+    ]
+  },
+  "checks": [
+    "reconcile.py --check-dev: 95 pinned inventory checks, no dev delta. No platform had previously qualified. Since the #44 receipts the shared UI, native host and helper markers and launcher changed, not the core. Rebuilt Windows current and patch; no pass transferred.",
+    "Two staged reference sets copied to another directory outside Git, 22 artifacts matched the independent pins. rollback.py --development verified both. An altered helper, missing NSIS directory and --all without approval refused. No controlled clean-machine retrieval.",
+    "Windows build.py rechecked NSIS 3.13 and WiX 3.14.1 package registrations and extracted hashes for current and patch; ICE40/57/61 warnings. Isolated package_replay check accepted both real patches; refused wrong target and modified copies for each. No installer execution.",
+    "roundtrip.py: both formats under isolated default and custom roots. All six helper actions, mismatched write refused, patch then Tauri edit and return with v8 intact.",
+    "Capture and window validators: 15 and 3 passed. Portable rollback_pair verifies a private attachment and encrypted revisions, busy claim, helper IPC, usage events and settings across native and shared Tauri startup. This is separate from the extracted binaries below."
+  ],
+  "interactive": {
+    "driver": "CUA Driver, Windows x64 125%, real extracted programs and matching external launchers; synthetic data and install overrides only",
+    "sequence": [
+      "For each format, on a fresh custom root with a synthetic PNG: start extracted candidate, create public prompt and append tags via helper (v2), refresh, Copy increments usage to 1, disable Auto-save, set disposable protection and save private Chat via Ctrl+S. Fully exit and confirm offline helper.",
+      "Launch the staged 4223c27 desktop and its own helper on that root. Locked private card, public v2 and both tags present. Replace tags with an expected-v2 write to v3. Unlock and compare the private body in the actual old window. Exit and confirm offline helper.",
+      "Reopen candidate: v3 tag, three revision rows, one use, Auto-save still off, locked until unlock. Matched the private Chat text again. Checked unchanged pointer, absence of parallel default DB, same PNG digest and SQLite v8 throughout. No data restored. Both returned processes exited cleanly."
+    ],
+    "fixtures": [
+      {
+        "size": 25,
+        "offset": 0,
+        "expandedRail": true,
+        "completeRows": {
+          "1200x800": 11,
+          "800x600": 7
+        }
+      },
+      {
+        "size": 10000,
+        "offset": 0,
+        "expandedRail": true,
+        "completeRows": {
+          "1200x800": 11,
+          "800x600": 7
+        }
+      }
+    ],
+    "filter": "10,000: Favorites 2,000 retained in grid at minimum size."
+  },
+  "limits": [
+    "Unscored, no new timing claim. Six non-Windows slots unavailable. Both Windows sets are development copies, not installed or custodian-approved. Repeat the full procedure per installed release and architecture with the operator before any switch or removal."
+  ]
+}
