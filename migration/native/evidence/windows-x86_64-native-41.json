@@ -25,7 +25,7 @@
     "41.1: OS close and System close used Ask, Minimize and Quit. A second Alt+F4 left one dialog. Escape dismissed it. Keep editing and validation failure preserved the draft. The first draft checks ran before the restore correction. In the final build, a locked disposable database delayed startup: OS close with saved Quit and explicit Quit both exited after opening. A writer lock forced Save-and-Quit to fail; both fields survived. Retrying under a shorter lock and closing during Saving kept the process alive until completion. Exactly one matching row persisted.",
     "41.2: The seven popup label pairs were read from the running Windows tray, not just catalogs. Direct popup clicks were inconclusive. From the owned English menu CUA sent S: the same window returned in the foreground. E restored the hidden dirty editor and asked to save; confirming left one saved row and released the owner. Tray double-click and a second launch also restored one window. All six helper examples passed hidden online without foreground changes and offline after exit.",
     "41.3: An initial Restore repeated Maximize. After correction the same HWND went from 1502×1039 to 2560×1380 and back to its exact origin, and to 2560×1440 full screen and back. Start minimized produced an iconic taskbar window. Saving Launch at startup left actual login registration Off. Ctrl+S was reserved. A second synthetic owner received CONFLICT for an equivalent Windows global combination. Hidden Ctrl+Shift+F9 did not open Dashboard; Ctrl+Alt+Shift+F10 restored the registered owner, and focused Ctrl+Shift+F9 selected Dashboard. Automated coverage includes the 50-binding cap, repeat suppression, rollback and permission errors.",
-    "41.4: System reported Windows x86_64, version 1.0.0 and the isolated runtime locations. Cancelling Clear retained 15 B. Confirming removed the test file and reported 0 B. The allowed directory request was handed to the shell; the destination in the external file manager was not independently confirmed. Automated checks reject executables, outside-root targets and redirected cache paths.",
+    "41.4: System reported Windows x86_64, version 1.0.0 and the isolated runtime locations. Cancelling Clear retained 15 B. Confirming removed the test file and reported 0 B. CUA verified the external directory and database selection on the integrated build below. Automated checks reject executables, outside-root targets and redirected cache paths.",
     "41.5: An exclusive lock through startup produced VALIDATION and no tray. Ask then offered Minimize, not Hide. The OS reported minimized, not disappeared; the taskbar restored the same foreground window and Quit released the owner. Reopening after lock release restored normal library access. This is a startup failure, not live tray removal."
   ],
   "interactive": {
@@ -104,5 +104,15 @@
       "tray41enPopup": "21d0f4ba6e1378a05fb2db9e16840e4fc30fd777a605f0fc1ca073352c02f151"
     }
   },
-  "limits": "Not signed off. A maintainer must repeat on a disposable interactive login, verify actual login registration and denial, notification delivery and denial, external folder visibility, and recovery from lost facilities on a working library. Installer checks, controlled archive, rollback and 60 Hz qualification remain outstanding."
+  "integration": {
+    "commit": "979f8a98774cf250a93b0315cc9e4e75f30997df",
+    "exeSha256": "d1107484ba7e72b40127020294c10b5dff1214384e1490864856b2416b87069a",
+    "helperSha256": "3783ad36cae3cee02f5e870a20f6d4248b0d3d6ba684f8a3ae58b866d380050b",
+    "localFrameSha256": "0b623384d47fc46c6cdcb41306d812c30ebb19c7b41fa9f6c14a52d042af1c73",
+    "checks": [
+      "CUA Driver: the separate file manager showed the synthetic root and data as adjacent breadcrumbs in two tabs. Open folder showed the database without selecting it. Show in folder selected only the database, not either SQLite sidecar. Both test tabs were closed after rechecking the address.",
+      "Tray Show restored the same foreground window; Exit released the owner and enabled all six offline commands. One initial hidden replay recorded a foreground change during tags.set without recording the destination. In a separate controlled replay all six online calls kept the second synthetic window in the foreground; 62 observations found no visible owner window."
+    ]
+  },
+  "limits": "Not signed off. A maintainer must repeat on a disposable interactive login, verify actual login registration and denial, notification delivery and denial, and recovery from lost facilities on a working library. Installer checks, controlled archive, rollback and 60 Hz qualification remain outstanding."
 }
