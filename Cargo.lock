@@ -3475,6 +3475,7 @@ dependencies = [
 name = "prompthub"
 version = "1.0.0"
 dependencies = [
+ "dirs 7.0.0",
  "open",
  "prompthub-core",
  "serde",

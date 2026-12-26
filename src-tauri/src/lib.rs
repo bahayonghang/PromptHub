@@ -13,6 +13,7 @@ mod updater;
 
 use prompthub_core::{
     commands::{self as operations, startup},
+    error::AppError,
     helper, identity, ownership,
 };
 
@@ -43,8 +44,10 @@ const EVENT_INIT_FAILED: &str = "app:init-failed";
 /// (Requirement 23.5).
 const EVENT_CAPABILITY_DEGRADED: &str = "app:capability-degraded";
 
-/// Resolves the per-user application-data root, builds runtime paths beneath
-/// it, and returns the not-yet-ready [`AppState`] to manage.
+/// Shared core ownership resolves the platform's per-user application-data
+/// directory (Requirement 23.2) unless an isolated root was selected. Core
+/// startup resolves the same runtime paths reported by `get_runtime_paths`
+/// (Req 20.9) before returning the not-yet-ready [`AppState`].
 fn build_app_state(isolated: Option<std::path::PathBuf>) -> AppState {
     match ownership::app_base(isolated) {
         Ok(base) => startup::state_from_base(&base),
@@ -78,24 +81,30 @@ fn announce_capability_degradations<R: tauri::Runtime>(
     capabilities
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
-pub fn run() {
-    let mut context = tauri::generate_context!();
+// The native single-instance plugin registers before setup on every OS.
+// Select its identity first, so an isolated launch never focuses another root.
+fn select_desktop_root(
+    context: &mut tauri::Context<tauri::Wry>,
+) -> Result<Option<std::path::PathBuf>, AppError> {
     if !identity::matches(
         &context.config().identifier,
         &context.package_info().version.to_string(),
     ) {
-        eprintln!("PromptHub startup failed: desktop and helper release identity differ");
-        return;
+        return Err(AppError::validation(
+            "desktop and helper release identity differ",
+        ));
     }
-    // The native single-instance plugin registers before setup on every OS.
-    // Select its identity first, so an isolated launch never focuses another root.
-    let isolated = match ownership::isolated_base().and_then(|base| {
-        if let Some(root) = &base {
-            context.config_mut().identifier = ownership::isolated_instance_id(root)?;
-        }
-        Ok(base)
-    }) {
+    let isolated = ownership::isolated_base()?;
+    if let Some(root) = &isolated {
+        context.config_mut().identifier = ownership::isolated_instance_id(root)?;
+    }
+    Ok(isolated)
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let mut context = tauri::generate_context!();
+    let isolated = match select_desktop_root(&mut context) {
         Ok(base) => base,
         Err(error) => {
             eprintln!("PromptHub startup failed: {error}");
@@ -331,4 +340,81 @@ pub fn run() {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{env, fs, path::Path, process::Command};
+
+    #[test]
+    fn desktop_root_override() {
+        const CASE: &str = "PROMPTHUB_DESKTOP_ROOT_CASE";
+        if let Ok(case) = env::var(CASE) {
+            check_desktop_root(&case);
+            println!("desktop root checked");
+            return;
+        }
+
+        // Only the child sees the override. A relative path points to an
+        // existing directory, so rejecting it cannot rely on a missing path.
+        let fixture = tempfile::tempdir().unwrap();
+        let library = fixture.path().join("library");
+        fs::create_dir(&library).unwrap();
+        let missing = fixture.path().join("missing");
+        let alias = library.join("..").join("library");
+        for (case, root) in [
+            ("valid", alias.as_path()),
+            ("relative", Path::new("library")),
+            ("missing", &missing),
+            ("mixed", &library),
+        ] {
+            let output = Command::new(env::current_exe().unwrap())
+                .args(["--exact", "tests::desktop_root_override", "--nocapture"])
+                .current_dir(fixture.path())
+                .env(CASE, case)
+                .env("PROMPTHUB_TEST_APP_DATA_ROOT", root)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success()
+                    && String::from_utf8_lossy(&output.stdout).contains("desktop root checked"),
+                "{case}: {output:?}"
+            );
+        }
+        assert!(!missing.exists());
+    }
+
+    fn check_desktop_root(case: &str) {
+        let mut context = tauri::generate_context!();
+        let expected = Path::new("library");
+        let identifier = if case == "mixed" {
+            let other = "com.prompthub.preview";
+            context.config_mut().identifier = other.into();
+            other
+        } else {
+            identity::APPLICATION_ID
+        };
+        let selected = select_desktop_root(&mut context);
+        if case != "valid" {
+            assert_eq!(selected.unwrap_err().code_str(), "VALIDATION");
+            assert_eq!(context.config().identifier, identifier);
+            return;
+        }
+
+        let root = selected.unwrap().unwrap();
+        assert_eq!(root, ownership::isolated_base().unwrap().unwrap());
+        assert_eq!(
+            root.canonicalize().unwrap(),
+            expected.canonicalize().unwrap()
+        );
+        assert_eq!(
+            context.config().identifier,
+            ownership::isolated_instance_id(expected).unwrap()
+        );
+        let data = root.join("data");
+        let state = build_app_state(Some(root));
+        assert!(state.owns_root());
+        assert_eq!(state.paths.data, data);
+    }
 }
