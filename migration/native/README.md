@@ -118,6 +118,15 @@ The per-ticket [development records](evidence/index.json) are current-session
 observations, not installed checks or 60 Hz results. Keep raw frames, reader
 output and paths out of Git.
 
+### Signed updates (#42)
+
+Settings → Updates shows the installed version and whether this installation
+can check a trusted source. Ordinary unmanaged builds cannot check or install.
+Use the [disposable signed-pair replay](update/README.md) for the Windows
+supervisor, rejection vectors, same-root reads and recovery. Its local-only
+fixture is not an installer. Repeat the replay with each actual package adapter
+before qualifying a target. Never ship a fixture build.
+
 ## Rebuilding the source reference
 
 These instructions identify inputs for a **new** reference build, not proof of an archived original binary. On each target OS start from a clean, separate repository with the pinned object available. Keep the migration tree and its branch out of this build. From that repository:

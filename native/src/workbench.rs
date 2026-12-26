@@ -11,7 +11,7 @@ use crate::{
     dashboard,
     design::{self, Design, Palette},
     library::{Session, Surface},
-    maintenance, preferences, shortcuts, system, transfer,
+    maintenance, preferences, shortcuts, system, transfer, updates,
 };
 
 #[derive(Clone, Copy)]
@@ -166,6 +166,7 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                         .into_element()
                 }),
                 Location::Shortcuts => untracked(|| shortcuts::section(panel, bindings.clone())),
+                Location::Updates => untracked(|| updates::section(panel)),
             };
             let body = view()
                 .flex_row()

@@ -8,6 +8,7 @@ backup=バックアップ
 data_path=データフォルダー
 system=システム
 shortcuts=ショートカット
+updates=アップデート
 folders=フォルダー
 clear_folder=フォルダーの絞り込みを解除
 return_library=ライブラリに戻る

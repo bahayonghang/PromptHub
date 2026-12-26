@@ -33,6 +33,7 @@ pub enum Location {
     DataPath,
     System,
     Shortcuts,
+    Updates,
 }
 
 pub struct Destination {
@@ -83,6 +84,7 @@ pub const DESTINATIONS: &[Destination] = &[
     section(Location::DataPath, "dataPath", |copy| copy.data_path),
     section(Location::System, "system", |copy| copy.system),
     section(Location::Shortcuts, "shortcuts", |copy| copy.shortcuts),
+    section(Location::Updates, "updates", |copy| copy.updates),
 ];
 
 pub fn resolve(id: &str, section: Option<&str>) -> Option<&'static Destination> {
@@ -133,6 +135,7 @@ mod tests {
             "dataPath",
             "system",
             "shortcuts",
+            "updates",
         ] {
             let route = resolve("settings", Some(section)).expect(section);
             assert_eq!(
