@@ -1383,10 +1383,17 @@ fn evaluation_run_by_id(conn: &Connection, id: &str) -> Result<EvaluationRun, Ap
 }
 
 pub fn get_evaluation_run(conn: &Connection, id: &str) -> Result<EvaluationRunDetail, AppError> {
-    let run = evaluation_run_by_id(conn, id)?;
-    let mut stmt = conn
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(|error| db_err("failed to start matrix read", error))?;
+    let run = evaluation_run_by_id(&tx, id)?;
+    let mut stmt = tx
         .prepare(
-            "SELECT * FROM evaluation_cells WHERE evaluation_run_id = ?1 ORDER BY sort_order,id",
+            "SELECT c.* FROM evaluation_cells c
+             LEFT JOIN prompt_runs p ON p.id=c.prompt_run_id AND p.status='success'
+                 AND p.prompt_revision_id=c.prompt_revision_id AND p.profile_revision_id=c.profile_revision_id
+             WHERE c.evaluation_run_id=?1 AND (c.status!='success' OR p.id IS NOT NULL)
+             ORDER BY c.sort_order,c.id",
         )
         .map_err(|error| db_err("failed to prepare evaluation cells", error))?;
     let cells = stmt
@@ -1394,6 +1401,13 @@ pub fn get_evaluation_run(conn: &Connection, id: &str) -> Result<EvaluationRunDe
         .map_err(|error| db_err("failed to query evaluation cells", error))?
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(|error| db_err("failed to map evaluation cells", error))?;
+    if cells.len() as i64 != run.total_cells
+        || cells
+            .iter()
+            .any(|cell| !run.prompt_revision_ids.contains(&cell.prompt_revision_id))
+    {
+        return Err(AppError::not_found("evaluation evidence is unavailable"));
+    }
     Ok(EvaluationRunDetail { run, cells })
 }
 
@@ -1438,15 +1452,17 @@ pub(crate) fn authorize_matrix(
     conn: &Connection,
     revisions: &[String],
     unlocked: bool,
-) -> Result<(), AppError> {
+) -> Result<bool, AppError> {
+    let mut private = false;
     for id in revisions {
-        if revision_is_private(conn, id)? && !unlocked {
+        private |= revision_is_private(conn, id)?;
+        if private && !unlocked {
             return Err(AppError::unauthorized(
                 "unlock the library to access private evaluations",
             ));
         }
     }
-    Ok(())
+    Ok(private)
 }
 
 pub async fn run_matrix(
@@ -1567,10 +1583,25 @@ pub async fn run_matrix(
         let cache_hit = cached.is_some();
         let (prompt_run_id, status, results, error, failed_cell) =
             if let Some((prompt_run_id, results)) = cached {
-                let cached_results: Vec<EvaluationResult> = serde_json::from_str(&results)
+                let mut cached_results: Vec<EvaluationResult> = serde_json::from_str(&results)
                     .map_err(|error| {
                         AppError::internal(format!("invalid cached results: {error}"))
                     })?;
+                // A judgment belongs to one cell, not to the reused provider output.
+                // Older clients could also append unrelated reviews after the configured slots.
+                let mut changed = cached_results.len() > evaluators.len();
+                cached_results.truncate(evaluators.len());
+                for (result, evaluator) in cached_results.iter_mut().zip(&evaluators) {
+                    if evaluator.kind == "manual" && !result.skipped {
+                        *result = evaluate_output(evaluator, "", None)?;
+                        changed = true;
+                    }
+                }
+                let results = if changed {
+                    encode(&cached_results)?
+                } else {
+                    results
+                };
                 let failed = cached_results
                     .iter()
                     .any(|result| result.passed == Some(false));
@@ -1699,14 +1730,20 @@ pub async fn retry_evaluation_run(
     .await
 }
 
-pub fn set_manual_result(
+pub(crate) const MANUAL_REVIEW: &str = "Manual review";
+
+pub(crate) fn set_manual_result(
     conn: &Connection,
     cell_id: &str,
     evaluator_id: &str,
     passed: bool,
     evidence: &str,
+    unlocked: bool,
 ) -> Result<EvaluationCell, AppError> {
-    let mut cell = conn
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(|error| db_err("failed to start manual review", error))?;
+    let mut cell = tx
         .query_row(
             "SELECT * FROM evaluation_cells WHERE id=?1",
             [cell_id],
@@ -1715,32 +1752,85 @@ pub fn set_manual_result(
         .optional()
         .map_err(|error| db_err("failed to read evaluation cell", error))?
         .ok_or_else(|| AppError::not_found(format!("evaluation cell `{cell_id}` not found")))?;
-    let evaluator = evaluator_by_id(conn, evaluator_id)?;
-    if evaluator.kind != "manual" {
-        return Err(AppError::validation("evaluator is not manual"));
-    }
-    let result = EvaluationResult {
-        evaluator_id: evaluator_id.to_string(),
-        kind: "manual".into(),
-        passed: Some(passed),
-        score: Some(if passed { 1.0 } else { 0.0 }),
-        skipped: false,
-        evidence: evidence.trim().to_string(),
-    };
-    if let Some(existing) = cell
-        .results
-        .iter_mut()
-        .find(|item| item.evaluator_id == evaluator_id)
+    let run = evaluation_run_by_id(&tx, &cell.evaluation_run_id)?;
+    let private = authorize_matrix(&tx, &run.prompt_revision_ids, unlocked)?;
+    if cell.status != "success"
+        || run.status == "running"
+        || !(0..run.completed_cells).contains(&cell.sort_order)
+        || !run.prompt_revision_ids.contains(&cell.prompt_revision_id)
+        || !run.profile_revision_ids.contains(&cell.profile_revision_id)
     {
-        *existing = result;
-    } else {
-        cell.results.push(result);
+        return Err(AppError::validation("cell is not available for review"));
     }
-    conn.execute(
-        "UPDATE evaluation_cells SET results=?1 WHERE id=?2",
-        params![encode(&cell.results)?, cell_id],
-    )
-    .map_err(|error| db_err("failed to save manual result", error))?;
+    // Review text is not encrypted in schema v8. Keep legacy public notes,
+    // but never accept arbitrary plaintext for a private comparison.
+    if (private && evidence != MANUAL_REVIEW)
+        || evidence.trim().is_empty()
+        || evidence.chars().any(char::is_control)
+        || evidence.chars().count() > 1000
+    {
+        return Err(AppError::validation("invalid manual review evidence"));
+    }
+    let available = tx
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM prompt_runs WHERE id=?1 AND status='success'
+                AND prompt_revision_id=?2 AND profile_revision_id=?3)",
+            params![
+                cell.prompt_run_id,
+                cell.prompt_revision_id,
+                cell.profile_revision_id
+            ],
+            |row| row.get::<_, bool>(0),
+        )
+        .map_err(|error| db_err("failed to check review output", error))?;
+    if !available {
+        return Err(AppError::not_found("review output is unavailable"));
+    }
+    let mut slots = run
+        .evaluator_ids
+        .iter()
+        .enumerate()
+        .filter(|(_, id)| *id == evaluator_id);
+    let result = slots
+        .next()
+        .and_then(|(index, _)| cell.results.get_mut(index))
+        .filter(|item| item.evaluator_id == evaluator_id && item.kind == "manual")
+        .ok_or_else(|| AppError::validation("manual evaluator is not part of this cell"))?;
+    if slots.next().is_some() || evaluator_by_id(&tx, evaluator_id)?.kind != "manual" {
+        return Err(AppError::validation("invalid manual evaluator"));
+    }
+    result.passed = Some(passed);
+    result.score = Some(if passed { 1.0 } else { 0.0 });
+    result.skipped = false;
+    result.evidence = evidence.trim().to_owned();
+    let updated = tx
+        .execute(
+            "UPDATE evaluation_cells SET results=?1 WHERE id=?2",
+            params![encode(&cell.results)?, cell_id],
+        )
+        .map_err(|error| db_err("failed to save manual result", error))?;
+    if updated != 1 {
+        return Err(AppError::internal("manual result was not saved"));
+    }
+    // Recount only the processed prefix: cancellation also marks unstarted
+    // cells cancelled, and older reviews did not update the aggregate.
+    let counted = tx
+        .execute(
+            "UPDATE evaluation_runs SET failed_cells=(
+             SELECT COUNT(*) FROM evaluation_cells c
+             WHERE c.evaluation_run_id=?1 AND c.sort_order<evaluation_runs.completed_cells
+               AND (c.status!='success' OR EXISTS(
+                   SELECT 1 FROM json_each(c.results) WHERE json_extract(value,'$.passed')=0
+               ))
+         ) WHERE id=?1",
+            [&run.id],
+        )
+        .map_err(|error| db_err("failed to update manual review counts", error))?;
+    if counted != 1 {
+        return Err(AppError::internal("review counts were not saved"));
+    }
+    tx.commit()
+        .map_err(|error| db_err("failed to commit manual review", error))?;
     Ok(cell)
 }
 
@@ -1753,12 +1843,74 @@ fn label_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<PromptLabel> {
     })
 }
 
-pub fn move_label(
+// Neither the pointer nor the audit trail has a foreign key to revisions.
+// Validate the whole scope in the same snapshot as each read or mutation.
+pub(crate) fn authorize_labels(
+    conn: &Connection,
+    prompt_id: &str,
+    unlocked: bool,
+) -> Result<(), AppError> {
+    let (private, missing): (bool, bool) = conn
+        .query_row(
+            "WITH targets(id) AS (
+             SELECT prompt_revision_id FROM prompt_labels WHERE prompt_id=?1
+             UNION SELECT to_revision_id FROM prompt_label_history WHERE prompt_id=?1
+             UNION SELECT from_revision_id FROM prompt_label_history
+                   WHERE prompt_id=?1 AND from_revision_id IS NOT NULL
+         )
+         SELECT p.is_private OR COALESCE(MAX(v.is_private),0), COUNT(t.id)<>COUNT(v.id)
+         FROM prompts p LEFT JOIN targets t ON TRUE
+         LEFT JOIN prompt_versions v ON v.id=t.id AND v.prompt_id=p.id
+         WHERE p.id=?1 GROUP BY p.id",
+            [prompt_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(|error| db_err("failed to check label access", error))?
+        .ok_or_else(|| AppError::not_found("prompt is unavailable"))?;
+    if private && !unlocked {
+        return Err(AppError::unauthorized(
+            "unlock the library to access private labels",
+        ));
+    }
+    if missing {
+        return Err(AppError::not_found("label revision is unavailable"));
+    }
+    Ok(())
+}
+
+const LABEL_TARGETS: &str = "SELECT DISTINCT v.id FROM prompt_versions v
+     JOIN evaluation_cells c ON c.prompt_revision_id=v.id AND c.status='success'
+     JOIN prompt_runs p ON p.id=c.prompt_run_id AND p.status='success'
+         AND p.prompt_revision_id=v.id AND p.profile_revision_id=c.profile_revision_id
+     WHERE v.prompt_id=?1 AND (v.is_private=0 OR ?2) AND (?3 IS NULL OR v.id=?3)
+     ORDER BY v.version";
+
+pub(crate) fn label_targets(
+    conn: &Connection,
+    prompt_id: &str,
+    unlocked: bool,
+) -> Result<Vec<String>, AppError> {
+    let mut stmt = conn
+        .prepare(LABEL_TARGETS)
+        .map_err(|error| db_err("failed to prepare label targets", error))?;
+    let targets = stmt
+        .query_map(params![prompt_id, unlocked, Option::<&str>::None], |row| {
+            row.get(0)
+        })
+        .map_err(|error| db_err("failed to query label targets", error))?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|error| db_err("failed to map label targets", error))?;
+    Ok(targets)
+}
+
+pub(crate) fn move_label(
     conn: &Connection,
     prompt_id: &str,
     label: &str,
     revision_id: &str,
     action: &str,
+    unlocked: bool,
 ) -> Result<PromptLabel, AppError> {
     if !matches!(label, "baseline" | "candidate") {
         return Err(AppError::validation("label must be baseline or candidate"));
@@ -1766,31 +1918,38 @@ pub fn move_label(
     if !matches!(action, "move" | "rollback") {
         return Err(AppError::validation("invalid label action"));
     }
-    let belongs: bool = conn
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(|error| db_err("failed to start label move", error))?;
+    authorize_labels(&tx, prompt_id, unlocked)?;
+    let private: bool = tx
         .query_row(
-            "SELECT EXISTS(SELECT 1 FROM prompt_versions WHERE id=?1 AND prompt_id=?2)",
+            "SELECT is_private FROM prompt_versions WHERE id=?1 AND prompt_id=?2",
             params![revision_id, prompt_id],
             |row| row.get(0),
         )
-        .map_err(|error| db_err("failed to validate label revision", error))?;
-    if !belongs {
-        return Err(AppError::not_found(
-            "prompt revision does not belong to prompt",
+        .optional()
+        .map_err(|error| db_err("failed to validate label revision", error))?
+        .ok_or_else(|| AppError::not_found("prompt revision does not belong to prompt"))?;
+    if private && !unlocked {
+        return Err(AppError::unauthorized(
+            "unlock the library to label private revisions",
         ));
     }
-    let evaluated: bool = conn
+    let evaluated = tx
         .query_row(
-            "SELECT EXISTS(SELECT 1 FROM evaluation_cells WHERE prompt_revision_id=?1 AND status='success')",
-            [revision_id],
-            |row| row.get(0),
+            LABEL_TARGETS,
+            params![prompt_id, unlocked, revision_id],
+            |_| Ok(()),
         )
+        .optional()
         .map_err(|error| db_err("failed to validate evaluated revision", error))?;
-    if !evaluated {
+    if evaluated.is_none() {
         return Err(AppError::validation(
             "only a successfully evaluated revision can receive a label",
         ));
     }
-    let previous: Option<String> = conn
+    let previous: Option<String> = tx
         .query_row(
             "SELECT prompt_revision_id FROM prompt_labels WHERE prompt_id=?1 AND label=?2",
             params![prompt_id, label],
@@ -1798,28 +1957,41 @@ pub fn move_label(
         )
         .optional()
         .map_err(|error| db_err("failed to read current prompt label", error))?;
+    if action == "rollback" {
+        let prior: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM prompt_label_history
+                WHERE prompt_id=?1 AND label=?2 AND to_revision_id=?3)",
+                params![prompt_id, label, revision_id],
+                |row| row.get(0),
+            )
+            .map_err(|error| db_err("failed to validate rollback target", error))?;
+        if previous.as_deref().is_none_or(|id| id == revision_id) || !prior {
+            return Err(AppError::validation(
+                "rollback requires a prior target of this label",
+            ));
+        }
+    }
     let now = now_millis();
-    let tx = conn
-        .unchecked_transaction()
-        .map_err(|error| db_err("failed to start label move", error))?;
-    tx.execute(
-        "INSERT INTO prompt_labels (prompt_id,label,prompt_revision_id,updated_at) VALUES (?1,?2,?3,?4) ON CONFLICT(prompt_id,label) DO UPDATE SET prompt_revision_id=excluded.prompt_revision_id,updated_at=excluded.updated_at",
+    let updated = tx.query_row(
+        "INSERT INTO prompt_labels (prompt_id,label,prompt_revision_id,updated_at) VALUES (?1,?2,?3,?4)
+         ON CONFLICT(prompt_id,label) DO UPDATE SET prompt_revision_id=excluded.prompt_revision_id,
+             updated_at=excluded.updated_at RETURNING *",
         params![prompt_id, label, revision_id, now],
+        label_from_row,
     )
     .map_err(|error| db_err("failed to move prompt label", error))?;
-    tx.execute(
+    let appended = tx.execute(
         "INSERT INTO prompt_label_history (id,prompt_id,label,from_revision_id,to_revision_id,action,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7)",
         params![uuid::Uuid::new_v4().to_string(), prompt_id, label, previous, revision_id, action, now],
     )
     .map_err(|error| db_err("failed to record prompt label history", error))?;
+    if appended != 1 {
+        return Err(AppError::internal("prompt label history was not recorded"));
+    }
     tx.commit()
         .map_err(|error| db_err("failed to commit prompt label move", error))?;
-    conn.query_row(
-        "SELECT * FROM prompt_labels WHERE prompt_id=?1 AND label=?2",
-        params![prompt_id, label],
-        label_from_row,
-    )
-    .map_err(|error| db_err("failed to read prompt label", error))
+    Ok(updated)
 }
 
 pub fn list_labels(conn: &Connection, prompt_id: &str) -> Result<Vec<PromptLabel>, AppError> {
@@ -1839,7 +2011,7 @@ pub fn label_history(
     prompt_id: &str,
 ) -> Result<Vec<PromptLabelHistory>, AppError> {
     let mut stmt = conn
-        .prepare("SELECT * FROM prompt_label_history WHERE prompt_id=?1 ORDER BY created_at DESC,id DESC")
+        .prepare("SELECT * FROM prompt_label_history WHERE prompt_id=?1 ORDER BY created_at DESC,rowid DESC")
         .map_err(|error| db_err("failed to prepare prompt label history", error))?;
     let history = stmt
         .query_map([prompt_id], |row| {
@@ -2872,8 +3044,15 @@ mod tests {
         let labels_before = table_count(&conn, "prompt_labels");
         let history_before = table_count(&conn, "prompt_label_history");
 
-        let invalid_label =
-            move_label(&conn, &revision.prompt_id, "prod", &revision.id, "move").unwrap_err();
+        let invalid_label = move_label(
+            &conn,
+            &revision.prompt_id,
+            "prod",
+            &revision.id,
+            "move",
+            false,
+        )
+        .unwrap_err();
         assert_eq!(invalid_label.code_str(), "VALIDATION");
 
         let invalid_action = move_label(
@@ -2882,6 +3061,7 @@ mod tests {
             "candidate",
             &revision.id,
             "assign",
+            false,
         )
         .unwrap_err();
         assert_eq!(invalid_action.code_str(), "VALIDATION");
@@ -2892,6 +3072,7 @@ mod tests {
             "candidate",
             &other_revision.id,
             "move",
+            false,
         )
         .unwrap_err();
         assert_eq!(foreign.code_str(), "NOT_FOUND");
@@ -2902,12 +3083,31 @@ mod tests {
             "candidate",
             &revision.id,
             "move",
+            false,
         )
         .unwrap_err();
         assert_eq!(unevaluated.code_str(), "VALIDATION");
 
         assert_eq!(table_count(&conn, "prompt_labels"), labels_before);
         assert_eq!(table_count(&conn, "prompt_label_history"), history_before);
+    }
+
+    #[test]
+    fn label_history_keeps_the_latest_move_first_on_a_timestamp_tie() {
+        let (pool, _, first) = setup();
+        let conn = pool.get().unwrap();
+        let second = crate::services::version::create(&conn, &first.prompt_id, None).unwrap();
+        conn.execute(
+            "INSERT INTO prompt_label_history
+               (id,prompt_id,label,from_revision_id,to_revision_id,action,created_at)
+             VALUES ('z',?1,'candidate',NULL,?2,'move',100),
+                    ('a',?1,'candidate',?2,?3,'move',100)",
+            params![first.prompt_id, first.id, second.id],
+        )
+        .unwrap();
+        let history = label_history(&conn, &first.prompt_id).unwrap();
+        assert_eq!(history[0].to_revision_id, second.id);
+        assert_eq!(history[1].to_revision_id, first.id);
     }
 
     #[tokio::test]
@@ -2954,6 +3154,7 @@ mod tests {
             "candidate",
             &first_revision.id,
             "move",
+            false,
         )
         .unwrap();
         move_label(
@@ -2962,6 +3163,7 @@ mod tests {
             "candidate",
             &second_revision.id,
             "move",
+            false,
         )
         .unwrap();
         let rolled = move_label(
@@ -2970,6 +3172,7 @@ mod tests {
             "candidate",
             &first_revision.id,
             "rollback",
+            false,
         )
         .unwrap();
         assert_eq!(rolled.prompt_revision_id, first_revision.id);
@@ -2996,6 +3199,7 @@ mod tests {
             "missing-evaluator",
             true,
             "ok",
+            false,
         )
         .unwrap_err();
         assert_eq!(missing.code_str(), "NOT_FOUND");
@@ -3035,7 +3239,8 @@ mod tests {
         let results_before = cell.results.clone();
 
         let conn = pool.get().unwrap();
-        let non_manual = set_manual_result(&conn, &cell.id, &exact.id, true, "ok").unwrap_err();
+        let non_manual =
+            set_manual_result(&conn, &cell.id, &exact.id, true, "ok", false).unwrap_err();
         assert_eq!(non_manual.code_str(), "VALIDATION");
         let unchanged = get_evaluation_run(&conn, &detail.run.id)
             .unwrap()
@@ -3045,14 +3250,33 @@ mod tests {
             .unwrap();
         assert_eq!(unchanged.results, results_before);
 
-        let reviewed = set_manual_result(&conn, &cell.id, &manual.id, true, "looks good").unwrap();
+        let reviewed =
+            set_manual_result(&conn, &cell.id, &manual.id, false, "Manual review", false).unwrap();
         let stored = reviewed
             .results
             .iter()
             .find(|result| result.evaluator_id == manual.id)
             .unwrap();
         assert!(!stored.skipped);
-        assert_eq!(stored.passed, Some(true));
+        assert_eq!(stored.passed, Some(false));
+        drop(conn);
+
+        let retry = retry_evaluation_run(
+            &pool,
+            &encryption,
+            &DefaultProviderAdapter,
+            &detail.run.id,
+            &CancellationToken::new(),
+            &Sink,
+        )
+        .await
+        .unwrap();
+        assert!(retry.cells[0].cache_hit);
+        assert_eq!(retry.cells[0].prompt_run_id, cell.prompt_run_id);
+        assert_eq!(retry.cells[0].results, results_before);
+        assert_eq!(retry.run.failed_cells, 0);
+        let saved = get_evaluation_run(&pool.get().unwrap(), &detail.run.id).unwrap();
+        assert_eq!(saved.cells, [reviewed]);
     }
 
     #[tokio::test]
@@ -3148,6 +3372,62 @@ mod tests {
             assert_eq!(cell.id, *cell_id);
             assert_ne!(cell.status, "running");
             assert_ne!(cell.status, "pending");
+        }
+    }
+
+    #[tokio::test]
+    async fn manual_review_does_not_count_or_accept_cancelled_unstarted_cells() {
+        struct StopAfterFirst(CancellationToken);
+        impl EvaluationEventSink for StopAfterFirst {
+            fn emit_run_chunk(&self, _: &str, _: &str) {}
+            fn emit_run_terminal(&self, _: &str, _: &str) {}
+            fn emit_matrix_progress(&self, _: &str, _: i64, _: i64, _: &str) {
+                self.0.cancel();
+            }
+        }
+        let (pool, encryption, revision) = setup();
+        let conn = pool.get().unwrap();
+        let manual = evaluator(&conn, "Human", "manual", json!({}));
+        let input = EvaluationMatrixInput {
+            test_set_id: named_case_set(&conn, "Cancelled review", 3).id,
+            prompt_revision_ids: vec![revision.id],
+            profile_revision_ids: vec![mock_profile(&conn, &encryption).id],
+            evaluator_ids: vec![
+                evaluator(&conn, "Exact", "exact", json!({"value":"no"})).id,
+                manual.id.clone(),
+            ],
+        };
+        drop(conn);
+        let stop = StopAfterFirst(CancellationToken::new());
+        let detail = run_matrix(
+            &pool,
+            &encryption,
+            &DefaultProviderAdapter,
+            input,
+            &stop.0,
+            &stop,
+        )
+        .await
+        .unwrap();
+        let conn = pool.get().unwrap();
+        let review = |index: usize, pass| {
+            set_manual_result(
+                &conn,
+                &detail.cells[index].id,
+                &manual.id,
+                pass,
+                MANUAL_REVIEW,
+                false,
+            )
+        };
+        assert_eq!(review(1, true).unwrap_err().code_str(), "VALIDATION");
+        assert_eq!(get_evaluation_run(&conn, &detail.run.id).unwrap(), detail);
+        for pass in [false, true] {
+            review(0, pass).unwrap();
+            let saved = get_evaluation_run(&conn, &detail.run.id).unwrap();
+            assert_eq!((saved.run.completed_cells, saved.run.failed_cells), (1, 1));
+            assert_eq!(saved.cells[0].results[1].passed, Some(pass));
+            assert_eq!(saved.cells[1..], detail.cells[1..]);
         }
     }
 

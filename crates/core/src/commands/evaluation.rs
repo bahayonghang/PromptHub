@@ -331,13 +331,65 @@ pub fn manual_result(
     evidence: String,
     state: &AppState,
 ) -> Result<EvaluationCell, AppError> {
-    conn(state).and_then(|conn| {
-        evaluation::set_manual_result(&conn, &cell_id, &evaluator_id, passed, &evidence)
+    super::write_with_access(state, |db, key| {
+        evaluation::set_manual_result(
+            db,
+            &cell_id,
+            &evaluator_id,
+            passed,
+            &evidence,
+            key.is_some(),
+        )
     })
 }
 
+pub fn manual_result_at(
+    cell_id: String,
+    evaluator_id: String,
+    passed: bool,
+    evidence: String,
+    admitted: AuthorizationSnapshot,
+    state: &AppState,
+) -> Result<EvaluationCell, AppError> {
+    let db = conn(state)?;
+    state.with_admitted_key(admitted, |key| {
+        if evidence != evaluation::MANUAL_REVIEW {
+            return Err(AppError::validation("invalid manual review evidence"));
+        }
+        evaluation::set_manual_result(
+            &db,
+            &cell_id,
+            &evaluator_id,
+            passed,
+            &evidence,
+            key.is_some(),
+        )
+    })
+}
+
+fn read_labels<T>(
+    prompt_id: &str,
+    state: &AppState,
+    read: impl FnOnce(&rusqlite::Connection, &str, bool) -> Result<T, AppError>,
+) -> Result<T, AppError> {
+    let publication = super::Publication::capture(state)?;
+    let db = read_conn(state)?;
+    let tx = db
+        .unchecked_transaction()
+        .map_err(|e| AppError::internal(format!("failed to start label read: {e}")))?;
+    let unlocked = publication.admitted.is_unlocked();
+    evaluation::authorize_labels(&tx, prompt_id, unlocked)?;
+    publication.finish(read(&tx, prompt_id, unlocked)?)
+}
+
 pub fn label_list(prompt_id: String, state: &AppState) -> Result<Vec<PromptLabel>, AppError> {
-    read_conn(state).and_then(|conn| evaluation::list_labels(&conn, &prompt_id))
+    read_labels(&prompt_id, state, |db, prompt, _| {
+        evaluation::list_labels(db, prompt)
+    })
+}
+
+pub fn label_targets(prompt_id: String, state: &AppState) -> Result<Vec<String>, AppError> {
+    read_labels(&prompt_id, state, evaluation::label_targets)
 }
 
 pub fn label_move(
@@ -346,8 +398,32 @@ pub fn label_move(
     prompt_revision_id: String,
     state: &AppState,
 ) -> Result<PromptLabel, AppError> {
-    conn(state).and_then(|conn| {
-        evaluation::move_label(&conn, &prompt_id, &label, &prompt_revision_id, "move")
+    label_move_at(
+        prompt_id,
+        label,
+        prompt_revision_id,
+        state.authorization_snapshot()?,
+        state,
+    )
+}
+
+pub fn label_move_at(
+    prompt_id: String,
+    label: String,
+    prompt_revision_id: String,
+    admitted: AuthorizationSnapshot,
+    state: &AppState,
+) -> Result<PromptLabel, AppError> {
+    let db = conn(state)?;
+    state.with_admitted_key(admitted, |key| {
+        evaluation::move_label(
+            &db,
+            &prompt_id,
+            &label,
+            &prompt_revision_id,
+            "move",
+            key.is_some(),
+        )
     })
 }
 
@@ -357,8 +433,32 @@ pub fn label_rollback(
     prompt_revision_id: String,
     state: &AppState,
 ) -> Result<PromptLabel, AppError> {
-    conn(state).and_then(|conn| {
-        evaluation::move_label(&conn, &prompt_id, &label, &prompt_revision_id, "rollback")
+    label_rollback_at(
+        prompt_id,
+        label,
+        prompt_revision_id,
+        state.authorization_snapshot()?,
+        state,
+    )
+}
+
+pub fn label_rollback_at(
+    prompt_id: String,
+    label: String,
+    prompt_revision_id: String,
+    admitted: AuthorizationSnapshot,
+    state: &AppState,
+) -> Result<PromptLabel, AppError> {
+    let db = conn(state)?;
+    state.with_admitted_key(admitted, |key| {
+        evaluation::move_label(
+            &db,
+            &prompt_id,
+            &label,
+            &prompt_revision_id,
+            "rollback",
+            key.is_some(),
+        )
     })
 }
 
@@ -366,7 +466,9 @@ pub fn label_history(
     prompt_id: String,
     state: &AppState,
 ) -> Result<Vec<PromptLabelHistory>, AppError> {
-    read_conn(state).and_then(|conn| evaluation::label_history(&conn, &prompt_id))
+    read_labels(&prompt_id, state, |db, prompt, _| {
+        evaluation::label_history(db, prompt)
+    })
 }
 
 #[cfg(test)]
@@ -527,7 +629,7 @@ mod tests {
         }
     }
 
-    fn matrix_fixture(state: &AppState) -> EvaluationMatrixInput {
+    fn matrix_fixture(state: &AppState) -> (String, EvaluationMatrixInput) {
         let connection = conn(state).unwrap();
         let prompt = crate::services::prompt::create(
             &connection,
@@ -580,12 +682,262 @@ mod tests {
             },
         )
         .unwrap();
-        EvaluationMatrixInput {
-            test_set_id: test_set.id,
-            prompt_revision_ids: vec![revision.id],
-            profile_revision_ids: vec![profile.id],
-            evaluator_ids: vec![evaluator.id],
+        (
+            prompt.id,
+            EvaluationMatrixInput {
+                test_set_id: test_set.id,
+                prompt_revision_ids: vec![revision.id],
+                profile_revision_ids: vec![profile.id],
+                evaluator_ids: vec![evaluator.id],
+            },
+        )
+    }
+
+    fn add_manual(state: &AppState) -> String {
+        evaluator_create(
+            EvaluatorInput {
+                name: "Human".into(),
+                kind: "manual".into(),
+                config: serde_json::json!({}),
+            },
+            state,
+        )
+        .unwrap()
+        .id
+    }
+
+    #[tokio::test]
+    async fn manual_review_only_changes_the_selected_result_and_processed_failures() {
+        let tmp = tempfile::tempdir().unwrap();
+        let state = state_from_base(tmp.path());
+        run_startup(&state).unwrap();
+        let (_, mut matrix) = matrix_fixture(&state);
+        let manual = add_manual(&state);
+        matrix.evaluator_ids.push(manual.clone());
+        let detail = matrix_run("review", matrix, &state, &Sink).await.unwrap();
+        let cell = &detail.cells[0];
+        let id = detail.run.id.clone();
+        let review = |evaluator: &str, evidence: &str| {
+            manual_result(
+                cell.id.clone(),
+                evaluator.into(),
+                false,
+                evidence.into(),
+                &state,
+            )
+        };
+        for (evaluator, evidence) in [
+            (&add_manual(&state), "Manual review"),
+            (&manual, "  "),
+            (&manual, "bad\0evidence"),
+            (&manual, &"x".repeat(1001)),
+        ] {
+            assert_eq!(
+                review(evaluator, evidence).unwrap_err().code_str(),
+                "VALIDATION"
+            );
         }
+        assert_eq!(matrix_get(id.clone(), &state).unwrap(), detail);
+
+        let access = state.authorization_snapshot().unwrap();
+        crate::services::security::lock(&state.encryption).unwrap();
+        let score = |access| {
+            manual_result_at(
+                cell.id.clone(),
+                manual.clone(),
+                false,
+                "Manual review".into(),
+                access,
+                &state,
+            )
+        };
+        assert_eq!(score(access).unwrap_err().code_str(), "UNAUTHORIZED");
+        let current = state.authorization_snapshot().unwrap();
+        let saved = score(current).unwrap();
+        assert_eq!(saved.results[0], cell.results[0]);
+        assert_eq!(saved.results[1].passed, Some(false));
+        assert_eq!(score(current).unwrap(), saved);
+        drop(state);
+
+        let state = state_from_base(tmp.path());
+        run_startup(&state).unwrap();
+        let failed = matrix_get(id.clone(), &state).unwrap();
+        assert_eq!(failed.cells, [saved]);
+        assert_eq!(
+            (failed.run.completed_cells, failed.run.failed_cells),
+            (1, 1)
+        );
+        let correct = || {
+            manual_result(
+                cell.id.clone(),
+                manual.clone(),
+                true,
+                "looks good".into(),
+                &state,
+            )
+        };
+        conn(&state)
+            .unwrap()
+            .execute_batch(
+                "CREATE TRIGGER reject_count BEFORE UPDATE OF failed_cells ON evaluation_runs
+             BEGIN SELECT RAISE(ABORT, 'count write failed'); END;",
+            )
+            .unwrap();
+        assert!(correct().is_err());
+        assert_eq!(matrix_get(id.clone(), &state).unwrap(), failed);
+        conn(&state)
+            .unwrap()
+            .execute_batch(
+                "DROP TRIGGER reject_count;
+             CREATE TRIGGER skip_review BEFORE UPDATE OF results ON evaluation_cells
+             BEGIN SELECT RAISE(IGNORE); END;",
+            )
+            .unwrap();
+        assert!(correct().is_err());
+        assert_eq!(matrix_get(id.clone(), &state).unwrap(), failed);
+        conn(&state)
+            .unwrap()
+            .execute_batch("DROP TRIGGER skip_review")
+            .unwrap();
+        let corrected = correct().unwrap();
+        assert_eq!(corrected.results[1].evidence, "looks good");
+        assert_eq!(matrix_get(id.clone(), &state).unwrap().run.failed_cells, 0);
+
+        let db = conn(&state).unwrap();
+        db.execute(
+            "DELETE FROM prompt_versions WHERE id=?1",
+            [&cell.prompt_revision_id],
+        )
+        .unwrap();
+        assert_eq!(correct().unwrap_err().code_str(), "NOT_FOUND");
+        assert_eq!(matrix_get(id, &state).unwrap_err().code_str(), "NOT_FOUND");
+        db.execute("DELETE FROM evaluation_cells WHERE id=?1", [&cell.id])
+            .unwrap();
+        assert_eq!(correct().unwrap_err().code_str(), "NOT_FOUND");
+    }
+
+    #[tokio::test]
+    async fn label_changes_require_a_real_prior_target_and_survive_write_failure_and_restart() {
+        let tmp = tempfile::tempdir().unwrap();
+        let state = state_from_base(tmp.path());
+        run_startup(&state).unwrap();
+        let (prompt, mut matrix) = matrix_fixture(&state);
+        let first = matrix.prompt_revision_ids[0].clone();
+        let second = crate::services::version::create(&conn(&state).unwrap(), &prompt, None)
+            .unwrap()
+            .id;
+        matrix.prompt_revision_ids.push(second.clone());
+        assert!(label_targets(prompt.clone(), &state).unwrap().is_empty());
+        let detail = matrix_run("labels", matrix, &state, &Sink).await.unwrap();
+        matrix_retry("rerun", detail.run.id.clone(), &state, &Sink)
+            .await
+            .unwrap();
+        assert_eq!(
+            label_targets(prompt.clone(), &state).unwrap(),
+            [first.clone(), second.clone()]
+        );
+
+        let access = state.authorization_snapshot().unwrap();
+        let baseline = label_move_at(
+            prompt.clone(),
+            "baseline".into(),
+            first.clone(),
+            access,
+            &state,
+        )
+        .unwrap();
+        let candidate =
+            label_move(prompt.clone(), "candidate".into(), second.clone(), &state).unwrap();
+        let original = label_history(prompt.clone(), &state).unwrap();
+        assert_eq!(original.len(), 2);
+        for revision in [&first, &second] {
+            let invalid =
+                label_rollback(prompt.clone(), "candidate".into(), revision.clone(), &state);
+            assert_eq!(invalid.unwrap_err().code_str(), "VALIDATION");
+        }
+
+        let move_baseline = |access| {
+            label_move_at(
+                prompt.clone(),
+                "baseline".into(),
+                second.clone(),
+                access,
+                &state,
+            )
+        };
+        crate::services::security::lock(&state.encryption).unwrap();
+        assert_eq!(
+            move_baseline(access).unwrap_err().code_str(),
+            "UNAUTHORIZED"
+        );
+        let current = state.authorization_snapshot().unwrap();
+        conn(&state)
+            .unwrap()
+            .execute_batch(
+                "CREATE TRIGGER reject_history BEFORE INSERT ON prompt_label_history
+             BEGIN SELECT RAISE(ABORT, 'history write failed'); END;",
+            )
+            .unwrap();
+        assert!(move_baseline(current).is_err());
+        assert_eq!(
+            label_list(prompt.clone(), &state).unwrap(),
+            [baseline, candidate.clone()]
+        );
+        assert_eq!(label_history(prompt.clone(), &state).unwrap(), original);
+        conn(&state)
+            .unwrap()
+            .execute_batch("DROP TRIGGER reject_history")
+            .unwrap();
+
+        move_baseline(current).unwrap();
+        let rollback = |access| {
+            label_rollback_at(
+                prompt.clone(),
+                "baseline".into(),
+                first.clone(),
+                access,
+                &state,
+            )
+        };
+        assert_eq!(rollback(access).unwrap_err().code_str(), "UNAUTHORIZED");
+        let rolled = rollback(current).unwrap();
+        assert_eq!(rolled.prompt_revision_id, first);
+        drop(state);
+
+        let state = state_from_base(tmp.path());
+        run_startup(&state).unwrap();
+        assert_eq!(
+            label_list(prompt.clone(), &state).unwrap(),
+            [rolled, candidate]
+        );
+        let history = label_history(prompt.clone(), &state).unwrap();
+        assert_eq!(history.len(), 4);
+        assert_eq!(&history[2..], original.as_slice());
+        assert_eq!(history[0].from_revision_id.as_ref(), Some(&second));
+        assert_eq!(history[0].to_revision_id, first);
+        assert_eq!(history[0].action, "rollback");
+        assert_eq!(history[1].from_revision_id.as_ref(), Some(&first));
+        assert_eq!(history[1].to_revision_id, second);
+        assert_eq!(matrix_get(detail.run.id.clone(), &state).unwrap(), detail);
+
+        conn(&state)
+            .unwrap()
+            .execute("DELETE FROM prompt_versions WHERE id=?1", [&first])
+            .unwrap();
+        assert_eq!(
+            label_move(prompt.clone(), "candidate".into(), first, &state)
+                .unwrap_err()
+                .code_str(),
+            "NOT_FOUND"
+        );
+        assert_eq!(
+            label_list(prompt.clone(), &state).unwrap_err().code_str(),
+            "NOT_FOUND"
+        );
+        assert_eq!(
+            label_history(prompt, &state).unwrap_err().code_str(),
+            "NOT_FOUND"
+        );
     }
 
     #[tokio::test]
@@ -594,8 +946,10 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let state = state_from_base(tmp.path());
         run_startup(&state).unwrap();
-        let mut matrix = matrix_fixture(&state);
-        {
+        let (_, mut matrix) = matrix_fixture(&state);
+        let manual = add_manual(&state);
+        matrix.evaluator_ids.push(manual.clone());
+        let prompt_id = {
             let db = conn(&state).unwrap();
             security::set_master_password(&db, &state.encryption, "fixture-password").unwrap();
             let prompt = prompt::create_secure(
@@ -611,7 +965,8 @@ mod tests {
             .unwrap();
             matrix.prompt_revision_ids =
                 vec![version::list(&db, &prompt.id).unwrap().pop().unwrap().id];
-        }
+            prompt.id
+        };
         let access = state.authorization_snapshot().unwrap();
         let detail = matrix_run_at(access, matrix, &state, &Sink, |_| {})
             .await
@@ -619,9 +974,45 @@ mod tests {
         assert_eq!(detail.cells[0].results[0].passed, Some(true));
         let id = detail.run.id.clone();
         assert_eq!(matrix_get(id.clone(), &state).unwrap(), detail);
+        let cell = &detail.cells[0];
+        let review =
+            |text: &str| manual_result(cell.id.clone(), manual.clone(), true, text.into(), &state);
+        assert_eq!(review("private note").unwrap_err().code_str(), "VALIDATION");
+        let label = |name: &str| {
+            label_move(
+                prompt_id.clone(),
+                name.into(),
+                cell.prompt_revision_id.clone(),
+                &state,
+            )
+        };
+        let saved = label("baseline").unwrap();
 
         security::lock(&state.encryption).unwrap();
         let locked = state.authorization_snapshot().unwrap();
+        assert_eq!(
+            review("Manual review").unwrap_err().code_str(),
+            "UNAUTHORIZED"
+        );
+        assert_eq!(label("candidate").unwrap_err().code_str(), "UNAUTHORIZED");
+        assert_eq!(
+            label_targets(prompt_id.clone(), &state)
+                .unwrap_err()
+                .code_str(),
+            "UNAUTHORIZED"
+        );
+        assert_eq!(
+            label_list(prompt_id.clone(), &state)
+                .unwrap_err()
+                .code_str(),
+            "UNAUTHORIZED"
+        );
+        assert_eq!(
+            label_history(prompt_id.clone(), &state)
+                .unwrap_err()
+                .code_str(),
+            "UNAUTHORIZED"
+        );
         assert_eq!(
             matrix_get(id.clone(), &state).unwrap_err().code_str(),
             "UNAUTHORIZED"
@@ -633,8 +1024,33 @@ mod tests {
                 .code_str(),
             "UNAUTHORIZED"
         );
-        assert_eq!(matrix_list(&state).unwrap(), [detail.run]);
+        assert_eq!(
+            matrix_list(&state).unwrap().as_slice(),
+            std::slice::from_ref(&detail.run)
+        );
         assert!(state.requests.lock().unwrap().is_empty());
+
+        security::unlock(
+            &conn(&state).unwrap(),
+            &state.encryption,
+            "fixture-password",
+        )
+        .unwrap();
+        assert_eq!(
+            manual_result_at(
+                cell.id.clone(),
+                manual,
+                true,
+                "Manual review".into(),
+                access,
+                &state
+            )
+            .unwrap_err()
+            .code_str(),
+            "UNAUTHORIZED"
+        );
+        assert_eq!(matrix_get(detail.run.id.clone(), &state).unwrap(), detail);
+        assert_eq!(label_list(prompt_id, &state).unwrap(), [saved]);
     }
 
     #[tokio::test]
@@ -654,7 +1070,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let state = state_from_base(tmp.path());
         run_startup(&state).unwrap();
-        let matrix = matrix_fixture(&state);
+        let (_, matrix) = matrix_fixture(&state);
         let access = state.authorization_snapshot().unwrap();
         let stop = StopOnChunk(Mutex::new(None));
         let first = matrix_run_at(access, matrix.clone(), &state, &stop, |handle| {
@@ -721,7 +1137,7 @@ mod tests {
                 let tmp = tempfile::TempDir::new().unwrap();
                 let state = Arc::new(state_from_base(&tmp.path().join("app")));
                 run_startup(&state).unwrap();
-                let matrix = matrix_fixture(&state);
+                let (_, matrix) = matrix_fixture(&state);
                 let retry_id = if mode == "retry" {
                     let context = async_context(&state).unwrap();
                     let cancelled = CancellationToken::new();
