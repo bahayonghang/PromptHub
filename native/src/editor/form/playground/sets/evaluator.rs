@@ -2,18 +2,47 @@ use super::*;
 use prompthub_core::models::EvaluatorInput;
 use serde_json::json;
 
+#[derive(Clone, Copy)]
+pub(super) struct Draft {
+    name: Signal<String>,
+    kind: Signal<&'static str>,
+    use_expected: Signal<bool>,
+    value: Signal<String>,
+    pattern: Signal<String>,
+    operator: Signal<&'static str>,
+    threshold: Signal<String>,
+    open: Signal<bool>,
+}
+
+impl Draft {
+    pub(super) fn new() -> Self {
+        Self {
+            name: signal(String::new()),
+            kind: signal("manual"),
+            use_expected: signal(true),
+            value: signal(String::new()),
+            pattern: signal(String::new()),
+            operator: signal("gte"),
+            threshold: signal(String::new()),
+            open: signal(false),
+        }
+    }
+}
+
 impl Sets {
     pub(super) fn evaluator(self) -> View {
         let f = self.play.form;
         let w = self.w;
-        let name = signal(String::new());
-        let kind = signal("manual");
-        let use_expected = signal(true);
-        let value = signal(String::new());
-        let pattern = signal(String::new());
-        let operator = signal("gte");
-        let threshold = signal(String::new());
-        let open = signal(false);
+        let Draft {
+            name,
+            kind,
+            use_expected,
+            value,
+            pattern,
+            operator,
+            threshold,
+            open,
+        } = self.evaluator.with(|draft| *draft);
         let toggle = f
             .choice(
                 "sets-evaluator",

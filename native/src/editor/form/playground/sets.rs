@@ -24,7 +24,9 @@ crate::catalog!(
     invalid,
     json,
     export,
+    replace_json,
     import,
+    imported_dirty,
     bad_import,
     evaluator,
     eval_name,
@@ -103,59 +105,90 @@ impl Case {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Pending {
+    None,
+    Select(Option<usize>),
+    Export,
+}
+
 #[derive(Clone, Copy)]
-struct Sets {
+pub(super) struct Sets {
     play: Play,
     w: &'static CopyText,
     list: Signal<Vec<TestSet>>,
     selected: Signal<Option<usize>>,
+    pending: Signal<Pending>,
     name: Signal<String>,
     cases: Signal<Vec<Case>>,
     current: Signal<usize>,
     edits: Signal<u64>,
+    json: Signal<String>,
+    json_edits: Signal<u64>,
+    evaluator: Stored<evaluator::Draft>,
 }
 
 impl Play {
-    pub(super) fn sets(self) -> View {
-        let sets = Sets {
-            play: self,
-            w: self
-                .editor
-                .with(|editor| CopyText::for_tag(editor.panel.language.get())),
-            list: signal(Vec::new()),
-            selected: signal(None),
-            name: signal(String::new()),
-            cases: signal_with(vec![Case::default()], SignalEquals::Never),
-            current: signal(0),
-            edits: signal(0),
-        };
-        self.task(api::test_set_list, move |items| sets.list.set(items));
+    pub(super) fn sets(self, draft: Signal<Option<Sets>>) -> View {
+        if let Some(sets) = draft.get() {
+            return sets.view();
+        }
+        self.task(api::test_set_list, move |items| {
+            self.owner.run(|| draft.set(Some(Sets::new(self, items))));
+        });
         column()
-            .child(sets.evaluator())
-            .child(sets.picker())
-            .child(
-                self.form
-                    .input("sets-name", sets.w.set_name, sets.name, 0., move |value| {
-                        sets.name.set(value.to_owned());
-                        sets.changed();
-                    }),
-            )
-            .child(sets.navigation())
-            .child(sets.fields())
-            .child(
-                row().child(
-                    self.form
-                        .button("sets-save", sets.w.save, move || sets.save())
-                        .disabled(self.busy)
-                        .bg(rgb(self.form.design.colors.rail)),
-                ),
-            )
-            .child(sets.exchange())
     }
 }
 
 impl Sets {
+    fn new(play: Play, items: Vec<TestSet>) -> Self {
+        Self {
+            play,
+            w: play
+                .editor
+                .with(|editor| CopyText::for_tag(editor.panel.language.get())),
+            list: signal(items),
+            selected: signal(None),
+            pending: signal(Pending::None),
+            name: signal(String::new()),
+            cases: signal_with(vec![Case::default()], SignalEquals::Never),
+            current: signal(0),
+            edits: signal(0),
+            json: signal(String::new()),
+            json_edits: signal(0),
+            evaluator: stored(evaluator::Draft::new()),
+        }
+    }
+
+    fn view(self) -> View {
+        let f = self.play.form;
+        column()
+            .child(self.evaluator())
+            .child(self.picker())
+            .child(
+                f.input("sets-name", self.w.set_name, self.name, 0., move |value| {
+                    self.name.set(value.to_owned());
+                    self.changed();
+                }),
+            )
+            .child(self.navigation())
+            .child(self.fields())
+            .child(dynamic(move || {
+                (!matches!(self.pending.get(), Pending::Select(_)))
+                    .then(|| row().child(self.save_button()))
+            }))
+            .child(self.exchange())
+    }
+
+    fn save_button(self) -> View {
+        let f = self.play.form;
+        f.button("sets-save", self.w.save, move || self.save())
+            .disabled(self.play.busy)
+            .bg(rgb(f.design.colors.rail))
+    }
+
     fn changed(self) {
+        self.pending.set(Pending::None);
         self.edits.update(|n| *n += 1);
         if !self.play.busy.get_untracked() {
             self.play.notice.set(String::new());
@@ -164,25 +197,27 @@ impl Sets {
 
     fn picker(self) -> impl IntoElement {
         let f = self.play.form;
-        let pending = signal(None::<Option<usize>>);
+        let pending = self.pending;
         let choose = move |index| {
             if !self.play.busy.get_untracked() && self.selected.get_untracked() != index {
                 if self.edits.get_untracked() != 0 {
-                    pending.set(Some(index));
+                    pending.set(Pending::Select(index));
                 } else {
                     self.select(index);
                 }
             }
         };
         dynamic(move || {
-            if let Some(index) = pending.get() {
+            if let Pending::Select(index) = pending.get() {
                 return row()
-                    .child(text(f.w.unsaved))
-                    .child(f.button("sets-keep", f.w.keep, move || pending.set(None)))
+                    .child(text(f.w.changes))
+                    .child(self.save_button())
+                    .child(f.button("sets-keep", f.w.keep, move || pending.set(Pending::None)))
                     .child(
                         f.button("sets-discard", f.w.discard, move || {
-                            pending.set(None);
-                            self.select(index);
+                            if !self.play.busy.get_untracked() {
+                                self.select(index);
+                            }
                         })
                         .disabled(self.play.busy),
                     );
@@ -214,6 +249,8 @@ impl Sets {
     }
 
     fn select(self, index: Option<usize>) {
+        self.pending.set(Pending::None);
+        self.current.set(0);
         self.list.with_untracked(|items| {
             let set = index.map(|i| &items[i]);
             self.name
@@ -225,7 +262,6 @@ impl Sets {
         });
         self.selected.set(index);
         self.edits.set(0);
-        self.current.set(0);
         self.play.notice.set(String::new());
     }
 
@@ -423,7 +459,11 @@ impl Sets {
                     }
                 });
                 let status = if self.edits.get_untracked() == edits {
-                    self.edits.set(0);
+                    if let Pending::Select(index) = self.pending.get_untracked() {
+                        self.select(index);
+                    } else {
+                        self.edits.set(0);
+                    }
                     self.play.form.w.saved
                 } else {
                     self.play.form.w.unsaved
@@ -435,49 +475,89 @@ impl Sets {
 
     fn exchange(self) -> View {
         let f = self.play.form;
-        let json = signal(String::new());
-        let edited = signal(false);
-        let export = f
-            .button("sets-export", self.w.export, move || {
-                let Some(index) = self.selected.get_untracked() else {
-                    return;
-                };
-                let id = self.list.with_untracked(|items| items[index].id.clone());
-                edited.set(false);
-                self.play.task(
-                    move |state| api::test_set_export(id, state),
-                    move |raw| {
-                        // Never replace JSON typed or pasted while the export was being read.
-                        if !edited.get_untracked() {
-                            json.set(raw);
-                        }
-                    },
-                );
-            })
-            .disabled(move || self.play.busy.get() || self.selected.get().is_none());
-        let import = f
-            .button("sets-import", self.w.import, move || {
-                let raw = json.get_untracked();
-                self.submit(
-                    self.w.bad_import,
-                    move |state| api::test_set_import(raw, state),
-                    move |saved| {
-                        let index = self.list.with_untracked(Vec::len);
-                        self.list.update(|items| items.push(saved));
-                        if self.edits.get_untracked() == 0 {
-                            self.select(Some(index));
-                        }
-                        self.play.notice.set(f.w.saved.into());
-                    },
-                );
-            })
-            .disabled(self.play.busy);
         column()
-            .child(f.input("sets-json", self.w.json, json, 128., move |value| {
-                edited.set(true);
-                json.set(value.to_owned());
+            .child(
+                f.input("sets-json", self.w.json, self.json, 128., move |value| {
+                    self.pending.set(Pending::None);
+                    self.json_edits.update(|n| *n += 1);
+                    self.json.set(value.to_owned());
+                    if !self.play.busy.get_untracked() {
+                        self.play.notice.set(String::new());
+                    }
+                }),
+            )
+            .child(dynamic(move || {
+                if self.pending.get() == Pending::Export {
+                    return row()
+                        .child(text(self.w.replace_json))
+                        .child(f.button("sets-json-keep", f.w.keep, move || {
+                            self.pending.set(Pending::None)
+                        }))
+                        .child(
+                            f.button("sets-json-discard", f.w.discard, move || self.export())
+                                .disabled(self.play.busy),
+                        );
+                }
+                row()
+                    .child(
+                        f.button("sets-export", self.w.export, move || {
+                            if self.json_edits.get_untracked() != 0
+                                && self.json.with_untracked(|s| !s.is_empty())
+                            {
+                                self.pending.set(Pending::Export);
+                            } else {
+                                self.export();
+                            }
+                        })
+                        .disabled(move || self.play.busy.get() || self.selected.get().is_none()),
+                    )
+                    .child(
+                        f.button("sets-import", self.w.import, move || self.import())
+                            .disabled(self.play.busy),
+                    )
             }))
-            .child(row().child(export).child(import))
+    }
+
+    fn export(self) {
+        let Some(index) = self.selected.get_untracked() else {
+            return;
+        };
+        self.pending.set(Pending::None);
+        let id = self.list.with_untracked(|items| items[index].id.clone());
+        let edits = self.json_edits.get_untracked();
+        self.play.task(
+            move |state| api::test_set_export(id, state),
+            move |raw| {
+                // Never replace JSON typed or pasted while the export was being read.
+                if self.json_edits.get_untracked() == edits {
+                    self.json.set(raw);
+                    self.json_edits.set(0);
+                }
+            },
+        );
+    }
+
+    fn import(self) {
+        let raw = self.json.get_untracked();
+        let edits = self.json_edits.get_untracked();
+        self.submit(
+            self.w.bad_import,
+            move |state| api::test_set_import(raw, state),
+            move |saved| {
+                let index = self.list.with_untracked(Vec::len);
+                self.list.update(|items| items.push(saved));
+                let unchanged = self.json_edits.get_untracked() == edits;
+                if unchanged {
+                    self.json_edits.set(0);
+                }
+                if unchanged && self.edits.get_untracked() == 0 {
+                    self.select(Some(index));
+                    self.play.notice.set(self.play.form.w.saved.into());
+                } else {
+                    self.play.notice.set(self.w.imported_dirty.into());
+                }
+            },
+        );
     }
 
     fn submit<T: Send + 'static>(

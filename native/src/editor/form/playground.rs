@@ -176,6 +176,8 @@ impl Form {
 
 impl Play {
     fn view(self) -> View {
+        // The draft lives with this authorized Playground, not the active section's controls.
+        let sets = signal_with(None, SignalEquals::Never);
         let mut sections = row();
         for (id, name, section) in [
             ("play-setup", self.w.setup, Section::Setup),
@@ -223,7 +225,7 @@ impl Play {
                     Section::Setup => self.setup(),
                     Section::Profiles => self.profile_view(),
                     Section::History => self.history(),
-                    Section::Sets => self.sets(),
+                    Section::Sets => self.sets(sets),
                     Section::Matrix => self.matrix(),
                     Section::Labels => self.labels(),
                 }

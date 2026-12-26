@@ -14,6 +14,135 @@ fn open_sets(state: Arc<AppState>, id: &str) -> Window {
 }
 
 #[test]
+fn sets_keep_edits_and_broken_import_when_returning_from_another_playground_tab() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let id = seed(&state, 1).pop().unwrap();
+    let mut window = open_sets(state.state.clone(), &id);
+    window.type_value("sets-name", "Source");
+    window.type_value("sets-case-name", "One");
+    window.press("sets-save");
+    window.until(|w| w.find("sets-select-0").is_some());
+    let original = test_set_list(&state).unwrap().pop().unwrap();
+
+    window.type_value("sets-name", "Renamed");
+    window.press("sets-add");
+    window.type_value("sets-case-name", "Two");
+    window.type_value("sets-inputs", r#"{"who":false}"#);
+    window.type_value("sets-json", r#"{"name":"未完成","#);
+    window.press("sets-import");
+    window.until(|w| w.text.values().any(|s| s.contains("Nothing was imported")));
+    window.press("sets-evaluator");
+    window.press("sets-kind-regex");
+    window.type_value("sets-pattern", "(unfinished");
+    window.press("play-setup");
+    assert!(window.find("sets-name").is_none());
+    window.press("play-sets");
+    window.until(|w| w.find("sets-select-0").is_some());
+    for (field, value) in [
+        ("sets-name", "Renamed"),
+        ("sets-case-name", "Two"),
+        ("sets-inputs", r#"{"who":false}"#),
+        ("sets-json", r#"{"name":"未完成","#),
+        ("sets-pattern", "(unfinished"),
+    ] {
+        assert_eq!(window.text[&window.id(field)], value, "{field}");
+    }
+    window.press("sets-new");
+    window.press("sets-keep");
+    window.press("sets-save");
+    assert!(window.text[&window.id("play-notice")].contains("strings"));
+    assert_eq!(
+        test_set_list(&state).unwrap().as_slice(),
+        std::slice::from_ref(&original)
+    );
+    window.type_value("sets-inputs", r#"{"who":"旅人"}"#);
+    window.press("sets-save");
+    window.until(|w| w.text.values().any(|s| s == "Saved"));
+    let updated = test_set_list(&state).unwrap();
+    assert_eq!(updated.len(), 1);
+    assert_eq!(updated[0].id, original.id);
+    assert_eq!(updated[0].cases[0].id, original.cases[0].id);
+    assert_eq!(updated[0].cases[1].inputs["who"], "旅人");
+}
+
+#[test]
+fn sets_keep_new_draft_during_import_and_switch_only_after_saving_or_discarding() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let id = seed(&state, 1).pop().unwrap();
+    let mut window = open_sets(state.state.clone(), &id);
+    window.type_value("sets-name", "Saved");
+    window.type_value("sets-case-name", "Original");
+    window.press("sets-save");
+    window.until(|w| w.find("sets-select-0").is_some());
+    window.press("sets-export");
+    window.until(|w| {
+        w.text
+            .get(&w.id("sets-json"))
+            .is_some_and(|s| s.starts_with('{'))
+    });
+    window.press("sets-new");
+    window.type_value("sets-name", "Draft");
+    window.type_value("sets-case-name", "Edited");
+    window.press("play-setup");
+    window.press("play-sets");
+    window.until(|w| w.find("sets-select-0").is_some());
+    assert_eq!(window.text[&window.id("sets-name")], "Draft");
+    window.press("sets-import");
+    window.until(|w| w.find("sets-select-1").is_some());
+    assert_eq!(window.text[&window.id("sets-case-name")], "Edited");
+
+    window.press("sets-select-0");
+    window.press("sets-save");
+    window.until(|w| w.find("sets-select-2").is_some());
+    assert_eq!(window.text[&window.id("sets-case-name")], "Original");
+    window.press("sets-empty");
+    window.press("sets-select-2");
+    window.press("sets-discard");
+    assert_eq!(window.text[&window.id("sets-name")], "Draft");
+    let saved = test_set_list(&state).unwrap();
+    assert_eq!(saved.len(), 3);
+    assert!(
+        saved
+            .iter()
+            .all(|set| set.cases[0].expected_output.is_none())
+    );
+    assert!(
+        saved
+            .iter()
+            .any(|set| set.name == "Draft" && set.cases[0].name == "Edited")
+    );
+}
+
+#[test]
+fn sets_keep_unsaved_json_until_export_replacement_is_confirmed() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let id = seed(&state, 1).pop().unwrap();
+    let mut window = open_sets(state.state.clone(), &id);
+    window.type_value("sets-name", "Source");
+    window.type_value("sets-case-name", "One");
+    window.press("sets-save");
+    window.until(|w| w.find("sets-select-0").is_some());
+    window.press("sets-new");
+    window.type_value("sets-json", "{broken");
+    window.press("play-setup");
+    window.press("play-sets");
+    window.until(|w| w.find("sets-select-0").is_some());
+    window.press("sets-select-0");
+    window.press("sets-export");
+    window.press("sets-json-keep");
+    assert_eq!(window.text[&window.id("sets-json")], "{broken");
+    window.press("sets-export");
+    window.press("sets-json-discard");
+    window.until(|w| w.text[&w.id("sets-json")].contains("Source"));
+    let exported: serde_json::Value =
+        serde_json::from_str(&window.text[&window.id("sets-json")]).unwrap();
+    assert_eq!(exported["cases"][0]["name"], "One");
+}
+
+#[test]
 fn sets_reorder_and_edit_without_losing_exact_outputs_or_a_malformed_case() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
