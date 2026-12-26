@@ -547,10 +547,32 @@ fn card_disclosure_retains_the_custom_type_pinned_status_and_all_tags() {
         |needle: &str, window: &Window| window.text.values().any(|text| text.contains(needle));
     assert!(visible("Storyboard", &window));
     assert!(visible("one, two +2", &window));
-    window.key(&card, "Enter");
+    window.press(&format!("prompt-details-{}", prompt.id));
     assert!(visible("Type: Storyboard", &window));
     assert!(visible("Tags: one, two, three, four", &window));
     assert!(!visible("synthetic body", &window));
+    drop(window);
+
+    // Enter now opens an editable image definition, not the body-free disclosure.
+    let mut window = Window::new(state.state.clone(), by_title());
+    window.press("layout-grid");
+    window.key(&card, "Enter");
+    window.until(|w| w.find("editor-body").is_some());
+    window.press("editor-metadata");
+    window.until(|w| w.find("editor-custom-0").is_some());
+    assert_eq!(window.label("editor-custom-0"), "Storyboard · Image");
+    for name in ["editor-custom-0", "editor-pin"] {
+        assert_eq!(
+            window.nodes[&window.id(name)].accessibility.state.pressed,
+            Some(Checked::True)
+        );
+    }
+    for (i, tag) in ["one", "two", "three", "four"].iter().enumerate() {
+        assert_eq!(
+            window.label(&format!("editor-remove-tag-{i}")),
+            format!("Remove: {tag}")
+        );
+    }
 }
 
 #[test]
