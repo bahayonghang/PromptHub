@@ -435,6 +435,73 @@ mod tests {
     }
 
     #[test]
+    fn local_day_labels_in_utc_chicago_and_shanghai() {
+        use chrono_tz::{America::Chicago, Asia::Shanghai, UTC};
+
+        // Inject named zones rather than relying on the OS honoring a TZ override.
+        let zones: [chrono_tz::Tz; 3] = [UTC, Chicago, Shanghai];
+        for zone in zones {
+            for (year, month, day, hour, minute, expected) in [
+                (2026, 2, 28, 23, 59, "2026-02-28"),
+                (2026, 3, 1, 0, 0, "2026-03-01"),
+                (2026, 12, 31, 23, 59, "2026-12-31"),
+                (2027, 1, 1, 0, 0, "2027-01-01"),
+            ] {
+                let instant = zone
+                    .with_ymd_and_hms(year, month, day, hour, minute, 0)
+                    .unwrap()
+                    .to_utc()
+                    .to_rfc3339();
+                assert_eq!(label_in(&instant, &zone), expected, "{zone}: {instant}");
+            }
+        }
+
+        let check = |input: &str, expected: [&str; 3]| {
+            for (zone, day) in zones.into_iter().zip(expected) {
+                assert_eq!(label_in(input, &zone), day, "{zone}: {input:?}");
+            }
+        };
+        for label in ["2026-09-09", "2026-01-01", "2024-02-29"] {
+            check(label, [label; 3]);
+        }
+        // Expected local dates are in UTC, Chicago, Shanghai order.
+        check(
+            "2026-09-10T04:59:59Z",
+            ["2026-09-10", "2026-09-09", "2026-09-10"],
+        );
+        check("2026-09-10T05:00:00Z", ["2026-09-10"; 3]);
+        check("2026-09-09T15:59:59Z", ["2026-09-09"; 3]);
+        check(
+            "2026-09-09T16:00:00Z",
+            ["2026-09-09", "2026-09-09", "2026-09-10"],
+        );
+        check("2026-09-10T00:30:00+09:00", ["2026-09-09"; 3]);
+        check("2026-09-09T23:30:00-07:00", ["2026-09-10"; 3]);
+
+        // Both sides of Chicago's spring gap and fall repeat, then the next midnight.
+        check("2026-03-08T07:59:59Z", ["2026-03-08"; 3]);
+        check("2026-03-08T08:00:00Z", ["2026-03-08"; 3]);
+        check(
+            "2026-03-09T04:59:59Z",
+            ["2026-03-09", "2026-03-08", "2026-03-09"],
+        );
+        check("2026-03-09T05:00:00Z", ["2026-03-09"; 3]);
+        check("2026-11-01T06:59:59Z", ["2026-11-01"; 3]);
+        check("2026-11-01T07:00:00Z", ["2026-11-01"; 3]);
+        check(
+            "2026-11-02T05:59:59Z",
+            ["2026-11-02", "2026-11-01", "2026-11-02"],
+        );
+        check("2026-11-02T06:00:00Z", ["2026-11-02"; 3]);
+
+        check("2026-09-09Tinvalid", ["2026-09-09"; 3]);
+        check("2026-13-40Tinvalid", ["2026-13-40"; 3]);
+        check("2026-13-40\n", ["2026-13-40"; 3]);
+        check("not a date", ["not a date"; 3]);
+        check("", [""; 3]);
+    }
+
+    #[test]
     fn calendar_labels_and_event_windows_follow_the_same_local_midnights() {
         use chrono_tz::{America::Chicago, Asia::Shanghai, UTC};
 
