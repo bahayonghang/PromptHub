@@ -209,9 +209,10 @@ def main(args):
         native.send('activation')
         native.expect('quiet')
         contend(native, 'legacy')
+        def append(tag):
+            return invoke('tags.add', {'id': created, 'tags': [tag]})
+
         with ThreadPoolExecutor(2) as pool:
-            def append(tag):
-                return invoke('tags.add', {'id': created, 'tags': [tag]})
             receipts = list(pool.map(append, ['first', 'second']))
         assert sorted(x['currentVersion'] for x in receipts) == [4, 5]
         current = invoke('get', {'id': created})
@@ -244,6 +245,47 @@ def main(args):
         recovered.expect(f'visible:{created}:{hidden}:true')
         check_visibility()
         assert invoke('get', {'id': created})['currentVersion'] == 6
+
+        # Hold an admitted editor draft across an actual helper commit.
+        def begin_edit(version):
+            recovered.send('edit')
+            recovered.send(created)
+            recovered.expect(f'draft:{version}')
+
+        begin_edit(6)
+        assert append('while-editing')['currentVersion'] == 7
+        recovered.send('save')
+        recovered.expect('saved:8')
+        merged = invoke('get', {'id': created})
+        assert merged['userPrompt'] == current['userPrompt'] + ' edited'
+        assert sorted(merged['tags']) == ['first', 'legacy', 'second', 'while-editing']
+        assert merged['currentVersion'] == 8
+
+        for attempt, receipt in [('unchanged', 'saved:8'), ('invalid', 'rejected')]:
+            begin_edit(8)
+            recovered.send(attempt)
+            recovered.expect(receipt)
+            assert invoke('get', {'id': created}) == merged
+
+        # Release both saves without depending on which writer reaches SQLite first.
+        begin_edit(8)
+        with ThreadPoolExecutor(1) as pool:
+            adding = pool.submit(append, 'during-save')
+            recovered.send('save')
+            saved = recovered.lines.get(timeout=30)
+            version = adding.result()['currentVersion']
+        assert (version, saved) in [(9, 'saved:10'), (10, 'saved:9')]
+        final = invoke('get', {'id': created})
+        assert final['currentVersion'] == 10
+        assert final['userPrompt'] == merged['userPrompt'] + ' edited'
+        assert final['tags'] == merged['tags'] + ['during-save']
+
+        replace = {'id': created, 'tags': ['replacement'], 'expectedVersion': 8}
+        assert invoke('tags.set', replace, 1)['code'] == 'CONFLICT'
+        assert invoke('get', {'id': created}) == final
+        replace['expectedVersion'] = 10
+        assert invoke('tags.set', replace)['currentVersion'] == 11
+        assert invoke('get', {'id': created}) == dict(final, tags=['replacement'], currentVersion=11)
         recovered.close()
         start('legacy').stop()
         assert not (base / 'data/prompthub.db').exists()

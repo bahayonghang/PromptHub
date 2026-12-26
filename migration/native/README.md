@@ -51,6 +51,12 @@ only the public ID and count, and hidden IDs behave like missing IDs for
 reads and tag writes. Release of the owner repeats the helper checks offline.
  The probe prints only synthetic IDs and a lock flag for this comparison.
  
+The paired replay also opens a native editor draft before a helper tag append
+and releases its body-only save after that append commits (#31). It repeats
+the writes concurrently, checks both receipts and the merged definition, then
+replaces tags with a stale and a current version. Neither a no-op nor a
+rejected body save may change the helper's view or advance the revision.
+
 ### Private Prompts in the Release window (#29)
 
 On a new disposable root, create a public control with the matching helper.

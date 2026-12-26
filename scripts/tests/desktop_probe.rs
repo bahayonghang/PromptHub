@@ -74,6 +74,38 @@ fn report_visibility(state: &prompthub_core::state::AppState) {
     ));
 }
 
+// Pause after admission so the launcher can commit tags before the editor
+// submits its body-only patch. The draft and save result stay in this process.
+fn edit_body(state: &prompthub_core::state::AppState) {
+    use prompthub_core::commands::prompt::{prompt_get, prompt_update_at};
+    use prompthub_core::services::prompt::PromptUpdate;
+
+    let id = command();
+    let access = state.authorization_snapshot().unwrap();
+    let draft = prompt_get(id.clone(), state).unwrap();
+    assert!(!draft.is_private);
+    report(&format!("draft:{}", draft.current_version));
+    let mut body = draft.user_prompt;
+    let action = command();
+    match action.as_str() {
+        "save" => body.push_str(" edited"),
+        "invalid" => body.clear(),
+        "unchanged" => {}
+        _ => panic!("unexpected edit action"),
+    }
+    let patch = PromptUpdate {
+        user_prompt: Some(body),
+        ..Default::default()
+    };
+    let result = prompt_update_at(id, patch, access, state);
+    if action == "invalid" {
+        assert!(matches!(result, Err(error) if error.code_str() == "VALIDATION"));
+        report("rejected");
+    } else {
+        report(&format!("saved:{}", result.unwrap().current_version));
+    }
+}
+
 pub fn serve(
     state: &prompthub_core::state::AppState,
     mut activation: impl FnMut() -> bool,
@@ -104,6 +136,7 @@ pub fn serve(
                 report(&format!("private:{}", created.id));
             }
             "browse" => report_visibility(state),
+            "edit" => edit_body(state),
             "lock" => {
                 security::security_lock(state).unwrap();
                 report_visibility(state);
