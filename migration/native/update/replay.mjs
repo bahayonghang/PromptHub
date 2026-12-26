@@ -42,9 +42,8 @@ function prepare(root) {
   const native = (...args) => run('rustup', ['run', '1.100.1', 'cargo', ...args], {
     cwd: join(build, 'native'), env: { ...env, CARGO_TARGET_DIR: nativeTarget },
   });
-  for (const item of ['Cargo.toml', 'Cargo.lock', 'crates/core', 'crates/helper', 'src-tauri/Cargo.toml',
-    'src-tauri/src/main.rs', 'src-tauri/src/lib.rs', 'src-tauri/icons/32x32.png', 'native/src',
-    'native/Cargo.toml', 'native/Cargo.lock', 'native/locales', 'native/rust-toolchain.toml']) {
+  for (const item of ['crates/core', 'crates/helper', 'native/src', 'native/assets',
+    'native/Cargo.toml', 'native/locales', 'native/rust-toolchain.toml']) {
     cpSync(join(repo, item), join(build, item), { recursive: true });
   }
   const current = readFileSync(join(build, 'native/Cargo.toml'), 'utf8').match(/^version = "(\d+\.\d+\.\d+)"/m)[1];
@@ -64,6 +63,11 @@ function prepare(root) {
       });
       writeFileSync(join(build, path), edited);
     }
+    // Both the full checkout and the standalone snapshot use the native-only
+    // workspace. Reject new pins before running any build script.
+    run('python', ['-I', '-B', '-c',
+      "import runpy,sys; from pathlib import Path; runpy.run_path(sys.argv[1])['project_workspace'](Path(sys.argv[2]))",
+      join(repo, 'migration/native/standalone.py'), build], { env: { ...env, CARGO_NET_OFFLINE: 'true' } });
     run('rustup', ['run', '1.90.0', 'cargo', 'build', '--release', '--locked', '--offline', '-q', '-p', 'prompthub-helper'], {
       cwd: build, env: { ...env, CARGO_TARGET_DIR: helperTarget },
     });

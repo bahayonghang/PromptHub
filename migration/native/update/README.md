@@ -23,6 +23,8 @@ Use Windows x86-64, Node 24+, Python 3, Rust 1.90.0 (helper), Rust 1.100.1 (nati
 node migration/native/update/replay.mjs prepare
 ```
 
+Run this from the checkout or its standalone export. The replay uses Python 3.11+ to project the locked core/helper workspace offline. It takes the tray icon from the native assets; no Tauri source or build is needed.
+
 The last line gives a fresh temporary directory outside Git. Keep the path private. `prepare` generates a fresh Ed25519 key pair with Node crypto. The private key is process-local, never passed to Cargo or saved. Only the public key and isolated root are compiled into the fixture. The script copies source and locks, increments the patch version **in the copy**, builds both actual Release desktops and helpers offline, and selects matching copies of the protocol-v1 launcher. Compiler artifacts are isolated under `native/target/update-replay` and `target/update-replay`; never package them. A second run generates a different key and directory.
 
 The automatically run Rust replay checks no update, wrong signer, invalid JSON, wrong target, downgrade, attempted key substitution, truncation, tampering, part swaps and correctly signed but mismatched desktop/helper/launcher bytes. It checks a live owner refusal, post-verification file replacement, Windows denial of atomic publication, successful selection of the new slot, actual launcher/helper probes, same-root reads and recovery after interruption before startup acknowledgement. It returns to the original version before handing over to the window operator. This part does not drive a window.
