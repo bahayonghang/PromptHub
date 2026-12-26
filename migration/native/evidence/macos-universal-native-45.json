@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "issue": 45,
+  "id": "macos-universal-native-45",
+  "commit": "4896e05afee2acd997694a283f1984a42398a794",
+  "os": "macos",
+  "architecture": "x86_64+aarch64",
+  "package": "app+dmg",
+  "status": "not-built-on-target",
+  "valid": false,
+  "installed": false,
+  "defaultHost": "tauri",
+  "signed": false,
+  "archived": false,
+  "checks": [
+    "Windows: just native-check (212 Rust passed, 1 ignored; 39 Python passed, including seven macOS builder checks).",
+    "Both Darwin locked normal dependency graphs accepted by release_graph.py. Scoped AppKit adapter cargo check --tests on both Darwin targets; no linking.",
+    "Full Darwin cargo check from Windows stopped in ring: the local C compiler lacks -arch and -mmacosx-version-min. No Xcode, macOS SDK, Metal compiler or installation here."
+  ],
+  "interactive": [],
+  "limits": [
+    "No bundle, mount, restart, clean installed launcher replay, live permissions, VoiceOver, paired timing or archived rollback on either architecture. No operator sign-off. See README macOS native candidates."
+  ],
+  "signOff": null
+}

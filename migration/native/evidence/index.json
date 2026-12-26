@@ -193,6 +193,14 @@
       "package": "nsis+msi",
       "status": "built-not-qualified",
       "summary": "windows-x86_64-native-44.json"
+    },
+    {
+      "issue": 45,
+      "os": "macos",
+      "architecture": "x86_64+aarch64",
+      "package": "app+dmg",
+      "status": "not-built-on-target",
+      "summary": "macos-universal-native-45.json"
     }
   ],
   "installed": [
