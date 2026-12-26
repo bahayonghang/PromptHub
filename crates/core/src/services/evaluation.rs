@@ -92,6 +92,17 @@ fn profile_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ExecutionProfil
 pub fn create_profile(
     conn: &Connection,
     encryption: &Mutex<EncryptionState>,
+    input: ExecutionProfileInput,
+) -> Result<ExecutionProfileRevision, AppError> {
+    crate::services::security::with_current_key(encryption, |key| {
+        append_profile(conn, key, None, input)
+    })
+}
+
+pub(crate) fn append_profile(
+    conn: &Connection,
+    key: Option<&[u8]>,
+    source: Option<&str>,
     mut input: ExecutionProfileInput,
 ) -> Result<ExecutionProfileRevision, AppError> {
     validate_profile(&input)?;
@@ -99,23 +110,37 @@ pub fn create_profile(
         .profile_id
         .take()
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-    let latest: Option<(i64, Option<String>)> = conn
-        .query_row(
-            "SELECT revision, credential FROM execution_profile_revisions WHERE profile_id = ?1 ORDER BY revision DESC LIMIT 1",
-            [&profile_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()
-        .map_err(|error| db_err("failed to read profile history", error))?;
-    let revision = latest.as_ref().map_or(1, |(revision, _)| revision + 1);
-    let credential = match input.credential.take() {
+    let revision: i64 = conn.query_row(
+        "SELECT COALESCE(MAX(revision),0)+1 FROM execution_profile_revisions WHERE profile_id=?1",
+        [&profile_id], |row| row.get(0),
+    ).map_err(|error| db_err("failed to read profile history", error))?;
+    if let Some(id) = source {
+        if get_profile(conn, id)?.profile_id != profile_id {
+            return Err(AppError::conflict("profile revision changed"));
+        }
+    }
+    // Editing an older revision must not borrow the latest revision's secret.
+    // Never transfer a stored credential to a different provider or endpoint.
+    let credential: Option<String> = match input.credential.take() {
         Some(secret) if !secret.is_empty() => Some(crate::services::security::encrypt(
             &secret,
-            &required_key(encryption)?,
+            key.ok_or_else(|| AppError::unauthorized("unlock before saving credentials"))?,
         )?),
         Some(_) => None,
-        None => latest.and_then(|(_, credential)| credential),
+        None if revision == 1 => None,
+        None => conn
+            .query_row(
+                "SELECT CASE WHEN provider=?3 AND endpoint IS ?4 THEN credential END
+             FROM execution_profile_revisions WHERE profile_id=?1 AND (?2 IS NULL OR id=?2)
+             ORDER BY revision DESC LIMIT 1",
+                params![profile_id, source, input.provider, input.endpoint],
+                |row| row.get(0),
+            )
+            .map_err(|error| db_err("failed to read profile credential", error))?,
     };
+    if credential.is_some() && key.is_none() {
+        return Err(AppError::unauthorized("unlock before saving credentials"));
+    }
     let id = uuid::Uuid::new_v4().to_string();
     conn.execute(
         "INSERT INTO execution_profile_revisions (id,profile_id,revision,name,provider,endpoint,model,parameters,credential,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
@@ -134,6 +159,31 @@ pub fn create_profile(
     )
     .map_err(|error| db_err("failed to create execution profile revision", error))?;
     get_profile(conn, &id)
+}
+
+/// Removing a never-used profile is all-or-nothing. Never renumber a revision
+/// or orphan a history record, even if a run started during confirmation.
+pub(crate) fn delete_unused_profile(
+    conn: &Connection,
+    latest_id: &str,
+    unlocked: bool,
+) -> Result<(), AppError> {
+    let profile = get_profile(conn, latest_id)?;
+    let removed = conn.execute(
+        "DELETE FROM execution_profile_revisions WHERE profile_id=?1
+         AND NOT EXISTS (
+            SELECT 1 FROM execution_profile_revisions p WHERE p.profile_id=?1 AND
+             (p.revision>?2 OR (NOT ?3 AND p.credential IS NOT NULL)
+              OR EXISTS(SELECT 1 FROM prompt_runs r WHERE r.profile_revision_id=p.id)
+              OR EXISTS(SELECT 1 FROM evaluation_cells c WHERE c.profile_revision_id=p.id)
+              OR EXISTS(SELECT 1 FROM evaluation_runs e, json_each(e.profile_revision_ids) j WHERE j.value=p.id))
+         )",
+        params![profile.profile_id,profile.revision,unlocked],
+    ).map_err(|error| db_err("failed to delete profile", error))?;
+    if removed == 0 {
+        return Err(AppError::conflict("profile is in use, changed, or locked"));
+    }
+    Ok(())
 }
 
 pub fn list_profiles(conn: &Connection) -> Result<Vec<ExecutionProfileRevision>, AppError> {
@@ -689,12 +739,25 @@ async fn execute_mock(
         .map(|(index, _)| index)
         .find(|index| *index >= midpoint)
         .unwrap_or(content.len());
+    // Optional pacing for the offline provider, including keyboard cancellation.
+    let delay = request
+        .parameters
+        .get("delayMs")
+        .and_then(Value::as_u64)
+        .unwrap_or(0)
+        .min(5000);
     for chunk in [&content[..midpoint], &content[midpoint..]] {
         if cancel.is_cancelled() {
             return Ok(cancelled_provider_output());
         }
         if !chunk.is_empty() {
             sink.emit_run_chunk(run_id, chunk);
+            if delay > 0 {
+                tokio::select! {
+                    _ = cancel.cancelled() => return Ok(cancelled_provider_output()),
+                    _ = tokio::time::sleep(Duration::from_millis(delay)) => {}
+                }
+            }
         }
     }
     Ok(ProviderOutput {
@@ -709,13 +772,13 @@ fn process_openai_stream_line(
     usage: &mut Option<Value>,
     run_id: &str,
     sink: &dyn EvaluationEventSink,
-) -> Result<(), AppError> {
+) -> Result<bool, AppError> {
     let Some(data) = line.trim().strip_prefix("data:") else {
-        return Ok(());
+        return Ok(false);
     };
     let data = data.trim();
     if data == "[DONE]" || data.is_empty() {
-        return Ok(());
+        return Ok(data == "[DONE]");
     }
     let value: Value = serde_json::from_str(data)
         .map_err(|error| AppError::network(format!("invalid provider stream event: {error}")))?;
@@ -729,7 +792,7 @@ fn process_openai_stream_line(
     if value.get("usage").is_some_and(|value| !value.is_null()) {
         *usage = value.get("usage").cloned();
     }
-    Ok(())
+    Ok(false)
 }
 
 async fn execute_openai(
@@ -755,12 +818,13 @@ async fn execute_openai(
     let mut forward_authorization = true;
 
     for _ in 0..=MAX_REDIRECTS {
-        let (url, client) = crate::services::network_safety::prepare_public_url(
-            &current,
-            PROVIDER_TIMEOUT,
-            allow_private_network,
-        )
-        .await?;
+        let (url, client) = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => return Ok(cancelled_provider_output()),
+            result = crate::services::network_safety::prepare_public_url(
+                &current, PROVIDER_TIMEOUT, allow_private_network,
+            ) => result?,
+        };
         let mut builder = client
             .post(url.clone())
             .header(reqwest::header::CONTENT_TYPE, "application/json")
@@ -819,8 +883,21 @@ async fn execute_openai(
                 let line_end = parsed + line_end;
                 let line = std::str::from_utf8(&bytes[parsed..line_end])
                     .map_err(|_| AppError::network("provider returned invalid UTF-8"))?;
-                process_openai_stream_line(line, &mut content, &mut usage, run_id, sink)?;
+                if process_openai_stream_line(line, &mut content, &mut usage, run_id, sink)? {
+                    if content.is_empty() {
+                        return Err(AppError::network(
+                            "provider response omitted message content",
+                        ));
+                    }
+                    return Ok(ProviderOutput { content, usage });
+                }
                 parsed = line_end + 1;
+            }
+            // Until the first delta this may still be an ordinary JSON response.
+            // Afterwards retain only the incomplete line, including split UTF-8.
+            if !content.is_empty() && parsed != 0 {
+                bytes.drain(..parsed);
+                parsed = 0;
             }
         }
         if parsed < bytes.len() {
@@ -828,10 +905,8 @@ async fn execute_openai(
                 .map_err(|_| AppError::network("provider returned invalid UTF-8"))?;
             process_openai_stream_line(line, &mut content, &mut usage, run_id, sink)?;
         }
-        let raw = String::from_utf8(bytes)
-            .map_err(|_| AppError::network("provider returned invalid UTF-8"))?;
         if content.is_empty() {
-            let value: Value = serde_json::from_str(&raw).map_err(|error| {
+            let value: Value = serde_json::from_slice(&bytes).map_err(|error| {
                 AppError::network(format!("invalid provider response: {error}"))
             })?;
             content = value
@@ -994,6 +1069,45 @@ pub fn list_runs(
         .collect()
 }
 
+#[derive(Clone, PartialEq)]
+pub struct RunSummary {
+    pub id: String,
+    pub version: i64,
+    pub profile_revision_id: String,
+    pub started_at: String,
+    pub status: String,
+}
+
+/// Listing history should never load the library's inputs, messages or outputs.
+pub(crate) fn prompt_history(
+    conn: &Connection,
+    prompt: &str,
+    offset: u32,
+    limit: u32,
+) -> Result<Vec<RunSummary>, AppError> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT r.id,v.version,r.profile_revision_id,r.started_at,r.status
+         FROM prompt_runs r JOIN prompt_versions v ON v.id=r.prompt_revision_id
+         WHERE v.prompt_id=?1 ORDER BY r.started_at DESC,r.id DESC LIMIT ?2 OFFSET ?3",
+        )
+        .map_err(|error| db_err("failed to prepare prompt history", error))?;
+    let records = stmt
+        .query_map(params![prompt, limit, offset], |row| {
+            Ok(RunSummary {
+                id: row.get(0)?,
+                version: row.get(1)?,
+                profile_revision_id: row.get(2)?,
+                started_at: millis_to_iso8601(row.get(3)?),
+                status: row.get(4)?,
+            })
+        })
+        .map_err(|error| db_err("failed to read prompt history", error))?;
+    records
+        .collect::<rusqlite::Result<_>>()
+        .map_err(|error| db_err("failed to map prompt history", error))
+}
+
 pub async fn execute_run(
     pool: &DbPool,
     encryption: &Mutex<EncryptionState>,
@@ -1029,8 +1143,9 @@ pub async fn execute_run(
     {
         let conn = pool_conn(pool)?;
         let write = |key: Option<&[u8]>| -> Result<(), AppError> {
-            conn.execute(
-                "INSERT INTO prompt_runs (id,prompt_revision_id,profile_revision_id,test_case_id,inputs,rendered_messages,status,started_at,cache_key) VALUES (?1,?2,?3,?4,?5,?6,'running',?7,?8)",
+            let inserted = conn.execute(
+                "INSERT INTO prompt_runs (id,prompt_revision_id,profile_revision_id,test_case_id,inputs,rendered_messages,status,started_at,cache_key)
+                 SELECT ?1,?2,?3,?4,?5,?6,'running',?7,?8 WHERE EXISTS(SELECT 1 FROM execution_profile_revisions WHERE id=?3)",
                 params![
                     run_id,
                     input.prompt_revision_id,
@@ -1043,6 +1158,9 @@ pub async fn execute_run(
                 ],
             )
             .map_err(|error| db_err("failed to create prompt run", error))?;
+            if inserted == 0 {
+                return Err(AppError::conflict("execution profile was removed"));
+            }
             Ok(())
         };
         if is_private {
@@ -1315,9 +1433,6 @@ pub async fn run_matrix(
         for revision in &input.prompt_revision_ids {
             get_revision(&conn, encryption, revision)?;
         }
-        for profile in &input.profile_revision_ids {
-            get_profile(&conn, profile)?;
-        }
         (test_set, evaluators)
     };
     let total = (input.prompt_revision_ids.len()
@@ -1331,6 +1446,9 @@ pub async fn run_matrix(
         let tx = conn
             .unchecked_transaction()
             .map_err(|error| db_err("failed to start evaluation matrix", error))?;
+        for profile in &input.profile_revision_ids {
+            get_profile(&tx, profile)?;
+        }
         tx.execute(
             "INSERT INTO evaluation_runs (id,test_set_id,prompt_revision_ids,profile_revision_ids,evaluator_ids,status,total_cells,started_at,runtime_version) VALUES (?1,?2,?3,?4,?5,'running',?6,?7,?8)",
             params![
@@ -3317,6 +3435,47 @@ mod tests {
         tokio::task::JoinHandle<()>,
     ) {
         serve_recorded_http_hops(vec![response]).await
+    }
+
+    #[tokio::test]
+    async fn playground_split_sse_emits_before_completion_and_finishes_on_done() {
+        use tokio::io::AsyncWriteExt;
+        struct Chunks(tokio::sync::mpsc::UnboundedSender<(String, String)>);
+        impl EvaluationEventSink for Chunks {
+            fn emit_run_chunk(&self, id: &str, chunk: &str) {
+                self.0.send((id.into(), chunk.into())).unwrap();
+            }
+            fn emit_run_terminal(&self, _: &str, _: &str) {}
+            fn emit_matrix_progress(&self, _: &str, _: i64, _: i64, _: &str) {}
+        }
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}/chat", listener.local_addr().unwrap());
+        let (send, mut events) = tokio::sync::mpsc::unbounded_channel();
+        let mut request = tokio::spawn(async move {
+            execute_openai(
+                credentialed_openai(endpoint),
+                &CancellationToken::new(),
+                "split",
+                &Chunks(send),
+                true,
+            )
+            .await
+        });
+        tokio::time::timeout(Duration::from_secs(3), async {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            read_http_headers(&mut socket).await;
+            socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\ndata: {\"choices\":[{\"delta\":{\"content\":\"one\"}}]}\r\ndata: {\"choices\":[{\"delta\":{\"content\":\"\xe7").await.unwrap();
+            assert_eq!(events.recv().await.unwrap(),("split".into(), "one".into()));
+            assert!(events.try_recv().is_err());
+            socket.write_all(b"\x95\x8c\"}}]}\n").await.unwrap();
+            assert_eq!(events.recv().await.unwrap(),("split".into(), "界".into()));
+            socket.write_all(b"data: {\"usage\":{\"total_tokens\":3}}\n\ndata: [DONE]\n\n").await.unwrap();
+            let output = (&mut request).await.unwrap().unwrap();
+            assert_eq!(output.content,"one界");
+            assert_eq!(output.usage,Some(json!({"total_tokens":3})));
+            drop(socket);
+        }).await.expect("the event stream must not wait for connection teardown");
     }
 
     fn header_has_authorization(headers: &[u8]) -> bool {

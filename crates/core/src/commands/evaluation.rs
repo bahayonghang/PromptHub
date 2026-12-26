@@ -1,7 +1,7 @@
 use crate::error::AppError;
 use crate::models::*;
 use crate::services::evaluation::{self, DefaultProviderAdapter};
-use crate::state::{AppState, OperationLease};
+use crate::state::{AppState, AuthorizationSnapshot, OperationLease, RequestHandle};
 
 use super::{conn, ensure_ready, read_conn};
 
@@ -14,6 +14,40 @@ pub fn profile_save(
     state: &AppState,
 ) -> Result<ExecutionProfileRevision, AppError> {
     conn(state).and_then(|conn| evaluation::create_profile(&conn, &state.encryption, input))
+}
+
+pub fn profile_save_at(
+    input: ExecutionProfileInput,
+    source: Option<&str>,
+    admitted: AuthorizationSnapshot,
+    state: &AppState,
+) -> Result<ExecutionProfileRevision, AppError> {
+    let db = conn(state)?;
+    state.with_admitted_key(admitted, |key| {
+        evaluation::append_profile(&db, key, source, input)
+    })
+}
+
+pub fn profile_delete_unused_at(
+    latest_id: &str,
+    admitted: AuthorizationSnapshot,
+    state: &AppState,
+) -> Result<(), AppError> {
+    let db = conn(state)?;
+    state.with_admitted_key(admitted, |key| {
+        evaluation::delete_unused_profile(&db, latest_id, key.is_some())
+    })
+}
+
+pub fn prompt_history(
+    prompt: &str,
+    offset: u32,
+    limit: u32,
+    state: &AppState,
+) -> Result<Vec<evaluation::RunSummary>, AppError> {
+    super::with_access(state, || {
+        read_conn(state).and_then(|db| evaluation::prompt_history(&db, prompt, offset, limit))
+    })
 }
 
 pub fn render(
@@ -34,10 +68,33 @@ pub async fn run(
     state: &AppState,
     sink: &dyn evaluation::EvaluationEventSink,
 ) -> Result<PromptRun, AppError> {
-    let request = admit_request(state, request_id, sink)?;
+    execute(admit_request(state, request_id, sink)?, input).await
+}
+
+/// Bind the native cancel action to this registration, not an ID lookup which
+/// may race admission or cancel a subsequent user of the same identifier.
+pub async fn run_at(
+    admitted: AuthorizationSnapshot,
+    input: PromptRunInput,
+    state: &AppState,
+    sink: &dyn evaluation::EvaluationEventSink,
+    on_admitted: impl FnOnce(RequestHandle),
+) -> Result<PromptRun, AppError> {
+    let id = uuid::Uuid::new_v4().to_string();
+    let request = admit_request(state, &id, sink)?;
+    if request.publication.admitted != admitted {
+        return Err(AppError::unauthorized(
+            "library access changed before execution",
+        ));
+    }
+    on_admitted(request.registration.handle.clone());
+    execute(request, input).await
+}
+
+async fn execute(request: ActiveRequest<'_>, input: PromptRunInput) -> Result<PromptRun, AppError> {
     let result = evaluation::execute_run(
         &request.context.pool,
-        &state.encryption,
+        &request.publication.state.encryption,
         &DefaultProviderAdapter,
         input,
         None,
@@ -132,7 +189,9 @@ impl evaluation::EvaluationEventSink for ActiveRequest<'_> {
             .publication
             .state
             .publish_if_current(self.publication.admitted, || {
-                self.sink.emit_run_chunk(run_id, chunk);
+                if !self.registration.handle.is_cancelled() {
+                    self.sink.emit_run_chunk(run_id, chunk);
+                }
             });
     }
 
@@ -312,6 +371,74 @@ mod tests {
             *events.0.lock().unwrap(),
             ["one:before", "one:success", "two:fresh"]
         );
+    }
+
+    #[test]
+    fn playground_credentials_follow_the_selected_revision_and_never_a_new_endpoint() {
+        use crate::services::security;
+        let tmp = tempfile::tempdir().unwrap();
+        let state = state_from_base(tmp.path());
+        run_startup(&state).unwrap();
+        let db = conn(&state).unwrap();
+        security::set_master_password(&db, &state.encryption, "fixture-password").unwrap();
+        let access = state.authorization_snapshot().unwrap();
+        let mut input = ExecutionProfileInput {
+            profile_id: None,
+            name: "Synthetic".into(),
+            provider: "openai-compatible".into(),
+            endpoint: Some("https://first.invalid/chat".into()),
+            model: "local".into(),
+            parameters: serde_json::json!({}),
+            credential: Some("fixture-only".into()),
+        };
+        let first = profile_save_at(input.clone(), None, access, &state).unwrap();
+        assert!(first.has_credential);
+        input.profile_id = Some(first.profile_id.clone());
+        input.credential = Some(String::new());
+        let cleared = profile_save_at(input.clone(), Some(&first.id), access, &state).unwrap();
+        assert!(!cleared.has_credential);
+        input.credential = None;
+        let copied = profile_save_at(input.clone(), Some(&first.id), access, &state).unwrap();
+        assert!(copied.has_credential);
+        input.endpoint = Some("https://second.invalid/chat".into());
+        let moved = profile_save_at(input.clone(), Some(&first.id), access, &state).unwrap();
+        assert!(!moved.has_credential);
+        security::lock(&state.encryption).unwrap();
+        assert!(profile_save_at(input, Some(&first.id), access, &state).is_err());
+        let locked = state.authorization_snapshot().unwrap();
+        assert!(profile_delete_unused_at(&moved.id, locked, &state).is_err());
+        let dto = profile_list(&state).unwrap();
+        assert_eq!(dto.len(), 4);
+        assert!(!serde_json::to_string(&dto)
+            .unwrap()
+            .contains("fixture-only"));
+    }
+
+    #[test]
+    fn playground_reused_request_drops_old_chunks_and_cancels_only_its_registration() {
+        struct Chunks(Mutex<Vec<String>>);
+        impl EvaluationEventSink for Chunks {
+            fn emit_run_chunk(&self, _: &str, chunk: &str) {
+                self.0.lock().unwrap().push(chunk.to_owned());
+            }
+            fn emit_run_terminal(&self, _: &str, _: &str) {}
+            fn emit_matrix_progress(&self, _: &str, _: i64, _: i64, _: &str) {}
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let state = state_from_base(tmp.path());
+        run_startup(&state).unwrap();
+        let sink = Chunks(Mutex::new(Vec::new()));
+        let old = admit_request(&state, "same", &sink).unwrap();
+        cancel("same".into(), &state).unwrap();
+        let current = admit_request(&state, "same", &sink).unwrap();
+        old.emit_run_chunk("old", "late");
+        old.registration.handle.cancel();
+        drop(old);
+        current.emit_run_chunk("current", "fresh");
+        assert_eq!(*sink.0.lock().unwrap(), ["fresh"]);
+        assert!(!current.registration.handle.is_cancelled());
+        cancel("same".into(), &state).unwrap();
+        assert!(current.registration.handle.is_cancelled());
     }
 
     struct PausedProvider {
