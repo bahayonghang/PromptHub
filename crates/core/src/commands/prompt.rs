@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use crate::error::AppError;
 use crate::models::{Prompt, PromptCounts, PromptPage, SearchQuery};
 use crate::services::prompt::{self, PromptCopy, PromptCreate, PromptUpdate};
-use crate::state::AppState;
+use crate::state::{AppState, AuthorizationSnapshot};
 
 use super::{conn, read_conn};
 
@@ -52,6 +52,50 @@ pub fn prompt_duplicate(id: String, state: &AppState) -> Result<Prompt, AppError
         let duplicated = prompt::duplicate(conn, &id)?;
         prompt::present_prompt(duplicated, key)
     })
+}
+
+// Queued editor actions belong to the generation that admitted the draft,
+// not the one a worker happens to observe after acquiring a connection.
+fn editor_write<T>(
+    id: &str,
+    submitted: AuthorizationSnapshot,
+    state: &AppState,
+    apply: impl FnOnce(&rusqlite::Connection, Option<&[u8]>) -> Result<T, AppError>,
+) -> Result<T, AppError> {
+    let connection = conn(state)?;
+    state.with_admitted_key(submitted, |key| {
+        prompt::require_editor_access(&connection, id, key)?;
+        apply(&connection, key)
+    })
+}
+
+pub fn prompt_update_at(
+    id: String,
+    patch: PromptUpdate,
+    submitted: AuthorizationSnapshot,
+    state: &AppState,
+) -> Result<Prompt, AppError> {
+    editor_write(&id, submitted, state, |conn, key| {
+        prompt::update_with_key(conn, key, &id, patch)
+    })
+}
+
+pub fn prompt_duplicate_at(
+    id: String,
+    submitted: AuthorizationSnapshot,
+    state: &AppState,
+) -> Result<Prompt, AppError> {
+    editor_write(&id, submitted, state, |conn, key| {
+        prompt::present_prompt(prompt::duplicate(conn, &id)?, key)
+    })
+}
+
+pub fn prompt_delete_at(
+    id: String,
+    submitted: AuthorizationSnapshot,
+    state: &AppState,
+) -> Result<(), AppError> {
+    editor_write(&id, submitted, state, |conn, _| prompt::delete(conn, &id))
 }
 
 pub fn prompt_batch_move(

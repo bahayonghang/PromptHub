@@ -322,6 +322,28 @@ pub fn get(conn: &Connection, id: &str) -> Result<Prompt, AppError> {
         .ok_or_else(|| AppError::not_found(format!("prompt `{id}` not found")))
 }
 
+/// Editing requires access to the full record, even for a title-only change.
+/// Check the stored flag without decoding a second copy of the Prompt body.
+pub(crate) fn require_editor_access(
+    conn: &Connection,
+    id: &str,
+    key: Option<&[u8]>,
+) -> Result<(), AppError> {
+    if key.is_none() {
+        let private: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM prompts WHERE id = ?1 AND is_private = 1)",
+                [id],
+                |row| row.get(0),
+            )
+            .map_err(|e| db_err("failed to check prompt privacy", e))?;
+        if private {
+            return Err(AppError::unauthorized("Unlock the library before editing."));
+        }
+    }
+    Ok(())
+}
+
 /// The helper cannot distinguish a private row from a missing id.
 pub(crate) fn get_non_private(conn: &Connection, id: &str) -> Result<Prompt, AppError> {
     conn.query_row(
