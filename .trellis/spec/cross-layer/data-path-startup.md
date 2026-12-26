@@ -44,8 +44,10 @@ and consumed once. Preview does not copy or publish data.
 the configured path equal to the active path.
 
 The pointer contains camelCase `dataPath` and `updatedAt`. Only a missing pointer
-selects the default layout. An invalid or unreadable pointer must not initialize
-a replacement default database. Preserve the structured startup error.
+selects the default layout. Only an absent default database permits creation.
+Validate an existing default file read-only before opening a pool, just as for
+an explicit selection. An invalid or unreadable pointer must not initialize a
+replacement default database. Preserve the structured startup error.
 
 ### Local desktop helper
 

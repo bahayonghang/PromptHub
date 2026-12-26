@@ -224,6 +224,18 @@ pub fn resolve_startup_paths(base: &Path) -> Result<RuntimePaths, AppError> {
     if let Some(selected) = selected_directory(base)? {
         validate_usable_directory(&selected)?;
         paths.data = selected;
+    } else {
+        // No pointer opts into the default location, not into converting an
+        // unrelated SQLite file found there. Only a missing file is fresh.
+        match fs::symlink_metadata(database_path(&paths)) {
+            Ok(_) => validate_database_directory(&paths.data)?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(AppError::io(format!(
+                    "cannot inspect default database: {e}"
+                )))
+            }
+        }
     }
     Ok(paths)
 }
