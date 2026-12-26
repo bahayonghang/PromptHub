@@ -126,6 +126,31 @@ deletion, then confirm another. Check the original, the nearest surviving
 row and keyboard focus after each dismissal. Check undo, redo, long text
 and Enter during real IME composition separately from ordinary text entry.
 
+### Single-run Playground (#36)
+
+Use only a synthetic library. In a saved Prompt's editor open Playground.
+Leave a local change unsaved and verify Preview messages uses the selected
+**saved** version. Include system, user and assistant messages, one default
+and a required value without a default. A missing value must stop before a
+run is admitted. Check the ordered preview before and after changing versions.
+
+In Profiles select Local echo, name a profile and save a revision. Set
+`{"delayMs":2500}` and save a second revision. Choose it in Run setup,
+start a long mixed-script input and move between output pages before the last
+chunk. Cancel. Check Run history for a single cancelled result without the
+partial output. Run again to completion. Quit, reopen, load the successful
+run's settings and check the input, saved version, profile revision, messages,
+duration and usage. The original profile revision must still be selectable.
+
+Use only controlled transports for provider tests. A profile pointing at
+`http://127.0.0.1/chat` with no key must be blocked before connecting.
+Check the returned message and that the profile can be corrected. Never
+enter or record a real key. Run `just test-rust` for redirects (including
+return to the original origin), split events, cancellation ID reuse, private
+commit during lock and key rotation. `just native-check` also drives the
+mounted controls. A saved key is shown as presence only and is not silently
+carried over to a different endpoint.
+
 ### Definition and clipboard parity (#28)
 
 Use one disposable definition containing a required value with no default

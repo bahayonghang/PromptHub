@@ -1,4 +1,5 @@
 mod metadata;
+mod playground;
 mod references;
 mod variables;
 
@@ -21,6 +22,7 @@ enum Page {
     Definition,
     Variables,
     Metadata,
+    Playground,
     Media,
     References,
     Preview,
@@ -217,6 +219,11 @@ impl Form {
             ("definition", l.definition, Page::Definition),
             ("variables", l.variables, Page::Variables),
             ("metadata", l.metadata, Page::Metadata),
+            (
+                "playground",
+                playground::Words::for_tag(editor.panel.language.get()).title,
+                Page::Playground,
+            ),
             ("media", l.media, Page::Media),
             ("references", l.references, Page::References),
             ("preview", l.preview, Page::Preview),
@@ -245,6 +252,7 @@ impl Form {
                     Page::Definition => self.definition(editor.clone()),
                     Page::Variables => self.variables(),
                     Page::Metadata => self.metadata(editor.clone()),
+                    Page::Playground => self.playground(editor.clone()),
                     Page::Media => self.media(editor.clone()),
                     Page::References => self.references(editor.clone()),
                     Page::Preview => self.preview(editor.clone()),

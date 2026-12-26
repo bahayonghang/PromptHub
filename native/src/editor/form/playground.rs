@@ -1,0 +1,472 @@
+mod history;
+mod profiles;
+mod stream;
+
+use super::{Editor, Form, column, label, row};
+use nsh_core::{LiveRegion, prelude::*};
+use prompthub_core::{
+    commands::{evaluation as api, version::prompt_version_list},
+    error::{AppError, ErrorCode},
+    models::{
+        ExecutionProfileRevision as Profile, PromptMessage, PromptRun, PromptRunInput, Variable,
+    },
+    state::{AppState, AuthorizationSnapshot},
+};
+use std::{collections::BTreeMap, rc::Rc};
+
+crate::catalog!(
+    Words,
+    "playground",
+    title,
+    setup,
+    profiles,
+    history,
+    save_first,
+    saved_only,
+    revision,
+    profile,
+    new_profile,
+    save_profile,
+    no_profile,
+    offline,
+    remote,
+    endpoint,
+    model,
+    parameters,
+    key,
+    present,
+    absent,
+    clear_key,
+    invalid,
+    confirm_delete,
+    in_use,
+    required,
+    render,
+    run,
+    running,
+    stopping,
+    output,
+    inputs,
+    success,
+    cancelled,
+    error,
+    unlock,
+    blocked,
+    failed,
+    usage,
+    again
+);
+
+#[derive(Clone, Copy, PartialEq)]
+enum Section {
+    Setup,
+    Profiles,
+    History,
+}
+
+struct Revision {
+    id: String,
+    version: i64,
+    variables: Vec<Variable>,
+    private: bool,
+}
+
+#[derive(Clone, Copy)]
+struct Play {
+    form: Form,
+    editor: Stored<Rc<Editor>>,
+    owner: Owner,
+    access: AuthorizationSnapshot,
+    w: &'static Words,
+    prompt: Stored<String>,
+    revisions: Signal<Vec<Revision>>,
+    selected: Signal<usize>,
+    profiles: Signal<Vec<Profile>>,
+    profile: Signal<Option<usize>>,
+    inputs: Signal<BTreeMap<String, String>>,
+    section: Signal<Section>,
+    busy: Signal<bool>,
+    notice: Signal<String>,
+    preview: Signal<Option<Vec<PromptMessage>>>,
+    result: Signal<Option<Rc<PromptRun>>>,
+    stream: stream::Stream,
+}
+
+fn saved_versions(id: String, state: &AppState) -> Result<Vec<Revision>, AppError> {
+    let revisions = prompt_version_list(id, state)?
+        .into_iter()
+        .rev()
+        .map(|v| Revision {
+            id: v.id,
+            version: v.version,
+            variables: v.variables,
+            private: v.is_private,
+        })
+        .collect::<Vec<_>>();
+    if revisions.is_empty() {
+        return Err(AppError::not_found("missing saved revision"));
+    }
+    Ok(revisions)
+}
+
+impl Form {
+    pub(super) fn playground(self, editor: Rc<Editor>) -> View {
+        let w = Words::for_tag(editor.panel.language.get());
+        let Some(access) = editor.authorization.get_untracked() else {
+            return column().child(text(w.unlock));
+        };
+        let session = editor.session.borrow();
+        session.existing.get();
+        let Some(id) = session.id().map(str::to_owned) else {
+            return column().child(text(w.save_first));
+        };
+        drop(session);
+        let play = Play {
+            form: self,
+            editor: stored(editor.clone()),
+            owner: Owner::current(),
+            access,
+            w,
+            prompt: stored(id.clone()),
+            revisions: signal_with(Vec::new(), SignalEquals::Never),
+            selected: signal(0),
+            profiles: signal(Vec::new()),
+            profile: signal(None),
+            inputs: signal(BTreeMap::new()),
+            section: signal(Section::Setup),
+            busy: signal(false),
+            notice: signal(String::new()),
+            preview: signal(None),
+            result: signal(None),
+            stream: stream::Stream::new(),
+        };
+        let ready = signal(None);
+        self.run(
+            &editor,
+            move |state| Ok((saved_versions(id, state)?, api::profile_list(state)?)),
+            move |result| match result {
+                Ok((revisions, profiles)) => {
+                    play.revisions.set(revisions);
+                    // Never silently choose a remote destination for a new run.
+                    play.profile
+                        .set(profiles.iter().position(|p| p.provider == "mock"));
+                    play.profiles.set(profiles);
+                    ready.set(Some(true));
+                }
+                Err(_) => ready.set(Some(false)),
+            },
+        );
+        column().child(dynamic(move || match ready.get() {
+            None => column().child(text(self.w.loading)),
+            Some(false) => column().child(text(w.failed)),
+            Some(true) => play.view(),
+        }))
+    }
+}
+
+impl Play {
+    fn view(self) -> View {
+        let mut sections = row();
+        for (id, name, section) in [
+            ("play-setup", self.w.setup, Section::Setup),
+            ("play-profiles", self.w.profiles, Section::Profiles),
+            ("play-history", self.w.history, Section::History),
+        ] {
+            sections = sections.child(
+                self.form
+                    .choice(
+                        id,
+                        name,
+                        move || self.section.get() == section,
+                        move || {
+                            if !self.busy.get_untracked() && self.section.get_untracked() != section
+                            {
+                                self.clear();
+                                self.section.set(section);
+                            }
+                        },
+                    )
+                    .disabled(self.busy),
+            );
+        }
+        column()
+            .child(sections)
+            .child(dynamic(move || {
+                self.stream.active.get().then(|| self.running())
+            }))
+            .child(dynamic(move || {
+                let message = self.notice.get();
+                (!message.is_empty()).then(|| {
+                    text(message)
+                        .test_id("play-notice")
+                        .accessibility_live_region(|| LiveRegion::Polite)
+                })
+            }))
+            .child(dynamic(move || {
+                if self.stream.active.get() {
+                    return column();
+                }
+                match self.section.get() {
+                    Section::Setup => self.setup(),
+                    Section::Profiles => self.profile_view(),
+                    Section::History => self.history(),
+                }
+            }))
+    }
+
+    fn clear(self) {
+        self.preview.set(None);
+        self.result.set(None);
+        self.notice.set(String::new());
+    }
+
+    fn error(self, error: AppError) {
+        self.notice.set(
+            match error.code {
+                ErrorCode::Unauthorized | ErrorCode::Locked => self.w.unlock,
+                ErrorCode::SsrfBlocked => self.w.blocked,
+                ErrorCode::Validation => self.w.invalid,
+                ErrorCode::Conflict => self.w.in_use,
+                _ => self.w.failed,
+            }
+            .into(),
+        );
+    }
+
+    fn task<T: Send + 'static>(
+        self,
+        work: impl FnOnce(&AppState) -> Result<T, AppError> + Send + 'static,
+        finish: impl FnOnce(T) + 'static,
+    ) {
+        if self.busy.get_untracked() {
+            return;
+        }
+        self.busy.set(true);
+        self.notice.set(self.form.w.loading.into());
+        self.owner.run(|| {
+            self.editor.with(|editor| {
+                self.form.run(editor, work, move |result| {
+                    self.busy.set(false);
+                    self.notice.set(String::new());
+                    match result {
+                        Ok(value) => finish(value),
+                        Err(error) => self.error(error),
+                    }
+                })
+            })
+        });
+    }
+
+    fn setup(self) -> View {
+        let versions = self.revisions.with(|items| {
+            let mut versions = row().child(label(self.w.revision));
+            for (i, revision) in items.iter().enumerate() {
+                versions = versions.child(
+                    self.form
+                        .choice(
+                            &format!("play-revision-{i}"),
+                            format!("v{}", revision.version),
+                            move || self.selected.get() == i,
+                            move || {
+                                if !self.busy.get_untracked() && self.selected.get_untracked() != i
+                                {
+                                    self.clear();
+                                    self.inputs.set(BTreeMap::new());
+                                    self.selected.set(i);
+                                }
+                            },
+                        )
+                        .disabled(self.busy),
+                );
+            }
+            versions.child(
+                self.form
+                    .button("play-reload", self.form.l.refresh, move || {
+                        let id = self.prompt.with(|id| id.clone());
+                        self.task(
+                            move |state| saved_versions(id, state),
+                            move |revisions| {
+                                // Refresh the choices, not the user's pinned revision or inputs.
+                                let id = self.revisions.with_untracked(|old| {
+                                    old[self.selected.get_untracked()].id.clone()
+                                });
+                                if let Some(index) =
+                                    revisions.iter().position(|revision| revision.id == id)
+                                {
+                                    self.selected.set(index);
+                                } else {
+                                    self.clear();
+                                    self.inputs.set(BTreeMap::new());
+                                    self.selected.set(0);
+                                }
+                                self.revisions.set(revisions);
+                            },
+                        );
+                    })
+                    .disabled(self.busy),
+            )
+        });
+        let mut controls = row().child(
+            self.form
+                .button("play-render", self.w.render, move || self.submit(false))
+                .disabled(self.busy),
+        );
+        if self.profile.get_untracked().is_some() {
+            controls = controls.child(
+                self.form
+                    .button("play-run", self.w.run, move || self.submit(true))
+                    .disabled(self.busy)
+                    .bg(rgb(self.form.design.colors.rail)),
+            );
+        } else {
+            controls = controls.child(
+                self.form
+                    .button("play-choose", self.w.no_profile, move || {
+                        self.section.set(Section::Profiles)
+                    })
+                    .disabled(self.busy),
+            );
+        }
+        column()
+            .child(text(self.w.saved_only))
+            .child(versions)
+            .child(self.profile_summary())
+            .child(dynamic(move || {
+                self.revisions
+                    .with(|list| self.fields(&list[self.selected.get()]))
+            }))
+            .child(controls)
+            .child(dynamic(move || {
+                self.preview
+                    .with(|messages| messages.as_ref().map(|m| self.messages(m)))
+            }))
+            .child(self.detail())
+    }
+
+    fn fields(self, revision: &Revision) -> View {
+        if revision.private && !self.access.is_unlocked() {
+            return column().child(text(self.w.unlock));
+        }
+        let mut fields = column();
+        for (i, variable) in revision.variables.iter().enumerate() {
+            let name = variable.name.clone();
+            let key = name.clone();
+            let default = variable.default_value.clone().unwrap_or_default();
+            let mut caption = variable.label.clone().unwrap_or_else(|| name.clone());
+            if variable.required {
+                caption.push_str(" *");
+            }
+            if !default.is_empty() {
+                caption.push_str(&format!(" · {}: {default}", self.form.l.default_value));
+            }
+            fields = fields.child(self.form.input(
+                &format!("play-input-{i}"),
+                caption,
+                move || {
+                    self.inputs
+                        .with(|values| values.get(&key).unwrap_or(&default).clone())
+                },
+                if variable.r#type == "textarea" {
+                    84.
+                } else {
+                    0.
+                },
+                move |value| self.change_input(&name, value),
+            ));
+            if variable.r#type == "select"
+                && let Some(options) = &variable.options
+            {
+                let mut choices = row();
+                for (j, option) in options.iter().enumerate() {
+                    let name = variable.name.clone();
+                    let value = option.clone();
+                    choices = choices.child(self.form.button(
+                        &format!("play-option-{i}-{j}"),
+                        option.clone(),
+                        move || self.change_input(&name, &value),
+                    ));
+                }
+                fields = fields.child(choices);
+            }
+        }
+        fields
+    }
+
+    fn change_input(self, key: &str, value: &str) {
+        self.inputs.update(|values| {
+            values.insert(key.to_owned(), value.to_owned());
+        });
+        self.clear();
+    }
+
+    fn submit(self, run: bool) {
+        if self.busy.get_untracked() {
+            return;
+        }
+        self.clear();
+        let inputs = self.inputs.get_untracked();
+        let Some(id) = self.revisions.with(|items| {
+            let revision = &items[self.selected.get_untracked()];
+            if revision.private && !self.access.is_unlocked() {
+                self.notice.set(self.w.unlock.into());
+                return None;
+            }
+            if let Some(missing) = revision.variables.iter().find(|v| {
+                v.required
+                    && inputs
+                        .get(&v.name)
+                        .or(v.default_value.as_ref())
+                        .is_none_or(|s| s.trim().is_empty())
+            }) {
+                self.notice
+                    .set(format!("{}: {}", self.w.required, missing.name));
+                return None;
+            }
+            Some(revision.id.clone())
+        }) else {
+            return;
+        };
+        if run {
+            let Some(index) = self.profile.get_untracked() else {
+                return;
+            };
+            self.start(PromptRunInput {
+                prompt_revision_id: id,
+                profile_revision_id: self
+                    .profiles
+                    .with_untracked(|profiles| profiles[index].id.clone()),
+                inputs,
+                test_case_id: None,
+            });
+        } else {
+            let original = inputs.clone();
+            self.task(
+                move |state| api::render(id, inputs, state),
+                move |rendered| {
+                    if self.inputs.with_untracked(|values| *values == original) {
+                        self.preview.set(Some(rendered.messages));
+                    }
+                },
+            );
+        }
+    }
+
+    fn messages(self, messages: &[PromptMessage]) -> View {
+        let mut list = column();
+        for (i, message) in messages.iter().enumerate() {
+            let role = match message.role.as_str() {
+                "system" => self.form.l.system_role,
+                "assistant" => self.form.l.assistant,
+                _ => self.form.l.user_role,
+            };
+            list = list.child(
+                view()
+                    .flex_col()
+                    .gap_1()
+                    .child(label(format!("{}. {role}", i + 1)))
+                    .child(text(message.content.clone()).test_id(&format!("play-message-{i}"))),
+            );
+        }
+        list
+    }
+}

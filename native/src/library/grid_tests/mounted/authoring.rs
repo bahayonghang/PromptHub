@@ -8,6 +8,8 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+mod playground;
+
 impl Window {
     fn editor_command(&mut self, stroke: &str) {
         let key = nsh_core::keymap::Keystroke::parse_with(stroke, false).unwrap();
