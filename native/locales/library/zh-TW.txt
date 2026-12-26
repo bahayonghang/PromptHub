@@ -3,6 +3,7 @@ dashboard=儀表板
 settings=設定
 general=一般
 appearance=外觀
+security=安全性
 storage=儲存與匯出
 backup=備份
 data_path=資料目錄

@@ -49,7 +49,25 @@ card without a keyword. Only the unlocked desktop can read its protected
 fields. Both searches exclude private keyword hits. The online helper sees
 only the public ID and count, and hidden IDs behave like missing IDs for
 reads and tag writes. Release of the owner repeats the helper checks offline.
-The probe prints only synthetic IDs and a lock flag for this comparison.
+ The probe prints only synthetic IDs and a lock flag for this comparison.
+ 
+### Private Prompts in the Release window (#29)
+
+On a new disposable root, create a public control with the matching helper.
+In Settings → Security set a throwaway master password. Save a new private
+Prompt with distinct markers in its title and body. Check the public and
+private searches above in the library and helper after each lock transition.
+Inspect the protected fields of the current record and its revisions for
+encrypted values. Test the FTS index with `MATCH`, not an unfiltered read of
+the external-content table.
+
+Request Lock with an unsaved private edit. Keep editing must preserve it;
+Discard must lock without saving it. Repeat with Save and check the saved
+revision after unlocking. While locked, inspect the accessibility tree and
+check copy and edit denial. Try an incorrect password, retry, change the
+password and quit fully. On restart verify the library starts locked, the old
+password fails and the new one opens the same record. Do not record secrets,
+body text, clipboard contents or unredacted window trees in evidence.
 
 ### Native search and paging (#24)
 

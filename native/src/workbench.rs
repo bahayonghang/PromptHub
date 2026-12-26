@@ -11,7 +11,7 @@ use crate::{
     dashboard,
     design::{self, Design, Palette},
     library::{Session, Surface},
-    maintenance, preferences, shortcuts, system, transfer, updates,
+    maintenance, preferences, privacy, shortcuts, system, transfer, updates,
 };
 
 #[derive(Clone, Copy)]
@@ -21,6 +21,7 @@ struct Navigation {
     back: ElementRef,
     dashboard: ElementRef,
     settings: ElementRef,
+    password_composing: Signal<bool>,
 }
 
 impl Navigation {
@@ -54,12 +55,14 @@ pub fn mount(surface: Surface) -> impl IntoElement {
         back: focus_ref(),
         dashboard: focus_ref(),
         settings: focus_ref(),
+        password_composing: signal(false),
     };
     let (sender, mut triggers) = tokio::sync::mpsc::unbounded_channel();
     let bindings = shortcuts::Bindings::new(sender);
     let window = nsh_core::element::desktop::current_window();
     bindings.mount_local(move || {
         surface.host.active()
+            && !navigation.password_composing.get()
             && window
                 .state()
                 .is_some_and(|s| s.focused && s.visible && !s.minimized)
@@ -80,7 +83,12 @@ pub fn mount(surface: Surface) -> impl IntoElement {
             surface.activate();
             match action {
                 shortcuts::Action::Show => {}
-                _ if live.modal_active() || live.composing() => continue,
+                _ if live.modal_active()
+                    || live.composing()
+                    || navigation.password_composing.get_untracked() =>
+                {
+                    continue;
+                }
                 shortcuts::Action::NewPrompt => {
                     navigation.return_to_library();
                     after_render(move || live.create());
@@ -103,7 +111,7 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                 .with(|saved| design::font_family(saved, surface.language.get()))
         })
         .capture_keys(move || {
-            if !surface.host.active() {
+            if !surface.host.active() || navigation.password_composing.get() {
                 KeyCapture::None
             } else if navigation.current.get().location != Location::Library {
                 KeyCapture::keys([Keystroke::parse_with("escape", false).expect("Escape binding")])
@@ -154,6 +162,13 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                 // the owner or dispose a pending confirmation or save.
                 Location::General => untracked(|| preferences::general(panel)),
                 Location::Appearance => untracked(|| preferences::appearance(panel)),
+                Location::Security => untracked(|| {
+                    privacy::section(
+                        panel,
+                        session.editor.authorization,
+                        navigation.password_composing,
+                    )
+                }),
                 Location::Storage => untracked(|| transfer::section(panel)),
                 Location::Backup => untracked(|| maintenance::backup(panel)),
                 Location::DataPath => untracked(|| maintenance::data_path(panel)),
@@ -311,7 +326,8 @@ fn rail(
     let settings = action(copy.settings, copy.settings_label, colors, move || {
         navigation.open(general)
     })
-    .element_ref(&navigation.settings);
+    .element_ref(&navigation.settings)
+    .test_id("nav-settings");
     let mut library = destination_link(&routes::LIBRARY, current, copy, navigation, colors);
     if current.location == Location::Library {
         library = library
@@ -368,6 +384,11 @@ fn destination_link(
                     FontWeight::NORMAL
                 }),
         );
+    let entry = if destination.location == Location::Security {
+        entry.test_id("nav-security")
+    } else {
+        entry
+    };
     if selected {
         entry
             .bg(rgb(colors.sheet))

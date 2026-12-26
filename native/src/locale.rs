@@ -107,6 +107,7 @@ catalog!(
     settings,
     general,
     appearance,
+    security,
     storage,
     backup,
     data_path,

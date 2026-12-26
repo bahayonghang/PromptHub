@@ -3,6 +3,7 @@ dashboard=Tableau de bord
 settings=Paramètres
 general=Général
 appearance=Apparence
+security=Sécurité
 storage=Stockage et export
 backup=Sauvegardes
 data_path=Dossier des données

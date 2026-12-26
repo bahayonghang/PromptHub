@@ -3,6 +3,7 @@ dashboard=Dashboard
 settings=Settings
 general=General
 appearance=Appearance
+security=Security
 storage=Storage and export
 backup=Backups
 data_path=Data directory
