@@ -92,8 +92,9 @@ fn dispatch(action: Action) -> Result<Value, AppError> {
         drop(admission);
         return ipc::forward(&root, action);
     };
-    let (db, reader) = offline::inspect(&base)?;
-    let conn = if action.is_mutation() {
+    let write = action.is_mutation();
+    let (db, reader) = offline::inspect(&base, write)?;
+    let conn = if write {
         drop(reader);
         offline::open_writer(&db)?
     } else {

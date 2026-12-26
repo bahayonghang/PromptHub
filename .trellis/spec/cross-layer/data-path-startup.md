@@ -81,8 +81,11 @@ checks its owner before sending data. Unix uses a domain socket in the verified
 0700 runtime directory and checks the peer UID at both ends. The desktop binds
 after acquiring the root and before storage initialization. Its listener uses
 the same readiness gate, `conn` for mutations and `read_conn` for reads.
-Ordinary desktop launches still use the native single-instance focus handler.
-The helper has no window operations.
+Both desktop adapters call `claim_desktop` before creating a window and defer
+pointer resolution to the winner. A second launch signals a separate, same-user
+activation endpoint for that root. Only the desktop consumes this signal.
+Neither a helper request nor a failed connection may request focus. Stop both
+listeners before dropping the owner's last database handle.
 
 Before any request bytes, desktop and helper exchange their protocol and
 package versions. The desktop acknowledges an exact match. The private IPC
@@ -97,7 +100,11 @@ The helper never retries a dispatched request or switches routes on failure.
 Offline opening requires an existing writable PromptHub database, a valid
 identity and integrity check, the current schema version, and working prompt,
 version, reference and FTS tables. Apply these checks to both default and
-custom paths before mutation. First-run initialization, migration, FTS setup
+custom paths before mutation. The non-creating reader checks for SQLite writers
+on the database and WAL shared-memory file before inspecting a snapshot.
+A busy read returns `CONFLICT`. A write may wait up to the storage busy timeout
+before inspection, independently of helper admission.
+First-run initialization, migration, FTS setup
 and evaluation recovery belong to desktop startup. Do not create a replacement
 database on a failed offline open.
 

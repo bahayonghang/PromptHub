@@ -13,6 +13,76 @@ use prompthub_native::startup::open;
 use rusqlite::{Connection, OpenFlags};
 use tempfile::TempDir;
 
+#[path = "../../scripts/tests/desktop_probe.rs"]
+mod probe;
+
+#[test]
+#[ignore = "driven by desktop_pair.py with an isolated application root"]
+fn desktop_probe() {
+    use prompthub_native::startup;
+    if !probe::should_start(&startup::base().unwrap()) {
+        return;
+    }
+    let Some(claim) = startup::claim().unwrap() else {
+        return probe::report("activated");
+    };
+    let launch = startup::Launch::new(claim);
+    let desktop = launch.open().unwrap();
+    let mut events = desktop.activations();
+    probe::serve(
+        &desktop,
+        || {
+            let changed = events.has_changed().unwrap();
+            events.borrow_and_update();
+            changed
+        },
+        || desktop.shutdown(),
+    );
+    launch.shutdown();
+    assert!(events.has_changed().is_err());
+    drop(desktop);
+    probe::released();
+}
+
+#[test]
+fn native_owner_serves_the_console_until_shutdown() {
+    const PROBE: &str = "PROMPTHUB_NATIVE_PROBE";
+    if let Ok(expected) = std::env::var(PROBE) {
+        let mut reply = Vec::new();
+        let code = prompthub_core::helper::run(
+            &br#"{"protocolVersion":1,"action":"status","input":{}}"#[..],
+            &mut reply,
+        );
+        let response: serde_json::Value = serde_json::from_slice(&reply).unwrap();
+        assert_eq!(code, std::process::ExitCode::SUCCESS, "{response}");
+        assert_eq!(response["data"]["mode"], expected);
+        assert_eq!(response["data"]["helperVersion"], env!("CARGO_PKG_VERSION"));
+        return;
+    }
+    let root = TempDir::new().unwrap();
+    let probe = |mode: &str| {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "native_owner_serves_the_console_until_shutdown"])
+            .env("PROMPTHUB_TEST_APP_DATA_ROOT", root.path())
+            .env(PROBE, mode)
+            .current_dir(root.path())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    };
+    let desktop = open(root.path()).unwrap();
+    let mut activation = desktop.activations();
+    probe("online");
+    assert!(!activation.has_changed().unwrap());
+    let contender = prompthub_core::commands::startup::claim_desktop(root.path().join("."));
+    assert!(matches!(contender, Ok(None)));
+    assert!(activation.has_changed().unwrap());
+    activation.borrow_and_update();
+    drop(desktop);
+    assert!(activation.has_changed().is_err());
+    probe("offline");
+}
+
 #[test]
 fn missing_pointer_opens_an_empty_library_and_saved_titles_survive_restart() {
     let root = TempDir::new().unwrap();

@@ -13,7 +13,8 @@ use nsh_core::{
     prelude::{Component, IntoElement, NoEvent, Scope},
 };
 use nsh_platform_gpui::{AppOptions, AppSource, CacheOptions, Root, run_app};
-use prompthub_core::{identity::APPLICATION_ID, ownership};
+use prompthub_core::identity::APPLICATION_ID;
+use prompthub_native::startup;
 
 // In NSH's window model v2 the root is an invisible application host.
 struct Desktop;
@@ -30,6 +31,14 @@ impl Component for Desktop {
 }
 
 fn main() -> ExitCode {
+    let claim = match startup::claim() {
+        Ok(Some(claim)) => claim,
+        Ok(None) => return ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("PromptHub launch failed: {}", error.code_str());
+            return ExitCode::FAILURE;
+        }
+    };
     let mut window = MainWindowOptions::default();
     window.default_size = Some(size(px(1200.), px(800.)));
     window.attributes.min_size = Some(Some(size(px(800.), px(600.))));
@@ -46,15 +55,19 @@ fn main() -> ExitCode {
         .app_id(APPLICATION_ID)
         .capabilities(capabilities)
         .main_window(window);
-    let base = ownership::isolated_base().and_then(ownership::app_base);
+    let base = claim.base().to_path_buf();
+    let context = nsh_core::element::EngineContext::default().with(startup::Launch::new(claim));
     let options = AppOptions {
         title: "PromptHub".into(),
         app_id: APPLICATION_ID.into(),
         size: (1200, 800),
-        data_dir: base.as_ref().ok().cloned(),
-        context: nsh_core::element::EngineContext::default().with(base),
+        data_dir: Some(base),
+        context: context.clone(),
         cache: CacheOptions::off(),
         ..Default::default()
     };
-    run_app(AppSource::Rust(root), options)
+    let result = run_app(AppSource::Rust(root), options);
+    // The renderer has exited; join any startup or in-flight helper worker here.
+    context.get::<startup::Launch>().unwrap().shutdown();
+    result
 }
