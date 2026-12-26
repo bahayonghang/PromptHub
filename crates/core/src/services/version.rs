@@ -44,7 +44,7 @@ use crate::storage::mapping::{prompt_from_row, prompt_version_from_row};
 use crate::storage::time::now_millis;
 
 /// Maximum allowed length, in characters, of a version note (Req 7.8).
-const MAX_NOTE_CHARS: usize = 1000;
+pub const MAX_NOTE_CHARS: usize = 1000;
 
 /// Maps a raw rusqlite error into an `INTERNAL` [`AppError`].
 fn db_err(context: &str, e: rusqlite::Error) -> AppError {
@@ -102,7 +102,11 @@ pub(crate) fn append_snapshot(
         )
         .optional()
         .map_err(|e| db_err("failed to read latest revision", e))?;
-    let next_version = latest.as_ref().map_or(1, |(version, _)| version + 1);
+    let next_version = latest
+        .as_ref()
+        .map_or(0, |(version, _)| *version)
+        .checked_add(1)
+        .ok_or_else(|| AppError::conflict("revision number exhausted"))?;
     let parent_revision_id = if source_action == PromptRevisionSource::Create {
         None
     } else {
@@ -201,6 +205,26 @@ pub fn list(conn: &Connection, prompt_id: &str) -> Result<Vec<PromptVersion>, Ap
         .map_err(|e| db_err("failed to map version rows", e))
 }
 
+// Check the head in the same transaction as the insert. A confirmation for an
+// earlier saved prompt must not replace a concurrent edit, even a public one.
+fn checked_head(
+    conn: &Connection,
+    prompt_id: &str,
+    expected: Option<i64>,
+    key: Option<&[u8]>,
+) -> Result<Prompt, AppError> {
+    let prompt = get_prompt(conn, prompt_id)?;
+    if prompt.is_private && key.is_none() {
+        return Err(AppError::unauthorized(
+            "unlock the library to change private history",
+        ));
+    }
+    if expected.is_some_and(|version| version != prompt.current_version) {
+        return Err(AppError::conflict("the saved revision changed"));
+    }
+    Ok(prompt)
+}
+
 /// Creates a version snapshot of the prompt's current state (Req 7.2, 7.6, 7.8).
 ///
 /// Validates the optional `note` length (≤1000 characters) before any write
@@ -215,6 +239,19 @@ pub fn create(
     prompt_id: &str,
     note: Option<String>,
 ) -> Result<PromptVersion, AppError> {
+    create_checked(conn, prompt_id, note, None, None, |_, revision| {
+        Ok(revision)
+    })
+}
+
+pub(crate) fn create_checked<T>(
+    conn: &Connection,
+    prompt_id: &str,
+    note: Option<String>,
+    expected: Option<i64>,
+    key: Option<&[u8]>,
+    receipt: impl FnOnce(Prompt, PromptVersion) -> Result<T, AppError>,
+) -> Result<T, AppError> {
     // Validate before touching the database so a rejected request never creates a
     // version (Req 2.3, 7.8). Count Unicode scalar values, not bytes.
     if let Some(note) = note.as_deref() {
@@ -228,11 +265,13 @@ pub fn create(
     let tx = conn
         .unchecked_transaction()
         .map_err(|e| db_err("failed to begin create-version transaction", e))?;
-    let prompt = get_prompt(&tx, prompt_id)?;
+    let mut prompt = checked_head(&tx, prompt_id, expected, key)?;
     let revision = append_snapshot(&tx, &prompt, note, PromptRevisionSource::Manual, None)?;
+    prompt.current_version = revision.version;
+    let result = receipt(prompt, revision)?;
     tx.commit()
         .map_err(|e| db_err("failed to commit create-version transaction", e))?;
-    Ok(revision)
+    Ok(result)
 }
 
 /// Restores a prompt to a previous version's snapshot (Req 7.3, 7.5).
@@ -243,10 +282,20 @@ pub fn create(
 /// snapshot and `updatedAt` is refreshed to the current time; the updated prompt
 /// is returned.
 pub fn rollback(conn: &Connection, prompt_id: &str, version: i64) -> Result<Prompt, AppError> {
+    rollback_checked(conn, prompt_id, version, None, None)
+}
+
+pub(crate) fn rollback_checked(
+    conn: &Connection,
+    prompt_id: &str,
+    version: i64,
+    expected: Option<i64>,
+    key: Option<&[u8]>,
+) -> Result<Prompt, AppError> {
     let tx = conn
         .unchecked_transaction()
         .map_err(|e| db_err("failed to begin rollback transaction", e))?;
-    get_prompt(&tx, prompt_id)?;
+    checked_head(&tx, prompt_id, expected, key)?;
     let snapshot = tx
         .query_row(
             "SELECT * FROM prompt_versions WHERE prompt_id = ?1 AND version = ?2",
@@ -261,6 +310,24 @@ pub fn rollback(conn: &Connection, prompt_id: &str, version: i64) -> Result<Prom
             ))
         })?;
 
+    if snapshot.is_private && key.is_none() {
+        return Err(AppError::unauthorized(
+            "unlock the library to restore a private revision",
+        ));
+    }
+    if let Some(id) = &snapshot.type_definition_id {
+        let definition = crate::services::prompt_type::get(&tx, id)?;
+        if definition.base_kind != snapshot.prompt_type
+            || snapshot
+                .type_definition
+                .as_ref()
+                .is_some_and(|t| t.base_kind != definition.base_kind)
+        {
+            return Err(AppError::validation(
+                "revision type does not match its base",
+            ));
+        }
+    }
     let now = now_millis();
     tx.execute(
         "UPDATE prompts SET title=?1,description=?2,prompt_type=?3,type_definition_id=?4,system_prompt=?5,user_prompt=?6,messages=?7,\
@@ -291,13 +358,17 @@ pub fn rollback(conn: &Connection, prompt_id: &str, version: i64) -> Result<Prom
     )
     .map_err(|e| db_err("failed to roll back prompt", e))?;
     let restored = get_prompt(&tx, prompt_id)?;
-    append_snapshot(
+    let revision = append_snapshot(
         &tx,
         &restored,
         Some(format!("Rollback to v{version}")),
         PromptRevisionSource::Rollback,
         Some(&snapshot.id),
     )?;
+    // Decrypt before committing, not after. A bad envelope must roll back
+    // both writes, and the reference scanner must never parse ciphertext.
+    let mut restored = crate::services::prompt::present_prompt(restored, key)?;
+    restored.current_version = revision.version;
     crate::services::reference::resolve_and_store(
         &tx,
         prompt_id,
@@ -305,7 +376,7 @@ pub fn rollback(conn: &Connection, prompt_id: &str, version: i64) -> Result<Prom
     )?;
     tx.commit()
         .map_err(|e| db_err("failed to commit rollback transaction", e))?;
-    get_prompt(conn, prompt_id)
+    Ok(restored)
 }
 
 #[cfg(test)]
