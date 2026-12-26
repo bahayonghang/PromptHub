@@ -232,7 +232,7 @@ pub struct Shortcut {
 /// `Ctrl+Shift+A`, `shift+control+a`, and `A+Ctrl+Shift` all collide for conflict
 /// detection. Returns `None` for an empty accelerator or one with an empty token
 /// (e.g. a trailing `+`).
-fn normalize_accelerator(raw: &str) -> Option<String> {
+pub fn normalize_accelerator(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return None;
