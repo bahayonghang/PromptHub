@@ -799,17 +799,66 @@ pub fn counts(conn: &Connection) -> Result<PromptCounts, AppError> {
     library_snapshot(conn, sidebar_counts)
 }
 
+fn favorite_count(conn: &Connection) -> Result<u64, AppError> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM prompts WHERE is_favorite = 1",
+        [],
+        |row| row.get(0),
+    )
+    .map_err(|e| db_err("failed to count favorite prompts", e))
+}
+
+/// Public, body-free metadata from the same transaction as the revision.
+#[derive(Debug)]
+pub struct FavoriteChange {
+    pub current_version: i64,
+    pub updated_at: String,
+    pub favorites: u64,
+}
+
+pub(crate) fn set_favorite(
+    conn: &Connection,
+    id: &str,
+    favorite: bool,
+) -> Result<FavoriteChange, AppError> {
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
+        .map_err(|e| db_err("failed to begin favorite transaction", e))?;
+    // Snapshot the stored record, not a redacted or decrypted presentation.
+    // Retrying an already committed request must not append another revision.
+    let mut prompt = get(&tx, id)?;
+    if prompt.is_favorite != favorite {
+        let now = now_millis();
+        tx.execute(
+            "UPDATE prompts SET is_favorite = ?1, updated_at = ?2 WHERE id = ?3",
+            params![favorite, now, id],
+        )
+        .map_err(|e| db_err("failed to update favorite", e))?;
+        prompt.is_favorite = favorite;
+        prompt.updated_at = crate::storage::time::millis_to_iso8601(now);
+        prompt.current_version = crate::services::version::append_snapshot(
+            &tx,
+            &prompt,
+            None,
+            PromptRevisionSource::Save,
+            None,
+        )?
+        .version;
+    }
+    let result = FavoriteChange {
+        current_version: prompt.current_version,
+        updated_at: prompt.updated_at,
+        favorites: favorite_count(&tx)?,
+    };
+    tx.commit()
+        .map_err(|e| db_err("failed to commit favorite transaction", e))?;
+    Ok(result)
+}
+
 fn sidebar_counts(conn: &Transaction<'_>) -> Result<PromptCounts, AppError> {
     let total: i64 = conn
         .query_row("SELECT COUNT(*) FROM prompts", [], |row| row.get(0))
         .map_err(|e| db_err("failed to count prompts", e))?;
-    let favorites: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM prompts WHERE is_favorite = 1",
-            [],
-            |row| row.get(0),
-        )
-        .map_err(|e| db_err("failed to count favorite prompts", e))?;
+    let favorites = favorite_count(conn)?;
 
     let mut folders = BTreeMap::new();
     {
@@ -858,8 +907,7 @@ fn sidebar_counts(conn: &Transaction<'_>) -> Result<PromptCounts, AppError> {
         folders,
         tags,
         total: u64::try_from(total).map_err(|_| AppError::internal("prompt count was negative"))?,
-        favorites: u64::try_from(favorites)
-            .map_err(|_| AppError::internal("favorite count was negative"))?,
+        favorites,
     })
 }
 

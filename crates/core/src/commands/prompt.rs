@@ -80,6 +80,19 @@ pub fn prompt_update_at(
     })
 }
 
+/// Use editor admission even for metadata-only changes. Return only the
+/// projection affected by the save, never the Prompt's content.
+pub fn prompt_favorite_at(
+    id: &str,
+    favorite: bool,
+    submitted: AuthorizationSnapshot,
+    state: &AppState,
+) -> Result<prompt::FavoriteChange, AppError> {
+    editor_write(id, submitted, state, |conn, _| {
+        prompt::set_favorite(conn, id, favorite)
+    })
+}
+
 pub fn prompt_duplicate_at(
     id: String,
     submitted: AuthorizationSnapshot,
