@@ -1,14 +1,26 @@
-use std::{cell::RefCell, rc::Rc, sync::Arc};
+mod context;
+mod filters;
+mod search;
+mod toolbar;
+mod words;
+
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    sync::Arc,
+    time::Duration,
+};
 
 use nsh_core::{LiveRegion, element::after_render, prelude::*};
 use prompthub_core::{
-    commands::{folder::folder_list, prompt::prompt_search, settings::settings_get},
+    commands::settings::settings_get,
     error::AppError,
-    models::{Folder, PromptPage, Settings},
+    models::{PromptPage, Settings},
+    state::AppState,
 };
 use prompthub_native::{
     locale::{self, LibraryText},
-    publication::LibraryView,
+    publication::Read,
     startup,
 };
 
@@ -22,12 +34,58 @@ use crate::{
     window, workbench,
 };
 
+use context::{Context, Load};
+use search::{Change, Dispatch, Search, fetch_page};
+use words::Words;
+
 pub struct Library;
 
 enum Screen {
     Loading,
     Failed(AppError),
     Ready { page: PromptPage, refreshed: bool },
+}
+
+impl Screen {
+    /// Rows, selection and the live announcement share one authorization
+    /// boundary. Defer all reactive bindings until after the mutex is released.
+    fn deliver(
+        request: Read,
+        state: &AppState,
+        display: Signal<Self>,
+        result: Result<PromptPage, AppError>,
+        refreshed: bool,
+        ready: impl FnOnce(&PromptPage),
+    ) {
+        batch(|| {
+            if let Err(error) = request.publish(state, || {
+                display.set(match result {
+                    Ok(page) => {
+                        ready(&page);
+                        Self::Ready { page, refreshed }
+                    }
+                    Err(error) => Self::Failed(error),
+                });
+            }) {
+                display.set(Self::Failed(error));
+            }
+        });
+    }
+
+    fn message(&self, copy: &LibraryText, no_results: Option<&str>) -> String {
+        match self {
+            Self::Loading => copy.loading.to_owned(),
+            Self::Failed(error) => format!("{} · {}", copy.failed, error.code_str()),
+            Self::Ready { page, .. } if page.items.is_empty() => {
+                format!("{} · 0", no_results.unwrap_or(copy.empty))
+            }
+            Self::Ready { page, .. } => copy.page_range(
+                u64::from(page.offset) + 1,
+                u64::from(page.offset) + page.items.len() as u64,
+                page.total,
+            ),
+        }
+    }
 }
 
 /// Owned by the window, not by a particular route or list cell.
@@ -65,14 +123,117 @@ pub struct Session {
     pub viewport: Stored<Viewport>,
     pub resume: Stored<Option<Resume>>,
     origin: RefCell<Option<Origin>>,
-    pub folders: Vec<Folder>,
-    view: RefCell<LibraryView>,
+    context: Context,
+    search: RefCell<Search>,
+    query_changed: Signal<()>,
+    scope_changed: Signal<()>,
+    composing: Signal<bool>,
+    pub search_field: ElementRef,
+    debounce: Cell<Option<Spawned<()>>>,
+    visible: Cell<bool>,
     surface: Surface,
 }
 
 impl Session {
     pub fn refresh(&self, user_action: bool) {
-        self.reload(user_action, None);
+        if self.visible.get() {
+            self.reload(user_action, None);
+            self.context.refresh(&self.panel);
+        }
+    }
+
+    pub fn navigate(&self, visible: bool) {
+        if self.visible.replace(visible) == visible {
+            return;
+        }
+        self.invalidate();
+        if visible {
+            self.refresh(false);
+        } else {
+            self.search.borrow_mut().composing = false;
+            self.composing.set(false);
+        }
+    }
+
+    fn cancel_timer(&self) {
+        if let Some(task) = self.debounce.take() {
+            task.cancel();
+        }
+    }
+
+    fn invalidate(&self) {
+        self.cancel_timer();
+        self.resume.replace(None);
+        self.context.invalidate();
+        self.search.borrow_mut().view.invalidate();
+        self.details.set(None);
+        self.surface.display.set(Screen::Loading);
+    }
+
+    pub fn composing(&self) -> bool {
+        self.composing.get()
+    }
+
+    fn change(&self, change: Change<'_>) {
+        if !self.visible.get() {
+            return;
+        }
+        self.cancel_timer();
+        batch(|| {
+            if let Change::Composition(active) = change {
+                self.composing.set(active);
+            }
+            let page_move = matches!(change, Change::Page(_));
+            let filters = !matches!(
+                change,
+                Change::Composition(_) | Change::Text(_) | Change::Clear | Change::Page(_)
+            );
+            let dispatch = self.search.borrow_mut().change(change);
+            self.surface.selected.set(None);
+            if filters {
+                self.scope_changed.set(());
+            }
+            self.query_changed.set(());
+            match dispatch {
+                Dispatch::Hold => {}
+                Dispatch::Now => {
+                    self.reload(false, None);
+                    if page_move {
+                        self.resume.replace(Some(Resume {
+                            index: Some(0),
+                            viewport: Viewport::default(),
+                        }));
+                    }
+                }
+                Dispatch::Debounce => {
+                    self.surface.display.set(Screen::Loading);
+                    let session = self.surface.session;
+                    self.panel.owner.run(|| {
+                        // Leave most of the input-to-display budget for SQLite
+                        // and presentation. No keystroke waits on a worker.
+                        self.debounce.set(Some(set_timeout(
+                            Duration::from_millis(40),
+                            move || {
+                                if let Some(live) = session.get_untracked() {
+                                    live.debounce.take();
+                                    live.reload(false, None);
+                                }
+                            },
+                        )));
+                    });
+                }
+            }
+        });
+    }
+
+    pub fn type_name(&self, id: &str) -> Option<String> {
+        self.context.types.value.with(|types| match types {
+            Load::Ready(types) => types
+                .iter()
+                .find(|ty| ty.id == id)
+                .map(|ty| ty.name.clone()),
+            _ => None,
+        })
     }
 
     pub fn modal_active(&self) -> bool {
@@ -88,7 +249,7 @@ impl Session {
             row: None,
             viewport: self.viewport.get(),
         }));
-        let folder = self.view.borrow().active_folder().map(str::to_owned);
+        let folder = self.search.borrow().view.active_folder().map(str::to_owned);
         self.editor.create(folder);
     }
 
@@ -111,15 +272,24 @@ impl Session {
             return;
         }
         self.reload(false, Some(origin));
+        if changed {
+            self.context.refresh(&self.panel);
+        }
     }
 
     fn reload(&self, user_action: bool, origin: Option<Origin>) {
+        self.cancel_timer();
+        self.resume.replace(None);
+        if self.search.borrow().composing || !self.visible.get() {
+            return;
+        }
         self.details.set(None);
         let resume = self.resume;
         let new_button = self.new_button;
         let display = self.surface.display;
         let state = &self.panel.state;
-        let (request, query) = match self.view.borrow_mut().request(state) {
+        let session = self.surface.session;
+        let (request, query) = match self.search.borrow_mut().request(state) {
             Ok(request) => request,
             Err(error) => return display.set(Screen::Failed(error)),
         };
@@ -129,72 +299,42 @@ impl Session {
         self.panel.owner.run(|| {
             spawn(async move {
                 let worker = state.clone();
-                let page = blocking(move || prompt_search(query, &worker))
+                let requested_offset = query.offset.unwrap_or_default();
+                let page = blocking(move || fetch_page(query, &worker))
                     .await
                     .unwrap_or_else(|_| Err(AppError::internal("Library worker stopped")));
-                let result = match page {
-                    Ok(page) => Screen::Ready {
-                        page,
-                        refreshed: user_action,
-                    },
-                    Err(error) => Screen::Failed(error),
-                };
-                // Run bindings only after the admission mutex has been released.
-                batch(|| {
-                    if let Err(error) = request.publish(&state, || {
-                        if let Screen::Ready { page, .. } = &result {
-                            if let Some(origin) = origin {
-                                let index = origin.row.and_then(|(index, ids)| {
-                                    nearest(
-                                        &ids,
-                                        index,
-                                        page.items.iter().map(|item| item.id.as_str()),
-                                    )
-                                });
-                                if let Some(index) = index {
-                                    selected.set(Some(page.items[index].id.clone()));
-                                } else {
-                                    after_render(move || new_button.focus());
-                                }
-                                if !page.items.is_empty() {
-                                    resume.replace(Some(Resume {
-                                        index,
-                                        viewport: origin.viewport,
-                                    }));
-                                }
+                Screen::deliver(request, &state, display, page, user_action, |page| {
+                    let corrected = page.offset != requested_offset;
+                    if corrected && let Some(live) = session.get_untracked() {
+                        live.search.borrow_mut().view.edit_query().offset = Some(page.offset);
+                    }
+                    if let Some(origin) = origin {
+                        let index = origin.row.and_then(|(index, ids)| {
+                            if corrected {
+                                return page.items.len().checked_sub(1);
                             }
-                            if selected.with_untracked(|id| {
-                                id.as_ref()
-                                    .is_some_and(|id| !page.items.iter().any(|row| &row.id == id))
-                            }) {
-                                selected.set(None);
-                            }
+                            nearest(&ids, index, page.items.iter().map(|item| item.id.as_str()))
+                        });
+                        if let Some(index) = index {
+                            selected.set(Some(page.items[index].id.clone()));
+                        } else {
+                            after_render(move || new_button.focus());
                         }
-                        display.set(result);
+                        if !page.items.is_empty() {
+                            resume.replace(Some(Resume {
+                                index,
+                                viewport: origin.viewport,
+                            }));
+                        }
+                    }
+                    if selected.with_untracked(|id| {
+                        id.as_ref()
+                            .is_some_and(|id| !page.items.iter().any(|row| &row.id == id))
                     }) {
-                        display.set(Screen::Failed(error));
+                        selected.set(None);
                     }
                 });
             });
-        });
-    }
-
-    pub fn active_folder(&self) -> Option<&Folder> {
-        // Refresh starts synchronously when the scope changes.
-        self.surface.display.with(|_| ());
-        let view = self.view.borrow();
-        let id = view.active_folder()?;
-        self.folders.iter().find(|folder| folder.id == id)
-    }
-
-    pub fn filter(&self, id: Option<String>) {
-        if self.view.borrow().active_folder() == id.as_deref() {
-            return;
-        }
-        batch(|| {
-            self.view.borrow_mut().folder(id);
-            self.surface.selected.set(None);
-            self.refresh(false);
         });
     }
 }
@@ -229,7 +369,7 @@ impl Component for Library {
         let maintenance_busy = signal(false);
         effect(move || {
             if let Some(live) = session.get() {
-                live.view.borrow_mut().select(selected.get());
+                live.search.borrow_mut().view.select(selected.get());
             }
         });
         let launch = engine_context::<startup::Launch>().expect("host supplies the desktop claim");
@@ -240,13 +380,14 @@ impl Component for Library {
                 let desktop = launch.open()?;
                 let changes = desktop.subscribe_authorization()?;
                 let saved = settings_get(&desktop)?;
-                let folders = folder_list(&desktop)?;
-                let tray = window::tray(locale::normalize(&saved.language));
-                Ok::<_, AppError>((desktop, changes, saved, folders, tray))
+                let language = locale::normalize(&saved.language);
+                Words::for_tag(language);
+                let tray = window::tray(language);
+                Ok::<_, AppError>((desktop, changes, saved, tray))
             })
             .await
             .unwrap_or_else(|_| Err(AppError::internal("Startup worker stopped")));
-            let (desktop, mut changes, saved, folders, tray) = match opened {
+            let (desktop, mut changes, saved, tray) = match opened {
                 Ok(opened) => opened,
                 Err(error) => {
                     display.set(Screen::Failed(error));
@@ -289,8 +430,14 @@ impl Component for Library {
                 resume: stored(None),
                 origin: RefCell::default(),
                 panel,
-                folders,
-                view: RefCell::default(),
+                context: Context::new(),
+                search: RefCell::default(),
+                query_changed: signal_with((), SignalEquals::Never),
+                scope_changed: signal_with((), SignalEquals::Never),
+                composing: signal(false),
+                search_field: element_ref(),
+                debounce: Cell::default(),
+                visible: Cell::new(true),
                 surface,
             });
             batch(|| {
@@ -308,8 +455,8 @@ impl Component for Library {
                         origin.target = None;
                     }
                     live.editor.revoke();
-                    live.view.borrow_mut().invalidate();
-                    live.view.borrow_mut().select(None);
+                    live.invalidate();
+                    live.search.borrow_mut().view.select(None);
                     selected.set(None);
                     live.refresh(false);
                 });
@@ -325,7 +472,10 @@ impl Surface {
     }
 
     pub fn summary(self, copy: &'static LibraryText, colors: Palette) -> impl IntoElement {
-        dynamic(move || self.display.with(|screen| status(screen, copy, colors)))
+        dynamic(move || {
+            self.display
+                .with(|screen| status(screen, copy, colors, self))
+        })
     }
 
     pub fn rows(self) -> AnyElement {
@@ -340,33 +490,31 @@ impl Surface {
                         .get()
                         .expect("a loaded page belongs to a session"),
                 ),
-                _ => view().into_element(),
+                _ => view().flex_1().min_h(px(0.)).into_element(),
             })
         })
         .into_element()
     }
 }
 
-fn status(screen: &Screen, copy: &LibraryText, colors: Palette) -> AnyElement {
-    let message = match screen {
-        Screen::Loading => copy.loading.to_owned(),
-        Screen::Failed(error) => {
-            format!("{} · {}: {}", copy.failed, error.code_str(), error.message)
-        }
-        Screen::Ready { page, .. } if page.items.is_empty() => copy.empty.to_owned(),
-        Screen::Ready { page, .. } => copy.page_range(
-            u64::from(page.offset) + 1,
-            u64::from(page.offset) + page.items.len() as u64,
-            page.total,
-        ),
-    };
+fn status(screen: &Screen, copy: &LibraryText, colors: Palette, surface: Surface) -> AnyElement {
+    let no_results = surface
+        .session
+        .get()
+        .filter(|s| s.filtered())
+        .map(|_| Words::for_tag(surface.language.get()).empty);
+    let message = screen.message(copy, no_results);
     let mut summary = view()
         .flex_row()
         .flex_wrap()
         .gap_2()
         .tabular_nums()
         .text_color(rgb(colors.muted))
-        .child(text(message).accessibility_live_region(|| LiveRegion::Polite));
+        .child(
+            text(message)
+                .test_id("search-results")
+                .accessibility_live_region(|| LiveRegion::Polite),
+        );
     if matches!(
         screen,
         Screen::Ready {

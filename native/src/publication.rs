@@ -15,6 +15,16 @@ pub struct LibraryView {
 }
 
 impl LibraryView {
+    pub fn query(&self) -> &SearchQuery {
+        &self.query
+    }
+
+    /// Revoke before changing the scope, even if dispatch is deferred.
+    pub fn edit_query(&mut self) -> &mut SearchQuery {
+        self.invalidate();
+        &mut self.query
+    }
+
     pub fn scope(&mut self, query: SearchQuery) {
         if self.query != query {
             self.query = query;

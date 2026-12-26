@@ -1,0 +1,40 @@
+use prompthub_core::models::{SortField, SortOrder};
+
+crate::catalog!(
+    Words, "search", search, clear, reset, empty, no_tags, previous, next, favorites, recent, tags,
+    types, filters, remove, sort, updated, created, title, usage, ascending, descending,
+);
+
+impl Words {
+    pub fn field(&self, field: SortField) -> &str {
+        match field {
+            SortField::UpdatedAt => self.updated,
+            SortField::CreatedAt => self.created,
+            SortField::Title => self.title,
+            SortField::UsageCount => self.usage,
+        }
+    }
+
+    pub fn direction(&self, direction: SortOrder) -> &str {
+        match direction {
+            SortOrder::Asc => self.ascending,
+            SortOrder::Desc => self.descending,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn removable_filters_and_sort_choices_are_unambiguous_in_each_locale() {
+        for language in prompthub_native::locale::LANGUAGES {
+            let words = Words::for_tag(language);
+            assert_eq!(words.remove.matches("{{label}}").count(), 1, "{language}");
+            assert_ne!(words.previous, words.next, "{language}");
+            assert_ne!(words.ascending, words.descending, "{language}");
+            assert_ne!(words.updated, words.created, "{language}");
+        }
+    }
+}

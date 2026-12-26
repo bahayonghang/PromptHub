@@ -16,6 +16,7 @@ use crate::{
 
 #[derive(Clone, Copy)]
 struct Navigation {
+    session: Signal<Option<Rc<Session>>>,
     current: Signal<&'static Destination>,
     back: ElementRef,
     dashboard: ElementRef,
@@ -26,7 +27,12 @@ impl Navigation {
     fn open(self, destination: &'static Destination) {
         let previous = self.current.get_untracked().location;
         if previous != destination.location {
-            self.current.set(destination);
+            batch(|| {
+                if let Some(session) = self.session.get_untracked() {
+                    session.navigate(destination.location == Location::Library);
+                }
+                self.current.set(destination);
+            });
             let target = match destination.location {
                 Location::Library if previous == Location::Dashboard => self.dashboard,
                 Location::Library => self.settings,
@@ -43,6 +49,7 @@ impl Navigation {
 
 pub fn mount(surface: Surface) -> impl IntoElement {
     let navigation = Navigation {
+        session: surface.session,
         current: signal_with(&routes::LIBRARY, SignalEquals::Never),
         back: focus_ref(),
         dashboard: focus_ref(),
@@ -56,7 +63,10 @@ pub fn mount(surface: Surface) -> impl IntoElement {
             && window
                 .state()
                 .is_some_and(|s| s.focused && s.visible && !s.minimized)
-            && surface.session.get().is_some_and(|s| !s.modal_active())
+            && surface
+                .session
+                .get()
+                .is_some_and(|s| !s.modal_active() && !s.composing())
     });
     let listener = bindings.clone();
     spawn(async move {
@@ -70,7 +80,7 @@ pub fn mount(surface: Surface) -> impl IntoElement {
             surface.activate();
             match action {
                 shortcuts::Action::Show => {}
-                _ if live.modal_active() => continue,
+                _ if live.modal_active() || live.composing() => continue,
                 shortcuts::Action::NewPrompt => {
                     navigation.return_to_library();
                     after_render(move || live.create());
@@ -97,9 +107,15 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                 KeyCapture::None
             } else if navigation.current.get().location != Location::Library {
                 KeyCapture::keys([Keystroke::parse_with("escape", false).expect("Escape binding")])
-            } else if surface.session.get().is_some_and(|s| !s.modal_active()) {
-                KeyCapture::keys([Keystroke::parse_with("mod+n", cfg!(target_os = "macos"))
-                    .expect("new prompt binding")])
+            } else if surface
+                .session
+                .get()
+                .is_some_and(|s| !s.modal_active() && !s.composing())
+            {
+                KeyCapture::keys(["mod+n", "mod+f"].map(|stroke| {
+                    Keystroke::parse_with(stroke, cfg!(target_os = "macos"))
+                        .expect("library binding")
+                }))
             } else {
                 KeyCapture::None
             }
@@ -112,11 +128,16 @@ pub fn mount(surface: Surface) -> impl IntoElement {
             if event.key.as_str() == "Escape" && !library {
                 navigation.return_to_library();
             } else if library
-                && event.key.as_str().eq_ignore_ascii_case("n")
                 && event.modifiers.holds_shortcut()
                 && let Some(live) = surface.session.get_untracked()
+                && !live.modal_active()
+                && !live.composing()
             {
-                live.create();
+                if event.key.as_str().eq_ignore_ascii_case("n") {
+                    live.create();
+                } else if event.key.as_str().eq_ignore_ascii_case("f") {
+                    live.search_field.focus();
+                }
             }
         })
         .child(dynamic(move || header(surface, navigation)))
@@ -127,7 +148,7 @@ pub fn mount(surface: Surface) -> impl IntoElement {
             let route = navigation.current.get();
             let panel = session.panel.clone();
             let content = match route.location {
-                Location::Library => surface.rows(),
+                Location::Library => session.results(),
                 Location::Dashboard => untracked(|| dashboard::section(panel)),
                 // Each section owns its drafts. A palette change must not recreate
                 // the owner or dispose a pending confirmation or save.
@@ -194,8 +215,13 @@ fn header(surface: Surface, navigation: Navigation) -> View {
             .text_size(px(18.))
             .font_weight(FontWeight::SEMIBOLD),
     );
+    let session = surface.session.get();
     if route.location == Location::Library {
-        heading = heading.child(surface.summary(copy, colors));
+        heading = if let Some(live) = &session {
+            live.search_box(colors)
+        } else {
+            heading.child(surface.summary(copy, colors))
+        };
     }
     let mut bar = view()
         .flex_row()
@@ -220,7 +246,6 @@ fn header(surface: Surface, navigation: Navigation) -> View {
                 ),
         )
         .child(heading.pl_2().py_3());
-    let session = surface.session.get();
     match (route.first_action(session.is_some()), session) {
         (FocusTarget::Refresh, Some(session)) => {
             bar = bar.child(action(
@@ -286,19 +311,20 @@ fn rail(
         navigation.open(general)
     })
     .element_ref(&navigation.settings);
-    rail = rail
-        .child(destination_link(
-            &routes::LIBRARY,
-            current,
-            copy,
-            navigation,
-            colors,
-        ))
-        .child(
-            destination_link(&routes::DASHBOARD, current, copy, navigation, colors)
-                .test_id("nav-dashboard")
-                .element_ref(&navigation.dashboard),
-        );
+    let mut library = destination_link(&routes::LIBRARY, current, copy, navigation, colors);
+    if current.location == Location::Library {
+        library = library
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap_1()
+            .child(session.collection_count());
+    }
+    rail = rail.child(library).child(
+        destination_link(&routes::DASHBOARD, current, copy, navigation, colors)
+            .test_id("nav-dashboard")
+            .element_ref(&navigation.dashboard),
+    );
     if current.location == Location::Dashboard {
         return rail.child(view().flex_1()).child(settings);
     }
@@ -309,59 +335,7 @@ fn rail(
             .test_id("prompt-new")
             .element_ref(&session.new_button),
     );
-    let mut folders = view().gap_1().p_1();
-    let filter = session.active_folder();
-    if let Some(active) = filter.as_ref() {
-        let live = session.clone();
-        rail = rail.child(action(
-            copy.clear_folder,
-            format!("{}: {}", copy.clear_folder, active.name),
-            colors,
-            move || live.filter(None),
-        ));
-    }
-    if !session.folders.is_empty() {
-        folders = folders.child(
-            text(copy.folders)
-                .px_1()
-                .py_2()
-                .text_color(rgb(colors.muted)),
-        );
-    }
-    for folder in &session.folders {
-        let selected = filter.as_ref().is_some_and(|f| f.id == folder.id);
-        let live = session.clone();
-        let id = folder.id.clone();
-        folders = folders.child(
-            view()
-                .key(id.clone())
-                .element_ref(&focus_ref())
-                .accessible(true)
-                .role(AccessibilityRole::Button)
-                .label(folder.name.clone())
-                .accessibility_state(AccessibilityState {
-                    selected,
-                    ..Default::default()
-                })
-                .focusable(true)
-                .on_press(move || live.filter(Some(id.clone())))
-                .px_1()
-                .py_2()
-                .hover(|s| s.bg(rgb(colors.sheet)))
-                .focus_visible(|s| s.outline(px(2.)).outline_color(rgb(colors.accent)))
-                .child(
-                    text(folder.name.clone())
-                        .truncate()
-                        .font_weight(if selected {
-                            FontWeight::SEMIBOLD
-                        } else {
-                            FontWeight::NORMAL
-                        }),
-                ),
-        );
-    }
-    rail.child(scroll().flex_1().min_h(px(0.)).child(folders))
-        .child(settings)
+    rail.child(session.filters(copy, colors)).child(settings)
 }
 
 fn destination_link(
@@ -383,11 +357,16 @@ fn destination_link(
         })
         .px_2()
         .py_2()
-        .child(text(title).font_weight(if selected {
-            FontWeight::SEMIBOLD
-        } else {
-            FontWeight::NORMAL
-        }));
+        .child(
+            text(title)
+                .flex_shrink_1()
+                .min_w(px(0.))
+                .font_weight(if selected {
+                    FontWeight::SEMIBOLD
+                } else {
+                    FontWeight::NORMAL
+                }),
+        );
     if selected {
         entry
             .bg(rgb(colors.sheet))

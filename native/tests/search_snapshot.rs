@@ -49,7 +49,8 @@ fn a_commit_between_count_and_page_is_visible_only_on_refresh() {
             }
             Authorization::Allow
         }));
-        let page = prompt::search_secure(&reader, &state.encryption, SearchQuery::default()).unwrap();
+        let page =
+            prompt::search_secure(&reader, &state.encryption, SearchQuery::default()).unwrap();
         assert_eq!(page.total, 1);
         assert_eq!(page.items.len(), 1);
         assert_eq!(page.items[0].id, id);
@@ -110,7 +111,7 @@ fn tied_titles_walk_five_complete_pages_in_id_order_in_both_directions() {
     expected.sort();
     drop(writer);
     for order in [SortOrder::Asc, SortOrder::Desc] {
-        for (index, ids) in expected.chunks_exact(50).enumerate() {
+        for (index, ids) in expected.as_chunks::<50>().0.iter().enumerate() {
             let page = prompt_search(
                 SearchQuery {
                     sort_by: Some(SortField::Title),

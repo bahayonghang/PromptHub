@@ -91,7 +91,7 @@ impl Binding {
             ..Default::default()
         };
         if stroke.reserved(os).is_some()
-            || (modifiers == primary && matches!(stroke.key, Key::Char('s' | 'n')))
+            || (modifiers == primary && matches!(stroke.key, Key::Char('s' | 'n' | 'f')))
         {
             return Err(AppError::conflict("Reserved desktop shortcut"));
         }

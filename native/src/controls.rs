@@ -64,11 +64,15 @@ pub fn action(
 }
 
 pub fn field(label: impl Into<SharedString>, value: Signal<String>, colors: Palette) -> Input {
+    text_input(label, colors)
+        .value(value)
+        .on_change(move |new: &str| value.set(new.to_owned()))
+}
+
+pub fn text_input(label: impl Into<SharedString>, colors: Palette) -> Input {
     input()
         .accessible(true)
         .label(label.into())
-        .value(value)
-        .on_change(move |new: &str| value.set(new.to_owned()))
         .min_w(px(0.))
         .px_3()
         .py_2()

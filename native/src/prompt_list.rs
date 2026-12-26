@@ -22,6 +22,7 @@ struct Row {
     title: SharedString,
     description: Option<SharedString>,
     kind: PromptType,
+    definition: Option<SharedString>,
     tags: Vec<String>,
     updated: SharedString,
     revision: i64,
@@ -45,6 +46,7 @@ impl From<&PromptListItem> for Row {
                 .filter(|s| !s.is_empty())
                 .map(|s| s.to_owned().into()),
             kind: item.prompt_type,
+            definition: item.type_definition_id.clone().map(Into::into),
             tags: item.tags.clone(),
             updated: item.updated_at.clone().into(),
             revision: item.current_version,
@@ -487,6 +489,13 @@ impl ListView {
                     .font_weight(FontWeight::SEMIBOLD),
             )
             .child(text(row.metadata(words, usage)).tabular_nums().mt_3());
+        if let Some(id) = row.definition.clone() {
+            fields = fields.child(dynamic(move || {
+                self.session
+                    .with(|s| s.type_name(id.as_str()))
+                    .map(|name| text(format!("{}: {name}", words.kind)))
+            }));
+        }
         if let Some(description) = &row.description {
             fields = fields.child(text(description.clone()).mt_3());
         }
