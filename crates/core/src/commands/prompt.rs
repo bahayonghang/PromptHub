@@ -30,7 +30,19 @@ pub fn prompt_counts(state: &AppState) -> Result<PromptCounts, AppError> {
 }
 
 pub fn prompt_create(input: PromptCreate, state: &AppState) -> Result<Prompt, AppError> {
-    super::write_with_access(state, |conn, key| prompt::create_with_key(conn, key, input))
+    prompt_create_at(input, state.authorization_snapshot()?, state)
+}
+
+/// A queued create must not borrow a newer unlock while waiting for a worker or connection.
+pub fn prompt_create_at(
+    input: PromptCreate,
+    submitted: AuthorizationSnapshot,
+    state: &AppState,
+) -> Result<Prompt, AppError> {
+    let connection = conn(state)?;
+    state.with_admitted_key(submitted, |key| {
+        prompt::create_with_key(&connection, key, input)
+    })
 }
 
 pub fn prompt_update(
