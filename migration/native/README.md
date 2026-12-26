@@ -51,6 +51,21 @@ For each final action, read the visible range and the ordered `prompt-row-PH…`
 
 Run `python -B -X utf8 migration/native/window/search_pages.py <record.json>` on the sanitized development record. It checks both input hashes, each terminal action, the full first page and the exact total against the pinned manifests. This checks results, not input-to-presentation latency. Separately change scope on page two, remove each filter, clear a query before dispatch, and retry a failed read. The editable search and correct page must survive a missing sidebar count.
 
+### Library layout and favorites (#25)
+
+Replay `list-grid` and `grid-list` separately on fresh copies of both v1 samples.
+At each step check the presented `prompt-list` or `prompt-grid`, its first
+visible ID and the range before walking the rest of that page. Collect row or
+card IDs in reading order from overlapping viewports. Return to the original
+anchor before the next action. Validate the recorded layout, anchor, order
+and counts with `python -B -X utf8 migration/native/window/search_pages.py --layout <record.json>`.
+These walks establish correctness only. They are not timing samples.
+
+Repeat away from the first page with filters and a selection. Toggle a favorite
+by pointer and from the keyboard without opening details. Check the sidebar
+count, membership and surviving selection, including removal of the only item
+on the last Favorites page. Never change the sealed reference database.
+
 ### Native workbench checks (#23, #26, #27, #32, #33, #39, #40, #41)
 
 Use the opt-in Release pair from `just native-check`, not the pinned comparator.

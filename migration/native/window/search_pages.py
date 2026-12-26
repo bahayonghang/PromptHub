@@ -37,7 +37,19 @@ def observed_page(walk):
     return {'layout': 'list', 'total': total, 'anchor': ids[0] if ids else None, 'pageIds': ids}
 
 
-def validate(trace):
+def verify_switch(actions, steps):
+    """The first presented viewport proves the anchor; the rest prove the whole page."""
+    require(len(steps) == len(actions), 'missing or extra layout step')
+    for step, action in zip(steps, actions):
+        require(step['action'] == action['id'], 'wrong layout action')
+        require(step['container'] in ('prompt-list', 'prompt-grid'), 'unknown presentation')
+        result = observed_page(step['views'])
+        require(step['anchor'] in step['views'][0]['rows'], 'anchor not in initial viewport')
+        result.update(layout=step['container'].removeprefix('prompt-'), anchor=step['anchor'])
+        page(result, action['expected'])
+
+
+def validate(trace, layout=False):
     size = trace['size']
     require(type(size) is int and size in (25, 10000), 'unexpected sample')
     manifest, raw = read_manifest(NATIVE, size, reference(NATIVE))
@@ -48,11 +60,16 @@ def validate(trace):
         raw = raw.replace(b'\n', b'\r\n')
     require(trace['manifestSha256'] == sha256(raw).hexdigest()
             and trace['snapshotSha256'] == manifest['snapshotSha256'], 'wrong inputs')
-    cases = [case for case in manifest['cases'] if case['id'] not in ('scroll', 'list-grid', 'grid-list')]
+    switches = ('list-grid', 'grid-list')
+    cases = [case for case in manifest['cases']
+             if case['id'] != 'scroll' and (case['id'] in switches) == layout]
     require(list(trace['walks']) == [case['id'] for case in cases], 'missing or reordered case')
     for case in cases:
-        action = case['actions'][-1]
         walk = trace['walks'][case['id']]
+        if layout:
+            verify_switch(case['actions'], walk)
+            continue
+        action = case['actions'][-1]
         require(walk['action'] == action['id'], 'wrong action')
         page(observed_page(walk['views']), action['expected'])
 
@@ -60,8 +77,11 @@ def validate(trace):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('record', type=Path)
-    traces = json.loads(parser.parse_args().record.read_bytes(), object_pairs_hook=unique)['searchTraces']
+    parser.add_argument('--layout', action='store_true', help='verify both layout transitions')
+    args = parser.parse_args()
+    record = json.loads(args.record.read_bytes(), object_pairs_hook=unique)
+    traces = record['layoutTraces' if args.layout else 'searchTraces']
     require([trace['size'] for trace in traces] == [25, 10000], 'both samples required')
     for trace in traces:
-        validate(trace)
+        validate(trace, args.layout)
         print(f"{trace['size']}: {len(trace['walks'])} unscored first-page walks matched")
