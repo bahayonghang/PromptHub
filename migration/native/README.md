@@ -50,7 +50,6 @@ fields. Both searches exclude private keyword hits. The online helper sees
 only the public ID and count, and hidden IDs behave like missing IDs for
 reads and tag writes. Release of the owner repeats the helper checks offline.
  The probe prints only synthetic IDs and a lock flag for this comparison.
- 
 The paired replay also opens a native editor draft before a helper tag append
 and releases its body-only save after that append commits (#31). It repeats
 the writes concurrently, checks both receipts and the merged definition, then
@@ -147,6 +146,40 @@ save and a window close request. Duplicate the saved Prompt, cancel one
 deletion, then confirm another. Check the original, the nearest surviving
 row and keyboard focus after each dismissal. Check undo, redo, long text
 and Enter during real IME composition separately from ordinary text entry.
+
+### Portable library (#35)
+
+Use two empty disposable roots. In a fresh external directory, build the
+reference service probe from the pinned source, **not** the current Tauri
+adapter (which now shares core). In Git Bash set `scratch` to an absolute,
+empty, non-personal directory and run from the repository root:
+
+```sh
+git archive --output="$scratch/reference.tar" 4223c27d85e8c1bfb6db522704b8c10c7ef28c08 src-tauri
+tar -xf "$scratch/reference.tar" -C "$scratch"
+mkdir "$scratch/src-tauri/examples"
+cp migration/native/window/legacy_bundle.rs "$scratch/src-tauri/examples/"
+cargo +1.90.0 build --locked --manifest-path "$scratch/src-tauri/Cargo.toml" --example legacy_bundle --target-dir "$scratch/build"
+probe="$scratch/build/debug/examples/legacy_bundle"
+"$probe" export "$scratch/reference.prompthub"
+"$probe" verify "$scratch/reference.prompthub"
+```
+
+In the isolated native Release window, open Settings → Storage. Export the
+empty library. Cancel the native file picker, then choose the reference bundle.
+Expect one addition, one revision, two folders and one image. Check that the
+library and backup count do not change on preview or dismissal. Import once,
+inspect the nested Prompt and export again. Run `"$probe" verify` with the
+absolute path to **that second export**. The old importer must recover the
+folder edge, Unicode title and body, revision and exact PNG in a fresh database.
+
+Preview the same source again, check the conflict count, and try Skip,
+Replace and Duplicate. Check history before duplicating. Discard a stale
+preview after an intervening edit or lock; reselect the file before retrying.
+The shared service tests cover v1, private envelopes, type remapping, unsafe
+entries and injected install, commit and cleanup errors. The import uses a
+safety backup, destination-local staging and a database transaction; cleanup
+after an ordinary failure is not a process-crash atomicity guarantee.
 
 ### Single-run Playground (#36)
 
