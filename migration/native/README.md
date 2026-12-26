@@ -31,6 +31,16 @@ Use a disposable OS account or VM with supported input, GPU and display. Never o
 - Run the named frontend files via `npx vitest run <file>` in the pinned checkout after `npm ci`. A **Rust filter** means `cargo test --locked --manifest-path src-tauri/Cargo.toml --features helper-bin --lib <filter>`. For a named **integration target**, including `*_properties`, use `cargo test --locked --manifest-path src-tauri/Cargo.toml --features helper-bin --test <target>`. A zero-test match is not a pass. For registered-only behavior, pair service assertions with an adapter replay of `runtime.invoke(name, args)` from `src/runtime/index.ts`, using the row's wire name, camelCase arguments from the cited handler, and the real disposable state. Compare result data or `BridgeError.code`; a simulated bridge response alone is not backend evidence.
 - Helper replay: select the archived `skills/prompthub` directory matching the desktop/helper. From an unrelated directory, feed `python <matching-skill>/scripts/invoke.py` one UTF-8 object on stdin per invocation: `{"protocolVersion":1,"action":"status","input":{}}`. Use the other five inputs in `skills/prompthub/references/protocol-v1.json` with current synthetic IDs and versions. Pipe inputs and consume replies privately, not via command arguments or a transcript. Replay all six foreground, hidden and fully offline. A lost write receipt requires inspection, not resend.
 
+### Cross-shell helper replay (#22, migration checkout only)
+
+Build the matching pair with `just native-build`. To obtain the two test executable paths, run `cargo +1.90.0 test --locked -p prompthub --lib --no-run` at the root and `cargo test --locked --test startup --no-run` in `native/`. Use the paths Cargo reports, resolving each from its own working directory. From the root run:
+
+```sh
+python -B -X utf8 native/tests/desktop_pair.py --desktop <native-executable> --helper <helper-executable> --legacy-test <prompthub_lib-test> --native-test <startup-test>
+```
+
+The script stages the pair and skill outside the checkout and drives the two host test executables through their startup adapters. It resolves the default root without opening it. All library operations, including simulated crashes and concurrent launches, use disposable roots. This checks the launcher and local transport without a GUI. It cannot establish visible focus, tray behavior, or installed discovery. Verify those separately on the running product.
+
 ## Rebuilding the source reference
 
 These instructions identify inputs for a **new** reference build, not proof of an archived original binary. On each target OS start from a clean, separate repository with the pinned object available. Keep the migration tree and its branch out of this build. From that repository:

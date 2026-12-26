@@ -179,9 +179,9 @@ def run_helper(helper, request, action, target_id=None):
             data = reply["data"]
             if action in MUTATIONS:
                 if not (isinstance(data, dict) and set(data) == {"id", "currentVersion", "tags"}
-                        and isinstance(data["id"], str) and data["id"]
+                        and isinstance(data["id"], str) and data["id"].strip()
                         and (target_id is None or data["id"] == target_id)
-                        and type(data["currentVersion"]) is int and data["currentVersion"] > 0
+                        and type(data["currentVersion"]) is int and 0 < data["currentVersion"] < 2**63
                         and isinstance(data["tags"], list) and all(isinstance(t, str) for t in data["tags"])):
                     return missing_receipt(action)
             return 0, reply
