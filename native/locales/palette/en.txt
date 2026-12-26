@@ -1,0 +1,11 @@
+title=Command palette
+search=Search all prompts
+new=New prompt
+favorites=Favorites
+view=Toggle view
+theme=Toggle theme
+close=Close
+empty=No matching prompts
+loading=Searching…
+failed=Search failed
+save_failed=Could not save theme

@@ -1,0 +1,11 @@
+title=Palette de commandes
+search=Rechercher parmi tous les prompts
+new=Nouveau prompt
+favorites=Favoris
+view=Changer de vue
+theme=Changer de thème
+close=Fermer
+empty=Aucun prompt correspondant
+loading=Recherche…
+failed=Échec de la recherche
+save_failed=Impossible d’enregistrer le thème

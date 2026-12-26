@@ -11,6 +11,8 @@ use prompthub_core::{
     models::{SortField, SortOrder},
 };
 
+mod palette;
+
 // Mount the production library in NSH, without a desktop window, tray, or
 // system clipboard. Inspect the same frame and accessibility operations
 // handed to the native adapter, not a second model of the library.
@@ -76,6 +78,10 @@ impl Component for Fixture {
                 Screen::deliver(read, &state, surface.display, result, false, |_| {});
             });
         }
+        if engine_context::<palette::Workbench>().is_some() {
+            surface.ready(None);
+            return workbench::mount(surface).into_element();
+        }
         view()
             .size_full()
             .flex_row()
@@ -85,12 +91,14 @@ impl Component for Fixture {
                     .child(live.filters(surface.copy(), surface.design.get().colors)),
             )
             .child(live.results())
+            .into_element()
     }
 }
 
 struct Window {
     core: Core<ApproxTextEngine>,
     nodes: HashMap<NodeId, Box<ViewProps>>,
+    bindings: Arc<nsh_core::keymap::Keymap>,
     order: Vec<NodeId>,
     focus: Option<NodeId>,
     scroll: HashMap<NodeId, f32>,
@@ -108,6 +116,9 @@ impl Window {
         let context = context.with(Fixture { state, query });
         let _entered = context.enter();
         let mut core = Core::new(ApproxTextEngine, size(px(1200.), px(800.)));
+        if let Some(workbench) = engine_context::<palette::Workbench>() {
+            core.set_environment(workbench.0);
+        }
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -122,6 +133,7 @@ impl Window {
         let mut window = Self {
             core,
             nodes: HashMap::new(),
+            bindings: Arc::default(),
             order: vec![],
             focus: None,
             scroll: HashMap::new(),
@@ -145,6 +157,10 @@ impl Window {
             for item in batch.into_iter().flat_map(|batch| batch.items) {
                 match item {
                     MountItem::TreeOrder(ids) => self.order = ids,
+                    MountItem::Keymap(map) => self.bindings = map,
+                    MountItem::InputValue { id, text, .. } => {
+                        self.text.insert(id, text);
+                    }
                     MountItem::Text { id, text, .. } => {
                         self.text.insert(id, text.text.clone());
                     }

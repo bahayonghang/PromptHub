@@ -84,6 +84,15 @@ impl Editor {
         self.session.borrow().screen.get() != Screen::Closed
     }
 
+    pub(crate) fn request_close(self: &Rc<Self>) {
+        self.act(Action::Go(Intent::Close));
+    }
+
+    pub(crate) fn deciding_close(&self) -> bool {
+        let session = self.session.borrow();
+        session.layer.get() == Layer::Changes || session.status.get() == Status::Saving
+    }
+
     pub fn request_quit(self: &Rc<Self>) {
         self.act(Action::Go(Intent::Quit));
     }
@@ -144,10 +153,11 @@ impl Editor {
         }
     }
 
-    pub fn overlay(self: &Rc<Self>) -> AnyElement {
+    pub fn overlay(self: &Rc<Self>, palette: Signal<bool>) -> AnyElement {
         let editor = self.clone();
         let screen = self.session.borrow().screen;
         let layer = self.session.borrow().layer;
+        let status = self.session.borrow().status;
         dynamic(move || {
             let current = screen.get();
             if current == Screen::Closed {
@@ -169,6 +179,15 @@ impl Editor {
             effect(move || {
                 if !bindings.panel.host.active() {
                     return;
+                }
+                if palette.get() {
+                    if layer.get() != Layer::None {
+                        palette.set(false);
+                    }
+                    return;
+                }
+                if !composing.get() && layer.get() == Layer::None && !status.get().writing() {
+                    on_key_with("mod+k", modal_keys(), move |_| palette.set(true));
                 }
                 for (key, action) in shortcuts(composing.get(), layer.get()) {
                     bindings.bind(key, action);

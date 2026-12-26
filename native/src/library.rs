@@ -3,6 +3,7 @@ mod favorite;
 mod filters;
 #[cfg(test)]
 mod grid_tests;
+mod palette;
 mod search;
 mod toolbar;
 mod words;

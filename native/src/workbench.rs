@@ -1,3 +1,5 @@
+mod palette;
+
 use std::rc::Rc;
 
 use nsh_core::{element::after_render, keymap::Keystroke, prelude::*};
@@ -22,6 +24,7 @@ struct Navigation {
     dashboard: ElementRef,
     settings: ElementRef,
     password_composing: Signal<bool>,
+    palette: palette::Launcher,
 }
 
 impl Navigation {
@@ -49,6 +52,7 @@ impl Navigation {
 }
 
 pub fn mount(surface: Surface) -> impl IntoElement {
+    let palette = palette::Launcher::new();
     let navigation = Navigation {
         session: surface.session,
         current: signal_with(&routes::LIBRARY, SignalEquals::Never),
@@ -56,12 +60,15 @@ pub fn mount(surface: Surface) -> impl IntoElement {
         dashboard: focus_ref(),
         settings: focus_ref(),
         password_composing: signal(false),
+        palette,
     };
+    navigation.bind_palette(surface);
     let (sender, mut triggers) = tokio::sync::mpsc::unbounded_channel();
     let bindings = shortcuts::Bindings::new(sender);
     let window = nsh_core::element::desktop::current_window();
     bindings.mount_local(move || {
         surface.host.active()
+            && !navigation.palette.shown.get()
             && !navigation.password_composing.get()
             && window
                 .state()
@@ -77,7 +84,9 @@ pub fn mount(surface: Surface) -> impl IntoElement {
             let Some(live) = surface.session.get_untracked() else {
                 continue;
             };
-            if surface.host.covers_content() {
+            if surface.host.covers_content()
+                || (navigation.palette.shown.get_untracked() && action != shortcuts::Action::Show)
+            {
                 continue;
             }
             surface.activate();
@@ -111,9 +120,15 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                 .with(|saved| design::font_family(saved, surface.language.get()))
         })
         .capture_keys(move || {
-            if !surface.host.active() || navigation.password_composing.get() {
+            if !surface.host.active()
+                || navigation.palette.shown.get()
+                || navigation.password_composing.get()
+            {
                 KeyCapture::None
             } else if navigation.current.get().location != Location::Library {
+                if surface.session.get().is_some_and(|s| s.modal_active()) {
+                    return KeyCapture::None;
+                }
                 KeyCapture::keys([Keystroke::parse_with("escape", false).expect("Escape binding")])
             } else if surface
                 .session
@@ -129,11 +144,21 @@ pub fn mount(surface: Surface) -> impl IntoElement {
             }
         })
         .on_key_down(move |event: &KeyEvent| {
-            if !event.default_prevented || event.is_composing || event.repeat {
+            if !event.default_prevented
+                || event.is_composing
+                || event.repeat
+                || navigation.palette.shown.get_untracked()
+            {
                 return;
             }
             let library = navigation.current.get_untracked().location == Location::Library;
-            if event.key.as_str() == "Escape" && !library {
+            if event.key.as_str() == "Escape"
+                && !library
+                && !surface
+                    .session
+                    .get_untracked()
+                    .is_some_and(|s| s.modal_active())
+            {
                 navigation.return_to_library();
             } else if library
                 && event.modifiers.holds_shortcut()
@@ -211,8 +236,12 @@ pub fn mount(surface: Surface) -> impl IntoElement {
             surface.session.get().map(|live| live.copy.overlay())
         }))
         .child(dynamic(move || {
-            surface.session.get().map(|live| live.editor.overlay())
+            surface
+                .session
+                .get()
+                .map(|live| live.editor.overlay(navigation.palette.shown))
         }))
+        .child(navigation.palette_overlay())
         .child(surface.window_dialog())
 }
 
@@ -305,7 +334,8 @@ fn rail(
         .gap_3()
         .bg(rgb(colors.rail))
         .py_3()
-        .px_3();
+        .px_3()
+        .child(navigation.palette_button(session, colors));
     if current.settings_section.is_some() {
         let mut items = view().gap_1().p_1();
         for destination in DESTINATIONS.iter().filter(|d| d.settings_section.is_some()) {

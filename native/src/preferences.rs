@@ -173,6 +173,38 @@ impl Change {
     }
 }
 
+/// A workbench command, not an appearance-pane draft. The window retains
+/// both the write and its failure announcement if the user changes routes.
+pub(crate) fn toggle_mode(panel: &Panel, failed: Signal<bool>) {
+    let saving = panel.saving;
+    if saving.get_untracked() {
+        return;
+    }
+    let settings = panel.settings;
+    let colors = panel.design.get_untracked().colors;
+    let dark = match settings.with_untracked(|s| Appearance::from_settings(s).mode) {
+        "dark" => true,
+        "light" => false,
+        _ => colors.sheet < colors.ink,
+    };
+    let change = Change::Mode(if dark { "light" } else { "dark" });
+    let state = panel.state.clone();
+    failed.set(false);
+    saving.set(true);
+    panel.owner.run(|| {
+        spawn(async move {
+            let result = blocking(move || change.save(&state)).await;
+            batch(|| {
+                saving.set(false);
+                match result {
+                    Ok(Ok(saved)) => settings.set(Rc::new(saved)),
+                    _ => failed.set(true),
+                }
+            });
+        });
+    });
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Stage {
     Saving,
