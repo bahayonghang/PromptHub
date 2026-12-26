@@ -242,6 +242,7 @@ enum Choice {
     Action(Command),
 }
 
+const MAX_HITS: usize = 5;
 const COMMANDS: [Command; 4] = [
     Command::New,
     Command::Library(LibraryCommand::Favorites),
@@ -255,7 +256,7 @@ struct Picker {
     matches: Signal<Matches>,
     composing: Signal<bool>,
     active: Signal<Option<usize>>,
-    options: [ElementRef; 5 + COMMANDS.len()],
+    options: [ElementRef; MAX_HITS + COMMANDS.len()],
     list: ElementRef,
     viewport: Stored<Viewport>,
     height: f32,
@@ -297,7 +298,7 @@ impl Picker {
             })
             .accessibility_controls(picker.list)
             .accessibility_active_descendant(move || {
-                picker.active.get().map(|index| picker.options[index])
+                picker.active_slot().map(|slot| picker.options[slot])
             })
             .placeholder(words.search)
             .placeholder_color(rgb(colors.muted))
@@ -457,8 +458,8 @@ impl Picker {
                 );
             }
             on_key_with("enter", modal_keys(), move |_| {
-                if let Some(index) = self.active.get_untracked() {
-                    self.activate(index);
+                if let Some(slot) = untracked(|| self.active_slot()) {
+                    self.activate(slot);
                 }
             });
             on_key_with("escape", modal_keys(), move |_| {
@@ -479,7 +480,19 @@ impl Picker {
         }
     }
 
-    fn activate(self, index: usize) {
+    // Keyboard positions follow visible rows. Automation targets must keep
+    // their identity while the asynchronous hits are inserted above them.
+    fn active_slot(self) -> Option<usize> {
+        let index = self.active.get()?;
+        let count = self.matches.with(|m| m.prompts().len());
+        Some(if index < count {
+            index
+        } else {
+            MAX_HITS + index - count
+        })
+    }
+
+    fn activate(self, slot: usize) {
         let nav = self.navigation;
         if !nav.palette.shown.get_untracked() || self.composing.get_untracked() {
             return;
@@ -491,13 +504,17 @@ impl Picker {
         if access.is_none() || live.panel.state.authorization_snapshot().ok() != access {
             return nav.palette.dismiss(false);
         }
-        let choice = self.matches.with_untracked(|m| {
-            let prompts = m.prompts();
-            match prompts.get(index) {
-                Some(prompt) => Choice::Prompt(prompt.id.clone()),
-                None => Choice::Action(COMMANDS[index - prompts.len()]),
-            }
-        });
+        let choice = if slot >= MAX_HITS {
+            Choice::Action(COMMANDS[slot - MAX_HITS])
+        } else {
+            let Some(id) = self
+                .matches
+                .with_untracked(|m| m.prompts().get(slot).map(|prompt| prompt.id.clone()))
+            else {
+                return;
+            };
+            Choice::Prompt(id)
+        };
         batch(|| {
             if matches!(choice, Choice::Prompt(_))
                 && nav.current.get_untracked().location != Location::Library
@@ -527,6 +544,32 @@ impl Picker {
     }
 
     fn listbox(self, words: &'static Words, colors: Palette) -> impl IntoElement {
+        let mut rows = view().flex_col().child(dynamic(move || {
+            self.matches.with(|matches| {
+                let mut hits = view().flex_col();
+                for (slot, prompt) in matches.prompts().iter().enumerate() {
+                    hits = hits.child(self.row(
+                        slot,
+                        &format!("palette-prompt-{}", prompt.id),
+                        &prompt.title,
+                        None,
+                        colors,
+                    ));
+                }
+                hits
+            })
+        }));
+        for (offset, command) in COMMANDS.iter().enumerate() {
+            let (id, title, key) = match command {
+                Command::New => ("palette-new", words.new, Some("mod+n")),
+                Command::Library(LibraryCommand::Favorites) => {
+                    ("palette-favorites", words.favorites, None)
+                }
+                Command::Library(LibraryCommand::View) => ("palette-view", words.view, None),
+                Command::Theme => ("palette-theme", words.theme, Some("mod+shift+l")),
+            };
+            rows = rows.child(self.row(MAX_HITS + offset, id, title, key, colors));
+        }
         scroll()
             .element_ref(&self.list)
             .test_id("palette-list")
@@ -547,43 +590,15 @@ impl Picker {
                     ..self.viewport.get()
                 });
             })
-            .child(dynamic(move || {
-                self.matches.with(|matches| {
-                    let prompts = matches.prompts();
-                    let mut rows = view().flex_col();
-                    for (index, prompt) in prompts.iter().enumerate() {
-                        rows = rows.child(self.row(
-                            index,
-                            &format!("palette-prompt-{}", prompt.id),
-                            &prompt.title,
-                            None,
-                            colors,
-                        ));
-                    }
-                    for (offset, command) in COMMANDS.iter().enumerate() {
-                        let (id, title, key) = match command {
-                            Command::New => ("palette-new", words.new, Some("mod+n")),
-                            Command::Library(LibraryCommand::Favorites) => {
-                                ("palette-favorites", words.favorites, None)
-                            }
-                            Command::Library(LibraryCommand::View) => {
-                                ("palette-view", words.view, None)
-                            }
-                            Command::Theme => ("palette-theme", words.theme, Some("mod+shift+l")),
-                        };
-                        rows = rows.child(self.row(prompts.len() + offset, id, title, key, colors));
-                    }
-                    rows
-                })
-            }))
+            .child(rows)
     }
 
-    fn row(self, index: usize, id: &str, title: &str, key: Option<&str>, colors: Palette) -> View {
-        let selected = computed(move || self.active.get() == Some(index));
+    fn row(self, slot: usize, id: &str, title: &str, key: Option<&str>, colors: Palette) -> View {
+        let selected = computed(move || self.active_slot() == Some(slot));
         let label = SharedString::from(title.to_owned());
         let mut row = view()
             .test_id(id)
-            .element_ref(&self.options[index])
+            .element_ref(&self.options[slot])
             .accessible(true)
             .role(AccessibilityRole::Option)
             .label(label.clone())
@@ -591,7 +606,7 @@ impl Picker {
                 selected: selected.get(),
                 ..Default::default()
             })
-            .on_press(move || self.activate(index))
+            .on_press(move || self.activate(slot))
             .flex_row()
             .items_center()
             .gap_2()

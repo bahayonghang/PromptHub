@@ -264,6 +264,35 @@ fn a_keyboard_command_is_available_during_search_and_stays_selected_when_hits_ar
 }
 
 #[test]
+fn a_view_action_acquired_during_search_still_switches_view_after_results_arrive() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let clock = Clock::manual(std::time::SystemTime::now());
+    let _clock = clock.enter();
+    for i in 0..5 {
+        add(&state, &format!("Findable {i}"));
+    }
+    let mut window = Window::with_context(
+        state.state.clone(),
+        SearchQuery::default(),
+        desktop(nsh_core::platform::Os::Windows),
+    );
+    assert_eq!(window.titles("prompt-row-").len(), 5);
+    window.command("mod+k");
+    window.type_text("palette-input", "Findable", 1);
+    let target = window.id("palette-view");
+    window.dispatch_search(&clock);
+    window.until(|w| w.titles("palette-prompt-").len() == 5);
+    window
+        .core
+        .component_event(target, EventKind::Press, &EventPayload::None);
+    window.render();
+    assert_eq!(window.titles("prompt-card-").len(), 5);
+    assert!(window.find("prompt-editor").is_none());
+    assert!(window.find("command-palette").is_none());
+}
+
+#[test]
 fn suggestions_never_need_a_total_or_prompt_content_projection() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
