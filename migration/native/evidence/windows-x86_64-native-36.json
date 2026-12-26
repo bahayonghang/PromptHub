@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "issue": 36,
+  "id": "win-x64-36-cua-0d69e91242",
+  "commit": "0d69e9124260677b83a4452e8311db5e7d883dae",
+  "os": "windows",
+  "architecture": "x86_64",
+  "package": "release",
+  "status": "built-not-qualified",
+  "valid": false,
+  "installed": false,
+  "defaultHost": "tauri",
+  "signed": false,
+  "archived": false,
+  "build": {
+    "identity": "com.prompthub.desktop",
+    "version": "1.0.0",
+    "nativeRust": "1.100.1",
+    "helperRust": "1.90.0",
+    "exeSha256": "30dfd3c48eaca08e2ac2e70d84c6304722f853efd82bd39f9d40f52e2439a7e6",
+    "helperSha256": "e10f22f071c57f6c982fc80b493009c4108a05a34484c828b84cfa08520e3239"
+  },
+  "checks": [
+    "just fmt-check && just clippy && just test-rust: 658 passed, 2 ignored (Rust 1.90.0). Includes split SSE, redirect-origin stripping, cancellation, private lock at commit and rotation.",
+    "just native-check: 170 passed, 1 paired probe ignored, 5 Python passed. Includes seven catalogs, required input gating, ordered messages and stream paging."
+  ],
+  "interactive": {
+    "tool": "CUA Driver / Windows UI Automation; sealed fixture of 25; matching helper; no credentials",
+    "prompt": "PH00003",
+    "revision": 1,
+    "stream": "Observed the first 4 of 8 characters in the output field, then Cancel. Exactly one cancelled terminal with no output.",
+    "completed": "Same saved version, second profile revision: exact echo, duration and usage. Quit and reopened: both outcomes present, restored profile v2.",
+    "blocked": "Credential-free loopback profile rejected by network policy. No third run or stored credential.",
+    "readerNames": "Profile name and Refresh; no longer Variable name / Update preview.",
+    "observations": [
+      {
+        "version": 1,
+        "profile": 1,
+        "status": "cancelled",
+        "completed": true,
+        "duration": true,
+        "chars": 0,
+        "usage": false
+      },
+      {
+        "version": 1,
+        "profile": 2,
+        "status": "success",
+        "completed": true,
+        "duration": true,
+        "chars": 8,
+        "usage": true
+      }
+    ]
+  },
+  "limits": [
+    "Development on Windows, native Release with isolated synthetic roots and the matching helper. No installed-platform qualification, reader sign-off, or release/default change.",
+    "Only Local echo and controlled transports. No live provider call."
+  ]
+}

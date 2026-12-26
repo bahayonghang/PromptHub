@@ -107,6 +107,14 @@
       "summary": "windows-x86_64-native-34.json"
     },
     {
+      "issue": 36,
+      "os": "windows",
+      "architecture": "x86_64",
+      "package": "release",
+      "status": "built-not-qualified",
+      "summary": "windows-x86_64-native-36.json"
+    },
+    {
       "issue": 39,
       "os": "windows",
       "architecture": "x86_64",
