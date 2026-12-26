@@ -63,7 +63,39 @@
     "hostedCI": null
   },
   "interactive": {
-    "reason": "No verified disposable interactive Windows session available. The existing console is not a test profile. No real window, OS input, accessibility observation, reader result or performance result is claimed.",
+    "reason": "Real-window development smoke only. The authorized Windows console was not a verified disposable OS account or VM. No qualification, screen-reader, timing, installation or maintainer sign-off is claimed.",
+    "developmentSmoke": {
+      "id": "win-x64-21-cua-8324e5ec18",
+      "commit": "8324e5ec189c6390b48c30db2ccf00f41d447e68",
+      "build": "just native-check",
+      "exeSha256": "7a70cf4712d071322deefbd7e6c8f27ea85556e9f48dc9dee5ad0643e7839375",
+      "helperSha256": "05354b8613dba3e117f9000476bb9f1a417fee9b25506cbe541a5c9822a585ff",
+      "driver": "CUA Driver 0.73.3, Windows x64, en-US",
+      "isolation": "Launch the hash-checked Release with a process-local PROMPTHUB_TEST_APP_DATA_ROOT for each case. Only synthetic roots; no installed application or personal library. Use exact PID and HWND for input and observations.",
+      "regressions": [
+        "Before the window declaration the library was opened in an invisible GPUI host. No visible HWND was enumerated.",
+        "Without the application grant, Quit left the process running and title-bar Close left a hidden host. Both failed development instances required manual termination and are excluded from the passing runs."
+      ],
+      "cases": [
+        "Empty: No prompts yet. Tab then Space refreshed, retained the focus ring and published Library refreshed. Tab then Space quit.",
+        "Pinned v1 size 25: verified the marker and closed database hash before launch. The first three UIA titles matched the fixture in order. Refresh retained focus. Foreground wheel input reached row 25. The displayed rows and UIA nodes at 11 and 22 read Locked. Keyboard Quit succeeded.",
+        "Malformed pointer: data/data-path.json containing only an opening brace. The original VALIDATION error was visible and accessible. Only Quit was offered. Tab then Space exited without replacing the pointer or creating a database.",
+        "Fresh empty root: UIA Invoke on the Windows title-bar Close button terminated the host.",
+        "Pending startup: hold SQLite's lock-byte range on a copy of the synthetic empty database. While Loading prompts was visible and Refresh absent, invoke Quit via UIA."
+      ],
+      "cleanProcessExits": 5,
+      "ownerAbsentAfterExit": 5,
+      "observation": "A cold CUA predicate check returned unknown. Direct window snapshots subsequently exposed the UIA names and state changes. Keyboard events were window-targeted PostMessage; foreground wheel events used SendInput. Results were checked against window state, process exit and root ownership, not dispatch acknowledgements.",
+      "localFrameSha256": {
+        "emptyAfterRefresh": "d72d74fedc7a08edf043601eaec101a8e5b66ae9f72a82b48980824a5145cd9c",
+        "sampleFirstPage": "3a2cb3a986283ec7c60c9ccad448bd3d98a1265e1350d617d5fa732d6325a755",
+        "sampleAfterRefresh": "b42bda3d2bbeec375265602dafcdbd95222fb16facbb8d4161c358fe233230bc",
+        "sampleMiddle": "224d73770e595633ad6c26c7c8a751208fb325a410823f0e72743b42ec707466",
+        "sampleEnd": "b335f730da794e59d8e5461ffb66ee53aac6853f0f346a8c1b708235d5f58c07",
+        "startupFailure": "0f9c54ca7d9849fb767282b1d61512236277fc08ddb468e26bc28e75fb68b6f8",
+        "loading": "53512692f7e0d94659d0e5489283b846ced0219e6930af2bdd2022582ed764fb"
+      }
+    },
     "command": "dotnet run --project migration/native/window -c Release --artifacts-path <external-temp> -- --disposable-release <absolute-exe> <approved-sha256>",
     "uia": null,
     "osInput": null,
