@@ -1,0 +1,326 @@
+{
+  "schemaVersion": 1,
+  "issue": 24,
+  "id": "win-x64-24-cua-704fd78ef0",
+  "commit": "704fd78ef0e8d58cf67391d22167bef9ef243ccd",
+  "os": "windows",
+  "architecture": "x86_64",
+  "package": "release",
+  "status": "built-not-qualified",
+  "valid": false,
+  "installed": false,
+  "defaultHost": "tauri",
+  "signed": false,
+  "archived": false,
+  "build": {
+    "identity": "com.prompthub.desktop",
+    "version": "1.0.0",
+    "nativeRust": "1.100.1",
+    "helperRust": "1.90.0",
+    "exeSha256": "0dfa071ee3dbb9d8980c0f201d9d8aaa5d1fc25b369d137bfc1eec8274c21866",
+    "helperSha256": "fb6adace787ef3b51c12f5be289df37fd43dd3915ffe884bd9dcbd6a9a741d72"
+  },
+  "checks": [
+    "Local Windows: just ci passed (655 Rust, 538 frontend, 26 per timezone x 3, 24 harness, 17 skill); just native-check passed (101 Rust, two release-graph and two trace checks, dependency policy, lint and Release builds).",
+    "native/tests/desktop_pair.py passed: paired ownership and activation plus all six online/offline launcher examples. The test process emitted the known missing-icon warning. Live provider smoke was not enabled.",
+    "The native snapshot tests interleaved WAL writes between count and rows and between sidebar reads; walked 250 ties in both directions. Core prompt tests and SQLite search properties passed. Search control tests cover composition, invalidation at input time, reversed completions, lost authorization, failed requests, sidebar retry and page shrink."
+  ],
+  "interactive": {
+    "driver": "CUA Driver, Windows, 125% display scale; isolated v1 data roots and matching helper",
+    "density": [
+      {
+        "client": [
+          1200,
+          800
+        ],
+        "fullRows": 11
+      },
+      {
+        "client": [
+          800,
+          600
+        ],
+        "fullRows": 7
+      }
+    ],
+    "steps": [
+      "Ctrl+F from Title sort, needle → PH00007; Dashboard and Back retained the query and result. No-hit remained editable.",
+      "Favorites → Studio returned PH00005 and PH00020; adding the exact export tag left PH00020. Clear restored the library.",
+      "On 10,000 rows, Favorites page 2 showed 51–100 of 2,000 starting at PH00255. Clear returned to 1–50 of 10,000 at PH00001. Both windows exited normally.",
+      "Native text entry and filter actions followed by overlapping UIA reads. Only committed text for the IME action is represented here, not an observed candidate stream."
+    ]
+  },
+  "searchTraces": [
+    {
+      "size": 25,
+      "manifestSha256": "50efdb4e0a8a56cfb40773902038b23f3e39a6ca09d2a24a27fb1851ed323e8a",
+      "lineEndings": "crlf",
+      "snapshotSha256": "2bbcbafcfa2d50705873e32a50d7fb644e57da5526dccf2e81a4efeaf17069e4",
+      "walks": {
+        "startup": {
+          "action": "startup-1",
+          "views": [
+            {
+              "range": [1, 25, 25],
+              "rows": ["PH00001", "PH00002", "PH00003", "PH00004", "PH00005", "PH00006", "PH00007", "PH00008", "PH00009", "PH00010", "PH00011", "PH00012", "PH00013"]
+            },
+            {
+              "range": [1, 25, 25],
+              "rows": ["PH00004", "PH00005", "PH00006", "PH00007", "PH00008", "PH00009", "PH00010", "PH00011", "PH00012", "PH00013", "PH00014", "PH00015", "PH00016"]
+            },
+            {
+              "range": [1, 25, 25],
+              "rows": ["PH00014", "PH00015", "PH00016", "PH00017", "PH00018", "PH00019", "PH00020", "PH00021", "PH00022", "PH00023", "PH00024", "PH00025"]
+            }
+          ]
+        },
+        "search-zero": {
+          "action": "search-zero-2",
+          "views": [
+            {
+              "range": [0, 0, 0],
+              "rows": []
+            }
+          ]
+        },
+        "search-broad": {
+          "action": "search-broad-2",
+          "views": [
+            {
+              "range": [1, 11, 11],
+              "rows": ["PH00002", "PH00004", "PH00006", "PH00008", "PH00010", "PH00012", "PH00014", "PH00016", "PH00018", "PH00020", "PH00024"]
+            }
+          ]
+        },
+        "search-narrow": {
+          "action": "search-narrow-2",
+          "views": [
+            {
+              "range": [1, 1, 1],
+              "rows": ["PH00007"]
+            }
+          ]
+        },
+        "search-ime": {
+          "action": "search-ime-2",
+          "views": [
+            {
+              "range": [1, 4, 4],
+              "rows": ["PH00003", "PH00010", "PH00017", "PH00024"]
+            }
+          ]
+        },
+        "folder": {
+          "action": "folder-2",
+          "views": [
+            {
+              "range": [1, 8, 8],
+              "rows": ["PH00002", "PH00005", "PH00008", "PH00011", "PH00014", "PH00017", "PH00020", "PH00023"]
+            }
+          ]
+        },
+        "tag": {
+          "action": "tag-2",
+          "views": [
+            {
+              "range": [1, 6, 6],
+              "rows": ["PH00004", "PH00008", "PH00012", "PH00016", "PH00020", "PH00024"]
+            }
+          ]
+        },
+        "favorite": {
+          "action": "favorite-2",
+          "views": [
+            {
+              "range": [1, 5, 5],
+              "rows": ["PH00005", "PH00010", "PH00015", "PH00020", "PH00025"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "size": 10000,
+      "manifestSha256": "fc14fdf92b5550b861e52d60f21181f4aec5702f53f8b550e74a4de6b8842491",
+      "lineEndings": "crlf",
+      "snapshotSha256": "09039d369e70126dd68361ff09c7a33c5f474ff594edf6d3fb1e5a9214c444cb",
+      "walks": {
+        "startup": {
+          "action": "startup-1",
+          "views": [
+            {
+              "range": [1, 50, 10000],
+              "rows": ["PH00001", "PH00002", "PH00003", "PH00004", "PH00005", "PH00006", "PH00007", "PH00008", "PH00009", "PH00010", "PH00011", "PH00012", "PH00013"]
+            },
+            {
+              "range": [1, 50, 10000],
+              "rows": ["PH00010", "PH00011", "PH00012", "PH00013", "PH00014", "PH00015", "PH00016", "PH00017", "PH00018", "PH00019", "PH00020", "PH00021", "PH00022", "PH00023"]
+            },
+            {
+              "range": [1, 50, 10000],
+              "rows": ["PH00020", "PH00021", "PH00022", "PH00023", "PH00024", "PH00025", "PH00026", "PH00027", "PH00028", "PH00029", "PH00030", "PH00031", "PH00032", "PH00033"]
+            },
+            {
+              "range": [1, 50, 10000],
+              "rows": ["PH00030", "PH00031", "PH00032", "PH00033", "PH00034", "PH00035", "PH00036", "PH00037", "PH00038", "PH00039", "PH00040", "PH00041", "PH00042"]
+            },
+            {
+              "range": [1, 50, 10000],
+              "rows": ["PH00039", "PH00040", "PH00041", "PH00042", "PH00043", "PH00044", "PH00045", "PH00046", "PH00047", "PH00048", "PH00049", "PH00050"]
+            }
+          ]
+        },
+        "search-zero": {
+          "action": "search-zero-2",
+          "views": [
+            {
+              "range": [0, 0, 0],
+              "rows": []
+            }
+          ]
+        },
+        "search-broad": {
+          "action": "search-broad-2",
+          "views": [
+            {
+              "range": [1, 50, 4546],
+              "rows": ["PH00002", "PH00004", "PH00006", "PH00008", "PH00010", "PH00012", "PH00014", "PH00016", "PH00018", "PH00020", "PH00024", "PH00026", "PH00028"]
+            },
+            {
+              "range": [1, 50, 4546],
+              "rows": ["PH00020", "PH00024", "PH00026", "PH00028", "PH00030", "PH00032", "PH00034", "PH00036", "PH00038", "PH00040", "PH00042", "PH00046", "PH00048"]
+            },
+            {
+              "range": [1, 50, 4546],
+              "rows": ["PH00042", "PH00046", "PH00048", "PH00050", "PH00052", "PH00054", "PH00056", "PH00058", "PH00060", "PH00062", "PH00064", "PH00068", "PH00070"]
+            },
+            {
+              "range": [1, 50, 4546],
+              "rows": ["PH00064", "PH00068", "PH00070", "PH00072", "PH00074", "PH00076", "PH00078", "PH00080", "PH00082", "PH00084", "PH00086", "PH00090", "PH00092"]
+            },
+            {
+              "range": [1, 50, 4546],
+              "rows": ["PH00084", "PH00086", "PH00090", "PH00092", "PH00094", "PH00096", "PH00098", "PH00100", "PH00102", "PH00104", "PH00106", "PH00108"]
+            }
+          ]
+        },
+        "search-narrow": {
+          "action": "search-narrow-2",
+          "views": [
+            {
+              "range": [1, 1, 1],
+              "rows": ["PH00007"]
+            }
+          ]
+        },
+        "search-ime": {
+          "action": "search-ime-2",
+          "views": [
+            {
+              "range": [1, 50, 1299],
+              "rows": ["PH00003", "PH00010", "PH00017", "PH00024", "PH00031", "PH00038", "PH00045", "PH00052", "PH00059", "PH00073", "PH00080", "PH00087", "PH00094"]
+            },
+            {
+              "range": [1, 50, 1299],
+              "rows": ["PH00080", "PH00087", "PH00094", "PH00101", "PH00108", "PH00115", "PH00122", "PH00129", "PH00136", "PH00150", "PH00157", "PH00164", "PH00171"]
+            },
+            {
+              "range": [1, 50, 1299],
+              "rows": ["PH00157", "PH00164", "PH00171", "PH00178", "PH00185", "PH00192", "PH00199", "PH00206", "PH00213", "PH00227", "PH00234", "PH00241", "PH00248"]
+            },
+            {
+              "range": [1, 50, 1299],
+              "rows": ["PH00234", "PH00241", "PH00248", "PH00255", "PH00262", "PH00269", "PH00276", "PH00283", "PH00290", "PH00304", "PH00311", "PH00318", "PH00325"]
+            },
+            {
+              "range": [1, 50, 1299],
+              "rows": ["PH00290", "PH00304", "PH00311", "PH00318", "PH00325", "PH00332", "PH00339", "PH00346", "PH00353", "PH00360", "PH00367", "PH00381"]
+            }
+          ]
+        },
+        "folder": {
+          "action": "folder-2",
+          "views": [
+            {
+              "range": [1, 50, 3333],
+              "rows": ["PH00002", "PH00005", "PH00008", "PH00011", "PH00014", "PH00017", "PH00020", "PH00023", "PH00026", "PH00029", "PH00032", "PH00035", "PH00038"]
+            },
+            {
+              "range": [1, 50, 3333],
+              "rows": ["PH00032", "PH00035", "PH00038", "PH00041", "PH00044", "PH00047", "PH00050", "PH00053", "PH00056", "PH00059", "PH00062", "PH00065", "PH00068"]
+            },
+            {
+              "range": [1, 50, 3333],
+              "rows": ["PH00062", "PH00065", "PH00068", "PH00071", "PH00074", "PH00077", "PH00080", "PH00083", "PH00086", "PH00089", "PH00092", "PH00095", "PH00098"]
+            },
+            {
+              "range": [1, 50, 3333],
+              "rows": ["PH00092", "PH00095", "PH00098", "PH00101", "PH00104", "PH00107", "PH00110", "PH00113", "PH00116", "PH00119", "PH00122", "PH00125", "PH00128"]
+            },
+            {
+              "range": [1, 50, 3333],
+              "rows": ["PH00116", "PH00119", "PH00122", "PH00125", "PH00128", "PH00131", "PH00134", "PH00137", "PH00140", "PH00143", "PH00146", "PH00149"]
+            }
+          ]
+        },
+        "tag": {
+          "action": "tag-2",
+          "views": [
+            {
+              "range": [1, 50, 2500],
+              "rows": ["PH00004", "PH00008", "PH00012", "PH00016", "PH00020", "PH00024", "PH00028", "PH00032", "PH00036", "PH00040", "PH00044", "PH00048", "PH00052"]
+            },
+            {
+              "range": [1, 50, 2500],
+              "rows": ["PH00020", "PH00024", "PH00028", "PH00032", "PH00036", "PH00040", "PH00044", "PH00048", "PH00052", "PH00056", "PH00060", "PH00064", "PH00068"]
+            },
+            {
+              "range": [1, 50, 2500],
+              "rows": ["PH00060", "PH00064", "PH00068", "PH00072", "PH00076", "PH00080", "PH00084", "PH00088", "PH00092", "PH00096", "PH00100", "PH00104", "PH00108"]
+            },
+            {
+              "range": [1, 50, 2500],
+              "rows": ["PH00100", "PH00104", "PH00108", "PH00112", "PH00116", "PH00120", "PH00124", "PH00128", "PH00132", "PH00136", "PH00140", "PH00144", "PH00148"]
+            },
+            {
+              "range": [1, 50, 2500],
+              "rows": ["PH00140", "PH00144", "PH00148", "PH00152", "PH00156", "PH00160", "PH00164", "PH00168", "PH00172", "PH00176", "PH00180", "PH00184", "PH00188"]
+            },
+            {
+              "range": [1, 50, 2500],
+              "rows": ["PH00156", "PH00160", "PH00164", "PH00168", "PH00172", "PH00176", "PH00180", "PH00184", "PH00188", "PH00192", "PH00196", "PH00200"]
+            }
+          ]
+        },
+        "favorite": {
+          "action": "favorite-2",
+          "views": [
+            {
+              "range": [1, 50, 2000],
+              "rows": ["PH00005", "PH00010", "PH00015", "PH00020", "PH00025", "PH00030", "PH00035", "PH00040", "PH00045", "PH00050", "PH00055", "PH00060", "PH00065"]
+            },
+            {
+              "range": [1, 50, 2000],
+              "rows": ["PH00055", "PH00060", "PH00065", "PH00070", "PH00075", "PH00080", "PH00085", "PH00090", "PH00095", "PH00100", "PH00105", "PH00110", "PH00115"]
+            },
+            {
+              "range": [1, 50, 2000],
+              "rows": ["PH00105", "PH00110", "PH00115", "PH00120", "PH00125", "PH00130", "PH00135", "PH00140", "PH00145", "PH00150", "PH00155", "PH00160", "PH00165"]
+            },
+            {
+              "range": [1, 50, 2000],
+              "rows": ["PH00155", "PH00160", "PH00165", "PH00170", "PH00175", "PH00180", "PH00185", "PH00190", "PH00195", "PH00200", "PH00205", "PH00210", "PH00215"]
+            },
+            {
+              "range": [1, 50, 2000],
+              "rows": ["PH00195", "PH00200", "PH00205", "PH00210", "PH00215", "PH00220", "PH00225", "PH00230", "PH00235", "PH00240", "PH00245", "PH00250"]
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "limits": [
+    "Unscored correctness replay. No frame timing, IME latency, p95, sign-off or installer qualification."
+  ]
+}
