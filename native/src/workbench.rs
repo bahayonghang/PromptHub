@@ -140,7 +140,10 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                         navigation.password_composing,
                     )
                 }),
-                Location::Storage => untracked(|| transfer::section(panel)),
+                Location::Storage => untracked(|| {
+                    let live = session.clone();
+                    transfer::section(panel, move || live.refresh(false))
+                }),
                 Location::Backup => untracked(|| maintenance::backup(panel)),
                 Location::DataPath => untracked(|| maintenance::data_path(panel)),
                 Location::System => untracked(|| {
@@ -360,10 +363,10 @@ fn destination_link(
                     FontWeight::NORMAL
                 }),
         );
-    let entry = if destination.location == Location::Security {
-        entry.test_id("nav-security")
-    } else {
-        entry
+    let entry = match destination.location {
+        Location::Security => entry.test_id("nav-security"),
+        Location::Storage => entry.test_id("nav-storage"),
+        _ => entry,
     };
     if selected {
         entry
