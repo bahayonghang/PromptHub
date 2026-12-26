@@ -33,6 +33,47 @@ pub fn should_start(base: &Path) -> bool {
     }
 }
 
+// Only synthetic IDs and a lock flag leave the owner, never a decrypted field.
+fn report_visibility(state: &prompthub_core::state::AppState) {
+    use prompthub_core::commands::prompt::{prompt_get, prompt_search};
+    use prompthub_core::models::SearchQuery;
+
+    let search = |keyword: Option<&str>| {
+        prompt_search(
+            SearchQuery {
+                keyword: keyword.map(str::to_owned),
+                ..Default::default()
+            },
+            state,
+        )
+        .unwrap()
+    };
+    let page = search(None);
+    assert_eq!((page.total, page.items.len()), (2, 2));
+    let public = page.iter().find(|item| !item.is_private).unwrap();
+    let hidden = page.iter().find(|item| item.is_private).unwrap();
+    assert_eq!(hidden.title, "Private fixture");
+    let detail = prompt_get(hidden.id.clone(), state).unwrap();
+    assert_eq!(detail.is_locked, hidden.is_locked);
+    if hidden.is_locked {
+        assert!(hidden.description.is_none() && detail.user_prompt.is_empty());
+    } else {
+        assert!(hidden.description.as_deref() == Some("Synthetic description"));
+        assert!(detail.user_prompt == "Synthetic");
+    }
+    let hit = search(Some("Writing"));
+    assert_eq!((hit.total, hit.items.len()), (1, 1));
+    assert_eq!(hit.items[0].id, public.id);
+    for keyword in ["Synthetic", "fixture"] {
+        let miss = search(Some(keyword));
+        assert_eq!((miss.total, miss.items.len()), (0, 0));
+    }
+    report(&format!(
+        "visible:{}:{}:{}",
+        public.id, hidden.id, hidden.is_locked
+    ));
+}
+
 pub fn serve(
     state: &prompthub_core::state::AppState,
     mut activation: impl FnMut() -> bool,
@@ -40,16 +81,18 @@ pub fn serve(
 ) {
     use prompthub_core::commands::{prompt, security};
     use prompthub_core::services::prompt::PromptCreate;
+    const PASSWORD: &str = "synthetic fixture";
     assert!(state.owns_root());
     report("owner");
     loop {
         match command().as_str() {
             "activation" => report(if activation() { "activated" } else { "quiet" }),
             "private" => {
-                security::security_set_master_password("synthetic fixture".into(), state).unwrap();
+                security::security_set_master_password(PASSWORD.into(), state).unwrap();
                 let created = prompt::prompt_create(
                     PromptCreate {
                         title: "Private fixture".into(),
+                        description: Some("Synthetic description".into()),
                         user_prompt: "Synthetic".into(),
                         is_private: Some(true),
                         ..Default::default()
@@ -59,6 +102,15 @@ pub fn serve(
                 .unwrap();
                 assert!(prompt::prompt_get(created.id.clone(), state).is_ok());
                 report(&format!("private:{}", created.id));
+            }
+            "browse" => report_visibility(state),
+            "lock" => {
+                security::security_lock(state).unwrap();
+                report_visibility(state);
+            }
+            "unlock" => {
+                security::security_unlock(PASSWORD.into(), state).unwrap();
+                report_visibility(state);
             }
             "disconnect" => {
                 disconnect();

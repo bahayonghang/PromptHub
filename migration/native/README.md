@@ -43,6 +43,14 @@ python -B -X utf8 native/tests/desktop_pair.py --desktop <native-executable> --h
 
 The script stages the pair and skill outside the checkout and drives the two host test executables through their startup adapters. It resolves the default root without opening it. All library operations, including simulated crashes and concurrent launches, use disposable roots. This checks the launcher and local transport without a GUI. It cannot establish visible focus, tray behavior, or installed discovery. Verify those separately on the running product.
 
+The paired replay also checks private visibility (#29). Before lock, while
+locked, after unlock and after a locked restart, the desktop sees the private
+card without a keyword. Only the unlocked desktop can read its protected
+fields. Both searches exclude private keyword hits. The online helper sees
+only the public ID and count, and hidden IDs behave like missing IDs for
+reads and tag writes. Release of the owner repeats the helper checks offline.
+The probe prints only synthetic IDs and a lock flag for this comparison.
+
 ### Native search and paging (#24)
 
 Generate each [v1 fixture](fixtures/README.md) outside Git. Verify the marker and closed database digest before launching the matching Release pair on a fresh copy. Use the English catalog. Run the manifest's startup, search, folder, tag and favorite cases in order. Return to the initial unfiltered first page between cases. Enter the exact keyword; record committed Unicode input separately from testing composition in a real IME.
