@@ -1,3 +1,5 @@
+pub mod maintenance;
+
 use std::path::PathBuf;
 use std::sync::MutexGuard;
 
@@ -23,14 +25,14 @@ fn config_path(state: &AppState) -> PathBuf {
 }
 
 fn known_recovery_locations(state: &AppState) -> Vec<PathBuf> {
-    let mut locations = vec![
-        state.paths.data.clone(),
-        state.paths.data.join("..").join("PromptHub"),
-        state.paths.data.join("..").join("prompthub"),
-    ];
+    let mut locations = Vec::new();
     if let Some(parent) = state.paths.data.parent() {
-        locations.push(parent.join("data"));
         locations.push(parent.join("PromptHub"));
+        locations.push(parent.join("prompthub"));
+        locations.push(parent.join("data"));
+    }
+    if let Some(default) = state.config_path.parent() {
+        locations.push(default.to_owned());
     }
     locations
 }
@@ -69,11 +71,21 @@ pub fn apply_change(
     action: &str,
     token: &str,
 ) -> Result<ApplyResult, AppError> {
+    handoff_change(state, target, action, || {
+        confirm_tokens(runtime)?.consume(data_path::ConfirmKind::Change, target, token)
+    })
+}
+
+fn handoff_change(
+    state: &AppState,
+    target: &std::path::Path,
+    action: &str,
+    authorize: impl FnOnce() -> Result<(), AppError>,
+) -> Result<ApplyResult, AppError> {
     ensure_ready(state)?;
     let mut handoff = state.begin_handoff(std::time::Duration::from_secs(30))?;
-    data_path::validate_change(&state.paths.data, &state.config_path, target, action)?;
-    validate_fixed_roots(state, target)?;
-    confirm_tokens(runtime)?.consume(data_path::ConfirmKind::Change, target, token)?;
+    data_path::validate_fixed_roots(&state.paths, target)?;
+    authorize()?;
     handoff.protect_mutation();
     match data_path::apply_confirmed_change(&state.paths.data, &state.config_path, target, action) {
         Ok(result) => {
@@ -92,34 +104,27 @@ pub fn apply_change(
     }
 }
 
-fn validate_fixed_roots(state: &AppState, target: &std::path::Path) -> Result<(), AppError> {
-    // Existing siblings are fixed by the approved topology. Canonical identity
-    // also catches a target alias into one of those directories.
-    let target = data_path::canonical_target(target)?;
-    for root in [
-        &state.paths.media,
-        &state.paths.rule,
-        &state.paths.backup,
-        &state.paths.log,
-    ] {
-        let root = data_path::canonical_target(root)?;
-        if target.starts_with(&root) || root.starts_with(&target) {
-            return Err(AppError::validation(
-                "selected data directory overlaps a fixed runtime directory",
-            ));
-        }
-    }
-    Ok(())
-}
-
 /// Restore and recovery close the old pool only after every lease drains.
 /// Reads reopen against the replaced library; all writers remain blocked.
 pub(crate) fn replace_active<T>(
     state: &AppState,
     replace: impl FnOnce() -> Result<T, data_path::TransitionFailure>,
 ) -> Result<T, AppError> {
+    replace_checked(
+        state,
+        || data_path::validate_fixed_roots(&state.paths, &state.paths.data),
+        replace,
+    )
+}
+
+fn replace_checked<T>(
+    state: &AppState,
+    authorize: impl FnOnce() -> Result<(), AppError>,
+    replace: impl FnOnce() -> Result<T, data_path::TransitionFailure>,
+) -> Result<T, AppError> {
     ensure_ready(state)?;
     let mut handoff = state.begin_handoff(std::time::Duration::from_secs(30))?;
+    authorize()?;
     state.set_ready(false);
     if let Err(error) = state.take_pool().map(drop) {
         handoff.fail_closed();
@@ -131,15 +136,23 @@ pub(crate) fn replace_active<T>(
         Ok(result) => {
             // Publication has completed. No subsequent error may reopen writes.
             handoff.pending_restart();
+            // A replacement may have a different verifier. Retire both the
+            // old key and all pending UI reads before admitting new readers.
             let reopen = data_path::validate_database_directory(&state.paths.data)
-                .and_then(|_| super::open_readonly_pool(state));
+                .and_then(|_| super::open_readonly_pool(state))
+                .and_then(|_| crate::services::security::lock(&state.encryption));
             match reopen {
                 Ok(()) => {
                     state.set_ready(true);
                     Ok(result)
                 }
-                Err(error) => {
+                Err(mut error) => {
                     handoff.fail_closed();
+                    error.message = format!(
+                        "{}; preserve the replacement at {}",
+                        error.message,
+                        state.paths.data.display()
+                    );
                     state.set_init_error(error.clone());
                     Err(error)
                 }
@@ -150,7 +163,10 @@ pub(crate) fn replace_active<T>(
                 handoff.fail_closed();
                 state.set_init_error(failure.error.clone());
             } else {
-                match crate::storage::create_pool(data_path::database_path(&state.paths))
+                match data_path::validate_database_directory(&state.paths.data)
+                    .and_then(|_| {
+                        crate::storage::create_pool(data_path::database_path(&state.paths))
+                    })
                     .and_then(|pool| state.set_pool(pool))
                 {
                     Ok(()) => {
@@ -159,7 +175,16 @@ pub(crate) fn replace_active<T>(
                     }
                     Err(error) => {
                         handoff.fail_closed();
-                        state.set_init_error(error);
+                        let combined = AppError::new(
+                            error.code,
+                            format!(
+                                "{}; reopen failed: {error}; preserve the original at {}",
+                                failure.error,
+                                state.paths.data.display()
+                            ),
+                        );
+                        state.set_init_error(combined.clone());
+                        return Err(combined);
                     }
                 }
             }
@@ -361,6 +386,30 @@ mod tests {
         assert!(conn(&state).is_err());
         assert!(read_conn(&state).is_err());
         assert!(state.init_error().unwrap().contains("rollback retained"));
+    }
+
+    #[test]
+    fn rollback_reopen_failure_retains_both_errors_and_the_recovery_location() {
+        let tmp = TempDir::new().unwrap();
+        let state = state_from_base(&tmp.path().join("app"));
+        run_startup(&state).unwrap();
+        let result: Result<(), AppError> = replace_active(&state, || {
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _pool = state.pool.lock().unwrap();
+                panic!("injected reopen failure");
+            }));
+            Err(AppError::io("snapshot copy failed").into())
+        });
+        let error = result.unwrap_err();
+        assert!(error.message.contains("snapshot copy failed"));
+        assert!(error.message.contains("database pool lock is poisoned"));
+        assert!(error
+            .message
+            .contains(&state.paths.data.display().to_string()));
+        assert_eq!(state.init_failure().unwrap().message, error.message);
+        assert_eq!(state.access_phase(), AccessPhase::FailedClosed);
+        assert!(read_conn(&state).is_err());
+        assert!(conn(&state).is_err());
     }
 
     #[test]

@@ -187,7 +187,7 @@ struct DataPathConfig {
 }
 
 /// Only an absent pointer means the default layout. Invalid pointers fail closed.
-fn read_configured_path(config_path: &Path) -> Result<Option<PathBuf>, AppError> {
+pub(crate) fn read_configured_path(config_path: &Path) -> Result<Option<PathBuf>, AppError> {
     let raw = match fs::read_to_string(config_path) {
         Ok(raw) => raw,
         Err(e)
@@ -248,7 +248,23 @@ pub(crate) fn selected_directory(base: &Path) -> Result<Option<PathBuf>, AppErro
             "platform application-data directory must be absolute",
         ));
     }
-    read_configured_path(&bootstrap_config_path(base))
+    let selected = read_configured_path(&bootstrap_config_path(base))?;
+    let paths = resolve_runtime_paths(base);
+    validate_fixed_roots(&paths, selected.as_deref().unwrap_or(&paths.data))?;
+    Ok(selected)
+}
+
+pub(crate) fn validate_fixed_roots(paths: &RuntimePaths, target: &Path) -> Result<(), AppError> {
+    let target = canonical_target(target)?;
+    for root in [&paths.media, &paths.rule, &paths.backup, &paths.log] {
+        let root = canonical_target(root)?;
+        if target.starts_with(&root) || root.starts_with(&target) {
+            return Err(AppError::validation(
+                "selected data directory overlaps a fixed runtime directory",
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Validate identity, version and integrity with SQLite read-only flags.
@@ -261,7 +277,7 @@ pub fn validate_database_directory(dir: &Path) -> Result<(), AppError> {
         )));
     }
     let db = dir.join(DATABASE_FILE_NAME);
-    if !db.is_file() {
+    if !fs::symlink_metadata(&db).is_ok_and(|meta| meta.is_file()) {
         return Err(AppError::validation(format!(
             "PromptHub database is missing: {}",
             db.display()
@@ -565,7 +581,7 @@ pub struct DataMarker {
 ///
 /// Pure read-only inspection — performs no writes. Returns an empty vector when
 /// `dir` does not exist or holds no markers.
-fn discover_markers(dir: &Path) -> Vec<DataMarker> {
+pub(crate) fn discover_markers(dir: &Path) -> Vec<DataMarker> {
     let mut markers = Vec::new();
     if !dir.is_dir() {
         return markers;
@@ -925,7 +941,7 @@ enum TransitionStep {
     Rollback,
 }
 
-fn validate_separate_paths(source: &Path, target: &Path) -> Result<(), AppError> {
+pub(crate) fn validate_separate_paths(source: &Path, target: &Path) -> Result<(), AppError> {
     if !source.is_absolute() || !target.is_absolute() {
         return Err(AppError::validation("data directories must be absolute"));
     }
