@@ -1,6 +1,6 @@
 # Legacy desktop reference · #19
 
-**No qualified comparator or rollback set is available.** The Windows session was interactive, but its active displays were 240 and 143 Hz. There was no authorized disposable account or VM, 60 Hz run, trace, profile or release-maintainer sign-off. No timings, visible rows, build IDs or archive receipts can be inferred from the source. Keep #19 open and Tauri the default.
+**No qualified comparator or rollback set is available.** Implementation is authorized. The Windows session was interactive, but its active displays were 240 and 143 Hz. No disposable account or VM was verified. There is no 60 Hz run, trace, profile or release-maintainer sign-off. No timings, visible rows, build IDs or archive receipts can be inferred from the source. Keep #19 open and Tauri the default.
 
 - [Inventory](inventory.json): replay contract at [dev 4223c27](https://github.com/bahayonghang/PromptHub/commit/4223c27d85e8c1bfb6db522704b8c10c7ef28c08), not a claim about the current branch.
 - [Fixtures](fixtures/): versioned generator, synthetic inputs, actions and expected results. [Capture](capture/): recorder, scoring, invalid-page check and operator procedure. Use these from the migration checkout, **not** by copying them into the reference source.

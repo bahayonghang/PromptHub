@@ -6,7 +6,7 @@
   "package": "release",
   "status": "unavailable",
   "valid": false,
-  "reason": "Interactive desktop, but no authorized disposable OS account or VM, 60 Hz run, operator trace or release-maintainer sign-off. No library was opened for measurement.",
+  "reason": "Implementation authorized. No verified disposable OS account or VM, 60 Hz run, operator trace or release-maintainer sign-off. No library was opened for measurement.",
   "environment": {
     "interactive": true,
     "activeRefreshHz": [
