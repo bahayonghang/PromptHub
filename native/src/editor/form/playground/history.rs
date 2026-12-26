@@ -92,17 +92,26 @@ impl Play {
                             self.profile_name(&item.profile_revision_id),
                             self.status(&item.status)
                         );
-                        let id = item.id.clone();
+                        let id = stored(item.id.clone());
                         body = body.child(
                             self.form
-                                .button(&format!("play-record-{i}"), title, move || {
-                                    let id = id.clone();
-                                    self.result.set(None);
-                                    self.task(
-                                        move |state| api::run_get(id, state),
-                                        move |record| self.result.set(Some(Rc::new(record))),
-                                    );
-                                })
+                                .choice(
+                                    &format!("play-record-{i}"),
+                                    title,
+                                    move || {
+                                        self.result.with(|record| {
+                                            record.as_ref().is_some_and(|r| id.with(|s| s == &r.id))
+                                        })
+                                    },
+                                    move || {
+                                        let id = id.with(|id| id.clone());
+                                        self.result.set(None);
+                                        self.task(
+                                            move |state| api::run_get(id, state),
+                                            move |record| self.result.set(Some(Rc::new(record))),
+                                        );
+                                    },
+                                )
                                 .disabled(self.busy),
                         );
                     }
@@ -118,6 +127,12 @@ impl Play {
                 let revision = self
                     .revisions
                     .with(|items| items.iter().position(|r| r.id == record.prompt_revision_id));
+                if !self.access.is_unlocked()
+                    && revision.is_some_and(|i| self.revisions.with(|items| items[i].private))
+                {
+                    // Redacted inputs are not an empty set of reusable run settings.
+                    return column().child(text(self.w.unlock).test_id("play-locked"));
+                }
                 let version = revision
                     .map(|i| {
                         self.revisions

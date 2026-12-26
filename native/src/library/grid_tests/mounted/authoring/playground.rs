@@ -95,6 +95,18 @@ fn playground_uses_saved_messages_and_immutable_profiles_and_reopens_history() {
     window.press("play-record-0");
     window.until(|w| w.find("play-result").is_some());
     assert!(window.text.values().any(|s| s == "Hello 旅人"));
+    let selected = |window: &Window| {
+        window.nodes[&window.id("play-record-0")]
+            .accessibility
+            .state
+            .pressed
+    };
+    assert_eq!(selected(&window), Some(Checked::True));
+    window.press("play-refresh");
+    window.until(|w| w.find("play-notice").is_none() && w.find("play-result").is_none());
+    assert_eq!(selected(&window), Some(Checked::False));
+    window.press("play-record-0");
+    window.until(|w| w.find("play-result").is_some());
     window.press("play-again");
     window.press("editor-save");
     window.until(|w| w.text.values().any(|s| s == "Saved"));

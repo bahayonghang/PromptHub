@@ -523,6 +523,24 @@ fn locked_private_revision_of_public_prompt_cannot_be_restored() {
     )
     .unwrap()
     .id;
+    {
+        let mut window = Window::new(state.state.clone(), by_title());
+        window.key(&format!("prompt-row-{id}"), "Enter");
+        window.until(|w| w.find("editor-playground").is_some());
+        window.press("editor-playground");
+        window.until(|w| w.find("play-profiles").is_some());
+        window.press("play-profiles");
+        window.type_value("play-name", "Private echo");
+        window.press("play-save");
+        window.until(|w| w.find("play-profile-0").is_some());
+        window.press("play-setup");
+        window.press("play-run");
+        window.until(|w| w.find("play-output").is_some() && w.find("play-result").is_some());
+        assert_eq!(
+            window.text[&window.id("play-output")],
+            "Earlier protected body"
+        );
+    }
     let public = prompt_update(
         id.clone(),
         PromptUpdate {
@@ -548,6 +566,15 @@ fn locked_private_revision_of_public_prompt_cannot_be_restored() {
     window.press("history-v1");
     assert!(window.find("history-locked").is_some());
     assert!(window.find("history-restore").is_none());
+    window.press("editor-playground");
+    window.until(|w| w.find("play-history").is_some());
+    window.press("play-history");
+    window.until(|w| w.find("play-record-0").is_some());
+    window.press("play-record-0");
+    window.until(|w| w.find("play-result").is_some() || w.find("play-locked").is_some());
+    assert!(window.find("play-again").is_none());
+    assert!(window.find("play-output").is_none());
+    assert!(window.find("play-locked").is_some());
     assert!(
         !window
             .text
