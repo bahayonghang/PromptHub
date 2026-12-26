@@ -113,6 +113,10 @@ def installed_image(args, record):
     safe_file(helper, os.getuid())
     require(pointer.read_bytes() == os.fsencode(image), "Wrong AppImage registration")
     require(digest(helper) == record["payload"]["prompthub-helper"], "Wrong persistent helper")
+    if args.state == "native":
+        launcher = install / "invoke.py"
+        safe_file(launcher, os.getuid(), False)
+        require(digest(launcher) == record["payload"]["invoke.py"], "Wrong persistent launcher")
     if args.stale:
         require(not os.path.lexists(image), "Move the AppImage aside first, without deleting its registration")
     else:
@@ -145,6 +149,17 @@ def mismatch(reply):
             "Wrong launcher did not refuse the version mismatch")
 
 
+def selected_helper(launcher):
+    # Only probe the already hash-checked external launcher. Archived versions
+    # return a Path; the current AppImage keeps an open file across dispatch.
+    probe = ("import os,runpy,sys; "
+             "entry = runpy.run_path(sys.argv[1])['installed_helper'](); "
+             "sys.stdout.buffer.write(os.fsencode(entry.name if hasattr(entry, 'fileno') else entry))")
+    selected = subprocess.check_output([sys.executable, "-ISB", "-c", probe, launcher],
+                                       timeout=10, stderr=subprocess.DEVNULL)
+    return Path(os.fsdecode(selected))
+
+
 def exercise(args, helper, version):
     status = invoke(args.launcher, "status")
     if args.stale:
@@ -153,13 +168,7 @@ def exercise(args, helper, version):
         return "stale-refused"
     require(status == {"ok": True, "data": {"protocolVersion": 1, "mode": args.mode, "helperVersion": version}},
             "Unexpected installed helper version or mode")
-    # Ask the hash-checked external skill which path it actually resolved, including when
-    # both formats happen to supply byte-identical helpers.
-    probe = ("import os,runpy,sys; "
-             "sys.stdout.buffer.write(os.fsencode(runpy.run_path(sys.argv[1])['installed_helper']()))")
-    selected = subprocess.check_output([sys.executable, "-ISB", "-c", probe, args.launcher],
-                                       timeout=10, stderr=subprocess.DEVNULL)
-    require(selected == os.fsencode(helper), "Wrong helper precedence")
+    require(selected_helper(args.launcher) == helper, "Wrong helper precedence")
     title = "Qualification-46-" + uuid.uuid4().hex
 
     def absent():

@@ -121,6 +121,15 @@ class PackageTests(unittest.TestCase):
             audit.deb_identity(installed, owners, "1.0.0", True)
         audit.deb_identity(installed, owners + "prompt-hub: /usr/share/prompt-hub/invoke.py\n", "1.0.0", True)
 
+    def test_discovery_reads_both_the_archived_path_and_the_pinned_executable(self):
+        launcher = self.root / "invoke.py"
+        helper = self.root / "selected helper"
+        helper.write_bytes(b"no execution")
+        for expression in ("path", "path.open('rb')"):
+            launcher.write_text(f"from pathlib import Path\npath = Path({str(helper)!r})\n"
+                                f"def installed_helper(): return {expression}\n", "utf-8")
+            self.assertEqual(audit.selected_helper(launcher), helper)
+
     def test_external_launcher_must_match_selected_package_and_be_outside_the_checkout(self):
         path = self.root / "invoke.py"
         path.write_text('HELPER_VERSION = "1.0.0"\n', "utf-8")
