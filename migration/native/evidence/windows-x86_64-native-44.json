@@ -1,0 +1,192 @@
+{
+  "schemaVersion": 1,
+  "issue": 44,
+  "id": "win-x64-44-cua-a8cd4ec5df",
+  "commit": "a8cd4ec5dffd2c079e9c55a1b8c5e8f8fa0a3aa3",
+  "os": "windows",
+  "architecture": "x86_64",
+  "package": "nsis+msi",
+  "status": "built-not-qualified",
+  "valid": false,
+  "installed": false,
+  "defaultHost": "tauri",
+  "signed": false,
+  "archived": false,
+  "build": {
+    "identity": "com.prompthub.desktop",
+    "version": "1.0.0",
+    "nativeRust": "1.100.1",
+    "helperRust": "1.90.0",
+    "exeSha256": "5e46213c2508021d158a436f691bc211eb5545f3a3738fbebd8216ca0282923e",
+    "helperSha256": "eab9d788e5c1be15f3f95358f819506345f395f36d758b25b317022b03960b27"
+  },
+  "inputs": {
+    "reference": "4223c27d85e8c1bfb6db522704b8c10c7ef28c08",
+    "native": "91ce0d8c9785bc82eddefa375291ad9ba38e49e2",
+    "tooling": "0cdc8cab63a2405bf395941438b4a08bc704fa09",
+    "nsis": "3.13",
+    "wix": "3.14.1.8722",
+    "sevenZip": "26.06",
+    "launcherReferenceSha256": "e21b0c76eeba164f871de196540bece8cd78e699bbc2989a5bc8c01aa896a895"
+  },
+  "checks": [
+    "just native-check: 204 Rust passed, one ignored process probe; 31 Python passed. reconcile.py --check-dev: 95 pinned checks, no dev delta.",
+    "Windows build.py: verified two compiled installers for each of reference, candidate and disposable patch. Verified registration metadata and byte-for-byte extracted desktop/helper; native also includes matching launcher. WiX ICE40/57/61 warnings.",
+    "package_replay: ephemeral Ed25519 fixture, actual patch NSIS and MSI accepted for check only, cross-target and tampered copies refused for each format. No installer executed.",
+    "roundtrip.py: real extracted helpers, matching launchers, both default and custom isolated roots. All six operations, mismatch refused before write; patch and Tauri edits retained through native re-entry."
+  ],
+  "interactive": {
+    "scope": "Windows x86_64 CUA, actual extracted Release windows, not installed. Four clean launches per format on one isolated root per format.",
+    "sequence": [
+      "Native 1.0.0: online create and tag revision 2, Ctrl+Enter usage 0 to 1, toggle Auto-save off, hide via Close, online helper while hidden, second launch restored same PID, Quit and offline probe.",
+      "Native 1.0.1: retained revision 2 and tags, usage 1, Auto-save off. Online and offline version 1.0.1.",
+      "Frozen Tauri 1.0.0: saw new title in real window, read v2 and made v3 tag edit via its own online launcher. Exit then offline status.",
+      "Native 1.0.0: recovered v3 tag, three history rows, usage 1, Auto-save off, schema 8. Same synthetic PNG digest checked before every launch; no data restore."
+    ]
+  },
+  "artifacts": [
+    {
+      "schemaVersion": 1,
+      "reference": true,
+      "version": "1.0.0",
+      "artifacts": [
+        {
+          "package": "nsis",
+          "file": "PromptHub_1.0.0_x64-setup.exe",
+          "size": 4211271,
+          "sha256": "b45f788c7cfecaa1fcdc4d0f8d521db077df555e23f966d667397cf2c9f27537",
+          "registration": {
+            "scope": "HKCU",
+            "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\PromptHub",
+            "DisplayName": "PromptHub",
+            "Publisher": "prompthub",
+            "DisplayVersion": "1.0.0",
+            "InstallLocation": "$INSTDIR",
+            "UninstallString": "$INSTDIR\\uninstall.exe"
+          },
+          "payload": {
+            "prompthub.exe": "72f9180e49121d16fb1d9b63dc96bddb7d1330c7ff99821e99cad3dab3e512bf",
+            "prompthub-helper.exe": "895c02b0b6044f92ec3fa5b420de1e8d9170882c61f9f8d00392d56023be8b20"
+          }
+        },
+        {
+          "package": "msi",
+          "file": "PromptHub_1.0.0_x64_en-US.msi",
+          "size": 6365184,
+          "sha256": "92a9384c7c0da9466a6e8230b201b786bddcc6d3ce91e198196888f695b766ca",
+          "registration": {
+            "scope": "HKLM",
+            "ProductCode": "{4339CEC5-D797-46E7-9E21-B79A55105610}",
+            "ProductName": "PromptHub",
+            "Manufacturer": "prompthub",
+            "ProductVersion": "1.0.0",
+            "ALLUSERS": "1",
+            "UpgradeCode": "{EE444147-0F98-5A7B-8173-4FD1973E1CDF}"
+          },
+          "payload": {
+            "prompthub.exe": "72f9180e49121d16fb1d9b63dc96bddb7d1330c7ff99821e99cad3dab3e512bf",
+            "prompthub-helper.exe": "895c02b0b6044f92ec3fa5b420de1e8d9170882c61f9f8d00392d56023be8b20"
+          }
+        }
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "reference": false,
+      "version": "1.0.0",
+      "artifacts": [
+        {
+          "package": "nsis",
+          "file": "PromptHub-setup.exe",
+          "size": 13266871,
+          "sha256": "94d9c1321c6ab015b491ad45c5997175a9b6ed1138ee0c550e7eeea8ccbe4a32",
+          "registration": {
+            "scope": "HKCU",
+            "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\PromptHub",
+            "DisplayName": "PromptHub",
+            "Publisher": "prompthub",
+            "DisplayVersion": "1.0.0",
+            "InstallLocation": "$INSTDIR",
+            "UninstallString": "$INSTDIR\\uninstall.exe"
+          },
+          "payload": {
+            "prompthub.exe": "5e46213c2508021d158a436f691bc211eb5545f3a3738fbebd8216ca0282923e",
+            "prompthub-helper.exe": "eab9d788e5c1be15f3f95358f819506345f395f36d758b25b317022b03960b27",
+            "invoke.py": "26ed1dd9f9d44ed64962578efa5ffc0eba72a9ee037eb7a045dda6d617dcef55"
+          }
+        },
+        {
+          "package": "msi",
+          "file": "PromptHub.msi",
+          "size": 18944000,
+          "sha256": "02c1d5f66fdd4ab4940a5bf2ea874726374838c5f53854684392507e2dd60ab9",
+          "registration": {
+            "scope": "HKLM",
+            "ProductCode": "{A09C65F9-C322-4DD1-8AE5-C9FC3838B859}",
+            "ProductName": "PromptHub",
+            "Manufacturer": "prompthub",
+            "ProductVersion": "1.0.0",
+            "ALLUSERS": "1",
+            "UpgradeCode": "{EE444147-0F98-5A7B-8173-4FD1973E1CDF}"
+          },
+          "payload": {
+            "prompthub.exe": "5e46213c2508021d158a436f691bc211eb5545f3a3738fbebd8216ca0282923e",
+            "prompthub-helper.exe": "eab9d788e5c1be15f3f95358f819506345f395f36d758b25b317022b03960b27",
+            "invoke.py": "26ed1dd9f9d44ed64962578efa5ffc0eba72a9ee037eb7a045dda6d617dcef55"
+          }
+        }
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "reference": false,
+      "version": "1.0.1",
+      "artifacts": [
+        {
+          "package": "nsis",
+          "file": "PromptHub-setup.exe",
+          "size": 13253549,
+          "sha256": "bad613a44d3bc806731de941695448dfef17830342404f61658244998bdc9c41",
+          "registration": {
+            "scope": "HKCU",
+            "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\PromptHub",
+            "DisplayName": "PromptHub",
+            "Publisher": "prompthub",
+            "DisplayVersion": "1.0.1",
+            "InstallLocation": "$INSTDIR",
+            "UninstallString": "$INSTDIR\\uninstall.exe"
+          },
+          "payload": {
+            "prompthub.exe": "9cd20caf4b378cd6364ee5b9d4e44af92fd3c9759f800115bf4116115176cdca",
+            "prompthub-helper.exe": "76693e810f25a489585409f8005a9ede59cd8c163ee9372b1e2cc4f91cd72eff",
+            "invoke.py": "2b1503802b5164c8bf811ab3f4bbe15faf65b1a36ea92590f573e2ed071cbdea"
+          }
+        },
+        {
+          "package": "msi",
+          "file": "PromptHub.msi",
+          "size": 18956288,
+          "sha256": "e26104d33a30c3c937e68deca12461344421f81139ebb3afddff851a11a506f9",
+          "registration": {
+            "scope": "HKLM",
+            "ProductCode": "{2AF09184-4918-4AE1-991A-BB5DB95EDE23}",
+            "ProductName": "PromptHub",
+            "Manufacturer": "prompthub",
+            "ProductVersion": "1.0.1",
+            "ALLUSERS": "1",
+            "UpgradeCode": "{EE444147-0F98-5A7B-8173-4FD1973E1CDF}"
+          },
+          "payload": {
+            "prompthub.exe": "9cd20caf4b378cd6364ee5b9d4e44af92fd3c9759f800115bf4116115176cdca",
+            "prompthub-helper.exe": "76693e810f25a489585409f8005a9ede59cd8c163ee9372b1e2cc4f91cd72eff",
+            "invoke.py": "2b1503802b5164c8bf811ab3f4bbe15faf65b1a36ea92590f573e2ed071cbdea"
+          }
+        }
+      ]
+    }
+  ],
+  "limits": [
+    "User waived the development gate only; final manual checks belong to the user.",
+    "No disposable OS install, elevation, uninstall, native registration or in-place upgrade, installed signed restart or fully qualified rollback archive. Do not infer installed or reader, IME, graphics, performance or permission evidence from these package checks. No switch."
+  ]
+}

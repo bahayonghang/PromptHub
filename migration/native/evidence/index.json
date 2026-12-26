@@ -185,6 +185,14 @@
       "package": "release",
       "status": "built-not-qualified",
       "summary": "windows-x86_64-native-43.json"
+    },
+    {
+      "issue": 44,
+      "os": "windows",
+      "architecture": "x86_64",
+      "package": "nsis+msi",
+      "status": "built-not-qualified",
+      "summary": "windows-x86_64-native-44.json"
     }
   ],
   "installed": [
