@@ -219,8 +219,9 @@ mod tests {
         let body = std::fs::read_to_string(paths.log.join(crate::logging::LOG_FILE_NAME)).unwrap();
         assert!(body.contains("ERROR startup"));
         assert!(body.contains("startup failed"));
-        assert!(body.contains("[IO]"));
-        assert!(body.contains(&err.message));
+        assert!(body.contains("[IO] DatabaseAccess"));
+        assert!(!body.contains(&err.message));
+        assert!(!body.contains(tmp.path().to_str().unwrap()));
         assert!(!body.contains("password="));
         assert!(!body.contains("Authorization:"));
         assert!(!body.contains("DEK:"));

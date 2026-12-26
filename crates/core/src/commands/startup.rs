@@ -137,7 +137,8 @@ pub fn initialize_storage(paths: &crate::state::RuntimePaths) -> Result<DbPool, 
         }
     }
 
-    let pool = storage::create_pool(&db_path)?;
+    let pool = storage::create_pool(&db_path)
+        .map_err(|error| error.with_library_failure(LibraryFailure::DatabaseAccess))?;
     {
         let conn = pool
             .get()
@@ -166,7 +167,10 @@ pub fn run_startup(state: &AppState) -> Result<(), AppError> {
             &state.paths.log,
             crate::logging::Level::Error,
             "startup",
-            format!("startup failed: {} {:?}", error.code, error.library_failure),
+            match error.library_failure {
+                Some(reason) => format!("startup failed: [{}] {reason:?}", error.code_str()),
+                None => format!("startup failed: [{}]", error.code_str()),
+            },
         );
         state.set_init_error(error.clone());
         return Err(error);
