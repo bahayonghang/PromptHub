@@ -48,7 +48,9 @@ references, version 7 adds evaluation test sets, and version 8 adds
 ### 3. Contracts
 
 - `PromptPage` contains `items`, `total`, `limit`, `offset`, and `hasMore`.
-  Ordering always uses prompt id as a stable secondary key.
+  Count and fetch use one SQLite read snapshot per page. A concurrent write
+  appears on refresh, never between the count and the rows. Ordering uses
+  prompt id ascending as a stable secondary key in both sort directions.
 - Helper `search` applies `is_private = 0` before counting, ordering and paging
   the result. It reuses FTS and exact conjunctive tag filters and returns only
   id, title, tags and current version for each item. Desktop `prompt.search`

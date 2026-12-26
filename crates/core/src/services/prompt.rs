@@ -1084,7 +1084,15 @@ fn sort_direction(order: SortOrder) -> &'static str {
 /// All values are bound as SQL parameters; only the `ORDER BY` column/direction
 /// (from a closed whitelist) are assembled into the statement text.
 pub fn search(conn: &Connection, query: SearchQuery) -> Result<PromptPage, AppError> {
-    search_scoped(conn, query, SearchScope::Desktop)
+    // Keep the count and the projection on one WAL snapshot, as in helper reads.
+    let snapshot = conn
+        .unchecked_transaction()
+        .map_err(|e| db_err("failed to open search snapshot", e))?;
+    let page = search_scoped(&snapshot, query, SearchScope::Desktop)?;
+    snapshot
+        .commit()
+        .map_err(|e| db_err("failed to finish search snapshot", e))?;
+    Ok(page)
 }
 
 pub(crate) enum SearchScope {
@@ -1093,7 +1101,7 @@ pub(crate) enum SearchScope {
 }
 
 pub(crate) fn search_scoped(
-    conn: &Connection,
+    conn: &rusqlite::Transaction<'_>,
     query: SearchQuery,
     scope: SearchScope,
 ) -> Result<PromptPage, AppError> {
