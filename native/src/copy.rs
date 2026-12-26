@@ -1,4 +1,6 @@
 mod feedback;
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
+mod unix;
 #[cfg(windows)]
 mod windows;
 pub(crate) mod work;
@@ -513,15 +515,12 @@ fn write(state: &AppState, payload: Payload) -> Result<Receipt, AppError> {
     payload.write(state, windows::stage, windows::transfer)
 }
 
-#[cfg(not(windows))]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn write(state: &AppState, payload: Payload) -> Result<Receipt, AppError> {
-    payload.write(
+    let unavailable = |_| AppError::io("clipboard unavailable");
+    payload.write_owned(
         state,
-        |_| Ok(()),
-        |_| {
-            Err(AppError::capability_unavailable(
-                "no checked clipboard writer",
-            ))
-        },
+        |text| unix::Writer::stage(text).map_err(unavailable),
+        |writer| writer.transfer(Duration::from_secs(1)).map_err(unavailable),
     )
 }

@@ -1,7 +1,13 @@
+#[cfg(all(test, not(target_os = "macos")))]
+#[path = "system/macos.rs"]
+mod macos;
 #[cfg(windows)]
 #[path = "system/windows.rs"]
 mod platform;
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+#[path = "system/macos.rs"]
+mod platform;
+#[cfg(not(any(windows, target_os = "macos")))]
 #[path = "system/unsupported.rs"]
 mod platform;
 mod work;

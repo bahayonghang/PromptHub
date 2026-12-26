@@ -26,6 +26,18 @@ class GraphTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate(NATIVE, HELPER + "\ngpui-fast v0.1.23|")
 
+    def test_only_paired_platform_backends_are_permitted(self):
+        apple = ("\ngpui-fast-macos v0.1.23|font-kit\ngpui-fast-apple v0.1.23|default,font-kit"
+                 "\nnsh-platform-apple v0.11.0|")
+        linux = ("\ngpui-fast-linux v0.1.23|wayland,x11,gpui_renderer_wgpu"
+                 "\ngpui-fast-wgpu v0.1.23|default,font-kit")
+        for target in (apple, linux):
+            validate(NATIVE + target, HELPER)
+        for invalid in (apple + linux, apple + "default", linux + ",webview",
+                        "\nnsh-platform-apple v0.11.0|", "\ngpui-fast-wgpu v0.1.23|"):
+            with self.subTest(target=invalid), self.assertRaises(ValueError):
+                validate(NATIVE + invalid, HELPER)
+
     def test_features_versions_and_release_identity_fail_closed(self):
         for before, after in [("v0.11.0|", "v0.11.0|default,js"),
                               ("animation,", "loader,"), ("v0.11.0|", "v0.12.0|"),

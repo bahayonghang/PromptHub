@@ -1,13 +1,15 @@
 //! Session-only user bindings. Fixed editor commands belong to the editor.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos", test))]
 mod globals;
+#[cfg(any(target_os = "macos", test))]
+mod macos;
 mod panel;
 mod plan;
 #[cfg(windows)]
 mod windows;
 mod words;
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use std::cell::RefCell;
 use std::{rc::Rc, sync::Arc};
 
@@ -34,6 +36,8 @@ pub struct Bindings {
     feedback: Signal<Feedback>,
     #[cfg(windows)]
     listener: RefCell<Option<windows::Listener>>,
+    #[cfg(target_os = "macos")]
+    listener: RefCell<macos::Listener>,
 }
 
 impl Bindings {
@@ -43,7 +47,7 @@ impl Bindings {
             active: signal(Arc::default()),
             last: signal(None),
             feedback: signal(Feedback::Idle),
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             listener: RefCell::default(),
         })
     }
@@ -142,7 +146,23 @@ impl Bindings {
         result
     }
 
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    async fn install(&self, next: &Arc<Plan>) -> Result<(), AppError> {
+        // NSH's reactive engine runs separately from the AppKit event loop.
+        let mut listener = self.listener.take();
+        let next = next.clone();
+        let sender = self.sender.clone();
+        let (listener, result) = nsh_core::element::run_on_main_thread(move || {
+            let result = listener.replace(&next, sender);
+            (listener, result)
+        })
+        .await
+        .map_err(|_| AppError::internal("Shortcut event loop stopped"))?;
+        self.listener.replace(listener);
+        result
+    }
+
+    #[cfg(not(any(windows, target_os = "macos")))]
     async fn install(&self, _: &Arc<Plan>) -> Result<(), AppError> {
         use prompthub_core::services::window::{PlatformFeature, capability_unavailable_error};
         Err(capability_unavailable_error(PlatformFeature::Shortcuts))

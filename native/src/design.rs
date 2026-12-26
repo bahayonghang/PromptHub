@@ -1,3 +1,12 @@
+#[cfg(any(target_os = "linux", test))]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+
+#[cfg(target_os = "linux")]
+use linux::system_appearance;
+#[cfg(target_os = "macos")]
+use macos::system_appearance;
 use std::rc::Rc;
 
 use nsh_core::prelude::*;
@@ -12,6 +21,20 @@ pub struct Palette {
     pub muted: u32,
     pub accent: u32,
     pub line: u32,
+}
+
+impl Palette {
+    fn monochrome(dark: bool) -> Self {
+        let (sheet, ink) = if dark { (0, 0xffffff) } else { (0xffffff, 0) };
+        Self {
+            sheet,
+            rail: sheet,
+            ink,
+            muted: ink,
+            accent: ink,
+            line: ink,
+        }
+    }
 }
 
 const LIGHT: Palette = Palette {
@@ -266,6 +289,25 @@ struct SystemAppearance {
     reduced_motion: Option<bool>,
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
+impl SystemAppearance {
+    // Unlike Windows, these platforms request more contrast without
+    // supplying a palette. Preserve the system's light/dark polarity.
+    fn desktop(
+        system_dark: Option<bool>,
+        high_contrast: bool,
+        reduced_motion: Option<bool>,
+        scale: Option<f32>,
+    ) -> Self {
+        Self {
+            contrast: high_contrast.then(|| Palette::monochrome(system_dark.unwrap_or_else(dark))),
+            dark: system_dark,
+            reduced_motion,
+            scale,
+        }
+    }
+}
+
 /// Per-window accessibility controls leave saved scale, accents and OS settings untouched.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Reading {
@@ -287,19 +329,7 @@ impl Reading {
         design.scale *= f32::from(self.percent) / 100.;
         design.enlarged = design.scale > 1.;
         if self.contrast && system.is_none() {
-            let (sheet, ink) = if design.colors.sheet < design.colors.ink {
-                (0, 0xffffff)
-            } else {
-                (0xffffff, 0)
-            };
-            design.colors = Palette {
-                sheet,
-                rail: sheet,
-                ink,
-                muted: ink,
-                accent: ink,
-                line: ink,
-            };
+            design.colors = Palette::monochrome(design.colors.sheet < design.colors.ink);
         }
         design
     }
@@ -412,11 +442,6 @@ fn system_appearance() -> Signal<SystemAppearance> {
     current
 }
 
-#[cfg(not(windows))]
-fn system_appearance() -> Signal<SystemAppearance> {
-    signal(SystemAppearance::default())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -431,6 +456,33 @@ mod tests {
             }
         };
         linear(16) * 0.2126 + linear(8) * 0.7152 + linear(0) * 0.0722
+    }
+
+    #[test]
+    fn desktop_accessibility_overrides_saved_colors_until_contrast_is_disabled() {
+        let settings = Settings {
+            theme: "light".into(),
+            ..Default::default()
+        };
+        for (dark, paper, ink) in [(true, 0, 0xffffff), (false, 0xffffff, 0)] {
+            let os = SystemAppearance::desktop(Some(dark), true, Some(true), Some(1.5));
+            let design = Design::resolve(
+                &settings,
+                os.dark.unwrap(),
+                os.scale.unwrap(),
+                os.reduced_motion.unwrap(),
+                os.contrast,
+            );
+            assert_eq!(design.colors.sheet, paper);
+            assert_eq!(design.colors.rail, paper);
+            assert_eq!(design.colors.ink, ink);
+            assert_eq!(design.colors.accent, ink);
+            assert_eq!(design.scale, 1.5);
+            assert!(design.reduced_motion);
+            check_contrast(design.colors);
+        }
+        let normal = SystemAppearance::desktop(Some(true), false, Some(false), None);
+        assert!(Design::resolve(&settings, true, 1., false, normal.contrast).colors == LIGHT);
     }
 
     #[test]

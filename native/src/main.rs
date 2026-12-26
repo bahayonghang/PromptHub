@@ -56,9 +56,9 @@ impl Component for Desktop {
     }
 }
 
-// The Windows updater inspects the signed image without executing it.
-#[cfg(windows)]
-#[unsafe(link_section = ".phid")]
+// Package inspectors verify the pair without executing either image.
+#[cfg_attr(target_os = "macos", unsafe(link_section = "__TEXT,__phid"))]
+#[cfg_attr(not(target_os = "macos"), unsafe(link_section = ".phid"))]
 static RELEASE: [u8; env!("CARGO_PKG_VERSION").len() + 8] =
     *concat!("desktop:", env!("CARGO_PKG_VERSION"))
         .as_bytes()
@@ -66,7 +66,6 @@ static RELEASE: [u8; env!("CARGO_PKG_VERSION").len() + 8] =
         .unwrap();
 
 fn main() -> ExitCode {
-    #[cfg(windows)]
     std::hint::black_box(&RELEASE);
     // A fixture executable must never fall through to the user's real library.
     #[cfg(feature = "update-fixture")]

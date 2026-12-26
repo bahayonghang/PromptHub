@@ -1,14 +1,15 @@
 use prompthub_core::{error::AppError, services::window::tray_menu_labels};
-use std::{
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
-        mpsc,
-    },
-    thread::{self, JoinHandle},
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
 };
+#[cfg(any(not(target_os = "macos"), test))]
+use std::{sync::mpsc, thread};
 use tokio::sync::mpsc::UnboundedSender;
 
+#[cfg(target_os = "macos")]
+#[path = "tray/macos.rs"]
+mod macos;
 #[cfg(windows)]
 #[path = "tray/win32.rs"]
 pub(crate) mod win32;
@@ -59,8 +60,16 @@ impl Drop for Session {
 
 pub struct Tray {
     control: Arc<Control>,
+    #[cfg(target_os = "macos")]
+    status: Option<Arc<dispatch2::MainThreadBound<macos::Status>>>,
+    #[cfg(any(not(target_os = "macos"), test))]
+    worker: Option<Worker>,
+}
+
+#[cfg(any(not(target_os = "macos"), test))]
+struct Worker {
     wake: Box<dyn Fn() + Send + Sync>,
-    worker: Option<JoinHandle<()>>,
+    thread: thread::JoinHandle<()>,
 }
 
 fn unavailable() -> AppError {
@@ -73,7 +82,25 @@ impl Tray {
         Self::with_backend(language, sender, win32::install)
     }
 
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    pub fn start(language: &'static str, sender: UnboundedSender<Event>) -> Result<Self, AppError> {
+        let control = Arc::new(Control {
+            language: Mutex::new(language),
+            stopping: AtomicBool::new(false),
+        });
+        let status = macos::Status::install(|| Session {
+            control: control.clone(),
+            sender,
+        })?;
+        Ok(Self {
+            control,
+            status: Some(Arc::new(status)),
+            #[cfg(test)]
+            worker: None,
+        })
+    }
+
+    #[cfg(not(any(windows, target_os = "macos")))]
     pub fn start(_: &'static str, _: UnboundedSender<Event>) -> Result<Self, AppError> {
         use prompthub_core::services::window::{PlatformFeature, capability_unavailable_error};
         Err(capability_unavailable_error(PlatformFeature::Tray))
@@ -81,10 +108,17 @@ impl Tray {
 
     pub fn language(&self, language: &'static str) {
         *self.control.language.lock().unwrap() = language;
+        #[cfg(target_os = "macos")]
+        if let Some(status) = self.status.clone() {
+            dispatch2::DispatchQueue::main().exec_async(move || {
+                status.get_on_main(macos::Status::refresh);
+            });
+        }
     }
 
     // Only the wake function crosses back. The pump and its native resources
     // are constructed, run and destroyed on the same thread.
+    #[cfg(any(not(target_os = "macos"), test))]
     pub(crate) fn with_backend<W, P>(
         language: &'static str,
         sender: UnboundedSender<Event>,
@@ -119,8 +153,12 @@ impl Tray {
         match wait.recv().unwrap_or_else(|_| Err(unavailable())) {
             Ok(wake) => Ok(Self {
                 control,
-                wake: Box::new(wake),
-                worker: Some(worker),
+                #[cfg(target_os = "macos")]
+                status: None,
+                worker: Some(Worker {
+                    wake: Box::new(wake),
+                    thread: worker,
+                }),
             }),
             Err(error) => {
                 let _ = worker.join();
@@ -133,9 +171,16 @@ impl Tray {
 impl Drop for Tray {
     fn drop(&mut self) {
         self.control.stopping.store(true, Ordering::Release);
-        (self.wake)();
+        // The AppKit loop can be joining the engine that owns this Tray.
+        // Enqueue release rather than synchronously waiting for that loop.
+        #[cfg(target_os = "macos")]
+        if let Some(status) = self.status.take() {
+            dispatch2::DispatchQueue::main().exec_async(move || drop(status));
+        }
+        #[cfg(any(not(target_os = "macos"), test))]
         if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
+            (worker.wake)();
+            let _ = worker.thread.join();
         }
     }
 }

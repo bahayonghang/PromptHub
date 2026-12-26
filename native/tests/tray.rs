@@ -20,7 +20,7 @@ fn registration_denial_is_not_reported_as_an_active_then_lost_tray() {
     assert_eq!(receiver.try_recv(), Err(TryRecvError::Disconnected));
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 #[test]
 fn unsupported_platform_never_offers_a_hide_route() {
     let (events, _receiver) = unbounded_channel();

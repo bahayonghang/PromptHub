@@ -90,6 +90,8 @@ impl Surface {
         let window = desktop::current_window();
         window.on_close_press(move |_| self.close());
         desktop::on_quit_request(move || self.quit());
+        #[cfg(target_os = "macos")]
+        desktop::on_reopen(move || self.activate());
         // Wait for already queued settings/file work before closing core admission.
         effect(move || {
             if self.host.phase.get() != Phase::Waiting || saving.get() || maintenance.get() {

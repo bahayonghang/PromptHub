@@ -51,10 +51,21 @@ pub struct Receipt {
 }
 
 impl Payload {
+    #[cfg(any(windows, test))]
     pub fn write<T>(
         self,
         state: &AppState,
         stage: impl FnOnce(&str) -> Result<T, AppError>,
+        transfer: impl FnOnce(T) -> Result<(), AppError>,
+    ) -> Result<Receipt, AppError> {
+        self.write_owned(state, |text| stage(&text), transfer)
+    }
+
+    // Unix keeps the UTF-8 buffer until admission; Windows stages UTF-16 instead.
+    pub(super) fn write_owned<T>(
+        self,
+        state: &AppState,
+        stage: impl FnOnce(String) -> Result<T, AppError>,
         transfer: impl FnOnce(T) -> Result<(), AppError>,
     ) -> Result<Receipt, AppError> {
         if !self.active.load(Ordering::Acquire)
@@ -79,7 +90,7 @@ impl Payload {
                 "clipboard text contains a null character",
             ));
         }
-        let staged = stage(&text)?;
+        let staged = stage(text)?;
         let result = self.session.commit(state, || {
             if !self.active.swap(false, Ordering::AcqRel) {
                 return Err(AppError::conflict("copy no longer active"));

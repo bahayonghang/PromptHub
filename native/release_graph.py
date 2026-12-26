@@ -11,6 +11,17 @@ FEATURES = {
     "gpui-fast": PLATFORM | {"default"},
     "gpui-fast-platform": PLATFORM,
     "gpui-fast-windows": {"default", "d3d11", "windows-manifest"},
+    "gpui-fast-macos": {"font-kit"},
+    "gpui-fast-apple": {"default", "font-kit"},
+    # The GPUI adapter uses this for headless lifetime hooks, not rendering.
+    "nsh-platform-apple": set(),
+    "gpui-fast-linux": {
+        "as-raw-xcb-connection", "ashpd", "calloop-wayland-source", "filedescriptor",
+        "gpui_renderer_wgpu", "memmap2", "open", "wayland", "wayland-backend",
+        "wayland-client", "wayland-cursor", "wayland-protocols", "wayland-protocols-plasma",
+        "wayland-protocols-wlr", "x11", "x11rb", "xim", "xkbcommon",
+    },
+    "gpui-fast-wgpu": {"default", "font-kit"},
     "gpui-fast-macros": set(),
     "gpui-fast-scheduler": set(),
     "gpui-fast-d3d11": set(),
@@ -45,6 +56,13 @@ def check_graph(tree, app):
         raise ValueError(f"Missing renderer dependencies: {sorted(missing)}")
     if app not in seen or seen[app] != seen.get("prompthub-core"):
         raise ValueError(f"Missing core or mismatched release for {app}")
+    for backend, partner in (("gpui-fast-apple", "gpui-fast-macos"),
+                             ("nsh-platform-apple", "gpui-fast-macos"),
+                             ("gpui-fast-wgpu", "gpui-fast-linux")):
+        if (backend in seen) != (partner in seen):
+            raise ValueError(f"Incomplete platform backend: {backend} / {partner}")
+    if len({"gpui-fast-windows", "gpui-fast-macos", "gpui-fast-linux"} & seen.keys()) > 1:
+        raise ValueError("Mixed window backends")
     return seen[app]
 
 

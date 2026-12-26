@@ -4906,15 +4906,23 @@ dependencies = [
 name = "prompthub-native"
 version = "1.0.0"
 dependencies = [
+ "ashpd",
  "async-io",
+ "block2 0.6.2",
+ "dispatch2",
  "ed25519-dalek",
  "futures-lite",
  "getrandom 0.4.4",
  "gpui-fast",
  "gpui-fast-platform",
  "hex",
+ "libc",
  "nsh-core",
  "nsh-platform-gpui",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "objc2-user-notifications",
  "object",
  "png",
  "prompthub-core",
