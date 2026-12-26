@@ -273,6 +273,7 @@ native-lint:
 [working-directory: "native"]
 native-test:
     python -B -X utf8 -m unittest discover -s tests
+    python -B -X utf8 -m unittest discover -s ../migration/native/window
     cargo test --locked
 
 native-check: native-lint native-test native-build

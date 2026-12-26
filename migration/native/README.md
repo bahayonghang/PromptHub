@@ -43,6 +43,14 @@ python -B -X utf8 native/tests/desktop_pair.py --desktop <native-executable> --h
 
 The script stages the pair and skill outside the checkout and drives the two host test executables through their startup adapters. It resolves the default root without opening it. All library operations, including simulated crashes and concurrent launches, use disposable roots. This checks the launcher and local transport without a GUI. It cannot establish visible focus, tray behavior, or installed discovery. Verify those separately on the running product.
 
+### Native search and paging (#24)
+
+Generate each [v1 fixture](fixtures/README.md) outside Git. Verify the marker and closed database digest before launching the matching Release pair on a fresh copy. Use the English catalog. Run the manifest's startup, search, folder, tag and favorite cases in order. Return to the initial unfiltered first page between cases. Enter the exact keyword; record committed Unicode input separately from testing composition in a real IME.
+
+For each final action, read the visible range and the ordered `prompt-row-PH…` IDs from Windows UI Automation. Starting at offset zero, move down through overlapping viewports until the last row of the page appears. Keep the exact order, including overlap. A transient loading state is not an empty result. Do not export input text, titles, bodies, paths or raw trees.
+
+Run `python -B -X utf8 migration/native/window/search_pages.py <record.json>` on the sanitized development record. It checks both input hashes, each terminal action, the full first page and the exact total against the pinned manifests. This checks results, not input-to-presentation latency. Separately change scope on page two, remove each filter, clear a query before dispatch, and retry a failed read. The editable search and correct page must survive a missing sidebar count.
+
 ### Native workbench checks (#23, #26, #27, #32, #33, #39, #40, #41)
 
 Use the opt-in Release pair from `just native-check`, not the pinned comparator.
