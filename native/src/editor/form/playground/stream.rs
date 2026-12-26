@@ -6,10 +6,53 @@ use tokio::sync::{mpsc, oneshot};
 // One channel per admission. Never wait for the renderer inside a core sink:
 // that callback runs under the same lock that revokes private content.
 enum Event {
-    Admitted(RequestHandle),
     Chunk(String, String),
     Terminal(String, String),
     Finished(Result<Box<PromptRun>, AppError>),
+}
+
+// Both single runs and matrices cancel on disposal, including queued delivery.
+pub(super) struct Cancel(pub(super) RequestHandle);
+impl Drop for Cancel {
+    fn drop(&mut self) {
+        self.0.cancel();
+    }
+}
+
+// Only the mounted view owns the slot. If cancellation or disposal already
+// released it, admission cancels synchronously before the provider can start.
+type Slot = std::sync::Arc<std::sync::OnceLock<Cancel>>;
+
+fn admission() -> (Slot, impl FnOnce(RequestHandle) + Send + 'static) {
+    let slot = Slot::default();
+    let destination = std::sync::Arc::downgrade(&slot);
+    (slot, move |handle| {
+        let cancel = Cancel(handle);
+        if let Some(live) = destination.upgrade() {
+            let _ = live.set(cancel);
+        }
+    })
+}
+
+#[test]
+fn undelivered_admission_cancels_only_its_own_provider() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = prompthub_native::startup::open(dir.path()).unwrap();
+    for queued in [true, false] {
+        let (slot, admit) = admission();
+        let request = state.register_request("leaving").unwrap();
+        let other = state.register_request("active").unwrap();
+        if queued {
+            admit(request.clone());
+            assert!(!request.is_cancelled());
+            drop(slot);
+        } else {
+            drop(slot);
+            admit(request.clone());
+        }
+        assert!(request.is_cancelled());
+        assert!(!other.is_cancelled());
+    }
 }
 
 struct Sink(mpsc::UnboundedSender<Event>);
@@ -29,7 +72,7 @@ impl EvaluationEventSink for Sink {
 pub(super) struct Stream {
     pub(super) active: Signal<bool>,
     stopping: Signal<bool>,
-    handle: Stored<Option<RequestHandle>>,
+    handle: Stored<Option<Slot>>,
     content: Signal<String>,
 }
 
@@ -47,9 +90,7 @@ impl Stream {
         if self.active.get_untracked() {
             self.stopping.set(true);
             self.content.set(String::new());
-            if let Some(handle) = self.handle.replace(None) {
-                handle.cancel();
-            }
+            self.handle.replace(None);
         }
     }
 }
@@ -89,6 +130,8 @@ impl Play {
         let access = self.access;
         let stream = self.stream;
         self.busy.set(true);
+        let (slot, admit) = admission();
+        stream.handle.replace(Some(slot));
         stream.stopping.set(false);
         stream.active.set(true);
         let (tx, mut rx) = mpsc::unbounded_channel();
@@ -101,8 +144,8 @@ impl Play {
                     .build()
                     .map_err(|_| AppError::internal("provider runtime unavailable"))?;
                 runtime.block_on(api::run_at(access, input, &worker, &sink, |handle| {
+                    admit(handle);
                     let _ = queued.send(());
-                    let _ = sink.0.send(Event::Admitted(handle));
                 }))
             });
             // Dropping delivery never drops the worker's operation lease or
@@ -122,13 +165,6 @@ impl Play {
                     let mut finished = None;
                     for event in events.drain(..) {
                         match event {
-                            Event::Admitted(handle) => {
-                                if stream.stopping.get_untracked() {
-                                    handle.cancel();
-                                } else {
-                                    stream.handle.replace(Some(handle));
-                                }
-                            }
                             Event::Chunk(id, chunk)
                                 if terminal.is_none() && !stream.stopping.get_untracked() =>
                             {

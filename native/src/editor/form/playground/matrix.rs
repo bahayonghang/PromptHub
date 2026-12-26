@@ -2,7 +2,7 @@ mod cells;
 mod evidence;
 mod execution;
 
-use super::*;
+use super::{stream::Cancel, *};
 use prompthub_core::models::{
     EvaluationMatrixInput, EvaluationRun, EvaluationRunDetail, EvaluatorConfig, TestSet,
 };
@@ -69,7 +69,7 @@ struct Matrix {
     evaluators: Picks,
     active: Signal<bool>,
     stopping: Signal<bool>,
-    cancel: Stored<Option<execution::Cancel>>,
+    cancel: Stored<Option<Cancel>>,
     progress: Signal<String>,
     child: Signal<Option<String>>,
     detail: Signal<Option<Rc<EvaluationRunDetail>>>,

@@ -1,17 +1,8 @@
 use super::*;
 use nsh_core::element::after_render;
-use prompthub_core::{services::evaluation::EvaluationEventSink, state::RequestHandle};
+use prompthub_core::services::evaluation::EvaluationEventSink;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::mpsc;
-
-// The queued admission owns cancellation until the mounted view accepts it.
-// Closing the view on either side of that handoff still signals this request.
-pub(super) struct Cancel(RequestHandle);
-impl Drop for Cancel {
-    fn drop(&mut self) {
-        self.0.cancel();
-    }
-}
 
 enum Event {
     Admitted(Cancel),
