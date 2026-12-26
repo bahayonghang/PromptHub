@@ -15,7 +15,7 @@ from contextlib import ExitStack, closing
 
 
 HERE = Path(__file__).resolve().parent
-REFERENCE = '4223c27d85e8c1bfb6db522704b8c10c7ef28c08'
+REFERENCE = json.loads((HERE.parent / 'inventory.json').read_bytes())['commit']
 SIZES = (25, 10000)
 
 

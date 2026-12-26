@@ -1,7 +1,26 @@
-// Windows SDK: d3d11.h and dxgi1_2.h. Use hardware output duplication, not
-// BitBlt, screenshot polling, Present() submission, or an accessibility event.
+using System.Drawing.Imaging;
+
+// Windows SDK: d3d11.h and dxgi1_2.h. Only hardware output duplication
+// supplies presentation times. Separate desktop reads can veto, never time.
 sealed unsafe class Desktop : IDisposable
 {
+    [DllImport("dwmapi.dll")]
+    static extern int DwmFlush();
+
+    internal static T Snapshot<T>(Box area, Func<long, Pixels, T> inspect)
+    {
+        using var image = new Bitmap(area.Width, area.Height, PixelFormat.Format32bppRgb);
+        using (var graphics = Graphics.FromImage(image))
+        {
+            if (DwmFlush() != 0) throw new InvalidDataException();
+            graphics.CopyFromScreen(area.X, area.Y, 0, 0, image.Size);
+        }
+        long stamp = Stopwatch.GetTimestamp();
+        var bits = image.LockBits(new Rectangle(Point.Empty, image.Size), ImageLockMode.ReadOnly, image.PixelFormat);
+        try { return inspect(stamp, new(bits.Scan0, bits.Stride, area.Width, area.Height, area.X, area.Y)); }
+        finally { image.UnlockBits(bits); }
+    }
+
     [DllImport("d3d11.dll")]
     static extern int D3D11CreateDevice(nint adapter, int driver, nint software, uint flags,
         nint levels, uint count, uint sdk, out nint device, out uint feature, out nint context);
@@ -38,6 +57,7 @@ sealed unsafe class Desktop : IDisposable
     readonly Lock gate = new();
     volatile bool stop;
     bool failed, ready;
+    long drained;
     Action<long, Pixels>? observe;
     internal readonly int Width, Height;
     internal readonly uint Vendor, DeviceId;
@@ -63,10 +83,23 @@ sealed unsafe class Desktop : IDisposable
         pump.Start();
         if (!SpinWait.SpinUntil(() => { lock (gate) return ready || failed; }, 3000))
             throw new InvalidDataException();
-        Observe(null);
+        if (failed) throw new InvalidDataException();
     }
 
-    internal void Observe(Action<long, Pixels>? callback)
+    // Wait for an acquire started after the last observation to finish, so
+    // detaching cannot discard a pending regression or accumulated frame.
+    internal void Finish()
+    {
+        long fence = Stopwatch.GetTimestamp();
+        if (!SpinWait.SpinUntil(() => Volatile.Read(ref drained) > fence, 1000)) throw new InvalidDataException();
+        lock (gate)
+        {
+            if (failed) throw new InvalidDataException();
+            observe = null;
+        }
+    }
+
+    internal void Observe(Action<long, Pixels> callback)
     {
         lock (gate)
         {
@@ -79,8 +112,11 @@ sealed unsafe class Desktop : IDisposable
     {
         try
         {
+            long began = 0;
             while (!stop)
             {
+                Volatile.Write(ref drained, began);
+                began = Stopwatch.GetTimestamp();
                 FrameInfo info;
                 nint resource;
                 int hr = ((delegate* unmanaged[Stdcall]<nint, uint, FrameInfo*, nint*, int>)Slot(duplication, 8))

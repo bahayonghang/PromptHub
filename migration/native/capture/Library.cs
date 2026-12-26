@@ -21,6 +21,7 @@ sealed class Library
     readonly Input input;
     readonly Box client;
     readonly AutomationElement search;
+    readonly (AutomationElement node, ScrollPattern pattern)? scroll;
     internal readonly Page Result;
     internal readonly Box Body, Glyph;
     static readonly Regex Title = new(@"^PH[0-9]{5} ");
@@ -75,20 +76,25 @@ sealed class Library
                 throw new InvalidDataException();
         }
         Result = new(ids, count, ids.FirstOrDefault(), grid ? "grid" : "list");
+        if (titles.Length > 0) scroll = FindScroll();
     }
 
-    AutomationElement Find(string label) => elements.Single(e => Button(e) && Usable(e) &&
+    AutomationElement? Named(string label) => elements.SingleOrDefault(e => Button(e) &&
         (e.Cached.Name == label || e.Cached.Name.StartsWith(label + " ", StringComparison.Ordinal)
             && e.Cached.Name.Length > label.Length + 1 && char.IsAsciiDigit(e.Cached.Name[label.Length + 1])));
 
-    bool Pressed(string label) => ((TogglePattern)Find(label).GetCurrentPattern(TogglePattern.Pattern))
-        .Current.ToggleState == ToggleState.On;
+    bool Pressed(string label)
+    {
+        var button = Named(label);
+        if (button == null || !Usable(button)) throw new InvalidDataException();
+        return ((TogglePattern)button.GetCurrentPattern(TogglePattern.Pattern)).Current.ToggleState == ToggleState.On;
+    }
 
-    internal long Click(string label) => input.Click(Find(label).Cached.BoundingRectangle);
+    internal long Click(string label) => input.Click(Named(label) ?? throw new InvalidDataException());
 
     internal void FocusSearch()
     {
-        input.Click(search.Cached.BoundingRectangle);
+        input.Click(search);
         Thread.Sleep(150);
         if (!search.Current.HasKeyboardFocus) throw new InvalidDataException();
     }
@@ -99,17 +105,17 @@ sealed class Library
         var first = titles[0];
         if (!Usable(first) || first.Cached.BoundingRectangle.Top < Body.Y ||
             first.Cached.BoundingRectangle.Bottom > client.Y + client.Height - 40 ||
-            (Scroll()?.Current.VerticalScrollPercent ?? 0) > 0) throw new InvalidDataException();
+            (scroll?.pattern.Current.VerticalScrollPercent ?? 0) > 0) throw new InvalidDataException();
     }
 
-    ScrollPattern? Scroll()
+    (AutomationElement, ScrollPattern)? FindScroll()
     {
         var node = titles[0];
         for (int depth = 0; depth < 12; depth++)
         {
             node = TreeWalker.RawViewWalker.GetParent(node);
             if (node == null) break;
-            if (node.TryGetCurrentPattern(ScrollPattern.Pattern, out object panel)) return (ScrollPattern)panel;
+            if (node.TryGetCurrentPattern(ScrollPattern.Pattern, out object panel)) return (node, (ScrollPattern)panel);
         }
         if (titles.Length > 10) throw new InvalidDataException();
         return null;
@@ -117,27 +123,23 @@ sealed class Library
 
     internal (int offset, int range) Geometry()
     {
-        var panel = (Scroll() ?? throw new InvalidDataException()).Current;
+        var (parent, pattern) = scroll ?? throw new InvalidDataException();
+        var panel = pattern.Current;
         if (!panel.VerticallyScrollable || panel.VerticalViewSize <= 0) throw new InvalidDataException();
-        var parent = titles[0];
-        while (!parent.TryGetCurrentPattern(ScrollPattern.Pattern, out _))
-            parent = TreeWalker.RawViewWalker.GetParent(parent) ?? throw new InvalidDataException();
         int extent = (int)Math.Round(parent.Current.BoundingRectangle.Height * (100 / panel.VerticalViewSize - 1));
         return ((int)Math.Round(extent * panel.VerticalScrollPercent / 100), extent);
     }
 
     internal void Top()
     {
-        var scroll = Scroll() ?? throw new InvalidDataException();
-        scroll.SetScrollPercent(ScrollPattern.NoScroll, 0);
+        (scroll ?? throw new InvalidDataException()).pattern.SetScrollPercent(ScrollPattern.NoScroll, 0);
         Thread.Sleep(350);
         CheckAnchor();
     }
 
     internal void Center()
     {
-        var scroll = Scroll() ?? throw new InvalidDataException();
-        scroll.SetScrollPercent(ScrollPattern.NoScroll, 50);
+        (scroll ?? throw new InvalidDataException()).pattern.SetScrollPercent(ScrollPattern.NoScroll, 50);
         // Keep the pointer on the sticky column header, outside moving rows.
         input.Move(Body.X + Body.Width / 2, Body.Y + 16);
         Thread.Sleep(350);
@@ -146,8 +148,20 @@ sealed class Library
     internal object Window()
     {
         CheckAnchor();
-        string[] controls = ["search", "list", "grid", "folder", "tag", "favorites"];
-        foreach (var label in new[] { "List view", "Grid view", "Studio", "export", "Favorites" }) Find(label);
+        // Never scroll the sidebar while observing the initial viewport.
+        var viewport = new Rect(client.X, client.Y, client.Width, client.Height);
+        object State(AutomationElement? control)
+        {
+            bool visible = control != null && !control.Cached.IsOffscreen &&
+                viewport.IntersectsWith(control.Cached.BoundingRectangle);
+            bool actionable = visible && control!.Cached.IsEnabled && control.TryGetClickablePoint(out var point)
+                && viewport.Contains(point);
+            return new { visible, actionable };
+        }
+        var controls = new {
+            search = State(search), list = State(Named("List view")), grid = State(Named("Grid view")),
+            folder = State(Named("Studio")), tag = State(Named("export")), favorites = State(Named("Favorites"))
+        };
         var rows = new List<object>();
         foreach (var title in titles)
         {

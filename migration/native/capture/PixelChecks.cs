@@ -15,6 +15,28 @@ static class PixelChecks
         try { Pixels.Motion(a, new uint[390]); return 4; }
         catch (InvalidDataException) { /* ambiguous motion must fail */ }
 
+        // A desktop update with the previous result still visible cannot
+        // certify a filter, even if UIA already sees the right page.
+        long start = Stopwatch.Frequency;
+        Trace.Frame old = new(start + 1, [1], [1], null);
+        Trace.Frame result = new(start + 2, [2], [2], null);
+        var baseline = old with { Time = start - 1 };
+        Trace.Proof proof = new(start + 3, result with { Time = start + 4 }, result with { Time = start * 2 });
+        var frames = Trace.Classify([old, result], start, start * 2, 0, baseline, proof, true);
+        if (frames[0][1] is not false || frames[1][1] is not true || (long)frames[1][0] != start + 2) return 6;
+        bool Rejected(List<Trace.Frame> updates, Trace.Proof observations)
+        {
+            try { Trace.Classify(updates, start, start * 2, 0, baseline, observations, true); }
+            catch (InvalidDataException) { return true; }
+            return false;
+        }
+        var stale = new Trace.Proof(start + 3, old with { Time = start + 4 }, old with { Time = start * 2 });
+        if (!Rejected([old], stale) || !Rejected([old], proof) || !Rejected([], proof) ||
+            !Rejected([result with { Body = [3] }], proof) ||
+            !Rejected([result], proof with { Last = stale.Last }) ||
+            !Rejected([result, old with { Time = start + 5 }], proof) ||
+            !Rejected([result with { Time = start + 5 }], proof)) return 7;
+
         // Exercise the same UIA-to-manifest decision as the live recorder:
         // an intact count and first row must not hide a wrong next row.
         var step = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(

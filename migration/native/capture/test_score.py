@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from score import Invalid, measure, motion, publish, rank95
+from score import Invalid, measure, motion, publish, rank95, read_manifest, reference, windows
 
 
 INITIAL = {"layout": "list", "total": 2, "anchor": "PH00001", "pageIds": ["PH00001", "PH00002"]}
@@ -16,6 +16,7 @@ def action():
     return {
         "before": INITIAL.copy(), "after": EXPECTED.copy(), "input": 1000, "valid": True,
         "dropped": 0, "frames": [[1016, False, True], [1234, True, True]], "end": 1600,
+        "proof": [1270, 1300, 1550],
     }
 
 
@@ -38,9 +39,63 @@ class RecorderTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(Invalid):
                 measure({**action(), **bad}, INITIAL, EXPECTED, 1000, search=True)
 
+    def test_only_dxgi_presentations_verified_by_settled_observations_count(self):
+        sample = action()
+        sample["frames"].append([1520, True, True])
+        self.assertEqual(measure(sample, INITIAL, EXPECTED, 1000, search=True), (234, 16))
+        for proof in (None, [], [1270, 1300], [1000, 1300, 1550], [1301, 1300, 1550],
+                      [1100, 1200, 1550], [1270, 1300, 1549], [1270, 1300, 1601]):
+            invalid = sample.copy()
+            if proof is None:
+                del invalid["proof"]
+            else:
+                invalid["proof"] = proof
+            with self.subTest(proof=proof), self.assertRaises(Invalid):
+                measure(invalid, INITIAL, EXPECTED, 1000, search=True)
+
     def test_nearest_rank_is_pooled_without_interpolation(self):
         self.assertEqual(rank95(list(range(300, 0, -1))), 285)
         self.assertEqual(rank95(list(range(1, 22))), 20)
+
+    def test_minimum_window_reports_offscreen_controls_without_claiming_them(self):
+        observations = window_states()
+        result = windows(observations, INITIAL)
+        self.assertEqual(result[1]["controls"]["tag"], {"visible": False, "actionable": False})
+        for name, bad in [("tag", {"visible": False, "actionable": True}),
+                          ("search", {"visible": True, "actionable": False}),
+                          ("grid", {"visible": False, "actionable": False}),
+                          ("folder", {"visible": 1, "actionable": True}), ("favorites", {})]:
+            observations = window_states()
+            observations[1]["controls"][name] = bad
+            with self.subTest(name=name), self.assertRaises(Invalid):
+                windows(observations, INITIAL)
+
+    def test_inventory_pin_must_be_exact_and_match_the_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            native = Path(tmp)
+            inventory = native / "inventory.json"
+            fixture = native / "fixtures" / "v1" / "25.json"
+            fixture.parent.mkdir(parents=True)
+            source = Path(__file__).parents[1] / "fixtures" / "v1" / "25.json"
+            raw = source.read_bytes()
+            manifest = json.loads(raw)
+            pin = manifest["reference"]
+            inventory.write_text(json.dumps({"commit": pin}))
+            fixture.write_bytes(raw)
+            self.assertEqual(read_manifest(native, 25, reference(native))[0]["reference"], pin)
+            for bad in ("a"*40, pin[:7], pin.upper(), pin+"\n", None):
+                inventory.write_text(json.dumps({"commit": bad}))
+                with self.subTest(bad=bad), self.assertRaises(Invalid):
+                    read_manifest(native, 25, reference(native))
+            inventory.write_text(f'{{"commit":"{pin}","commit":"{pin}"}}')
+            with self.assertRaises(Invalid):
+                reference(native)
+            inventory.write_text(json.dumps({"commit": pin}))
+            for key, value in [("reference", "b"*40), ("version", True), ("schema", 8.0),
+                               ("size", 25.0), ("snapshotSha256", "not-a-digest")]:
+                fixture.write_text(json.dumps({**manifest, key: value}))
+                with self.subTest(key=key), self.assertRaises(Invalid):
+                    read_manifest(native, 25, reference(native))
 
     def test_publication_is_all_or_nothing(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -65,6 +120,7 @@ class RecorderTests(unittest.TestCase):
             lines = small.read_bytes().splitlines(keepends=True)
             for pos, field, bad in [
                 (0, "snapshotSha256", "c" * 64), (0, "body", "never copy raw text"),
+                (0, "build", "f" * 40), (0, "manifestSha256", "d" * 64), (0, "version", 1),
                 (0, "environment", {**json.loads(lines[0])["environment"], "refreshHz": 59}),
                 (0, "environment", {**json.loads(lines[0])["environment"], "machine": "1234"}),
                 (0, "environment", {**json.loads(lines[0])["environment"], "machine": "2" * 32}),
@@ -110,11 +166,23 @@ def moving(start, warm=False):
     }
 
 
+def window_states():
+    observations = []
+    for w, h in ((1200, 800), (800, 600)):
+        controls = {name: {"visible": True, "actionable": True}
+                    for name in ("search", "list", "grid", "folder", "tag", "favorites")}
+        if w == 800:
+            controls["tag"] = {"visible": False, "actionable": False}
+        observations.append({"width": w, "height": h, "offset": 0, "controls": controls,
+                             "rows": [{"id": "PH00001", "copy": False, "favorite": True, "open": True}]})
+    return observations
+
+
 def records(size):
     raw = (Path(__file__).parents[1] / "fixtures" / "v1" / f"{size}.json").read_bytes()
     manifest = json.loads(raw)
     header = {
-        "version": 1, "size": size, "method": "uia-sendinput-dxgi-v1", "frequency": 1000,
+        "version": 2, "size": size, "method": "uia-sendinput-dxgi-v2", "frequency": 1000,
         "build": "4223c27d85e8c1bfb6db522704b8c10c7ef28c08", "exeSha256": "a"*64,
         "manifestSha256": sha256(raw).hexdigest(), "snapshotSha256": manifest["snapshotSha256"],
         "environment": {"machine": "1"*32, "os": "windows", "arch": "x86_64",
@@ -136,15 +204,12 @@ def records(size):
                 if not scroll:
                     delay = 500 if run == 0 and not cold else 234
                     search = name.startswith("search-")
-                    item.update(input=t, end=t+900, frames=[[t+16, False, search], [t+delay, True, search]])
+                    item.update(input=t, end=t+900, frames=[[t+16, False, search], [t+delay, True, search]],
+                                proof=[t+550, t+600, t+850])
                 item.update(case=name, run=run, index=index, actionId=final["id"],
                             before=None if cold else steps[-2]["expected"], after=final["expected"])
                 if cold:
-                    item["windows"] = [
-                        {"width": w, "height": h, "offset": 0,
-                         "rows": [{"id": "PH00001", "copy": False, "favorite": True, "open": True}],
-                         "controls": ["search", "list", "grid", "folder", "tag", "favorites"]}
-                        for w, h in ((1200, 800), (800, 600))]
+                    item["windows"] = window_states()
                 t = item["end"] + 1000
                 yield json.dumps(item).encode() + b"\n"
     yield json.dumps({"complete": True, "end": t}).encode() + b"\n"

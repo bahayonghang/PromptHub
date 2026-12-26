@@ -8,8 +8,8 @@ import re
 import sys
 
 
-BUILD = "4223c27d85e8c1bfb6db522704b8c10c7ef28c08"
-METHOD = "uia-sendinput-dxgi-v1"
+NATIVE = Path(__file__).parents[1]
+METHOD = "uia-sendinput-dxgi-v2"
 CASES = {"startup", "search-zero", "search-broad", "search-narrow", "search-ime",
          "folder", "tag", "favorite", "list-grid", "grid-list", "scroll"}
 
@@ -40,6 +40,12 @@ def measure(sample, before, after, hz, *, search):
     page(sample["after"], after)
     require(sample["valid"] is True and integer(sample["dropped"]) == 0, "invalid or dropped action")
     start = previous = integer(sample["input"], 1)
+    proof = sample.get("proof")
+    require(type(proof) is list and len(proof) == 3, "missing settled observations")
+    uia, first, confirmed = map(integer, proof)
+    end = integer(sample["end"])
+    require(start < uia < first < confirmed <= end and 4 * (confirmed - first) >= hz,
+            "invalid observation order or stability interval")
     result = echo = None
     for stamp, match, glyph in sample["frames"]:
         require(integer(stamp) > previous, "reused or unordered frame")
@@ -53,7 +59,7 @@ def measure(sample, before, after, hz, *, search):
             result = stamp - start
         previous = stamp
     require(result is not None and (not search or echo is not None and echo <= result), "missing presentation")
-    require(integer(sample["end"]) >= max(previous, start + result + hz // 4), "missing stability interval")
+    require(start + result <= first and previous <= end, "presentation outside verified interval")
     return result, echo
 
 
@@ -138,8 +144,15 @@ def windows(observations, expected):
         fields(entry, "width height offset rows controls")
         require((integer(entry["width"]), integer(entry["height"])) == dims
                 and integer(entry["offset"]) == 0, "wrong window or initial offset")
-        require(entry["controls"] == ["search", "list", "grid", "folder", "tag", "favorites"],
-                "missing controls")
+        controls = entry["controls"]
+        fields(controls, "search list grid folder tag favorites")
+        for name, state in controls.items():
+            fields(state, "visible actionable")
+            visible, actionable = state["visible"], state["actionable"]
+            require(type(visible) is bool and type(actionable) is bool and (visible or not actionable),
+                    "invalid control state")
+            if name in ("search", "list", "grid"):
+                require(actionable, "missing library control")
         rows = entry["rows"]
         require(rows and [r["id"] for r in rows] == expected["pageIds"][:len(rows)], "wrong visible IDs")
         for row in rows:
@@ -148,13 +161,28 @@ def windows(observations, expected):
     return observations
 
 
-def dataset(path, size, exe):
-    raw = (Path(__file__).parents[1] / "fixtures" / "v1" / f"{size}.json").read_bytes()
+def reference(native):
+    inventory = json.loads((native / "inventory.json").read_bytes(), object_pairs_hook=unique)
+    require(type(inventory) is dict, "invalid inventory")
+    build = inventory.get("commit")
+    require(type(build) is str and re.fullmatch("[0-9a-f]{40}", build), "invalid reference pin")
+    return build
+
+
+def read_manifest(native, size, build):
+    raw = (native / "fixtures" / "v1" / f"{size}.json").read_bytes()
     manifest = json.loads(raw, object_pairs_hook=unique)
     cases = manifest["cases"]
-    require(manifest["version"] == 1 and manifest["schema"] == 8 and manifest["size"] == size
-            and manifest["reference"] == BUILD
+    require(integer(manifest["version"]) == 1 and integer(manifest["schema"]) == 8
+            and integer(manifest["size"]) == size and manifest["reference"] == build
+            and re.fullmatch("[0-9a-f]{64}", manifest["snapshotSha256"])
             and len(cases) == len(CASES) and {c["id"] for c in cases} == CASES, "wrong fixture")
+    return manifest, raw
+
+
+def dataset(path, size, exe, build):
+    manifest, raw = read_manifest(NATIVE, size, build)
+    cases = manifest["cases"]
     identity = {"size": size, "manifestSha256": sha256(raw).hexdigest(),
                 "snapshotSha256": manifest["snapshotSha256"]}
     digest = sha256()
@@ -171,8 +199,8 @@ def dataset(path, size, exe):
         env = header["environment"]
         environment(env)
         hz = integer(header["frequency"], 1000)
-        require(header == {**identity, "frequency": hz, "environment": env, "version": 1,
-                           "method": METHOD, "build": BUILD, "exeSha256": exe},
+        require(header == {**identity, "frequency": hz, "environment": env, "version": 2,
+                           "method": METHOD, "build": build, "exeSha256": exe},
                 "build, capture or fixture mismatch")
         integer(header["size"])
         integer(header["version"])
@@ -185,7 +213,7 @@ def dataset(path, size, exe):
             for run, count in enumerate(runs):
                 for index in range(1, count+1):
                     record = read()
-                    extra = "windows" if cold else "range inputs" if scroll else ""
+                    extra = "proof windows" if cold else "range inputs" if scroll else "proof"
                     fields(record, "case actionId run index before after input valid dropped frames end " + extra)
                     require(record["case"] == name and record["actionId"] == steps[-1]["id"]
                             and integer(record["run"]) == run and integer(record["index"]) == index
@@ -222,11 +250,12 @@ def dataset(path, size, exe):
 
 def publish(small, large, exe):
     require(re.fullmatch("[0-9a-f]{64}", exe), "invalid build digest")
-    first, env = dataset(small, 25, exe)
-    second, other = dataset(large, 10000, exe)
+    build = reference(NATIVE)
+    first, env = dataset(small, 25, exe, build)
+    second, other = dataset(large, 10000, exe, build)
     require(env == other and first["frequency"] == second["frequency"], "mismatched environments")
     return {
-        "schemaVersion": 1, "valid": True, "commit": BUILD, "exeSha256": exe, "method": METHOD,
+        "schemaVersion": 1, "valid": True, "commit": build, "exeSha256": exe, "method": METHOD,
         "os": "windows", "architecture": "x86_64", "package": "release",
         "operator": None, "signOff": None, "status": "pending-human-review",
         "environment": env, "percentile": "pooled-nearest-rank",

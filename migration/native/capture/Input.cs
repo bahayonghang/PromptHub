@@ -1,4 +1,4 @@
-using System.Windows;
+using System.Windows.Automation;
 
 sealed class Input(nint window)
 {
@@ -94,13 +94,27 @@ sealed class Input(nint window)
         return stamp;
     }
 
-    internal long Click(Rect rect)
+    internal long Click(AutomationElement control)
     {
-        if (rect.IsEmpty || rect.Width <= 0 || rect.Height <= 0) throw new InvalidDataException();
-        int x = (int)(rect.Left + rect.Width / 2), y = (int)(rect.Top + rect.Height / 2);
-        Move(x, y);
+        // Reveal only a requested action, before timing its dispatch. A cached
+        // name or rectangle alone does not prove the target can be activated.
+        if (control.Current.IsOffscreen)
+        {
+            ((ScrollItemPattern)control.GetCurrentPattern(ScrollItemPattern.Pattern)).ScrollIntoView();
+            Thread.Sleep(350);
+        }
+        void Aim()
+        {
+            var client = Client();
+            if (!control.Current.IsEnabled || control.Current.IsOffscreen || !control.TryGetClickablePoint(out var point)
+                || !control.Current.BoundingRectangle.Contains(point) ||
+                !new System.Windows.Rect(client.X, client.Y, client.Width, client.Height).Contains(point))
+                throw new InvalidDataException();
+            Move((int)point.X, (int)point.Y);
+        }
+        Aim();
         Thread.Sleep(80);
-        Move(x, y);
+        Aim();
         return Send(new() { MouseFlags = 2 }, new() { MouseFlags = 4 });
     }
 

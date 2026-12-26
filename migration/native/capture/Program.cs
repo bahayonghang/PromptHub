@@ -9,7 +9,6 @@ if (args is not ["--disposable-release", var app, var digest, var fixture, var m
     return 64;
 }
 
-const string build = "4223c27d85e8c1bfb6db522704b8c10c7ef28c08";
 string scope = "preflight";
 try
 {
@@ -30,7 +29,7 @@ try
     using var recorder = File.OpenRead(typeof(Trace).Assembly.Location);
     string recorderSha256 = Hex(SHA256.HashData(recorder));
     if (Hex(SHA256.HashData(executable)) != digest) throw new InvalidDataException();
-    var (manifest, manifestHash) = Fixture(fixture);
+    var (manifest, manifestHash, build) = Fixture(fixture);
     var display = Input.Display();
     using var desktop = new Desktop(display.width, display.height);
     using var output = new StreamWriter(new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None))
@@ -54,7 +53,7 @@ try
         .Select(p => p.MainModule!.FileVersionInfo.FileVersion!).Distinct().Single();
     if (!Regex.IsMatch(webview, @"^[0-9]{1,6}(\.[0-9]{1,6}){3}$")) throw new InvalidDataException();
     output.WriteLine(JsonSerializer.Serialize(new {
-        version = 1, build, exeSha256 = digest, method = "uia-sendinput-dxgi-v1", frequency = Stopwatch.Frequency,
+        version = 2, build, exeSha256 = digest, method = "uia-sendinput-dxgi-v2", frequency = Stopwatch.Frequency,
         size = manifest.GetProperty("size"), snapshotSha256 = manifest.GetProperty("snapshotSha256"),
         manifestSha256 = manifestHash,
         environment = new {
@@ -66,7 +65,7 @@ try
     }));
     var cases = manifest.GetProperty("cases").EnumerateArray().ToArray();
     var first = cases[0].GetProperty("actions")[0];
-    trace.FinishCold(start, initial, first, () => {
+    trace.FinishCold(start, initial, first, Read, () => {
         input.Resize(800, 600);
         var minimum = Read();
         minimum.Result.Expect(first);
@@ -153,7 +152,7 @@ static long Type(Input input, string keys)
 
 static string Hex(byte[] bytes) => Convert.ToHexStringLower(bytes);
 
-static (JsonElement, string) Fixture(string path)
+static (JsonElement, string, string) Fixture(string path)
 {
     if (!Path.IsPathFullyQualified(path)) throw new InvalidDataException();
     var root = new DirectoryInfo(path);
@@ -167,18 +166,28 @@ static (JsonElement, string) Fixture(string path)
         if (files.Any(f => f.Attributes.HasFlag(FileAttributes.ReparsePoint)) ||
             !files.Select(f => f.Name).Order().SequenceEqual(names)) throw new InvalidDataException();
     }
-    var marker = JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(Path.Combine(path, "fixture.json")));
+    var strict = new JsonSerializerOptions { AllowDuplicateProperties = false };
+    var native = Path.Combine("migration", "native");
+    var inventory = JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(Path.Combine(native, "inventory.json")), strict);
+    string build = inventory.GetProperty("commit").GetString() ?? "";
+    if (!Regex.IsMatch(build, @"\A[0-9a-f]{40}\z")) throw new InvalidDataException();
+
+    var marker = JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(Path.Combine(path, "fixture.json")), strict);
     var size = marker.GetProperty("size").GetInt32();
     if (size is not (25 or 10000)) throw new InvalidDataException();
-    byte[] raw = File.ReadAllBytes(Path.Combine("migration", "native", "fixtures", "v1", $"{size}.json"));
-    var manifest = JsonSerializer.Deserialize<JsonElement>(raw);
-    if (manifest.GetProperty("reference").GetString() != build) throw new InvalidDataException();
+    byte[] raw = File.ReadAllBytes(Path.Combine(native, "fixtures", "v1", $"{size}.json"));
+    var manifest = JsonSerializer.Deserialize<JsonElement>(raw, strict);
+    if (manifest.GetProperty("reference").GetString() != build ||
+        manifest.GetProperty("size").GetInt32() != size || manifest.GetProperty("version").GetInt32() != 1 ||
+        manifest.GetProperty("schema").GetInt32() != 8 ||
+        !Regex.IsMatch(manifest.GetProperty("snapshotSha256").GetString() ?? "", @"\A[0-9a-f]{64}\z"))
+        throw new InvalidDataException();
     foreach (string key in new[] { "size", "seed", "snapshotSha256", "schema", "version" })
         if (!JsonElement.DeepEquals(manifest.GetProperty(key), marker.GetProperty(key))) throw new InvalidDataException();
     using var db = File.OpenRead(Path.Combine(path, "data", "prompthub.db"));
     if (!SingleLink(db) || Hex(SHA256.HashData(db)) != marker.GetProperty("databaseSha256").GetString())
         throw new InvalidDataException();
-    return (manifest, Hex(SHA256.HashData(raw)));
+    return (manifest, Hex(SHA256.HashData(raw)), build);
 }
 
 static unsafe bool SingleLink(FileStream file)
