@@ -38,7 +38,7 @@
         "bridge.contract": "Tauri retains the envelope, wire events and unsubscribe path. NSH calls typed core operations; compare error codes and subscription lifetimes, not a second IPC bridge.",
         "bridge.denied": "Keep the three prefix gates and grants on Tauri. Exercise native capability refusals separately from legacy pre-IPC denials."
       },
-      "sources": ["src/runtime/index.ts", "src-tauri/src/lib.rs", "crates/core/src/error.rs", "crates/core/src/commands/system.rs"],
+      "sources": ["native/src/main.rs", "native/src/startup.rs", "crates/core/src/error.rs", "crates/core/src/commands/system.rs"],
       "gates": ["test", "test-rust", "native-check"],
       "evidence": []
     },
@@ -104,7 +104,7 @@
       "checks": {
         "api.all": "Keep the full-record list and locked redaction as adapter tests. The mounted library uses paged search, not a full-record load."
       },
-      "sources": ["src-tauri/src/commands/prompt.rs", "crates/core/src/commands/prompt.rs", "native/src/library/search.rs"],
+      "sources": ["native/tests/search_snapshot.rs", "crates/core/src/commands/prompt.rs", "native/src/library/search.rs"],
       "gates": ["test-rust", "test"],
       "evidence": []
     },
@@ -259,7 +259,7 @@
         "api.rules-content": "Adapter only: compare managed content, hashes and scan states; deny a scan while restart is pending.",
         "api.rules-versions": "Adapter only: retain the newest twenty and delete one without changing other versions."
       },
-      "sources": ["src-tauri/src/commands/rules.rs", "crates/core/src/commands/rules.rs", "crates/core/tests/rules_properties.rs"],
+      "sources": ["crates/core/src/commands/rules.rs", "crates/core/tests/rules_properties.rs"],
       "gates": ["test-rust", "test"],
       "evidence": []
     },
@@ -272,7 +272,7 @@
         "api.video-files": "Check managed video reads, size, removal and isolation from images. No separate native browser is implied.",
         "api.image-download": "Test denied destinations, redirects and disguised SVG without writing files. There is no video download operation."
       },
-      "sources": ["src-tauri/src/commands/media.rs", "crates/core/src/commands/media.rs", "crates/core/src/services/media.rs", "crates/core/tests/media_properties.rs"],
+      "sources": ["native/src/editor/form/references.rs", "crates/core/src/commands/media.rs", "crates/core/src/services/media.rs", "crates/core/tests/media_properties.rs"],
       "gates": ["test-rust", "test"],
       "evidence": []
     },
@@ -284,7 +284,7 @@
         "desktop.tray": "Repeat all six helper actions while hidden without stealing focus. The #41 integration record includes an ambiguous foreground change and a separate controlled replay. Verify localized Show, second launch and Exit before offline use.",
         "desktop.degrade": "Test tray setup failure and loss while hidden. Check taskbar fallback, restoration and nonfatal capability refusal instead of inferring availability from a probe."
       },
-      "sources": ["native/src/window.rs", "native/src/tray.rs", "native/src/tray/win32.rs", "native/tests/tray.rs", "src-tauri/src/commands/window.rs"],
+      "sources": ["native/src/window.rs", "native/src/tray.rs", "native/src/tray/win32.rs", "native/tests/tray.rs", "native/src/system.rs"],
       "gates": ["native-check", "test-rust", "test-skill"],
       "evidence": [22, 27, 41]
     },
@@ -351,7 +351,7 @@
         "package.macos": "Check both app architectures and disk images, bundle identity and Contents/MacOS helper discovery on the actual target.",
         "package.linux": "Check DEB and AppImage identity, helper discovery after unmount and native Vulkan failure before data access on Linux."
       },
-      "sources": ["src-tauri/tauri.conf.json", "scripts/stage-helper.mjs", "src-tauri/src/appimage_install.rs", "skills/prompthub/scripts/invoke.py", "migration/native/evidence/index.json"],
+      "sources": ["migration/native/package/macos/build.py", "migration/native/package/linux/build.py", "native/src/appimage.rs", "skills/prompthub/scripts/invoke.py", "migration/native/evidence/index.json"],
       "gates": ["inventory", "test-skill", "ci"],
       "evidence": []
     },

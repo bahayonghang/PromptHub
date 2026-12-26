@@ -4,6 +4,7 @@ import argparse
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import subprocess
 import tomllib
@@ -17,11 +18,9 @@ def build(dest):
         raise ValueError("Use an empty path outside Git")
     dest.mkdir()
     launcher = "skills/prompthub/scripts/invoke.py"
-    for name in ["crates/core", "crates/helper", "native/src", "native/locales", "src-tauri/icons"]:
+    for name in ["crates/core", "crates/helper", "native/src", "native/locales", "native/assets"]:
         shutil.copytree(REPO / name, dest / name)
-    for name in ["native/rust-toolchain.toml", "src-tauri/src/main.rs", "src-tauri/src/lib.rs", "src-tauri/Cargo.toml"]:
-        (dest / name).parent.mkdir(exist_ok=True, parents=True)
-        shutil.copyfile(REPO / name, dest / name)
+    shutil.copyfile(REPO / "native/rust-toolchain.toml", dest / "native/rust-toolchain.toml")
     version = tomllib.loads((REPO / "Cargo.toml").read_text("utf-8"))["workspace"]["package"]["version"]
     major, minor, patch = version.split(".")
     newer = f"{major}.{minor}.{int(patch) + 1}"
@@ -35,6 +34,8 @@ def build(dest):
             raise ValueError(f"Missing {version} in {name}")
         (dest / name).parent.mkdir(exist_ok=True, parents=True)
         (dest / name).write_text(data, "utf-8", newline="\n")
+    project = runpy.run_path(str(REPO / "migration/native/standalone.py"))["project_workspace"]
+    project(dest)
     env = {k: v for k, v in os.environ.items() if not k.startswith("PROMPTHUB_") and k != "RUSTUP_TOOLCHAIN"}
     target = Path(env.get("CARGO_TARGET_DIR", dest / "target")).resolve()
     env["CARGO_TARGET_DIR"] = str(target)

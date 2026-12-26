@@ -68,7 +68,7 @@ jobs:
         with:
           python-version: '3.14.7'
       - name: Install the standalone helper toolchain
-        run: rustup toolchain install 1.90.0 --profile minimal --no-self-update
+        run: rustup toolchain install 1.90.0 --profile minimal --component clippy --component rustfmt --no-self-update
       - name: Resolve the native toolchain from its workspace
         working-directory: native
         run: |
@@ -79,7 +79,14 @@ jobs:
           workspaces: |
             .
             native
-      - run: just native-check
+      - name: Test and build from the native-only source tree
+        shell: pwsh
+        run: |
+          $dest = Join-Path $env:RUNNER_TEMP "prompthub-native"
+          just native-standalone "$dest"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Set-Location $dest
+          just native-ci
 
   workflows:
     runs-on: ubuntu-latest
