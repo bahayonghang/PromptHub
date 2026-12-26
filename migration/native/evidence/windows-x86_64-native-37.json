@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "issue": 37,
+  "id": "win-x64-37-cua-aa82ba547c",
+  "commit": "aa82ba547c1c5ffccc38a67604118c2236bcc877",
+  "os": "windows",
+  "architecture": "x86_64",
+  "package": "release",
+  "status": "built-not-qualified",
+  "valid": false,
+  "installed": false,
+  "defaultHost": "tauri",
+  "signed": false,
+  "archived": false,
+  "build": {
+    "identity": "com.prompthub.desktop",
+    "version": "1.0.0",
+    "nativeRust": "1.100.1",
+    "helperRust": "1.90.0",
+    "exeSha256": "a8f118dfd7470700f84307d092a6eca7ff85f884c43c9c9c6bac7f42b0d2c98e",
+    "helperSha256": "3acb425d839544b23c0027f5deba57bd7e25ddf99a1eb4dfc2f67480f9677b35"
+  },
+  "checks": [
+    "just fmt-check, just clippy and just test-rust: 662 Rust passed, 2 ignored. Includes validation, 80-cell ordering, independent cache misses, retry, cancellation, restart and request leases.",
+    "just native-check: 179 Rust passed, 1 paired probe ignored, 5 Python passed. Mounted tests include editable invalid import, exact whitespace, order, all five evaluator kinds, 2 × 2 × 2 selection, no child on invalid render, later completion, keyboard navigation and changed-case retry."
+  ],
+  "interactive": {
+    "tool": "CUA Driver, Windows x64, native Release, matching helper, isolated 25-record fixture. Synthetic saved PH00003 v1 and one credential-free local echo profile (delayMs 1600).",
+    "authoring": "Entered a boolean instead of an input string. The error identified case 1; typed JSON remained editable and read-only inspection found zero sets. Repaired to {}, saved rank annotation and created a manual evaluator.",
+    "execution": "Cancelled while the active child was displayed and progress was 0/1. Parent and child were cancelled, 1 processed, 1 failed. Retried into a new parent: completed, 1 processed, 0 failed. The manual evaluator remained skipped. Next retry showed the previous parent ID and Reused on the cell. Same successful child, 8-character output matched the rendered input. Only two child runs for three matrices.",
+    "restart": "After Quit and relaunch the three histories matched the same parent/cell/child row digests. Opening the original cancelled record showed 1/1 and Failed: 1; no active progress."
+  },
+  "limits": [
+    "Development on Windows, native Release with isolated synthetic roots and the matching helper. No installed-platform qualification, reader sign-off, or release/default change."
+  ]
+}
