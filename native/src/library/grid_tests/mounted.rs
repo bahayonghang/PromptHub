@@ -372,6 +372,22 @@ fn by_title() -> SearchQuery {
 }
 
 #[test]
+fn accessible_selection_moves_the_keyboard_to_the_exact_row_or_card() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let ids = seed(&state, 3);
+    let mut window = Window::new(state.state.clone(), by_title());
+    for (prefix, index) in [("row", 1), ("card", 0)] {
+        let name = format!("prompt-{prefix}-{}", ids[index]);
+        window.press(&name);
+        assert_eq!(window.focus, Some(window.id(&name)));
+        if prefix == "row" {
+            window.press("layout-grid");
+        }
+    }
+}
+
+#[test]
 fn organize_batch_tracks_only_explicit_ids_across_pages_layouts_and_filters() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();

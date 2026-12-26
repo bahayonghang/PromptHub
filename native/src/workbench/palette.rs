@@ -175,25 +175,27 @@ impl Navigation {
         let shortcut = key_label("mod+k");
         let launcher = self.palette;
         let composing = self.password_composing;
+        let button = action(words.title, words.title, colors, move || {
+            if composing.get_untracked() {
+                return;
+            }
+            launcher.origin.replace(Some(ReturnFocus::Rail));
+            launcher.shown.set(true);
+        })
+        .test_id("nav-palette")
+        .element_ref(&launcher.rail)
+        .hint(shortcut.clone())
+        .gap_2()
+        .child(text(shortcut).text_color(rgb(colors.muted)));
+        let button = if session.panel.design.get().enlarged {
+            button.flex_col()
+        } else {
+            button.flex_row().flex_wrap()
+        };
         view()
             .flex_col()
             .flex_none()
-            .child(
-                action(words.title, words.title, colors, move || {
-                    if composing.get_untracked() {
-                        return;
-                    }
-                    launcher.origin.replace(Some(ReturnFocus::Rail));
-                    launcher.shown.set(true);
-                })
-                .test_id("nav-palette")
-                .element_ref(&launcher.rail)
-                .hint(shortcut.clone())
-                .flex_row()
-                .flex_wrap()
-                .gap_2()
-                .child(text(shortcut).text_color(rgb(colors.muted))),
-            )
+            .child(button)
             .child(dynamic(move || {
                 launcher.theme_error.get().then(|| {
                     text(words.save_failed)

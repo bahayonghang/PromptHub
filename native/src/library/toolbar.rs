@@ -204,7 +204,14 @@ impl Session {
             .min_w(px(0.))
             .child(self.surface.summary(copy, colors));
         let footer = if enlarged {
-            footer.flex_col().child(summary)
+            // Keep the first action band visible below a wrapped batch bar.
+            // Only put the pager on a second line if its labels need it.
+            footer
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .flex_wrap()
+                .child(summary.max_w_full())
         } else {
             footer.flex_row().items_center().child(summary.flex_1())
         };

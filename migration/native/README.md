@@ -168,6 +168,43 @@ In a fresh empty library, test New with Ctrl+N before focusing anything, then
 close and press Ctrl+F. Type into search and use Ctrl+N again. Neither path
 requires a selected row. On macOS substitute Command for Ctrl.
 
+### Reading and focus replay (#43)
+
+Use the [paired recorder](capture/) for Windows timings. A layout screenshot,
+a successful UI Automation run or an unscored profile is not a timing result.
+Run the following separately against **each** fixture on a disposable account,
+using the verified Release pair and a fresh copy of the same logical dataset.
+Do not enable the screen reader during timing runs.
+
+1. Note monitor scale, OS text scale, in-window zoom, theme, density, reduced
+   motion, IME, reader and automation versions. Start at offset zero, with
+   no selection, default density and expanded rail. At 1200×800 and 800×600
+   logical client sizes count only rows entirely between toolbar and footer
+   (minimum 10 and 6). Exclude mounted overscan. Check title baselines and
+   first/last visible IDs, then repeat at 100/125/150/200%, both light and
+   dark, increased and OS contrast, with and without reduced motion. Distinguish
+   window zoom from OS scaling. Verify the last page, rail and batch actions
+   remain reachable and the full long CJK title can be recovered in Details.
+2. Pair Windows UIA with Narrator, macOS Accessibility Inspector with VoiceOver,
+   or Linux AT-SPI (Accerciser) with Orca. Verify actual speech and focus,
+   not just node existence. Tab through the current location and search.
+   Use Ctrl+F (Command+F on macOS), compose 中国 with an installed IME, cancel,
+   then compose and commit. Check unchanged results during preedit, one final
+   result set, clear, filter by Favorites and page forward/back on the large
+   set. Compare ordered IDs against the fixture, not the number of mounted nodes.
+3. Select a mixed-script row. Change to Grid, navigate to an adjacent item,
+   open Details, dismiss, and verify spoken focus, selection and scroll offset.
+   Switch back, edit and cancel; then copy with the shortcut and the adjacent
+   row's button. Only the intended public owner should gain an event and use;
+   check clipboard contents in the disposable account. Repeat with a locked
+   item and a denied clipboard. Check for leaked text and recover without
+   restarting. A stale result, wrong owner or missing accessible operation
+   blocks acceptance on that platform.
+4. Retain sanitized per-step operator observations separately from automation
+   (IDs, roles, states and outcome only). Never export a raw tree, screenshots,
+   speech recordings, prompt text or clipboard. If a reader, provider, scale
+   or platform is unavailable, leave that observation unverified.
+
 ### Dashboard and preferences
 
 Open Dashboard before and after a successful copy. Check the lifetime
