@@ -2,7 +2,7 @@
  * Frontend mirrors of the `dashboard.stats` DTOs (task 09-10-dashboard-stats).
  *
  * Field names match the backend's serde camelCase wire shape
- * (`src-tauri/src/models/dashboard.rs`). Enum-valued fields reuse the prompt
+ * (`crates/core/src/models/dashboard.rs`). Enum-valued fields reuse the prompt
  * feature's literal unions; instants cross the wire as ISO_8601 strings, while
  * the trend's `day` is a local-date label of the form `YYYY-MM-DD`.
  */

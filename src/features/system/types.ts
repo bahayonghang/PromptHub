@@ -4,8 +4,8 @@
  * the in-app updater.
  *
  * These mirror the Command_Layer DTOs the Tauri_Backend returns. The Rust
- * structs in `src-tauri/src/services/window.rs` and
- * `src-tauri/src/services/updater.rs` derive `#[serde(rename_all = "camelCase")]`,
+ * structs in `crates/core/src/services/window.rs` and
+ * `crates/core/src/services/updater.rs` derive `#[serde(rename_all = "camelCase")]`,
  * so every field below is the camelCase form of its `snake_case` counterpart.
  */
 

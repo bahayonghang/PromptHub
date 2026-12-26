@@ -4,7 +4,7 @@
  * These mirror the Command_Layer DTOs the Tauri_Backend returns. The Rust
  * structs derive `#[serde(rename_all = "camelCase")]`, so every field below is
  * the camelCase form of its `snake_case` Rust counterpart in
- * `src-tauri/src/models/settings.rs` and the `security`, `sync`, and `data_path`
+ * `crates/core/src/models/settings.rs` and the `security`, `sync`, and `data_path`
  * services.
  */
 
