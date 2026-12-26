@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "issue": 39,
+  "id": "win-x64-39-cua-3da66feb2b",
+  "commit": "3da66feb2b329b4bd6060490f0f11f3d9d196ff3",
+  "os": "windows",
+  "architecture": "x86_64",
+  "package": "release",
+  "status": "built-not-qualified",
+  "valid": false,
+  "installed": false,
+  "defaultHost": "tauri",
+  "signed": false,
+  "archived": false,
+  "build": {
+    "identity": "com.prompthub.desktop",
+    "version": "1.0.0",
+    "nativeRust": "1.100.1",
+    "helperRust": "1.90.0",
+    "exeSha256": "fae545ffcdbe36919d954373f72feacf88cdc9e70f7e6e36c2ce95698818e060",
+    "helperSha256": "ced57343e4d8f5486c6fcced2442ea34e38dd092755a6be6e376cc9a99524e3a"
+  },
+  "checks": [
+    "Local Windows: just ci passed (651 Rust, 538 frontend, 26 in each of three timezones, 24 harness and 17 skill tests). just native-check passed (41 Rust and two graph tests; locked lint and Release builds). The two ignored desktop probes were exercised separately by native/tests/desktop_pair.py, which passed with the test-only icon warning. The live provider smoke remained disabled.",
+    "39.1: Tab reached Save and Test connection. An empty form produced separate save and validation failures; the S3 secret input reported password semantics. WebDAV and S3 partial edits, masked restart and denied replacement passed.",
+    "39.2: Controlled PROPFIND and HEAD probes covered success, denial, timeout, redirect refusal, invalid inputs and SSRF_BLOCKED. No live accounts.",
+    "39.3: Keyboard selection of Data alone produced one ZIP. Its CRC check passed and only the SQLite database and its WAL/SHM companions appeared. All seven nonempty scope combinations and failure/retry passed in isolated tests.",
+    "39.4: Covered exclusive admission racing accepted export, cancellation, cleanup and final publication. NVDA announced Storage and export and Test connection. A second sync engine was not introduced."
+  ],
+  "interactive": {
+    "driver": "CUA Driver 0.73.3",
+    "inventory": [
+      "sync.probes",
+      "sync.export",
+      "api.export-cancel"
+    ],
+    "localFrameSha256": {
+      "eStorageTest": "8af2e35bef2774c06a5907689d42a095caa3f6e9ad0a4627452ffb1d409ccdcd",
+      "eWdav": "15a77b4fbeec0138958103edb69e63abf133f18d2d2568fc2ac44f647d1158f0",
+      "eS3": "5155de6c712f24f29aa3fc1665ec83acab2296227ed1e6ea6893a511b07882d2",
+      "eZipSelected": "2171af5813539554665b694bf11c4d5d65efe931566b90a52f888a2b959a88b1",
+      "eZipFinal": "2a9e90aa52c3b96b6925ffab3ed0db6043fa4e7726afc0fa2fad7f245b6ad5f1"
+    }
+  },
+  "limits": "Owner-authorized current Windows session, isolated application and install roots, synthetic v1 sample only. No verified disposable OS account, installed product, hosted CI, benchmark, platform sign-off or rollback qualification."
+}

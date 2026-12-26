@@ -26,6 +26,13 @@ schema changes, or error codes are added.
   drains operations. Commands use a 30-second limit in a blocking worker.
 - `commands::data_path::replace_active` shares the exclusive gate for backup
   restore and recovery and reopens validated data for read-only access.
+- Native Settings owns an in-process `commands::data_path::maintenance::Preview`.
+  Confirmation consumes it even on failure. Bind it to the operation, library,
+  authorization and canonical paths; revalidate after draining. A new attempt
+  needs a new preview. Do not expose the handle on the wire.
+- A local ZIP export has its own cancellation handle and operation lease.
+  Keep admission through final publication or partial-file cleanup. Dropping
+  a Settings pane must not release another export's lease.
 
 Wire names remain `data.getPath`, `data.getStatus`, `data.previewChange`,
 `data.applyChange`, `data.recoveryScan`, `data.recoveryPreview`, and

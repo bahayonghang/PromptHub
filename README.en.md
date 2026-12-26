@@ -139,7 +139,7 @@ Artifacts are written to `target/release/bundle/`, producing installers for the 
 | `just test-timezones` | Dashboard date regressions in UTC, America/Chicago and Asia/Shanghai |
 | `just ci` | Full gate: product build/tests, Rust fmt/Clippy, Python harness tests, instruction structure, three-timezone regressions |
 | `just native-check` | Windows: locked NSH/GPUI Fast graphs, lint, tests, release desktop and matching Rust 1.90 helper |
-| `just native-run` | Open the opt-in native library; use only a disposable profile with a synthetic library during qualification |
+| `just native-run` | Open the opt-in native library and Settings; use only a disposable profile with a synthetic library during qualification |
 
 ## Continuous Integration
 

@@ -17,6 +17,38 @@
       "package": "release",
       "status": "built-not-qualified",
       "summary": "windows-x86_64-native-22.json"
+    },
+    {
+      "issue": 23,
+      "os": "windows",
+      "architecture": "x86_64",
+      "package": "release",
+      "status": "built-not-qualified",
+      "summary": "windows-x86_64-native-23.json"
+    },
+    {
+      "issue": 33,
+      "os": "windows",
+      "architecture": "x86_64",
+      "package": "release",
+      "status": "built-not-qualified",
+      "summary": "windows-x86_64-native-33.json"
+    },
+    {
+      "issue": 39,
+      "os": "windows",
+      "architecture": "x86_64",
+      "package": "release",
+      "status": "built-not-qualified",
+      "summary": "windows-x86_64-native-39.json"
+    },
+    {
+      "issue": 40,
+      "os": "windows",
+      "architecture": "x86_64",
+      "package": "release",
+      "status": "built-not-qualified",
+      "summary": "windows-x86_64-native-40.json"
     }
   ],
   "installed": [

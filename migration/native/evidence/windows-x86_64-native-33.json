@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "issue": 33,
+  "id": "win-x64-33-cua-3da66feb2b",
+  "commit": "3da66feb2b329b4bd6060490f0f11f3d9d196ff3",
+  "os": "windows",
+  "architecture": "x86_64",
+  "package": "release",
+  "status": "built-not-qualified",
+  "valid": false,
+  "installed": false,
+  "defaultHost": "tauri",
+  "signed": false,
+  "archived": false,
+  "build": {
+    "identity": "com.prompthub.desktop",
+    "version": "1.0.0",
+    "nativeRust": "1.100.1",
+    "helperRust": "1.90.0",
+    "exeSha256": "fae545ffcdbe36919d954373f72feacf88cdc9e70f7e6e36c2ce95698818e060",
+    "helperSha256": "ced57343e4d8f5486c6fcced2442ea34e38dd092755a6be6e376cc9a99524e3a"
+  },
+  "checks": [
+    "Local Windows: just ci passed (651 Rust, 538 frontend, 26 in each of three timezones, 24 harness and 17 skill tests). just native-check passed (41 Rust and two graph tests; locked lint and Release builds). The two ignored desktop probes were exercised separately by native/tests/desktop_pair.py, which passed with the test-only icon warning. The live provider smoke remained disabled.",
+    "33.1: Changed the live language through zh, zh-TW, ja, fr, de, es and en. All five destinations and Back were localized with one selected tab. A missing accessible key fails validation despite runtime fallback.",
+    "33.2: Switched through Airy Glass, PromptHub, Claude and Catppuccin. The Tauri desktop reopened the same closed synthetic root with Simplified Chinese, Catppuccin, Dark, Mocha, default size and spacing.",
+    "33.3: The picker marked missing Figtree. Replaced it with installed Segoe UI and moved Noto Sans SC above it. DirectWrite measured the custom missing-family stack at all four scales: Segoe UI 400/600; Microsoft YaHei UI 400/700 for requested 400/600. System preference changes were tested at the decision boundary; zoom and contrast were exercised on the window, not by modifying Windows.",
+    "33.4: Save rejection, retry and reopen preserved unrelated settings and masked secrets. Native startup read the recovered locale. OS autostart registration was not attempted."
+  ],
+  "interactive": {
+    "driver": "CUA Driver 0.73.3",
+    "inventory": [
+      "settings.general",
+      "settings.appearance",
+      "settings.document"
+    ],
+    "reopen": {
+      "command": "npm run tauri -- build --no-bundle -- --locked",
+      "sha256": "1e8f2a82df2b4f04c6c76b6805de3e9b83636edc4633b21042256170141b84fe",
+      "previousNativeSha256": "cae9c273bfac2182c31a9e6d38e49bd41838e694008a981b6867482c5ae56300",
+      "ownerReleased": true
+    },
+    "languages": [
+      "zh",
+      "zh-TW",
+      "ja",
+      "fr",
+      "de",
+      "es",
+      "en"
+    ],
+    "faceProbe": "cd native && cargo test --locked --bin prompthub-native preferences::faces -- --nocapture",
+    "localFrameSha256": {
+      "legacySettings": "08ff707f7078a7a84ad8536dd5d12147b7b62841114964bd8e0ecaefb37b0bed",
+      "legacyStable": "17a150618e1e3198fe10435cd4b1c11e35778064eb3887bcd1e6ec7de4760bf2",
+      "e3Langzh-TW": "bedca70366a739733035e697b5f20e9e67e8ca9894c98681eb224f3af0bb1010",
+      "e3Langja": "6b961ce08d1a6eec458ed50ecfb65aace58d12dbc7b3c2e072ca0ffc9f84284e",
+      "e3Langfr": "38969aaa460f4723f4a3dafea12dd58d4ec222da67f5cfaaf8626dfa069f6660",
+      "e3Langde": "2a8b99920765b5b44a0f589f505aa93ad9a345acf8ebae295ac34230d82b3afd",
+      "e3Langes": "a3f0a328d063d579e2cd1b515707faad13798309bb2f0ed361e787d772ba5d3a",
+      "e3Langen": "f5ecbb37e24a31722795b05913f2d32daaad7b6e00034e809dcd18750d96bfa3",
+      "eNewFonts": "3412a1553660c51e1933eb6d7813f85c86e29abe7eef4c2e3623cdc44dee819e",
+      "eFontApplied": "4ef711439ac4f2bc3a65abe037929735dcf94828ea447fa96be0d45499cf230f",
+      "eOrdered": "cf0bc04e915c1930b87b6bb99cb838a69b07314ddc2c3e67d93a1728919f7ccd",
+      "eZoom125": "eafe3e9067c5805a6ca041cda59ed66343da0437548d6ed8aba79c9f334f7242",
+      "eZoom150": "cefb78664395c2e2a6dfd4e193e479da3c4a5a5aedca8859df6b17be5fc348e4",
+      "eZoom200": "d08024da87ae1fbe7dcd91e83066d2a7447d9669bef8172c32a17adf8614b6c8"
+    }
+  },
+  "limits": "Owner-authorized current Windows session, isolated application and install roots, synthetic v1 sample only. No verified disposable OS account, installed product, hosted CI, benchmark, platform sign-off or rollback qualification."
+}

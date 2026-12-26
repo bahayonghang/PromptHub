@@ -1,0 +1,118 @@
+{
+  "schemaVersion": 1,
+  "issue": 23,
+  "id": "win-x64-23-cua-3da66feb2b",
+  "commit": "3da66feb2b329b4bd6060490f0f11f3d9d196ff3",
+  "os": "windows",
+  "architecture": "x86_64",
+  "package": "release",
+  "status": "built-not-qualified",
+  "valid": false,
+  "installed": false,
+  "defaultHost": "tauri",
+  "signed": false,
+  "archived": false,
+  "build": {
+    "identity": "com.prompthub.desktop",
+    "version": "1.0.0",
+    "nativeRust": "1.100.1",
+    "helperRust": "1.90.0",
+    "exeSha256": "fae545ffcdbe36919d954373f72feacf88cdc9e70f7e6e36c2ce95698818e060",
+    "helperSha256": "ced57343e4d8f5486c6fcced2442ea34e38dd092755a6be6e376cc9a99524e3a"
+  },
+  "checks": [
+    "Local Windows: just ci passed (651 Rust, 538 frontend, 26 in each of three timezones, 24 harness and 17 skill tests). just native-check passed (41 Rust and two graph tests; locked lint and Release builds). The two ignored desktop probes were exercised separately by native/tests/desktop_pair.py, which passed with the test-only icon warning. The live provider smoke remained disabled.",
+    "23.1: One selected destination. Studio returned eight rows, survived a Settings round trip, and cleared back to 25. The scope check used the pre-integration focus-fix build.",
+    "23.2: Two lines per row. Enter on the long fourth title and End exposed the full metadata, tags and description without displacing Close. The locked title at row 22 did not show its description.",
+    "23.3: At 125% Windows DPI, 12 and 9 complete rows; adjacent Details buttons opened PH00001 and PH00002 with matching titles, selection and distinct metadata. The adjacent button replay used the integrated build before the reader correction.",
+    "23.4: Checked light, dark and increased contrast, 100/125/150/200% window zoom, long mixed-script input, keyboard focus and seven catalog checks. At 200%, 800×600, the Details and Close actions remained visible.",
+    "23.5: Before the focus fix only the window was announced. After it, NVDA reported the locked selection and Details. End reached PH00025; after recycling, Escape, Home, Down, Enter reached PH00002 and Escape, Down, Enter reached PH00003. Windows UIA reported the row again after dismissal."
+  ],
+  "interactive": {
+    "driver": "CUA Driver 0.73.3",
+    "inventory": [
+      "shell.routes",
+      "library.layout"
+    ],
+    "reference": {
+      "fixture": "v1",
+      "size": 25,
+      "offset": 0,
+      "windowsDpi": 120,
+      "zoomPercent": 100,
+      "rail": "expanded",
+      "spacing": "default",
+      "measurements": [
+        {
+          "logicalClient": [
+            1200,
+            800
+          ],
+          "physicalCaptureWithTitle": [
+            1500,
+            1037
+          ],
+          "complete": [
+            "PH00001",
+            "PH00002",
+            "PH00003",
+            "PH00004",
+            "PH00005",
+            "PH00006",
+            "PH00007",
+            "PH00008",
+            "PH00009",
+            "PH00010",
+            "PH00011",
+            "PH00012"
+          ],
+          "excludedFirstClipped": "PH00013"
+        },
+        {
+          "logicalClient": [
+            800,
+            600
+          ],
+          "physicalCaptureWithTitle": [
+            1000,
+            787
+          ],
+          "complete": [
+            "PH00001",
+            "PH00002",
+            "PH00003",
+            "PH00004",
+            "PH00005",
+            "PH00006",
+            "PH00007",
+            "PH00008",
+            "PH00009"
+          ],
+          "excludedFirstClipped": "PH00010"
+        }
+      ]
+    },
+    "reader": {
+      "tool": "NVDA 2026.3.3 portable, no UIAccess, no add-ons or logging; Speech Viewer, not synthesized audio or manual sign-off",
+      "releaseSha256": "30825468ff67afa161c7be0ba28560faa5a93a16a99f7e374a0f966612aeeb8e",
+      "observation": [
+        "PH00022 Étude 设计 Atlas · Locked · Selected",
+        "Details: PH00022 Étude 设计 Atlas"
+      ],
+      "keyboardFocusAfterDismissal": "ListItem PH00003"
+    },
+    "scopeBuildSha256": "a96ea721385fd03f6e11d629a3c3ded3fbeb7131230ea065d4f60f2692907dc3",
+    "adjacentBuildSha256": "4de41046614709c679bc93e1fa726e874552904dbb9bc78e4159603bef267069",
+    "localFrameSha256": {
+      "e1200": "87ec80414e42cab2ad76903823cc299bab9eff4959882e5d3f488b6c12524c6b",
+      "e800": "2031b2d63132c601c5c10d7cc74caead2b438d81ff374101f80c5822574fc40b",
+      "eAfterZoom": "abf620f359f92d898a7aca8bfa7989d87ffd25834bd92d174a19f411ab4cd5ed",
+      "eLightList": "6c4cc220eca740da7f025a079503dcb224f3f74844a1bdbef2c160e90b2b9f02",
+      "eLongDialog": "a24b052e9614b921749f5b8647c28051b7fa02a5a296e50230ea5fead86040c5",
+      "eLongLower": "6b4c28e03483d40b7570191970ed88668c2e5452c9b175b270df802289a5517b",
+      "eReaderLocked": "5b4ad599ca7241eac7c7690ab5744fd455e37d632f5c9a7a690ef48a99ca107e",
+      "eEndDetails": "87ec80414e42cab2ad76903823cc299bab9eff4959882e5d3f488b6c12524c6b"
+    }
+  },
+  "limits": "Owner-authorized current Windows session, isolated application and install roots, synthetic v1 sample only. No verified disposable OS account, installed product, hosted CI, benchmark, platform sign-off or rollback qualification."
+}

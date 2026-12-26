@@ -41,6 +41,31 @@ python -B -X utf8 native/tests/desktop_pair.py --desktop <native-executable> --h
 
 The script stages the pair and skill outside the checkout and drives the two host test executables through their startup adapters. It resolves the default root without opening it. All library operations, including simulated crashes and concurrent launches, use disposable roots. This checks the launcher and local transport without a GUI. It cannot establish visible focus, tray behavior, or installed discovery. Verify those separately on the running product.
 
+### Native workbench checks (#23, #33, #39, #40)
+
+Use the opt-in Release pair from `just native-check`, not the pinned comparator.
+Start with an isolated v1 sample of 25. In the library, Tab to a row, press
+End, move back to a locked title and Tab to its Details action. Check the
+reader's spoken text separately from UIA selection and the visible focus
+ring. Enter opens details; Escape returns to the same row. Check Home, Down
+and Enter after recycling. Count only whole rows at offset zero, excluding
+window chrome and clipped cells. Check that opening and leaving Settings
+keeps the folder scope until explicitly cleared.
+
+In Appearance, window zoom and increased contrast do not change Windows or
+the saved font size. Change the language, theme and font order, quit and
+reopen the same disposable library with the Tauri desktop to compare saved
+choices. Launch preference storage is not OS registration. In Storage and
+export, use controlled test transports only. Inspect a scoped ZIP separately
+from a backup. In Backups and Data directory, cancel a preview before
+confirming a fresh one. After restoration, check read-only status in both
+sections, quit, and check the replacement on restart. Never use these data
+operations for software rollback.
+
+The per-ticket [development records](evidence/index.json) are current-session
+observations, not installed checks or 60 Hz results. Keep raw frames, reader
+output and paths out of Git.
+
 ## Rebuilding the source reference
 
 These instructions identify inputs for a **new** reference build, not proof of an archived original binary. On each target OS start from a clean, separate repository with the pinned object available. Keep the migration tree and its branch out of this build. From that repository:

@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "issue": 40,
+  "id": "win-x64-40-cua-3da66feb2b",
+  "commit": "3da66feb2b329b4bd6060490f0f11f3d9d196ff3",
+  "os": "windows",
+  "architecture": "x86_64",
+  "package": "release",
+  "status": "built-not-qualified",
+  "valid": false,
+  "installed": false,
+  "defaultHost": "tauri",
+  "signed": false,
+  "archived": false,
+  "build": {
+    "identity": "com.prompthub.desktop",
+    "version": "1.0.0",
+    "nativeRust": "1.100.1",
+    "helperRust": "1.90.0",
+    "exeSha256": "fae545ffcdbe36919d954373f72feacf88cdc9e70f7e6e36c2ce95698818e060",
+    "helperSha256": "ced57343e4d8f5486c6fcced2442ea34e38dd092755a6be6e376cc9a99524e3a"
+  },
+  "checks": [
+    "Local Windows: just ci passed (651 Rust, 538 frontend, 26 in each of three timezones, 24 harness and 17 skill tests). just native-check passed (41 Rust and two graph tests; locked lint and Release builds). The two ignored desktop probes were exercised separately by native/tests/desktop_pair.py, which passed with the test-only icon warning. The live provider smoke remained disabled.",
+    "40.1: Created and listed one disposable backup. Cancel was focused by default. Escape canceled restore and delete independently; fresh previews confirmed both. After restore, Data directory and Backups still required quit and reopen. Restart showed the original theme. Recovery scan found one separate synthetic source; cancel, re-preview and apply restored the source locale after restart.",
+    "40.2: Tests rejected stale or reused consent, invalid or changed pointers, unsuitable databases, overlapping trees, fixed-root targets and Windows junction aliases.",
+    "40.3: Accepted writes drained before handoff. Competing work was rejected; timeout preserved accepted work and reopened admission. The deterministic timeout test uses a short deadline, not a timed 30-second sleep.",
+    "40.4: Verified committed WAL, destination staging, restart and read-only replacement behavior with rejected writes. Only the data root moves.",
+    "40.5: Move, switch, overwrite, restore and recovery reopen tests passed. Copy, promotion, pointer, rollback and pool reopen faults exercised preservation or fail-closed behavior with recovery locations."
+  ],
+  "interactive": {
+    "driver": "CUA Driver 0.73.3",
+    "inventory": [
+      "backup.lifecycle",
+      "data.change",
+      "data.recover",
+      "api.path",
+      "data.drain"
+    ],
+    "localFrameSha256": {
+      "eBkReady": "29b4f59f65877eb040e473ee16a60cd40a5f281c54893cab2fc9b5a0e13447a8",
+      "eCancelReview": "a2a64f6160d4765c838ee1641515f4429932cd9884824a32455daa24f17f13bf",
+      "eRestoreDone": "7b0d9ee79e688f38cb8384b3dba84f87719da76d96f02d66066ad5da17d89051",
+      "ePendingPathStatus": "b3bf4a2864fad9d6da1cabfedfb57e3d1ac9b5753ebd0139c1c80a377d47e487",
+      "eBackPendingStatus": "2ad64553f2e69845b5b4a59b6f810eba86b940883f3a49f10da5172acc9f018b",
+      "eDeleteReview": "8c3b613cd4f0f49b6bd8b08494ebfc63bd25a730d0472682f4f873f1bf650cd3",
+      "eBackupGone": "ceeda080fa3b6df6dfa752049809c3b291eb103847ad898c2b7adaf9797e93a2",
+      "eSources": "12747b9341040d36cfdf1b5275823642e9c99aceb1857536ba185c4cc140a6f4",
+      "eRecovery": "4f3470afad43f9b33849a285f0cec15c3ef1ad31f6e1425a88b9f4d2348eed1f",
+      "eRecoveryComplete": "c3585200da30d0d973a8847bd4845d0251544d6e6220c1598de27add3c530ca7",
+      "e3Restart": "db518f7847ad11c5d683997382ab236197d82b1b9792307803eab8de52cd226f"
+    }
+  },
+  "limits": "Owner-authorized current Windows session, isolated application and install roots, synthetic v1 sample only. No verified disposable OS account, installed product, hosted CI, benchmark, platform sign-off or rollback qualification."
+}
