@@ -25,6 +25,17 @@ pub fn prompt_search(query: SearchQuery, state: &AppState) -> Result<PromptPage,
     })
 }
 
+/// Desktop quick-open needs only public metadata, not a paginated count or
+/// decrypted descriptions. The caller also fences delivery after UI dispatch.
+pub fn prompt_suggestions(
+    keyword: &str,
+    state: &AppState,
+) -> Result<Vec<prompt::Suggestion>, AppError> {
+    super::with_access(state, || {
+        read_conn(state).and_then(|conn| prompt::suggestions(&conn, keyword))
+    })
+}
+
 pub fn prompt_counts(state: &AppState) -> Result<PromptCounts, AppError> {
     read_conn(state).and_then(|conn| prompt::counts(&conn))
 }

@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "issue": 34,
+  "id": "win-x64-34-cua-b990c4c852",
+  "commit": "b990c4c8528d4252c8f206e1b119efe516b2d7d0",
+  "os": "windows",
+  "architecture": "x86_64",
+  "package": "release",
+  "status": "built-not-qualified",
+  "valid": false,
+  "installed": false,
+  "defaultHost": "tauri",
+  "signed": false,
+  "archived": false,
+  "build": {
+    "identity": "com.prompthub.desktop",
+    "version": "1.0.0",
+    "nativeRust": "1.100.1",
+    "helperRust": "1.90.0",
+    "exeSha256": "4c86fbda5cbbc7faf415197d6f4e150573143ab73ac53f06a5fb4c02e2a820ec",
+    "helperSha256": "c023a38520920caf875c6c560cd272504e11c99a088dddceb68851c37a05f881"
+  },
+  "checks": [
+    "just native-check: 144 Rust tests passed, 1 paired probe ignored in this suite, 5 Python checks passed.",
+    "just fmt-check, just clippy, just test-rust: passed, 655 Rust tests passed, 2 ignored.",
+    "Mounted NSH uses screen-reader and reduced-motion environment flags; checks active descendant, focus, platform hints, reversed delivery, lock change, dismissal and four commands from Dashboard and Settings. No manual screen reader qualification."
+  ],
+  "interactive": {
+    "driver": "Windows x64 Release / CUA Driver and native UI Automation, 125% scale. Empty and 10,000-Prompt isolated fixtures.",
+    "open": "Cold Ctrl+N without row focus, Ctrl+F and New from the focused search. Rail and Ctrl+K open the palette. Five options followed by New, Favorites, Toggle view and Toggle theme. A no-match string left four commands.",
+    "moves": 80,
+    "sequence": "Five passes down eight and up eight. Checked the expected UI Automation selected option after every move; the query field accepted input afterwards.",
+    "ime": "Windows 0x0804 double Pinyin keys v s g o. No committed text before candidate confirmation; Space committed 中国. Five matching IDs: PH00003, PH00010, PH00017, PH00024, PH00031.",
+    "guard": "Dashboard → PH00051. Keep editing kept the title. Held SQLite writer forced a retryable failure. Retry saved v2 once and opened PH00052. Discard left PH00052 at v1 and opened PH00053. Escape returned to Dashboard.",
+    "commands": "Favorites → immediate view command rendered the grid. PH00003 outside Favorites opened and returned to the scoped grid. Activated theme and New from Settings. Settings persistence checked by the mounted suite.",
+    "regression": "Before repair, selecting Toggle view could open PH00002. Capturing the action before the five results arrived and invoking after yielded zero cards instead of five. The same mounted action now produces five cards. An empty window lacked a Mod+N route until window bindings replaced focused row capture."
+  },
+  "limits": [
+    "Development on Windows, native Release with isolated synthetic roots and the matching helper. No installed-platform qualification, reader sign-off, or release/default change."
+  ]
+}

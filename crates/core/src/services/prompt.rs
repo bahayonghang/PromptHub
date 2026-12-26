@@ -1186,6 +1186,39 @@ fn build_fts_match(keyword: &str) -> Option<String> {
     }
 }
 
+#[derive(Debug)]
+pub struct Suggestion {
+    pub id: String,
+    pub title: String,
+}
+
+/// The palette has no filters, page cursor, or total. Like the default
+/// desktop search, an empty query includes private titles, never their text.
+pub(crate) fn suggestions(conn: &Connection, keyword: &str) -> Result<Vec<Suggestion>, AppError> {
+    let expression = build_fts_match(keyword);
+    let sql = if expression.is_some() {
+        "SELECT prompts.id, prompts.title FROM prompts
+         JOIN prompts_fts ON prompts_fts.rowid = prompts.rowid
+         WHERE prompts_fts MATCH ?1
+         ORDER BY prompts.updated_at DESC, prompts.id ASC LIMIT 5"
+    } else {
+        "SELECT id, title FROM prompts ORDER BY updated_at DESC, id ASC LIMIT 5"
+    };
+    let mut statement = conn
+        .prepare(sql)
+        .map_err(|e| db_err("failed to prepare prompt suggestions", e))?;
+    let rows = statement
+        .query_map(rusqlite::params_from_iter(expression.iter()), |row| {
+            Ok(Suggestion {
+                id: row.get(0)?,
+                title: row.get(1)?,
+            })
+        })
+        .map_err(|e| db_err("failed to query prompt suggestions", e))?;
+    rows.collect::<Result<_, _>>()
+        .map_err(|e| db_err("failed to read prompt suggestions", e))
+}
+
 /// Maps the SQL column a [`SortField`] sorts by. The value is a fixed string from
 /// a closed whitelist, so it is safe to assemble into the `ORDER BY` clause.
 fn sort_column(field: SortField) -> &'static str {

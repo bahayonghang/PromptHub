@@ -18,12 +18,17 @@ use prompthub_core::{
 #[test]
 fn editor_commands_cannot_be_shadowed_in_either_scope() {
     for accelerator in [
-        " S + control ",
+        " S + mod ",
         "CmdOrCtrl+S",
-        "Ctrl+Ctrl+s",
+        "Mod+Mod+s",
+        "Mod+F",
         "mod+N",
         "KeyS+CmdOrControl",
         "CommandOrCtrl+KeyN",
+        "CommandOrControl+KeyK",
+        "Mod+Enter",
+        "Return+CmdOrControl",
+        "Shift+Mod+L",
     ] {
         for scope in [Local, Global] {
             let error = Binding::parse(Action::Show, scope, accelerator).unwrap_err();
@@ -38,8 +43,8 @@ fn both_scopes_share_the_same_aliases_and_fifty_user_slots() {
         ("Ctrl+Shift+K", " k + CONTROL + Shift "),
         ("Alt+Enter", "Return+Option"),
         ("Windows+Up", "arrowup+Meta"),
-        ("command+K", "Win+K"),
-        ("CommandOrControl+K", "k+Ctrl"),
+        ("command+J", "Win+J"),
+        ("CommandOrControl+J", "j+Mod"),
         ("Ctrl+Digit1", "1+Control"),
         ("Ctrl+Comma", "Ctrl+,"),
     ] {
@@ -51,7 +56,10 @@ fn both_scopes_share_the_same_aliases_and_fifty_user_slots() {
     }
     let mut rows = Vec::new();
     for modifier in ["Ctrl+Alt", "Ctrl+Shift"] {
-        for letter in 'A'..='Y' {
+        for letter in 'A'..='Z' {
+            if letter == 'L' {
+                continue;
+            }
             rows.push(
                 Binding::parse(Action::Show, Local, &format!("{modifier}+{letter}")).unwrap(),
             );
@@ -130,7 +138,7 @@ fn global_replacement_reuses_live_keys_and_rolls_back_a_partial_failure() {
         assert!(live.borrow_mut().insert(id), "double registration");
         Ok(Lease(id, &live))
     };
-    let local = Binding::parse(Action::Dashboard, Local, "Ctrl+K").unwrap();
+    let local = Binding::parse(Action::Dashboard, Local, "Ctrl+J").unwrap();
     let show = Binding::parse(Action::Show, Global, "Alt+F7").unwrap();
     let mut keys = globals::Hotkeys::default();
     let original = Plan::new(vec![local, show]).unwrap();

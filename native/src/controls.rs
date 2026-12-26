@@ -21,11 +21,50 @@ pub struct Panel {
     pub language: Memo<&'static str>,
 }
 
+/// GPUI restores a modal's former input, but not its former button or
+/// virtualized cell. Both the original mount and its node must still exist.
+#[derive(Clone, Copy)]
+pub(crate) struct FocusStop {
+    owner: Owner,
+    target: ElementRef,
+    node: nsh_core::NodeId,
+}
+
+impl FocusStop {
+    pub(crate) fn restore(self, fallback: ElementRef) {
+        if self.owner.is_live() && self.target.node() == Some(self.node) {
+            self.target.focus_in_place();
+        } else {
+            fallback.focus();
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct FocusMemory(pub Stored<Option<FocusStop>>);
+
+pub(crate) fn remember_focus(target: ElementRef) {
+    if let Some(FocusMemory(current)) = use_context() {
+        let owner = Owner::current();
+        target.on_focus_in(move || {
+            current.replace(target.node().map(|node| FocusStop {
+                owner,
+                target,
+                node,
+            }));
+        });
+        target.on_focus_out(move || {
+            current.replace(None);
+        });
+    }
+}
+
 // NSH forwards text input focus to AccessKit automatically. A pressable
 // needs an explicit accessibility target, including after a pane remount.
 pub fn focus_ref() -> ElementRef {
     let target = element_ref();
     target.on_focus_in(move || target.set_accessibility_focus());
+    remember_focus(target);
     target
 }
 

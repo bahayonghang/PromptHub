@@ -1,0 +1,11 @@
+title=Befehlspalette
+search=Alle Prompts durchsuchen
+new=Neuer Prompt
+favorites=Favoriten
+view=Ansicht wechseln
+theme=Design wechseln
+close=Schließen
+empty=Keine passenden Prompts
+loading=Suche läuft…
+failed=Suche fehlgeschlagen
+save_failed=Design konnte nicht gespeichert werden

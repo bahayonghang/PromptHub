@@ -11,6 +11,8 @@ use prompthub_core::{
     models::{SortField, SortOrder},
 };
 
+mod palette;
+
 // Mount the production library in NSH, without a desktop window, tray, or
 // system clipboard. Inspect the same frame and accessibility operations
 // handed to the native adapter, not a second model of the library.
@@ -82,6 +84,10 @@ impl Component for Fixture {
                 Screen::deliver(read, &state, surface.display, result, false, |_| {});
             });
         }
+        if engine_context::<palette::Workbench>().is_some() {
+            surface.ready(None);
+            return workbench::mount(surface).into_element();
+        }
         view()
             .size_full()
             .flex_row()
@@ -92,7 +98,8 @@ impl Component for Fixture {
             )
             .child(live.results())
             .child(live.copy.overlay())
-            .child(live.editor.overlay())
+            .child(live.editor.overlay(signal(false)))
+            .into_element()
     }
 }
 
@@ -117,11 +124,15 @@ impl Window {
         let context = context.with(Fixture { state, query });
         let _entered = context.enter();
         let mut core = Core::new(ApproxTextEngine, size(px(1200.), px(800.)));
-        core.set_environment(nsh_core::element::Environment {
-            os: nsh_core::platform::Os::Windows,
-            idiom: nsh_core::platform::Idiom::Desktop,
-            ..Default::default()
-        });
+        if let Some(workbench) = engine_context::<palette::Workbench>() {
+            core.set_environment(workbench.0);
+        } else {
+            core.set_environment(nsh_core::element::Environment {
+                os: nsh_core::platform::Os::Windows,
+                idiom: nsh_core::platform::Idiom::Desktop,
+                ..Default::default()
+            });
+        }
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -161,6 +172,9 @@ impl Window {
                 match item {
                     MountItem::TreeOrder(ids) => self.order = ids,
                     MountItem::Keymap(map) => self.bindings = map,
+                    MountItem::InputValue { id, text, .. } => {
+                        self.text.insert(id, text);
+                    }
                     MountItem::Text { id, text, .. } => {
                         self.text.insert(id, text.text.clone());
                     }

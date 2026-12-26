@@ -504,6 +504,7 @@ impl ListView {
         let colors = self.design.colors;
         let words = self.words;
         let target = self.target(index);
+        crate::controls::remember_focus(target);
         let grid = self.geometry.grid();
         let prefix = if grid { "prompt-card" } else { "prompt-row" };
         let help = self.session.with(|s| s.grid_words().shortcut);
