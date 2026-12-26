@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
   "commit": "4223c27d85e8c1bfb6db522704b8c10c7ef28c08",
+  "candidate": "74a50da68b456c16c6498502fb5ee43f3ea76b0d",
   "sourcePair": {
     "applicationId": "com.prompthub.desktop",
     "applicationVersion": "1.0.0",
@@ -19,14 +20,83 @@
       "architecture": "x86_64",
       "package": "nsis",
       "issue": 44,
-      "status": "unavailable",
-      "buildId": null,
-      "manifestId": null,
-      "manifestSha256": null,
-      "reason": "No verified offline archive, matching installed pair, launcher or clean retrieval record for this target.",
-      "artifacts": [],
+      "status": "staged",
+      "buildId": "tauri-1.0.0-windows-x86_64-nsis-4223c27",
+      "manifestId": "windows-x86_64-nsis/manifest.json",
+      "manifestSha256": "f9aebbbc3fb71d801d3bdf157a1a6e16817dce0d79b0cfb3c0e091d18aed336e",
+      "reason": "Locally staged original bytes only. No custodian-controlled clean retrieval, installed rollback or sign-off.",
+      "artifacts": [
+        {
+          "role": "package",
+          "path": "package/PromptHub.exe",
+          "size": 4211271,
+          "sha256": "b45f788c7cfecaa1fcdc4d0f8d521db077df555e23f966d667397cf2c9f27537"
+        },
+        {
+          "role": "desktop",
+          "path": "prompthub.exe",
+          "size": 10315264,
+          "sha256": "72f9180e49121d16fb1d9b63dc96bddb7d1330c7ff99821e99cad3dab3e512bf"
+        },
+        {
+          "role": "helper",
+          "path": "prompthub-helper.exe",
+          "size": 1875456,
+          "sha256": "895c02b0b6044f92ec3fa5b420de1e8d9170882c61f9f8d00392d56023be8b20"
+        },
+        {
+          "role": "skill",
+          "path": "skills/prompthub/SKILL.md",
+          "size": 4260,
+          "sha256": "b6096ed08056e24c36575954cd499cf0bdfd053ed48c4f566cd93c72bfd055e3"
+        },
+        {
+          "role": "skill",
+          "path": "skills/prompthub/README.md",
+          "size": 7650,
+          "sha256": "2465e5a695d582b0d69223e155400e49d3605cb2c0105ff1acc75a98bdf7d1c6"
+        },
+        {
+          "role": "skill",
+          "path": "skills/prompthub/agents/interface.yaml",
+          "size": 1202,
+          "sha256": "151f17afef3359ae7156e4c8370fd5afb63f91e66e1c6ab99d3e23c039966223"
+        },
+        {
+          "role": "skill",
+          "path": "skills/prompthub/manifest.json",
+          "size": 1122,
+          "sha256": "a91ead7f854ae560b710706fb630f20b4d70a71ad3f7a6da4f710c16f1a9d0e6"
+        },
+        {
+          "role": "skill",
+          "path": "skills/prompthub/references/protocol-v1.json",
+          "size": 4239,
+          "sha256": "ea414b4ccf234d8f9cd259b48e816604a7b88bad3c1bd951fece8c7c928aa6d5"
+        },
+        {
+          "role": "launcher",
+          "path": "skills/prompthub/scripts/invoke.py",
+          "size": 11063,
+          "sha256": "e21b0c76eeba164f871de196540bece8cd78e699bbc2989a5bc8c01aa896a895"
+        },
+        {
+          "role": "instructions",
+          "path": "restore.txt",
+          "size": 591,
+          "sha256": "a616db9de43e1b061e1952176ebc52feb67201aea862c00291ee3ba77bc938e6"
+        },
+        {
+          "role": "evidence",
+          "path": "evidence/reference-windows-x86_64-nsis-4223c27.json",
+          "size": 1013,
+          "sha256": "68e2f8a32e808d8acc9d1e6123543e6d2f801a022215b533d90eebdc42dc28ee"
+        }
+      ],
       "verifiedLauncher": null,
-      "evidenceIds": [],
+      "evidenceIds": [
+        "reference-windows-x86_64-nsis-4223c27"
+      ],
       "retrieval": null
     },
     {
@@ -35,14 +105,83 @@
       "architecture": "x86_64",
       "package": "msi",
       "issue": 44,
-      "status": "unavailable",
-      "buildId": null,
-      "manifestId": null,
-      "manifestSha256": null,
-      "reason": "No verified offline archive, matching installed pair, launcher or clean retrieval record for this target.",
-      "artifacts": [],
+      "status": "staged",
+      "buildId": "tauri-1.0.0-windows-x86_64-msi-4223c27",
+      "manifestId": "windows-x86_64-msi/manifest.json",
+      "manifestSha256": "a8c4bd2b3d51cfad9e03fed4f0563801c571abf21d2b5074fbc6dc799a4ab40d",
+      "reason": "Locally staged original bytes only. No custodian-controlled clean retrieval, installed rollback or sign-off.",
+      "artifacts": [
+        {
+          "role": "package",
+          "path": "PromptHub.msi",
+          "size": 6365184,
+          "sha256": "92a9384c7c0da9466a6e8230b201b786bddcc6d3ce91e198196888f695b766ca"
+        },
+        {
+          "role": "desktop",
+          "path": "prompthub.exe",
+          "size": 10315264,
+          "sha256": "72f9180e49121d16fb1d9b63dc96bddb7d1330c7ff99821e99cad3dab3e512bf"
+        },
+        {
+          "role": "helper",
+          "path": "prompthub-helper.exe",
+          "size": 1875456,
+          "sha256": "895c02b0b6044f92ec3fa5b420de1e8d9170882c61f9f8d00392d56023be8b20"
+        },
+        {
+          "role": "skill",
+          "path": "skills/prompthub/SKILL.md",
+          "size": 4260,
+          "sha256": "b6096ed08056e24c36575954cd499cf0bdfd053ed48c4f566cd93c72bfd055e3"
+        },
+        {
+          "role": "skill",
+          "path": "skills/prompthub/README.md",
+          "size": 7650,
+          "sha256": "2465e5a695d582b0d69223e155400e49d3605cb2c0105ff1acc75a98bdf7d1c6"
+        },
+        {
+          "role": "skill",
+          "path": "skills/prompthub/agents/interface.yaml",
+          "size": 1202,
+          "sha256": "151f17afef3359ae7156e4c8370fd5afb63f91e66e1c6ab99d3e23c039966223"
+        },
+        {
+          "role": "skill",
+          "path": "skills/prompthub/manifest.json",
+          "size": 1122,
+          "sha256": "a91ead7f854ae560b710706fb630f20b4d70a71ad3f7a6da4f710c16f1a9d0e6"
+        },
+        {
+          "role": "skill",
+          "path": "skills/prompthub/references/protocol-v1.json",
+          "size": 4239,
+          "sha256": "ea414b4ccf234d8f9cd259b48e816604a7b88bad3c1bd951fece8c7c928aa6d5"
+        },
+        {
+          "role": "launcher",
+          "path": "skills/prompthub/scripts/invoke.py",
+          "size": 11063,
+          "sha256": "e21b0c76eeba164f871de196540bece8cd78e699bbc2989a5bc8c01aa896a895"
+        },
+        {
+          "role": "instructions",
+          "path": "restore.txt",
+          "size": 589,
+          "sha256": "14bf4b466fc465ceaa7bf79f3b5a63d00ba9488bde5a5c25435201f13af56991"
+        },
+        {
+          "role": "evidence",
+          "path": "evidence/reference-windows-x86_64-msi-4223c27.json",
+          "size": 990,
+          "sha256": "9ecf65f992edb32a70b5f82b00d7d318ed4de3a2f87b9abff4b48f6116ff7766"
+        }
+      ],
       "verifiedLauncher": null,
-      "evidenceIds": [],
+      "evidenceIds": [
+        "reference-windows-x86_64-msi-4223c27"
+      ],
       "retrieval": null
     },
     {

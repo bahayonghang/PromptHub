@@ -87,11 +87,13 @@ class ReferenceInventory(unittest.TestCase):
             "appUpdate": "updater.", "dataRecovery": "data.recovery", "desktopWindowControls": "window."
         })
 
-    def test_missing_formats_cannot_look_like_retrieved_pairs(self):
+    def test_staged_installers_cannot_count_as_verified_fallbacks(self):
         evidence = load("evidence/index.json")
         rollback = load("rollback.json")
         self.assertEqual(evidence["commit"], BASE)
         self.assertEqual(rollback["commit"], BASE)
+        self.assertRegex(rollback["candidate"], r"^[0-9a-f]{40}$")
+        self.assertNotEqual(rollback["candidate"], BASE)
         expected = {
             (os, arch, package)
             for os, archs, packages in (
@@ -109,15 +111,32 @@ class ReferenceInventory(unittest.TestCase):
             )
             for row in entries:
                 with self.subTest(package=row["package"], arch=row["architecture"]):
-                    self.assertEqual(row["status"], "unavailable")
                     self.assertTrue(row["reason"].strip())
-                    for field in ("buildId", "manifestId", "manifestSha256"):
-                        self.assertIsNone(row[field], field)
+                    if entries is rollback["sets"] and row["os"] == "windows":
+                        self.assertEqual(row["status"], "staged")
+                        self.assertEqual(row["manifestId"], row["id"] + "/manifest.json")
+                        self.assertRegex(row["manifestSha256"], r"^[0-9a-f]{64}$")
+                        self.assertTrue(row["buildId"])
+                    else:
+                        self.assertEqual(row["status"], "unavailable")
+                        for field in ("buildId", "manifestId", "manifestSha256"):
+                            self.assertIsNone(row[field], field)
         by_id = {r["id"]: r for r in rollback["sets"]}
         self.assertEqual(len(by_id), len(expected))
         for entry in by_id.values():
-            self.assertEqual(entry["artifacts"], [])
-            self.assertEqual(entry["evidenceIds"], [])
+            if entry["status"] == "staged":
+                frozen = load("evidence/windows-x86_64-native-44.json")["artifacts"][0]
+                self.assertIs(frozen["reference"], True)
+                receipt, = [r for r in frozen["artifacts"] if r["package"] == entry["package"]]
+                by_path = {item["path"]: item["sha256"] for item in entry["artifacts"]}
+                for path, digest in receipt["payload"].items():
+                    self.assertEqual(by_path[path], digest)
+                package, = [f for f in entry["artifacts"] if f["role"] == "package"]
+                self.assertEqual(package["sha256"], receipt["sha256"])
+                self.assertTrue(entry["evidenceIds"])
+            else:
+                self.assertEqual(entry["artifacts"], [])
+                self.assertEqual(entry["evidenceIds"], [])
             self.assertIsNone(entry["retrieval"])
             self.assertIsNone(entry["verifiedLauncher"])
         for row in evidence["installed"]:
