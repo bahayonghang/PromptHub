@@ -80,7 +80,7 @@ impl Play {
         let clear = signal(false);
         let has_key = profile.is_some_and(|p| p.has_credential);
         let mut body = column()
-            .child(f.field("play-name", f.l.name, name, 0.))
+            .child(f.field("play-name", w.profile_name, name, 0.))
             .child(
                 row()
                     .child(f.choice(

@@ -59,9 +59,7 @@ impl Play {
                     let mut body = column();
                     let mut nav = row().child(
                         self.form
-                            .button("play-refresh", self.form.l.refresh, move || {
-                                page.set(offset)
-                            })
+                            .button("play-refresh", self.w.refresh, move || page.set(offset))
                             .disabled(self.busy),
                     );
                     if offset > 0 {

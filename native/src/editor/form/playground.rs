@@ -25,6 +25,8 @@ crate::catalog!(
     saved_only,
     revision,
     profile,
+    profile_name,
+    refresh,
     new_profile,
     save_profile,
     no_profile,
@@ -281,7 +283,7 @@ impl Play {
             }
             versions.child(
                 self.form
-                    .button("play-reload", self.form.l.refresh, move || {
+                    .button("play-reload", self.w.refresh, move || {
                         let id = self.prompt.with(|id| id.clone());
                         self.task(
                             move |state| saved_versions(id, state),
