@@ -7,7 +7,7 @@ use std::{
 };
 
 use prompthub_core::{
-    commands::prompt_copy::{self, Session, Source},
+    commands::prompt_copy::{self, Definition, Session, Source},
     error::AppError,
     models::Variable,
     services::prompt::PromptCopy,
@@ -20,6 +20,11 @@ pub struct Request {
     pub authorization: AuthorizationSnapshot,
     source: Source,
     active: Arc<AtomicBool>,
+}
+
+pub struct Preview {
+    pub variables: Vec<Variable>,
+    pub text: String,
 }
 
 pub enum Step {
@@ -133,13 +138,31 @@ impl Request {
         self.active.store(false, Ordering::Release);
     }
 
-    pub fn resolve(&self, state: &AppState, mut values: Values) -> Result<Step, AppError> {
+    fn prepare(&self, state: &AppState) -> Result<(Session, Definition), AppError> {
         if !self.active.load(Ordering::Acquire) {
             return Err(AppError::conflict("copy no longer active"));
         }
         let (session, mut definition) =
             prompt_copy::prepare(state, self.authorization, &self.source)?;
         complete_variables(&definition.parts, &mut definition.variables);
+        Ok((session, definition))
+    }
+
+    // Release admission and the connection before displaying any fields. Copy
+    // always prepares afresh; a preview never grants clipboard authority.
+    pub fn preview(&self, state: &AppState, mut values: Values) -> Result<Preview, AppError> {
+        let (_, mut definition) = self.prepare(state)?;
+        let variables = std::mem::take(&mut definition.variables);
+        apply_defaults(&mut values, &variables);
+        let parts = definition.render(&values);
+        Ok(Preview {
+            variables,
+            text: format_text(parts.system_prompt, parts.user_prompt, parts.messages)?,
+        })
+    }
+
+    pub fn resolve(&self, state: &AppState, mut values: Values) -> Result<Step, AppError> {
+        let (session, mut definition) = self.prepare(state)?;
         let missing = |field: &Variable| {
             field.required
                 && values
@@ -153,11 +176,7 @@ impl Request {
             definition.variables.retain(missing);
             return Ok(Step::Fill(definition.variables, values));
         }
-        for field in definition.variables.drain(..) {
-            if let Some(default) = field.default_value.filter(|value| !value.is_empty()) {
-                values.entry(field.name).or_insert(default);
-            }
-        }
+        apply_defaults(&mut values, &definition.variables);
         Ok(Step::Ready(Box::new(Payload {
             session,
             parts: definition.render(&values),
@@ -166,9 +185,22 @@ impl Request {
     }
 }
 
+fn apply_defaults(values: &mut Values, variables: &[Variable]) {
+    for field in variables {
+        if let Some(default) = field
+            .default_value
+            .as_ref()
+            .filter(|value| !value.is_empty())
+            && !values.contains_key(&field.name)
+        {
+            values.insert(field.name.clone(), default.clone());
+        }
+    }
+}
+
 // A referenced prompt can introduce placeholders not declared on the source.
 // Match the editor's name grammar, retaining any explicit optional declarations.
-fn complete_variables<'a>(parts: &'a PromptCopy, fields: &mut Vec<Variable>) {
+pub(crate) fn complete_variables<'a>(parts: &'a PromptCopy, fields: &mut Vec<Variable>) {
     let mut known: HashSet<_> = fields.iter().map(|field| field.name.as_str()).collect();
     let mut added = Vec::new();
     let mut scan = |mut text: &'a str| {

@@ -1,16 +1,20 @@
+mod form;
+mod mode;
 mod session;
+mod words;
 
 use std::{cell::RefCell, rc::Rc};
 
 use nsh_core::{
     Checked, LiveRegion,
-    element::{Composition, after_render, key_label, modal, on_key_with},
+    element::{after_render, key_label, modal, on_key_with},
     prelude::*,
 };
 use prompthub_core::{error::AppError, state::AuthorizationSnapshot};
 
 use crate::{
-    controls::{Panel, action, focus_ref, text_input},
+    controls::{Panel, action, focus_ref},
+    copy::CopyFlow,
     design::{Design, Palette},
     privacy,
 };
@@ -27,7 +31,6 @@ crate::catalog!(
     system,
     body,
     private,
-    chat,
     save,
     close,
     duplicate,
@@ -42,7 +45,6 @@ crate::catalog!(
     loading,
     failed,
     revoked,
-    unsupported,
     title_required,
     body_required,
     saving,
@@ -56,6 +58,9 @@ crate::catalog!(
 );
 
 pub struct Editor {
+    pub copy: Rc<CopyFlow>,
+    copy_origin: ElementRef,
+    mode: mode::Preference,
     pub authorization: Signal<Option<AuthorizationSnapshot>>,
     panel: Panel,
     session: RefCell<Session>,
@@ -64,12 +69,17 @@ pub struct Editor {
 
 impl Editor {
     pub fn new(panel: Panel, finish: Rc<dyn Fn(bool)>) -> Rc<Self> {
-        Rc::new(Self {
+        let editor = Rc::new(Self {
+            mode: mode::Preference::new(),
+            copy: CopyFlow::new(panel.clone()),
+            copy_origin: focus_ref(),
             authorization: signal(panel.state.authorization_snapshot().ok()),
             panel,
             session: RefCell::new(Session::new()),
             finish,
-        })
+        });
+        editor.load_mode();
+        editor
     }
 
     pub fn open(self: &Rc<Self>, id: String) {
@@ -109,6 +119,18 @@ impl Editor {
     }
 
     fn act(self: &Rc<Self>, action: Action) {
+        // A key command can arrive before the window's authorization watcher.
+        // Never carry preview overrides into the next privacy generation.
+        if self.authorization.get_untracked() != self.panel.state.authorization_snapshot().ok() {
+            self.revoke();
+        }
+        if self.copy.active() {
+            if matches!(action, Action::Go(Intent::Quit)) {
+                self.copy.revoke();
+            } else {
+                return;
+            }
+        }
         let effect = batch(|| self.session.borrow_mut().act(action, &self.panel.state));
         self.apply(effect);
     }
@@ -118,6 +140,21 @@ impl Editor {
             Effect::None => {}
             Effect::Finish(changed) => (self.finish)(changed),
             Effect::Quit => self.panel.host.approved(),
+            Effect::Copy(source, access) => {
+                let editor = Rc::downgrade(self);
+                let values = self.session.borrow().values.get_untracked();
+                self.copy.begin(
+                    source,
+                    values,
+                    self.copy_origin,
+                    Some(access),
+                    Some(Rc::new(move || {
+                        if let Some(editor) = editor.upgrade() {
+                            editor.act(Action::Go(Intent::Lock));
+                        }
+                    })),
+                );
+            }
             Effect::Run(job) => {
                 let editor = self.clone();
                 let state = self.panel.state.clone();
@@ -157,6 +194,9 @@ impl Editor {
             let design = editor.panel.design.get();
             let composing = signal(false);
             let panel = match current {
+                Screen::Form(_) if !editor.mode.ready.get() => {
+                    editor.notice(words, design.colors, Screen::Loading)
+                }
                 Screen::Form(serial) => editor
                     .form(words, design, composing, serial)
                     .key(format!("form-{serial}")),
@@ -167,7 +207,7 @@ impl Editor {
             // NSH window bindings, unlike raw capture rules, also reach
             // focused inputs. The effect's owner drops old bindings on rerun.
             effect(move || {
-                if !bindings.panel.host.active() {
+                if !bindings.panel.host.active() || bindings.copy.active() {
                     return;
                 }
                 for (key, action) in shortcuts(composing.get(), layer.get()) {
@@ -214,7 +254,6 @@ impl Editor {
             Screen::Loading => w.loading,
             Screen::Failed => w.failed,
             Screen::Revoked => w.revoked,
-            Screen::Unsupported => w.unsupported,
             Screen::Closed | Screen::Form(_) => unreachable!(),
         };
         let mut buttons = actions();
@@ -298,21 +337,17 @@ impl Editor {
         let authorization = self.authorization;
         let unlocked = move || authorization.get().is_some_and(|a| a.is_unlocked());
         let session = self.session.borrow();
-        let screen = session.screen;
         let status = session.status;
         let existing = session.existing;
         let private = session.private;
-        let chat = session.chat;
-        let layer = session.layer;
         let title = session.title;
-        let description = session.description;
-        let system = session.system;
-        let body = session.body;
-        let inputs = [element_ref(), element_ref(), element_ref(), element_ref()];
-        after_render(move || inputs[0].focus());
+        let draft = session.draft;
+        let chat = session.chat;
         let close = focus_ref();
         let duplicate = focus_ref();
-        let focused = signal(None::<usize>);
+        let labels = words::Labels::for_tag(self.panel.language.get());
+        let form = form::Form::new(&session, design, composing, serial, w, labels);
+        drop(session);
         let frozen = move || matches!(status.get(), Status::Duplicating | Status::Deleting);
         let writing = move || status.get().writing();
         let name = move || if existing.get() { w.edit } else { w.new };
@@ -359,7 +394,7 @@ impl Editor {
                         .disabled(frozen)
                 })
             }));
-        let mut fields = view()
+        let fields = view()
             .flex_col()
             .p_1()
             .gap(px(if design.compact { 8. } else { 12. }))
@@ -373,82 +408,22 @@ impl Editor {
                 };
                 Some(text(note).text_color(rgb(c.muted)))
             }))
-            .child(dynamic(move || {
-                chat.get().then(|| text(w.chat).text_color(rgb(c.muted)))
-            }));
-        for (index, (id, label, value, height)) in [
-            ("editor-title", w.title, title, 0.),
-            ("editor-description", w.description, description, 60.),
-            ("editor-system", w.system, system, 80.),
-            ("editor-body", w.body, body, 180.),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let mut control = text_input(label, c)
-                .value(value)
-                .on_change(move |input: &str| {
-                    // A late IME/blur event must not repopulate cleared fields
-                    // or edit another prompt opened in the same window.
-                    if screen.get_untracked() == Screen::Form(serial) {
-                        value.set(input.to_owned());
-                    }
-                })
-                .test_id(id)
-                .element_ref(&inputs[index])
-                .readonly(frozen)
-                .on_composition_change(move |event: &Composition| composing.set(event.composing))
-                .on_focus(move || focused.set(Some(index)))
-                .on_blur(move || {
-                    focused.set(None);
-                    composing.set(false);
-                });
-            if index > 0 {
-                control = control.multiline(true).h(px(height * design.scale));
-            }
-            fields = fields.child(
-                view()
-                    .flex_col()
-                    .gap_2()
-                    .child(text(label).font_weight(FontWeight::SEMIBOLD))
-                    .child(control),
-            );
-        }
-        // Multiline inputs otherwise insert Tab. Other controls use GPUI's
-        // own wrap-around traversal within the most recently opened modal.
-        effect(move || {
-            if layer.get() == Layer::None
-                && !composing.get()
-                && let Some(index @ 1..=3) = focused.get()
-            {
-                on_key_with("shift+tab", modal_keys(), move |_| {
-                    inputs[index - 1].focus()
-                });
-                on_key_with("tab", modal_keys(), move |_| {
-                    if index < 3 {
-                        inputs[index + 1].focus();
-                    } else if existing.get_untracked() && !status.get_untracked().writing() {
-                        duplicate.focus();
-                    } else {
-                        close.focus();
-                    }
-                });
-            }
-        });
-        effect(move || {
-            let target = match status.get() {
-                Status::RequiredTitle => inputs[0],
-                Status::RequiredBody => inputs[3],
-                _ => return,
-            };
-            after_render(move || target.focus());
-        });
+            .child(form.fields(self.clone()));
         let editor = self.clone();
         let message = dynamic(move || {
             let status = status.get();
             let message = match status {
                 Status::RequiredTitle if title.with(|s| s.trim().is_empty()) => w.title_required,
-                Status::RequiredBody if body.with(|s| s.trim().is_empty()) => w.body_required,
+                Status::RequiredBody if !draft.valid_body() => {
+                    if chat.get() {
+                        labels.chat_required
+                    } else {
+                        w.body_required
+                    }
+                }
+                Status::RequiredVariable if !draft.valid_variables() => labels.variable_error,
+                Status::ModeConflict => labels.mode_conflict,
+                Status::TagConflict => labels.tag_conflict,
                 Status::Saving => w.saving,
                 Status::SaveFailed => w.save_failed,
                 Status::LockFailed => words.failed,
@@ -464,6 +439,9 @@ impl Editor {
             Some(announce(message))
         });
         let editor = self.clone();
+        let copy = self.clone();
+        let start = self.clone();
+        let feedback = self.clone();
         let footer = actions()
             .child(dynamic(move || {
                 existing.get().then(|| {
@@ -484,6 +462,24 @@ impl Editor {
                 })
             }))
             .child(view().flex_1())
+            .child(
+                action(
+                    move || {
+                        let _ = existing.get();
+                        SharedString::from(
+                            copy.copy
+                                .editor_caption(copy.session.borrow().id().unwrap_or_default()),
+                        )
+                    },
+                    crate::copy::copy_label(self.panel.language.get()),
+                    c,
+                    move || start.act(Action::Copy),
+                )
+                .test_id("editor-copy")
+                .hint(key_label("mod+enter"))
+                .element_ref(&self.copy_origin)
+                .disabled(writing),
+            )
             .child(
                 self.button(w.close, c, Action::Go(Intent::Close))
                     .element_ref(&close)
@@ -506,6 +502,14 @@ impl Editor {
             .child(header)
             .child(scroll().min_h(px(0.)).flex_1().child(fields))
             .child(message)
+            .child(dynamic(move || {
+                existing.get();
+                let session = feedback.session.borrow();
+                feedback
+                    .copy
+                    .message(session.id().unwrap_or_default())
+                    .map(|note| text(note).accessibility_live_region(|| LiveRegion::Polite))
+            }))
             .child(footer)
     }
 }

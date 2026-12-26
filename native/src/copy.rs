@@ -1,7 +1,7 @@
 mod feedback;
 #[cfg(windows)]
 mod windows;
-mod work;
+pub(crate) mod work;
 
 use std::{cell::RefCell, rc::Rc, sync::Arc, time::Duration};
 
@@ -14,7 +14,7 @@ use prompthub_core::{
     commands::{prompt_copy::Source, security::security_lock},
     error::AppError,
     models::Variable,
-    state::AppState,
+    state::{AppState, AuthorizationSnapshot},
 };
 use prompthub_native::{
     publication::{LibraryView, Read},
@@ -28,10 +28,18 @@ use crate::{
 use feedback::{Feedback, Outcome, Words};
 use work::{Payload, Receipt, Request, Step, Values};
 
+pub(crate) fn copy_label(language: &str) -> &'static str {
+    Words::for_tag(language).copy
+}
+
+#[cfg(test)]
+pub(crate) struct Clipboard(pub Arc<dyn Fn(String) -> Result<(), AppError> + Send + Sync>);
+
 struct Attempt {
     id: SharedString,
     origin: ElementRef,
     request: Arc<Request>,
+    lock: Option<Rc<dyn Fn()>>,
 }
 
 struct Form {
@@ -48,6 +56,8 @@ pub struct CopyFlow {
     busy: Signal<Option<SharedString>>,
     form: Signal<Option<Rc<Form>>>,
     feedback: Feedback,
+    #[cfg(test)]
+    clipboard: Option<Arc<Clipboard>>,
 }
 
 impl CopyFlow {
@@ -59,6 +69,8 @@ impl CopyFlow {
             busy: signal(None),
             form: signal_with(None, SignalEquals::Never),
             feedback: Feedback::default(),
+            #[cfg(test)]
+            clipboard: engine_context(),
         });
         let weak = Rc::downgrade(&flow);
         cleanup(move || {
@@ -137,6 +149,31 @@ impl CopyFlow {
     }
 
     pub fn start_with(self: &Rc<Self>, source: Source, values: Values, origin: ElementRef) {
+        self.begin(source, values, origin, None, None);
+    }
+
+    pub fn editor_caption(&self, id: &str) -> &'static str {
+        let words = Words::for_tag(self.panel.language.get());
+        if self.active() {
+            words.waiting
+        } else {
+            self.feedback.caption(id, words)
+        }
+    }
+
+    pub fn message(&self, id: &str) -> Option<String> {
+        self.feedback
+            .message_for(id, Words::for_tag(self.panel.language.get()))
+    }
+
+    pub fn begin(
+        self: &Rc<Self>,
+        source: Source,
+        values: Values,
+        origin: ElementRef,
+        expected: Option<AuthorizationSnapshot>,
+        lock: Option<Rc<dyn Fn()>>,
+    ) {
         if self.busy.with_untracked(Option::is_some) {
             return;
         }
@@ -147,11 +184,15 @@ impl CopyFlow {
         let Ok((permit, _)) = self.reads.borrow_mut().request(&self.panel.state) else {
             return self.expire(self.feedback.replace(id, Outcome::Failed));
         };
+        if expected.is_some_and(|access| access != permit.authorization()) {
+            return self.revoke();
+        }
         let request = Request::new(permit.authorization(), source);
         let attempt = Rc::new(Attempt {
             id,
             origin,
             request: Arc::new(request),
+            lock,
         });
         self.current.replace(Some(attempt.clone()));
         batch(|| {
@@ -196,7 +237,21 @@ impl CopyFlow {
                     }
                     Ok(Ok(Step::Ready(payload))) => {
                         let state = flow.panel.state.clone();
-                        match blocking(move || write(&state, *payload)).await {
+                        #[cfg(test)]
+                        let clipboard = flow.clipboard.clone();
+                        match blocking(move || {
+                            #[cfg(test)]
+                            if let Some(target) = clipboard {
+                                return payload.write(
+                                    &state,
+                                    |text| Ok(text.to_owned()),
+                                    |text| (target.0)(text),
+                                );
+                            }
+                            write(&state, *payload)
+                        })
+                        .await
+                        {
                             Ok(Ok(receipt)) => Outcome::Copied(receipt),
                             _ => Outcome::Denied,
                         }
@@ -294,7 +349,10 @@ impl CopyFlow {
             buttons = buttons.child(
                 action(privacy.lock, privacy.lock, colors, move || {
                     if flow.showing(&current) {
-                        if security_lock(&flow.panel.state).is_ok() {
+                        if let Some(lock) = &current.attempt.lock {
+                            flow.revoke();
+                            lock();
+                        } else if security_lock(&flow.panel.state).is_ok() {
                             flow.revoke();
                         } else {
                             error.set(Some(privacy.failed));
@@ -318,28 +376,51 @@ impl CopyFlow {
             if index == 0 {
                 after_render(move || target.focus());
             }
-            fields = fields.child(
-                view()
-                    .flex_col()
-                    .mb_3()
-                    .gap_1()
-                    .child(text(label.clone()))
-                    .child(
-                        field(label, value, colors)
-                            .on_composition_change(move |event: &Composition| {
-                                composing.set(event.composing)
-                            })
-                            .on_blur(move || composing.set(false))
-                            .multiline(variable.r#type == "textarea")
-                            .keyboard_type(if variable.r#type == "number" {
-                                KeyboardType::Numeric
-                            } else {
-                                KeyboardType::Default
-                            })
-                            .test_id(&format!("copy-value-{index}"))
-                            .element_ref(&target),
-                    ),
-            );
+            let active = signal(false);
+            let mut input = field(label.clone(), value, colors)
+                .on_composition_change(move |event: &Composition| composing.set(event.composing))
+                .on_focus(move || active.set(true))
+                .on_blur(move || {
+                    active.set(false);
+                    composing.set(false);
+                })
+                .test_id(&format!("copy-value-{index}"))
+                .element_ref(&target);
+            if variable.r#type == "textarea" {
+                input = input.multiline(true).h(px(88.));
+                effect(move || {
+                    if active.get() && host.active() && !composing.get() {
+                        on_key_with("tab", modal_keys(), move |_| target.focus_past(None, true));
+                        on_key_with("shift+tab", modal_keys(), move |_| {
+                            target.focus_past(None, false)
+                        });
+                    }
+                });
+            } else if variable.r#type == "number" {
+                input = input.keyboard_type(KeyboardType::Numeric);
+            }
+            let mut row = view()
+                .flex_col()
+                .mb_3()
+                .gap_1()
+                .child(text(label))
+                .child(input);
+            if variable.r#type == "select"
+                && let Some(options) = &variable.options
+            {
+                let mut choices = view().flex_row().flex_wrap().gap_2();
+                for (choice, option) in options.iter().enumerate() {
+                    let item = option.clone();
+                    choices = choices.child(
+                        action(option.clone(), option.clone(), colors, move || {
+                            value.set(item.clone())
+                        })
+                        .test_id(&format!("copy-choice-{index}-{choice}")),
+                    );
+                }
+                row = row.child(choices);
+            }
+            fields = fields.child(row);
             inputs.push((value, target));
         }
         let flow = self.clone();
@@ -398,8 +479,14 @@ impl CopyFlow {
             }))
             .child(
                 buttons
-                    .child(action(words.cancel, words.cancel, colors, cancel.clone()))
-                    .child(action(words.confirm, words.confirm, colors, submit)),
+                    .child(
+                        action(words.cancel, words.cancel, colors, cancel.clone())
+                            .test_id("copy-cancel"),
+                    )
+                    .child(
+                        action(words.confirm, words.confirm, colors, submit)
+                            .test_id("copy-confirm"),
+                    ),
             );
         modal()
             .animation(ModalAnimation::None)

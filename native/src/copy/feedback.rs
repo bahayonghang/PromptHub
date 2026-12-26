@@ -109,12 +109,25 @@ impl Feedback {
         }
     }
 
-    pub fn message(self, words: &Words) -> Option<String> {
+    pub fn message_for(self, id: &str, words: &Words) -> Option<String> {
         let notice = self.notice.get()?;
-        let receipt = match &notice.outcome {
+        if notice.id.as_str() != id {
+            return None;
+        }
+        Some(notice.message(words))
+    }
+
+    pub fn message(self, words: &Words) -> Option<String> {
+        Some(self.notice.get()?.message(words))
+    }
+}
+
+impl Notice {
+    fn message(&self, words: &Words) -> String {
+        let receipt = match &self.outcome {
             Outcome::Copied(receipt) => receipt,
-            Outcome::Failed => return Some(words.error.into()),
-            Outcome::Denied => return Some(words.denied.into()),
+            Outcome::Failed => return words.error.into(),
+            Outcome::Denied => return words.denied.into(),
         };
         let mut message = words.success.to_owned();
         if receipt.usage == Usage::Failed {
@@ -135,6 +148,6 @@ impl Feedback {
                 });
             }
         }
-        Some(message)
+        message
     }
 }

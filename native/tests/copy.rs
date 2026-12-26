@@ -66,6 +66,52 @@ fn variable(name: &str, default: Option<&str>) -> Variable {
 }
 
 #[test]
+fn authoring_preview_and_copy_agree_after_expansion_defaults_and_fill() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = prompthub_native::startup::open(dir.path()).unwrap();
+    save(&state, "Intro", "説明: {{what}}");
+    let prompt = prompt_create(
+        PromptCreate {
+            title: "Script".into(),
+            messages: Some(vec![
+                message("system", "@@Intro@@"),
+                message("user", "{{who}}"),
+                message("assistant", "完"),
+            ]),
+            variables: Some(vec![variable("who", Some("世界"))]),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap();
+    let request = saved(&state, prompt.id);
+    let preview = request.preview(&state, Default::default()).unwrap();
+    assert_eq!(
+        preview.text,
+        "[System]\n説明: {{what}}\n\n[User]\n世界\n\n[Assistant]\n完"
+    );
+    assert_eq!(preview.variables[1].name, "what");
+    let values = work::Values::from([("what".to_owned(), "朝".to_owned())]);
+    let preview = request.preview(&state, values.clone()).unwrap();
+    assert_eq!(events(&state), 0);
+    let Step::Ready(payload) = request.resolve(&state, values).unwrap() else {
+        panic!("missing")
+    };
+    let receipt = payload
+        .write(&state, stage, |text| {
+            assert_eq!(
+                text,
+                "[System]\n説明: 朝\n\n[User]\n世界\n\n[Assistant]\n完"
+            );
+            assert_eq!(text, preview.text);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(receipt.usage, Usage::Recorded(1));
+    assert_eq!(events(&state), 1);
+}
+
+#[test]
 fn required_values_block_copy_and_cancel_leaves_usage_untouched() {
     let root = tempfile::tempdir().unwrap();
     let state = prompthub_native::startup::open(root.path()).unwrap();

@@ -9,12 +9,12 @@ use nsh_core::{
 use prompthub_core::{
     commands::{
         folder::folder_create,
-        prompt::{prompt_create, prompt_get, prompt_update},
+        prompt::{prompt_copy, prompt_create, prompt_get, prompt_update, reference_list},
         prompt_type::prompt_type_create,
         security::{security_lock, security_set_master_password, security_unlock},
         version::prompt_version_list,
     },
-    models::{PromptMessage, Variable},
+    models::{PromptMessage, PromptType, Variable},
     services::{
         folder::CreateFolderInput,
         prompt::{PromptCreate, PromptUpdate},
@@ -40,6 +40,188 @@ fn perform(editor: &mut Session, state: &AppState, action: Action) -> Effect {
     };
     let ticket = job.ticket;
     editor.complete(ticket, job.run(state), state)
+}
+
+#[test]
+fn authoring_linked_text_can_round_trip_an_edit_but_independent_legacy_slots_cannot() {
+    fixture(|editor, state| {
+        editor.act(Action::Go(Intent::New(None)), state);
+        editor.body.set("Draft".into());
+        editor.switch_mode(true);
+        editor
+            .messages
+            .update(|rows| rows[0].content = "Edited".into());
+        assert!(editor.switch_mode(false));
+        assert_eq!(editor.body.get(), "Edited");
+        editor.act(Action::Go(Intent::Close), state);
+        editor.act(Action::Discard, state);
+
+        let hybrid = prompt_create(
+            PromptCreate {
+                title: "Hybrid".into(),
+                user_prompt: "Original".into(),
+                messages: Some(vec![
+                    PromptMessage {
+                        role: "user".into(),
+                        content: "Original".into(),
+                    },
+                    PromptMessage {
+                        role: "user".into(),
+                        content: "Last".into(),
+                    },
+                ]),
+                ..Default::default()
+            },
+            state,
+        )
+        .unwrap();
+        perform(editor, state, Action::Go(Intent::Open(hybrid.id)));
+        editor.messages.update(|rows| {
+            rows.remove(0);
+        });
+        assert!(!editor.switch_mode(false));
+        assert_eq!(editor.body.get(), "Original");
+        assert_eq!(editor.messages.get()[0].content, "Last");
+    });
+}
+
+#[test]
+fn authoring_new_chat_uses_legacy_projection_but_never_rewrites_a_hybrid_import() {
+    fixture(|editor, state| {
+        editor.initial_mode(true);
+        editor.act(Action::Go(Intent::New(None)), state);
+        assert!(editor.chat.get());
+        assert!(!editor.dirty());
+        assert!(editor.switch_mode(false));
+        assert!(!editor.dirty(), "an empty mode choice is not a prompt edit");
+        assert!(editor.switch_mode(true));
+        editor.title.set("説明".into());
+        editor.messages.set(vec![
+            PromptMessage {
+                role: "system".into(),
+                content: "规则".into(),
+            },
+            PromptMessage {
+                role: "user".into(),
+                content: "before".into(),
+            },
+            PromptMessage {
+                role: "assistant".into(),
+                content: "réponse".into(),
+            },
+            PromptMessage {
+                role: "user".into(),
+                content: "after".into(),
+            },
+        ]);
+        perform(editor, state, Action::Save);
+        let id = editor.id().unwrap().to_owned();
+        let first = prompt_get(id.clone(), state).unwrap();
+        assert_eq!(first.user_prompt, "after");
+        assert_eq!(first.system_prompt.as_deref(), Some("规则"));
+        prompt_update(
+            id.clone(),
+            PromptUpdate {
+                user_prompt: Some("legacy".into()),
+                system_prompt: Some("old".into()),
+                ..Default::default()
+            },
+            state,
+        )
+        .unwrap();
+        perform(editor, state, Action::Go(Intent::Open(id.clone())));
+        editor
+            .messages
+            .update(|items| items[3].content = "edited".into());
+        perform(editor, state, Action::Save);
+        let hybrid = prompt_get(id, state).unwrap();
+        assert_eq!(hybrid.user_prompt, "legacy");
+        assert_eq!(hybrid.system_prompt.as_deref(), Some("old"));
+        assert_eq!(hybrid.messages[3].content, "edited");
+    });
+}
+
+#[test]
+fn authoring_custom_name_limit_and_mismatched_base_are_atomic() {
+    fixture(|editor, state| {
+        let create_type = |name: String, kind: &str| {
+            prompt_type_create(
+                PromptTypeCreate {
+                    name,
+                    base_kind: kind.into(),
+                },
+                state,
+            )
+        };
+        let name = format!("É{}", "旅".repeat(99));
+        let kind = create_type(format!(" {name}  "), "image").unwrap();
+        assert_eq!(kind.name, name);
+        assert_eq!(
+            create_type(name.to_lowercase(), "text")
+                .unwrap_err()
+                .code_str(),
+            "CONFLICT"
+        );
+        assert_eq!(
+            create_type(format!("{name}x"), "video")
+                .unwrap_err()
+                .code_str(),
+            "VALIDATION"
+        );
+        let id = create(state, "First", false);
+        perform(editor, state, Action::Go(Intent::Open(id.clone())));
+        editor.custom.set(Some(kind.id.clone()));
+        editor.title.set("Second".into());
+        perform(editor, state, Action::Save);
+        assert!(editor.status.get() == Status::SaveFailed && editor.dirty());
+        let prior = prompt_get(id.clone(), state).unwrap();
+        assert_eq!(prior.title, "First");
+        assert_eq!(prior.current_version, 1);
+        assert!(prior.type_definition_id.is_none());
+        editor.kind.set(PromptType::Image);
+        perform(editor, state, Action::Save);
+        let after = prompt_get(id.clone(), state).unwrap();
+        assert_eq!(after.type_definition_id.as_ref(), Some(&kind.id));
+        assert_eq!(after.title, "Second");
+        editor.custom.set(None);
+        editor.kind.set(PromptType::Video);
+        perform(editor, state, Action::Save);
+        assert!(prompt_get(id, state).unwrap().type_definition_id.is_none());
+        assert_eq!(
+            prompthub_core::commands::prompt_type::prompt_type_list(state).unwrap(),
+            [kind]
+        );
+    });
+}
+
+#[test]
+fn authoring_video_and_image_prompts_keeps_missing_attachments_when_saving() {
+    fixture(|editor, state| {
+        for kind in ["image", "video"] {
+            let original = prompt_create(
+                PromptCreate {
+                    title: "夜景".into(),
+                    user_prompt: "灯火".repeat(4096),
+                    prompt_type: Some(kind.into()),
+                    images: Some(vec!["missing.png".into()]),
+                    videos: Some(vec!["missing.webm".into()]),
+                    ..Default::default()
+                },
+                state,
+            )
+            .unwrap();
+            perform(editor, state, Action::Go(Intent::Open(original.id.clone())));
+            assert!(matches!(editor.screen.get(), Screen::Form(_)));
+            editor.title.set("街灯".into());
+            perform(editor, state, Action::Save);
+            let saved = prompt_get(original.id, state).unwrap();
+            assert_eq!(saved.title, "街灯");
+            assert_eq!(saved.user_prompt, original.user_prompt);
+            assert_eq!(saved.images, original.images);
+            assert_eq!(saved.videos, original.videos);
+            assert_eq!(saved.prompt_type, original.prompt_type);
+        }
+    });
 }
 
 #[test]
@@ -90,6 +272,132 @@ fn create(state: &AppState, title: &str, private: bool) -> String {
 }
 
 #[test]
+fn authoring_references_follow_ids_through_renames_and_guard_navigation() {
+    fixture(|editor, state| {
+        let target = prompt_create(
+            PromptCreate {
+                title: "Detail".into(),
+                user_prompt: "元".into(),
+                ..Default::default()
+            },
+            state,
+        )
+        .unwrap();
+        let source = prompt_create(
+            PromptCreate {
+                title: "Source".into(),
+                user_prompt: "@@Detail@@\n@@Detail".into(),
+                ..Default::default()
+            },
+            state,
+        )
+        .unwrap();
+        prompt_update(
+            target.id.clone(),
+            PromptUpdate {
+                title: Some("Renamed".into()),
+                ..Default::default()
+            },
+            state,
+        )
+        .unwrap();
+        create(state, "Detail", false);
+        perform(editor, state, Action::Go(Intent::Open(source.id.clone())));
+        editor.body.set("1 @@Detail@@\n2 @@Detail".into());
+        let open = Action::Go(Intent::Open(target.id.clone()));
+        editor.act(open.clone(), state);
+        assert!(editor.layer.get() == Layer::Changes);
+        editor.act(Action::Escape, state);
+        assert_eq!(editor.id(), Some(source.id.as_str()));
+        assert!(editor.dirty());
+        editor.act(open, state);
+        let Effect::Run(load) = perform(editor, state, Action::Save) else {
+            panic!("navigation lost")
+        };
+        editor.complete(load.ticket, load.run(state), state);
+        assert_eq!(editor.title.get(), "Renamed");
+        let refs = reference_list(source.id.clone(), state).unwrap();
+        assert_eq!(refs.outgoing[0].target_prompt_id.as_ref(), Some(&target.id));
+        assert_eq!(
+            reference_list(target.id, state).unwrap().incoming[0].source_prompt_id,
+            source.id
+        );
+        assert_eq!(
+            prompt_copy(source.id, Default::default(), state)
+                .unwrap()
+                .user_prompt,
+            "1 元\n2 元"
+        );
+    });
+}
+
+#[test]
+fn authoring_historical_tokens_never_make_edges_just_from_open_or_copy() {
+    fixture(|editor, state| {
+        let target = create(state, "Historical", false);
+        let old = prompt_create(
+            PromptCreate {
+                title: "Imported".into(),
+                user_prompt: "@@Historical@@".into(),
+                ..Default::default()
+            },
+            state,
+        )
+        .unwrap();
+        let db = state.pool.lock().unwrap().as_ref().unwrap().get().unwrap();
+        db.execute(
+            "DELETE FROM prompt_references WHERE source_prompt_id=?1",
+            [&old.id],
+        )
+        .unwrap();
+        drop(db);
+        perform(editor, state, Action::Go(Intent::Open(old.id.clone())));
+        assert_eq!(
+            prompt_copy(old.id.clone(), Default::default(), state)
+                .unwrap()
+                .user_prompt,
+            "@@Historical@@"
+        );
+        assert!(reference_list(target, state).unwrap().incoming.is_empty());
+        assert!(reference_list(old.id, state).unwrap().outgoing.is_empty());
+    });
+}
+
+#[test]
+fn authoring_invalid_message_and_variable_do_not_commit_partial_metadata() {
+    fixture(|editor, state| {
+        let id = create(state, "Original", false);
+        perform(editor, state, Action::Go(Intent::Open(id.clone())));
+        editor.title.set("New".into());
+        editor.switch_mode(true);
+        editor
+            .messages
+            .update(|rows| rows[0].role = "invalid".into());
+        assert!(matches!(editor.act(Action::Save, state), Effect::None));
+        assert!(editor.status.get() == Status::RequiredBody);
+        editor
+            .messages
+            .update(|rows| rows[0].role = "system".into());
+        editor.variables.set(vec![
+            Variable {
+                name: "duplicate".into(),
+                r#type: "text".into(),
+                required: true,
+                label: None,
+                default_value: None,
+                options: None
+            };
+            2
+        ]);
+        assert!(matches!(editor.act(Action::Save, state), Effect::None));
+        assert!(editor.status.get() == Status::RequiredVariable);
+        let original = prompt_get(id, state).unwrap();
+        assert_eq!(original.title, "Original");
+        assert_eq!(original.current_version, 1);
+    });
+}
+
+#[test]
 fn late_reads_cannot_overwrite_the_new_selection_or_restore_a_closed_draft() {
     fixture(|editor, state| {
         let first = create(state, "First", false);
@@ -122,6 +430,78 @@ fn late_reads_cannot_overwrite_the_new_selection_or_restore_a_closed_draft() {
         let ticket = job.ticket;
         editor.complete(ticket, job.run(state), state);
         assert!(editor.screen.get() == Screen::Closed);
+    });
+}
+
+#[test]
+fn authoring_chat_keeps_legacy_text_and_guards_lossy_conversion_and_stale_tags() {
+    fixture(|editor, state| {
+        let original = create(state, "保存", false);
+        perform(editor, state, Action::Go(Intent::Open(original.clone())));
+        let body = editor.body.get();
+        assert!(editor.switch_mode(true));
+        assert_eq!(editor.messages.get()[1].content, body);
+        assert!(editor.switch_mode(false));
+        assert_eq!(editor.body.get(), body);
+        assert!(!editor.dirty());
+        editor.switch_mode(true);
+        editor.messages.update(|messages| {
+            messages.push(PromptMessage {
+                role: "assistant".into(),
+                content: "{{reply}}".into(),
+            })
+        });
+        assert!(!editor.switch_mode(false));
+        editor.variables.set(vec![Variable {
+            name: "reply".into(),
+            r#type: "textarea".into(),
+            label: Some("Answer".into()),
+            default_value: Some("回答".into()),
+            required: true,
+            options: None,
+        }]);
+        editor.pinned.set(true);
+        editor.tags.set(vec!["A".into()]);
+        editor.notes.set("First note".into());
+        editor.kind.set(PromptType::Video);
+        editor.source.set("日本語".into());
+        let Effect::Run(save) = editor.act(Action::Save, state) else {
+            panic!("submit")
+        };
+        editor.notes.set("Second note".into());
+        editor.complete(save.ticket, save.run(state), state);
+        assert!(editor.dirty());
+        assert_eq!(editor.notes.get(), "Second note");
+        perform(editor, state, Action::Save);
+        perform(editor, state, Action::Go(Intent::Open(original.clone())));
+        let saved = prompt_get(original.clone(), state).unwrap();
+        assert_eq!(saved.notes.as_deref(), Some("Second note"));
+        assert_eq!(saved.source.as_deref(), Some("日本語"));
+        assert!(saved.is_pinned);
+        assert_eq!(saved.prompt_type, PromptType::Video);
+        assert_eq!(saved.user_prompt, body);
+        assert_eq!(saved.messages[2].role, "assistant");
+        assert_eq!(saved.variables[0].default_value.as_deref(), Some("回答"));
+        assert_eq!(editor.messages.get(), saved.messages);
+        editor.tags.set(vec!["B".into()]);
+        editor.notes.set("Conflict".into());
+        let Effect::Run(save) = editor.act(Action::Save, state) else {
+            panic!("submit")
+        };
+        prompt_update(
+            original.clone(),
+            PromptUpdate {
+                tags: Some(vec!["A".into(), "helper".into()]),
+                ..Default::default()
+            },
+            state,
+        )
+        .unwrap();
+        editor.complete(save.ticket, save.run(state), state);
+        assert!(editor.dirty() && editor.status.get() == Status::TagConflict);
+        let saved = prompt_get(original, state).unwrap();
+        assert_eq!(saved.tags, ["A", "helper"]);
+        assert_eq!(saved.notes.as_deref(), Some("Second note"));
     });
 }
 
@@ -371,6 +751,11 @@ fn private_pending_detail_and_dirty_visibility_change_cannot_survive_revocation(
                 && editor.body.get().is_empty()
         );
         perform(editor, state, Action::Go(Intent::Open(id.clone())));
+        editor.switch_mode(true);
+        editor.values.update(|values| {
+            values.insert("subject".into(), "hidden".into());
+        });
+        editor.tags.set(vec!["private tag".into()]);
         editor.act(Action::TogglePrivate, state);
         editor.act(Action::Go(Intent::Lock), state);
         assert!(editor.layer.get() == Layer::Changes);
@@ -379,6 +764,8 @@ fn private_pending_detail_and_dirty_visibility_change_cannot_survive_revocation(
         assert!(matches!(editor.act(Action::Save, state), Effect::None));
         assert!(editor.layer.get() == Layer::None && !editor.dirty());
         assert!(editor.body.get().is_empty() && editor.description.get().is_empty());
+        assert!(editor.messages.get().is_empty() && editor.values.get().is_empty());
+        assert!(editor.tags.get().is_empty() && editor.notes.get().is_empty());
         assert!(prompt_get(id, state).unwrap().is_private);
         assert!(state.authorization_snapshot().unwrap().is_unlocked());
     });
@@ -557,9 +944,9 @@ fn shortcut(key: &str, apple: bool, composing: bool, layer: Layer) -> Option<Act
             })
             .collect(),
     );
-    let fired = table
-        .find(Keystroke::parse_with(key, apple).unwrap(), true, false)
-        .fired()?;
+    let hit = table.find(Keystroke::parse_with(key, apple).unwrap(), true, false);
+    let fired = hit.fired()?;
+    assert!(hit.consumed(), "{key} leaked into the input");
     Some(actions.into_iter().nth(fired as usize).unwrap().1)
 }
 
@@ -578,7 +965,13 @@ fn platform_shortcuts_leave_ime_commit_selection_and_undo_to_the_text_input() {
             editor.body.set(model.text().into());
             model.select("Résumé\n".len(), model.text().len());
             model.composition = Some(Composition::new("shanghai".into(), 8, None));
-            for key in ["enter", new, save, "escape"] {
+            let copy = if apple { "cmd+enter" } else { "ctrl+enter" };
+            assert!(matches!(
+                shortcut(copy, apple, false, Layer::None),
+                Some(Action::Copy)
+            ));
+            assert!(shortcut(copy, apple, false, Layer::Changes).is_none());
+            for key in ["enter", new, save, copy, "escape"] {
                 assert!(shortcut(key, apple, model.composition.is_some(), Layer::None).is_none());
             }
             assert!(editor.id().is_none());
