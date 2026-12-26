@@ -15,7 +15,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Days, Local, NaiveDate, Utc};
+use chrono::{DateTime, Days, Local, NaiveDate, TimeZone, Utc};
 use rusqlite::{params, Connection};
 
 use crate::error::AppError;
@@ -74,16 +74,25 @@ fn fold_other<T>(
 pub fn stats(conn: &Connection) -> Result<DashboardStats, AppError> {
     // One time basis for the whole payload, so the 30-day trend and the
     // leaderboard sparklines bucket events against the same local days.
+    // A helper can commit a copy or deletion while the report is loading.
+    // Pin one SQLite snapshot so its event and lifetime total cannot be split.
+    let snapshot = conn
+        .unchecked_transaction()
+        .map_err(|e| db_err("failed to open dashboard snapshot", e))?;
     let now = now_millis();
-    Ok(DashboardStats {
-        totals: totals(conn)?,
-        type_distribution: type_distribution(conn)?,
-        folder_distribution: folder_distribution(conn)?,
-        tag_distribution: tag_distribution(conn)?,
-        usage_top: usage_top(conn, now)?,
-        usage_trend: usage_trend(conn, now)?,
-        recent_edits: recent_edits(conn)?,
-    })
+    let report = DashboardStats {
+        totals: totals(&snapshot)?,
+        type_distribution: type_distribution(&snapshot)?,
+        folder_distribution: folder_distribution(&snapshot)?,
+        tag_distribution: tag_distribution(&snapshot)?,
+        usage_top: usage_top(&snapshot, now)?,
+        usage_trend: usage_trend(&snapshot, now)?,
+        recent_edits: recent_edits(&snapshot)?,
+    };
+    snapshot
+        .commit()
+        .map_err(|e| db_err("failed to finish dashboard snapshot", e))?;
+    Ok(report)
 }
 
 fn totals(conn: &Connection) -> Result<DashboardTotals, AppError> {
@@ -270,15 +279,36 @@ fn recent_daily(
         .map_err(|_| AppError::internal("recent-daily window bucket count mismatch"))
 }
 
-/// The local calendar day an epoch-millisecond timestamp falls on.
-fn local_day(millis: i64) -> Option<NaiveDate> {
-    DateTime::<Utc>::from_timestamp_millis(millis).map(|dt| dt.with_timezone(&Local).date_naive())
+/// Native counterpart of the Runtime Bridge client's localDayLabel. Calendar
+/// labels are already local dates, whereas revision timestamps are instants.
+pub fn local_day_label(value: &str) -> String {
+    label_in(value, &Local)
+}
+
+fn label_in(value: &str, zone: &impl TimeZone) -> String {
+    if let Ok(instant) = DateTime::parse_from_rfc3339(value) {
+        return instant.with_timezone(zone).date_naive().to_string();
+    }
+    if let Some(day) = value.get(..10) {
+        if day.bytes().enumerate().all(|(i, b)| match i {
+            4 | 7 => b == b'-',
+            _ => b.is_ascii_digit(),
+        }) {
+            return day.to_owned();
+        }
+    }
+    value.to_owned()
+}
+
+fn day_in(millis: i64, zone: &impl TimeZone) -> Option<NaiveDate> {
+    DateTime::<Utc>::from_timestamp_millis(millis).map(|dt| dt.with_timezone(zone).date_naive())
 }
 
 /// A window of trailing host-local calendar days ending at the day containing
 /// `now`. The 30-day trend and the leaderboard sparklines are both bucketed
 /// through this type so the two series can never drift apart.
-struct DayWindow {
+struct DayWindow<Zone = Local> {
+    zone: Zone,
     first_day: NaiveDate,
     today: NaiveDate,
     /// Epoch milliseconds of local midnight on `first_day`; lower query bound.
@@ -288,17 +318,24 @@ struct DayWindow {
 impl DayWindow {
     /// Builds the window of the `days` trailing local days ending today.
     fn ending_at(now: i64, days: u64) -> DayWindow {
+        Self::in_zone(now, days, Local)
+    }
+}
+
+impl<Zone: TimeZone> DayWindow<Zone> {
+    fn in_zone(now: i64, days: u64, zone: Zone) -> Self {
         let epoch = NaiveDate::from_ymd_opt(1970, 1, 1).expect("UNIX epoch date is valid");
-        let today = local_day(now).unwrap_or(epoch);
+        let today = day_in(now, &zone).unwrap_or(epoch);
         let first_day = today.checked_sub_days(Days::new(days - 1)).unwrap_or(today);
         // Local midnight of the first day; events before it are out of
         // window. Falls open on the (unreachable) unrepresentable edge.
         let start_ms = first_day
             .and_hms_opt(0, 0, 0)
-            .and_then(|midnight| midnight.and_local_timezone(Local).earliest())
+            .and_then(|midnight| zone.from_local_datetime(&midnight).earliest())
             .map(|dt| dt.timestamp_millis())
             .unwrap_or(i64::MIN);
         DayWindow {
+            zone,
             first_day,
             today,
             start_ms,
@@ -311,7 +348,7 @@ impl DayWindow {
     fn bucket(&self, events: impl IntoIterator<Item = i64>) -> Vec<(NaiveDate, u64)> {
         let mut counts: BTreeMap<NaiveDate, u64> = BTreeMap::new();
         for used_at in events {
-            if let Some(day) = local_day(used_at) {
+            if let Some(day) = day_in(used_at, &self.zone) {
                 if day >= self.first_day && day <= self.today {
                     *counts.entry(day).or_insert(0) += 1;
                 }
@@ -392,6 +429,63 @@ mod tests {
     use crate::services::prompt::{self, PromptCreate};
     use crate::storage::{create_memory_pool, init_schema, DbPool};
     use rusqlite::params;
+
+    fn local_day(millis: i64) -> Option<NaiveDate> {
+        day_in(millis, &Local)
+    }
+
+    #[test]
+    fn calendar_labels_and_event_windows_follow_the_same_local_midnights() {
+        use chrono_tz::{America::Chicago, Asia::Shanghai, UTC};
+
+        let ms = |iso: &str| {
+            DateTime::parse_from_rfc3339(iso)
+                .unwrap()
+                .timestamp_millis()
+        };
+        // Each pair straddles local midnight after a US clock change. Using a
+        // fixed offset or subtracting 24 hours misclassifies a boundary here.
+        for (zone, midnight, previous, today, hours) in [
+            (UTC, "2025-03-10T00:00:00Z", "2025-03-09", "2025-03-10", 24),
+            (
+                Shanghai,
+                "2025-03-09T16:00:00Z",
+                "2025-03-09",
+                "2025-03-10",
+                24,
+            ),
+            (
+                Chicago,
+                "2025-03-10T05:00:00Z",
+                "2025-03-09",
+                "2025-03-10",
+                23,
+            ),
+            (
+                Chicago,
+                "2025-11-03T06:00:00Z",
+                "2025-11-02",
+                "2025-11-03",
+                25,
+            ),
+        ] {
+            let now = ms(midnight);
+            let start = now - hours * 3_600_000;
+            let window = DayWindow::in_zone(now, 2, zone);
+            assert_eq!(window.start_ms, start);
+            let pairs = window.bucket([start - 1, start, now - 1, now]);
+            assert_eq!(pairs[0], (previous.parse().unwrap(), 2));
+            assert_eq!(pairs[1], (today.parse().unwrap(), 1));
+            assert_eq!(label_in(today, &zone), today);
+            assert_eq!(label_in(midnight, &zone), today);
+            let before = DateTime::from_timestamp_millis(now - 1)
+                .unwrap()
+                .to_rfc3339();
+            assert_eq!(label_in(&before, &zone), previous);
+        }
+        assert_eq!(label_in("2025-02-31junk", &Chicago), "2025-02-31");
+        assert_eq!(label_in("invalid", &Shanghai), "invalid");
+    }
 
     /// Builds an in-memory pool with the schema initialized.
     fn schema_pool() -> DbPool {

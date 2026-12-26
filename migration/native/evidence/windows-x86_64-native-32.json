@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "issue": 32,
+  "id": "win-x64-32-cua-0574ec5aed",
+  "commit": "0574ec5aed19bf07868e9d8d185076bf71d86a51",
+  "os": "windows",
+  "architecture": "x86_64",
+  "package": "release",
+  "status": "built-not-qualified",
+  "valid": false,
+  "installed": false,
+  "defaultHost": "tauri",
+  "signed": false,
+  "archived": false,
+  "build": {
+    "identity": "com.prompthub.desktop",
+    "version": "1.0.0",
+    "nativeRust": "1.100.1",
+    "helperRust": "1.90.0",
+    "exeSha256": "0ead7778f46c7f597329d9894e658caaea8686f95ffe8824a818f609e775e9e0",
+    "helperSha256": "dbd17cc7a70a4b47700765f0ac80e9593bc23320ec41fd8c8da5a40d8b84679f"
+  },
+  "checks": [
+    "Local Windows: just ci passed (653 Rust, 538 frontend, 26 per timezone × 3, 24 harness, 17 skill). just native-check passed (65 Rust, locked lint, dependency checks and Release builds). The ignored desktop probes passed separately via native/tests/desktop_pair.py with the test-only icon warning. No live provider smoke.",
+    "32.1: Used CUA Driver in the real Windows Release window. The populated library showed 25 prompts, four favorites, 33 revisions and six lifetime uses. Checked all four sections, seven ordered daily counts and tabular labels at 1200×800 and 800×600. NVDA Speech Viewer reported all totals and the local day plus count on a focused trend row. Keyboard focus followed the scrolled trend and returned to Dashboard on Escape.",
+    "32.2: With 12 online creates in a separate fixture, counted ten leaders and the latest eight edits in descending order. UIA distinguished a real other tag (12), seven individually named categories and the combined remainder (5). Rust tests cover both top-eight distributions and malformed JSON. No backfill from an imported total of 30.",
+    "32.3: The initial red WAL test observed a lifetime total before a copy but a daily event after it. A shared read snapshot now keeps both series consistent. The Rust clock matrix verifies UTC, Asia/Shanghai and America/Chicago, including 23- and 25-hour days and boundary milliseconds. The existing three-zone frontend matrix passed. Real Windows copy advanced the lifetime and current local-day totals from 6 to 7; deletion of that synthetic row returned both to 6. No schema change.",
+    "32.4: The blank fixture showed the empty state. Saving its first prompt showed the separate no-events hint. A synthetic invalid revision source produced an inline INTERNAL failure and Retry, not a partial report. With the app still open, 12 matching helper creates displaced the invalid revision from the latest eight. Retry then showed 13 prompts. Reopening and Refresh agreed after deletion."
+  ],
+  "interactive": {
+    "driver": "CUA Driver 0.73.3",
+    "inventory": [
+      "dashboard.activity",
+      "copy.usage"
+    ],
+    "fixture": "v1 synthetic edits and a dedicated initially empty library",
+    "lifetimeAndEvents": [
+      6,
+      7,
+      6
+    ],
+    "reader": {
+      "tool": "NVDA 2026.3.3 portable, no UIAccess, no add-ons or logging; Speech Viewer, not synthesized audio or manual sign-off",
+      "releaseSha256": "30825468ff67afa161c7be0ba28560faa5a93a16a99f7e374a0f966612aeeb8e",
+      "observation": [
+        "Back to library  button",
+        "Prompts: 25",
+        "Favorites: 4",
+        "Versions: 33",
+        "Lifetime uses: 7",
+        "Refresh activity",
+        "Most used",
+        "Daily usage",
+        "2026-12-26 · Daily usage: 7"
+      ],
+      "keyboardFocusAfterDismissal": "TabItem Dashboard"
+    },
+    "localFrameSha256": {
+      "dash05first": "86f76ba292966c230ba75ba2e619071846b05b2a2b622a48954df0bc44fd796c",
+      "dash05small": "37894fa498f88613e74544528c067d66caf785aa8bc8fc4856f3455ac7f12238",
+      "dash05days": "1123fe92d3ddb14d8678c2095e72c2f1f10b075231f3f4f910fe1d78bba85d13",
+      "dash05dist": "6990aeb442af5ba63a409e6c83baed0c6d9eaee8e0ae76204a321eeed045c75f",
+      "dash05edit": "5860be3a9386028900786017ba1866c4878f3beaed3fcd1a746e0feb8b45a989",
+      "dash05fresh": "2776088a86664d4177db2fa4ec548f53e7c19e7f19963702fb0446255b196570",
+      "dash05seventoday": "dfa8448cf1fec53c96ae43d73b633fba8637777ca1deaa8b9f5e31601b6195ce",
+      "nv05c": "bec26544b24e3e67b88629c08a1f07d41cddd379344c1c3db815dc63106f7922",
+      "dash05afterdelete": "583e3fc6016a9c64badbc33142688d0a657987e490da243e3287a9a63caf2062",
+      "dash05empty": "2a160782a333fe971c534d5219993ee40c5e9e0609a6a645e15366e1e0f06e36",
+      "dash05zero": "701394be2e1ee00077e2cf97f228a978d5b7e999e9f631155d226a022cd8f37c",
+      "dash05error": "5f4ec4c4b7ef3f3017307f04ca7a6349871488dae52c48e39c581ab06e688ec7",
+      "dash05recovered": "3c71674349062e206be23a80842246f3aeb49bd64f3580d4dbc7dcc5b6340328",
+      "dash05rest": "0795459da441d6408e7ea20ad38900cfe53f1b038b1d2e66f00af39741c5abd9",
+      "dash05last8": "de71f045cd93770fa0654e95a855563fb29f8f0837f682c3bca862719603dd22"
+    }
+  },
+  "limits": "Owner-authorized current Windows session, isolated application and install roots, synthetic v1 sample only. No verified disposable OS account, installed product, hosted CI, benchmark, platform sign-off or rollback qualification."
+}

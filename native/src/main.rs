@@ -2,6 +2,7 @@
 
 mod controls;
 mod copy;
+mod dashboard;
 mod design;
 mod editor;
 mod library;

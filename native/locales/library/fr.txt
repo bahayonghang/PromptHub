@@ -1,4 +1,5 @@
 library=Bibliothèque de prompts
+dashboard=Tableau de bord
 settings=Paramètres
 general=Général
 appearance=Apparence

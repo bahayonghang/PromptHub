@@ -1,4 +1,5 @@
 library=Prompt library
+dashboard=Dashboard
 settings=Settings
 general=General
 appearance=Appearance
