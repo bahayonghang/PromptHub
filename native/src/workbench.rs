@@ -2,7 +2,7 @@ mod palette;
 
 use std::rc::Rc;
 
-use nsh_core::{element::after_render, keymap::Keystroke, prelude::*};
+use nsh_core::{element::after_render, prelude::*};
 use prompthub_native::{
     locale::LibraryText,
     routes::{self, DESTINATIONS, Destination, FocusTarget, Location},
@@ -118,60 +118,6 @@ pub fn mount(surface: Surface) -> impl IntoElement {
             surface
                 .settings
                 .with(|saved| design::font_family(saved, surface.language.get()))
-        })
-        .capture_keys(move || {
-            if !surface.host.active()
-                || navigation.palette.shown.get()
-                || navigation.password_composing.get()
-            {
-                KeyCapture::None
-            } else if navigation.current.get().location != Location::Library {
-                if surface.session.get().is_some_and(|s| s.modal_active()) {
-                    return KeyCapture::None;
-                }
-                KeyCapture::keys([Keystroke::parse_with("escape", false).expect("Escape binding")])
-            } else if surface
-                .session
-                .get()
-                .is_some_and(|s| !s.modal_active() && !s.composing())
-            {
-                KeyCapture::keys(["mod+n", "mod+f"].map(|stroke| {
-                    Keystroke::parse_with(stroke, cfg!(target_os = "macos"))
-                        .expect("library binding")
-                }))
-            } else {
-                KeyCapture::None
-            }
-        })
-        .on_key_down(move |event: &KeyEvent| {
-            if !event.default_prevented
-                || event.is_composing
-                || event.repeat
-                || navigation.palette.shown.get_untracked()
-            {
-                return;
-            }
-            let library = navigation.current.get_untracked().location == Location::Library;
-            if event.key.as_str() == "Escape"
-                && !library
-                && !surface
-                    .session
-                    .get_untracked()
-                    .is_some_and(|s| s.modal_active())
-            {
-                navigation.return_to_library();
-            } else if library
-                && event.modifiers.holds_shortcut()
-                && let Some(live) = surface.session.get_untracked()
-                && !live.modal_active()
-                && !live.composing()
-            {
-                if event.key.as_str().eq_ignore_ascii_case("n") {
-                    live.create();
-                } else if event.key.as_str().eq_ignore_ascii_case("f") {
-                    live.search_field.focus();
-                }
-            }
         })
         .child(dynamic(move || header(surface, navigation)))
         .child(dynamic(move || {

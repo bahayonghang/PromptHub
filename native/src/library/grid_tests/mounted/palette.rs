@@ -102,6 +102,21 @@ fn workbench(state: Arc<AppState>) -> Window {
 }
 
 #[test]
+fn empty_library_shortcuts_work_without_a_focused_row_and_inside_search() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let mut window = workbench(state.state.clone());
+    window.command("mod+n");
+    window.until(|w| w.find("editor-title").is_some());
+    window.command("escape");
+    window.command("mod+f");
+    assert_eq!(window.focus, Some(window.id("search-input")));
+    window.command("mod+n");
+    window.until(|w| w.find("editor-title").is_some());
+    assert!(window.find("editor-confirm").is_none());
+}
+
+#[test]
 fn mac_palette_uses_command_for_the_opener_and_action_hints() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();

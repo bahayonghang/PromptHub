@@ -101,13 +101,24 @@ impl Navigation {
             {
                 return;
             }
-            if self.current.get().location != Location::Library {
-                let session = live.clone();
-                on_key_with("mod+n", modal_keys(), move |_| {
+            // Window commands must also reach a focused input or an empty
+            // library with no row to receive a captured key event.
+            let library = self.current.get().location == Location::Library;
+            let session = live.clone();
+            on_key_with("mod+n", modal_keys(), move |_| {
+                if library {
+                    session.create();
+                } else {
                     self.return_to_library();
                     let session = session.clone();
                     after_render(move || session.create());
-                });
+                }
+            });
+            if library {
+                let search = live.search_field;
+                on_key_with("mod+f", modal_keys(), move |_| search.focus());
+            } else {
+                on_key_with("escape", modal_keys(), move |_| self.return_to_library());
             }
             on_key_with("mod+k", modal_keys(), move |_| launcher.shown.set(true));
             on_key_with("mod+shift+l", modal_keys(), move |_| {
