@@ -330,12 +330,13 @@ impl Security {
                 ),
             );
         }
-        form.child(dynamic(move || error.get().map(notice))).child(
-            view().flex_row().child(
-                action(caption, caption, c, submit)
-                    .test_id(id)
-                    .disabled(composing),
-            ),
-        )
+        form.child(dynamic(move || message.get().map(notice)))
+            .child(
+                view().flex_row().child(
+                    action(caption, caption, c, submit)
+                        .test_id(id)
+                        .disabled(composing),
+                ),
+            )
     }
 }
