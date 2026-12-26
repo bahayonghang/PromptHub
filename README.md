@@ -138,12 +138,16 @@ npm run tauri build
 | `just check-harness` | Verify shared instructions, sibling imports and documented rule paths |
 | `just test-timezones` | Dashboard date regressions in UTC, America/Chicago and Asia/Shanghai |
 | `just ci` | Full gate: product build/tests, Rust fmt/Clippy, Python harness tests, instruction structure, three-timezone regressions |
+| `just native-check` | Windows: locked NSH/GPUI Fast graphs, lint, tests, release desktop and matching Rust 1.90 helper |
+| `just native-run` | Open the opt-in native library; use only a disposable profile with a synthetic library during qualification |
 
 ## 持续集成
 
 `.github/workflows/ci.yml` 仅在指向 `main` 或 `dev` 的 pull request 上运行。直接 push 不触发该工作流。
 
 该作业安装 Node.js 24 与 Rust 1.90，然后执行 `npm ci` 与 `just ci`。
+The separate [native Windows job](README.en.md#continuous-integration) uses
+Rust 1.100.1 and an independent lockfile. Tauri remains the default.
 
 PR verification also provisions Python and checks workflow syntax with actionlint.
 `.github/workflows/security-audit.yml` runs independent npm and Cargo audit jobs
@@ -152,7 +156,8 @@ failure status. Audit findings are not suppressed by a product-test failure.
 Run `npm audit --json` and `cargo audit --file Cargo.lock --json` locally
 when dependencies change. Local/static passes do not prove hosted CI, native
 WebView, fresh harness sessions, or signed updates. Supported toolchain versions
-remain Node 24 and Rust 1.90.
+for the default desktop remain Node 24 and Rust 1.90. Audit the independent
+native resolution with `cargo audit --file native/Cargo.lock --json`.
 
 忽略的 live provider smoke 测试（`live_openai_compatible_smoke`）在未设置 `PROMPTHUB_LIVE_OPENAI_*` 时保持跳过。该作业不构建原生安装包，不驱动桌面 UI，不签署 updater 产物。`src-tauri/tauri.conf.json` 中的 updater `pubkey` 为占位符。
 

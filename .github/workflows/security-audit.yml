@@ -52,6 +52,16 @@ jobs:
 
   cargo:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: desktop
+            lockfile: Cargo.lock
+          - lane: native
+            lockfile: native/Cargo.lock
+    env:
+      LOCKFILE: ${{ matrix.lockfile }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -71,18 +81,18 @@ jobs:
             rustc --version
             cargo --version
             cargo audit --version
-            sha256sum Cargo.lock
+            sha256sum "$LOCKFILE"
           } > audit-evidence/environment.txt
       - name: Audit the Cargo lockfile
         shell: bash
         run: |
           set +e
-          cargo audit --file Cargo.lock --json \
+          cargo audit --file "$LOCKFILE" --json \
             > audit-evidence/cargo-audit.json 2> audit-evidence/cargo-audit.stderr.txt
           status=$?
           set -e
-          printf '{"command":"cargo audit --file Cargo.lock --json","revision":"%s","exitCode":%s,"versionsFile":"environment.txt","boundary":"hosted public advisory scan; no native or provider acceptance"}\n' \
-            "$GITHUB_SHA" "$status" > audit-evidence/result.json
+          printf '{"command":"cargo audit --file %s --json","revision":"%s","exitCode":%s,"versionsFile":"environment.txt","boundary":"hosted public advisory scan; no native or provider acceptance"}\n' \
+            "$LOCKFILE" "$GITHUB_SHA" "$status" > audit-evidence/result.json
           cat audit-evidence/cargo-audit.json
           cat audit-evidence/cargo-audit.stderr.txt >&2
           exit "$status"
@@ -90,6 +100,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: cargo-audit-${{ github.run_id }}
+          name: cargo-audit-${{ matrix.lane }}-${{ github.run_id }}
           path: audit-evidence/
           if-no-files-found: warn

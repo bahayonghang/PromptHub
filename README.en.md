@@ -138,12 +138,21 @@ Artifacts are written to `target/release/bundle/`, producing installers for the 
 | `just check-harness` | Verify shared instructions, sibling imports and documented rule paths |
 | `just test-timezones` | Dashboard date regressions in UTC, America/Chicago and Asia/Shanghai |
 | `just ci` | Full gate: product build/tests, Rust fmt/Clippy, Python harness tests, instruction structure, three-timezone regressions |
+| `just native-check` | Windows: locked NSH/GPUI Fast graphs, lint, tests, release desktop and matching Rust 1.90 helper |
+| `just native-run` | Open the opt-in native library; use only a disposable profile with a synthetic library during qualification |
 
 ## Continuous Integration
 
 The workflow in `.github/workflows/ci.yml` runs on pull requests into `main` or `dev`. Direct pushes do not start that job.
 
-The job installs Node.js 24 and Rust 1.90, then runs `npm ci` and `just ci`.
+The default Tauri job installs Node.js 24 and Rust 1.90, then runs `npm ci` and `just ci`.
+An independent Windows job runs `just native-check` with Rust 1.100.1 selected by
+`native/rust-toolchain.toml`. GPUI Fast 0.1.23 requires stable `std::mem::DropGuard`;
+the NSH 0.11.0 compiler floor alone is insufficient. Use rustup's Cargo proxy
+without a global `RUSTUP_TOOLCHAIN` override. Run `just native-lint`,
+`just native-test` or `just native-build` separately as needed. The real
+[Windows UIA probe](migration/native/window/Program.cs) requires an unlocked,
+disposable English Windows session; CI is not evidence of a presented window.
 
 PR verification also provisions Python and checks workflow syntax with actionlint.
 `.github/workflows/security-audit.yml` runs independent npm and Cargo audit jobs
@@ -152,7 +161,8 @@ failure status. Audit findings are not suppressed by a product-test failure.
 Run `npm audit --json` and `cargo audit --file Cargo.lock --json` locally
 when dependencies change. Local/static passes do not prove hosted CI, native
 WebView, fresh harness sessions, or signed updates. Supported toolchain versions
-remain Node 24 and Rust 1.90.
+for the default desktop remain Node 24 and Rust 1.90. Audit the independent
+native resolution with `cargo audit --file native/Cargo.lock --json`.
 
 The ignored live provider smoke test (`live_openai_compatible_smoke`) stays skipped unless `PROMPTHUB_LIVE_OPENAI_*` is set. The job does not build native installers, drive the desktop UI, or sign updater artifacts. The updater `pubkey` in `src-tauri/tauri.conf.json` is a placeholder.
 

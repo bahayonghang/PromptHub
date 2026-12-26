@@ -8,6 +8,7 @@ commands, and safety constraints live in `AGENTS.md`.
 - `src/` — React/TypeScript frontend; start here for UI, state, i18n, and the
   Runtime Bridge. See `src/code_map.md`.
 - `crates/core/` — shared typed operations, services, storage and SQLite schema.
+- `native/` — opt-in Windows Rust host with its own lockfile and compiler. `src/main.rs` opens the GPUI Fast window, `src/library.rs` binds NSH, and `src/publication.rs` fences reads.
 - `crates/helper/` — standalone helper executable and process tests.
 - `src-tauri/` — Runtime Bridge adapters and OS integration. See `src-tauri/code_map.md` for all three Rust packages.
 - `skills/prompthub/SKILL.md` — natural-language routing for the installed skill.

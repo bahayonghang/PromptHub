@@ -57,6 +57,30 @@ jobs:
       # All deterministic harness, timezone, frontend, and backend gates.
       - run: just ci
 
+  native:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: extractions/setup-just@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.7'
+      - name: Install the standalone helper toolchain
+        run: rustup toolchain install 1.90.0 --profile minimal --no-self-update
+      - name: Resolve the native toolchain from its workspace
+        working-directory: native
+        run: |
+          rustc --version
+          cargo --version
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            native
+      - run: just native-check
+
   workflows:
     runs-on: ubuntu-latest
     steps:

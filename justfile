@@ -251,6 +251,36 @@ fmt-check:
 clippy:
     cargo clippy --locked --workspace --all-targets -- -D warnings
 
+# --- Opt-in Rust desktop (native/rust-toolchain.toml) ---
+
+[working-directory: "native"]
+native-graph:
+    python -B -X utf8 release_graph.py
+
+# The matching helper stays in the legacy-compatible workspace.
+native-helper:
+    rustup run 1.90.0 cargo build --locked --release -p prompthub-helper
+
+[working-directory: "native"]
+native-build: native-graph native-helper
+    cargo build --locked --release
+
+[working-directory: "native"]
+native-lint:
+    cargo fmt --all --check
+    cargo clippy --locked --all-targets -- -D warnings
+
+[working-directory: "native"]
+native-test:
+    python -B -X utf8 -m unittest discover -s tests
+    cargo test --locked
+
+native-check: native-lint native-test native-build
+
+[working-directory: "native"]
+native-run: native-build
+    cargo run --locked --release
+
 # --- CI ---
 
 # Full deterministic gate; online audits run in separate security jobs.
