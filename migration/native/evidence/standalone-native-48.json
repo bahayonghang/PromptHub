@@ -1,0 +1,134 @@
+{
+  "schemaVersion": 1,
+  "id": "standalone-native-48",
+  "issue": 48,
+  "commit": "355f47349f4fcc5fcbb4215ad5a374392593fc40",
+  "os": "windows",
+  "architecture": "x86_64",
+  "package": "standalone",
+  "status": "rehearsed-retirement-blocked",
+  "reference": "4223c27d85e8c1bfb6db522704b8c10c7ef28c08",
+  "valid": false,
+  "installed": false,
+  "signOff": null,
+  "defaultHost": "tauri",
+  "scope": "Reversible native-only development rehearsal. The active product is still Tauri. No installed target or rollback set is qualified.",
+  "checks": [
+    "Windows x86_64: just native-check: 240 Rust passed, one paired probe driven separately; 64 Python passed. Locked NSH 0.11.0 / GPUI Fast and platform 0.1.23 Release graph and builds. just native-debug passed.",
+    "just native-ci in the integration checkout: exit 0, 908 Rust passes across invocations including the three explicit Dashboard zones. Two ignored tests (one paired probe and the live provider). Native-only guidance and skill checks run without Tauri.",
+    "just ci from a clean sibling at the same commit: build, fmt-check, Clippy, frontend 538 passed / 14 zone-dependent skipped, 26 per zone in three separate runs, Rust 676 passed / 2 ignored (separate desktop probe and live provider), harness 31 passed, launcher 22 run / 2 platform-specific skips, install tooling 6 passed.",
+    "Isolated desktop_pair.py replay: ownership, activation and all six launcher operations online and offline passed against both hosts. The legacy probe logged the default window icon resource warning. No live provider or real user library.",
+    "go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 and python -B migration/native/reconcile.py --check-dev passed; 95 inventory rows; no dev delta. Locked graph checks passed for both macOS architectures and x86_64 Linux. Linux all-target Clippy with warnings denied passed with the cross toolchain and fontconfig dynamic loading.",
+    "Regression tests: immediate cancellation before single and matrix worker admission, delayed test-set save/import while away, malformed test-set and evaluator input, stable set/case identities, guarded restart followed by quit, unavailable local volume, and sanitized localized history and matrix errors.",
+    "External #47 development archive: both Windows reference sets verified, 22 files in all. The complete qualification check deliberately refused with no qualified rollback set. Preserved the fallback and both sets of gates.",
+    "just native-standalone into a new external tree, just native-ci (fresh compiler output, no shared target or compiler wrapper; 908 Rust passes across invocations), optional just test-skills-install 6/6, disposable update replay passed, and the standalone Release window and its matching helper worked online and offline. Cargo fetched or reused locked sources; no prior target tree was used for the independent build. Two launcher cases need Linux; two archive tests need Git history and ran in the integration checkout.",
+    "Independent snapshot: patch_pair.py, windows/build.py and windows/roundtrip.py passed for both Windows formats on both synthetic layouts. WiX emitted ICE40/57/61 as documented for the unchanged upgrade family."
+  ],
+  "standalone": {
+    "desktopSha256": "d2530044dd3c86e4ae68b59888e222ffbd22a0ed8668729ef5a5874dd14189f2",
+    "helperSha256": "047d61e263984917a720293495101245624bddae9a55c3958e00660d01534dfe",
+    "window": "25 synthetic prompts -> Favorites -> 5 grid cards; online -> Quit -> offline; exit 0.",
+    "signedPairReplay": {
+      "mode": "Isolated Windows pair; not an installer or production trust",
+      "source": "355f47349f4fcc5fcbb4215ad5a374392593fc40",
+      "from": "1.0.0",
+      "to": "1.0.1",
+      "desktopSha256": [
+        "d182c672a7286c3e2d8e9db44b75441d2433fcdbd0fbd3d696fea0b827ae5056",
+        "7af6b156f0bb42fecc95becd5a428d5bd7b67bb36f0028f3e5d438d0e53ee43c"
+      ],
+      "helperSha256": [
+        "45ffbbf9bed25906fa4e3d3467616c213510230ed3b0e97017071dd80a1f6abf",
+        "a4772c92c2db160159be4b008524dd5914663439222cde60722693d7245ba786"
+      ],
+      "negative": [
+        "signature",
+        "malformed metadata",
+        "wrong target",
+        "downgrade",
+        "untrusted key",
+        "truncation",
+        "tampering",
+        "swapped parts",
+        "mismatched helper, desktop and launcher",
+        "live owner",
+        "post-verification replacement",
+        "denied atomic publication"
+      ],
+      "recovery": "Selected test-signed patch, same-root launcher probes and recovery after interrupted acknowledgement. Restart receipt consumed. Disposable test root removed."
+    },
+    "packages": {
+      "current": {
+        "nsis": "d97814d2ad95e90f1ae43a1bbfc44ba2bc63e39257b36f75f693d95fc9406918",
+        "msi": "3affc863ca507e65f27edb0fcefee9a8e12f88ea1e093f9d863d62f2417c6aaf",
+        "manifest": "45418d74dea07aef90a5858d2d4679b1c543bace1d5cfd0d9181d97bf11cd1e8"
+      },
+      "patch": {
+        "nsis": "7d43e6d2c11d8b51d6d24bb8064cd26f5dce0fdd2f00d56e42b8d691ea00625b",
+        "msi": "9a4baae7095c46816497c86d9dc31467dd5166eea56c3e3981cf77b82fd8cd56",
+        "manifest": "d6e5ec7a5334a3471a845645cc1966cc06f02eb5dab8c7ed4c2efe1a0ddc152f"
+      },
+      "version": [
+        "1.0.0",
+        "1.0.1"
+      ],
+      "tools": [
+        "NSIS 3.13",
+        "WiX 3.14.1"
+      ],
+      "warnings": [
+        "ICE40",
+        "ICE57",
+        "ICE61"
+      ],
+      "scope": "Unsigned x64 Windows candidates only. Registration and extracted payload validation, not installation.",
+      "roundtrip": "All four cases (NSIS and MSI, default and custom v8 roots) passed six operations, patch, Tauri edit, return and mismatched launcher refusal. Frozen reference packages and matching archived launcher; no recovery build or database restore."
+    }
+  },
+  "interactive": {
+    "driver": "CUA Driver, real Windows x64 Release, 125% scale, isolated synthetic data and matching launcher/helper. Unscored.",
+    "build": "355f47349f4fcc5fcbb4215ad5a374392593fc40",
+    "desktopSha256": "2afb04e483e229e6eaf11db4f16f051f7061ed1dcda14c71757d53fb125cafa6",
+    "helperSha256": "bcccec17aa186518ac435a512dd8be7dffe17e28ca46f852e871190b5751458f",
+    "observed": [
+      "25 and 10000 prompts: 11 complete two-line rows at 1200x800 and 7 at 800x600, not counting a clipped next row or overscan.",
+      "10000: 2000 favorites, grid page 2 starts at item 255. Dashboard showed 10000 prompts and 12728 versions. Escape retained grid, page 2 and filter. List retained the anchor. An unmatched Chinese query showed zero; clear restored 2000 favorites.",
+      "25: test-set edits persisted through Setup, Definition and back. Changing sets prompted; Keep retained the draft through other runs. Cancelled a paced offline run and found the correct saved version/profile and cancellation in filtered history.",
+      "Matrix over two saved versions and two cases: all four old results reused. With a new offline profile revision, cancelled at 1/4; four cancelled rows. Retry linked to that run, completed 4/4 with zero failures. Online and offline helper confirmed.",
+      "Unmanaged Release reported no trusted source and no install action."
+    ],
+    "earlierChecks": [
+      {
+        "commit": "5019bd908a007e21b4212d0187f39681b89612ed",
+        "observed": "Invalid pointer, missing selected database and ownership conflict showed distinct safe explanations. No fallback database. Combined completed/profile/version and date filtering, empty results, Clear and immutable profiles verified."
+      },
+      {
+        "commit": "757b1b83ec3e0333d7a3786be738f20ab42da4b3",
+        "observed": "Isolated update fixture: invalid signature blocked before download, tampered download blocked before install; original owner retained the same-root row. Retry verified 1.0.1, installation restarted 1.0.0 to a new 1.0.1 owner, same row read online and offline. Rechecked as current.",
+        "desktopSha256": [
+          "dfcb20b1ab12ce659d6033e207cddc2b7b3d3ddf4cac22c80fd446df60c99ffe",
+          "0af205d2636f273354c1acd0c721b6593727b274a36da451a15f672bbab510d7"
+        ],
+        "helperSha256": [
+          "30e9fc8bfec0f12cd22007522b92ace118bedd2ca151a513b746bcd959e42117",
+          "d722bed275c9843f7d8ecaf77bf0e4a6603052ea43d14beef4ff380d011d6d7e"
+        ]
+      }
+    ]
+  },
+  "review": {
+    "base": "4223c27d85e8c1bfb6db522704b8c10c7ef28c08",
+    "head": "355f47349f4fcc5fcbb4215ad5a374392593fc40",
+    "files": 572,
+    "commits": 169,
+    "standardsOpen": 0,
+    "specOpen": 0,
+    "scope": "User-adjusted development scope; no installed qualification or acceptance signature."
+  },
+  "limits": [
+    "Development only. No removal of Tauri/React, default switch, installer execution, external installed discovery without overrides, production signing, or publishing. No custodian approval or signed operator receipt.",
+    "No paired timing, reader qualification or p95 claim. Formal 60 Hz traces, disposable login, permission and loss checks, and other environment-specific manual checks belong to the user.",
+    "No macOS or Linux system here. The macOS SDK/compiler and live native sessions are required for full local builds and installed tests. Repeat installed checks, trusted patch handling, six-operation launcher discovery, and same-library software-only rollback per package, OS and architecture before qualifying any release.",
+    "Only the two staged Windows sets are available for development rehearsal. The remaining six slots are unavailable. All eight qualify-or-stop checks are still required for retirement."
+  ]
+}

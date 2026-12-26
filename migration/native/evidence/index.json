@@ -217,6 +217,14 @@
       "package": "nsis+msi",
       "status": "staged-not-qualified",
       "summary": "rollback-native-47.json"
+    },
+    {
+      "issue": 48,
+      "os": "windows",
+      "architecture": "x86_64",
+      "package": "standalone",
+      "status": "rehearsed-retirement-blocked",
+      "summary": "standalone-native-48.json"
     }
   ],
   "installed": [
