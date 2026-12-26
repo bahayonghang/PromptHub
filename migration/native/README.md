@@ -1,0 +1,105 @@
+# Legacy desktop reference · #19
+
+**No qualified comparator or rollback set is available.** The Windows session was interactive, but its active displays were 240 and 143 Hz. There was no authorized disposable account or VM, 60 Hz run, trace, profile or release-maintainer sign-off. No timings, visible rows, build IDs or archive receipts can be inferred from the source. Keep #19 open and Tauri the default.
+
+- [Inventory](inventory.json): replay contract at [dev 4223c27](https://github.com/bahayonghang/PromptHub/commit/4223c27d85e8c1bfb6db522704b8c10c7ef28c08), not a claim about the current branch.
+- [Fixtures](fixtures/): versioned generator, synthetic inputs, actions and expected results. [Capture](capture/): recorder, scoring, invalid-page check and operator procedure. Use these from the migration checkout, **not** by copying them into the reference source.
+- [Evidence index](evidence/index.json): [unavailable Windows reference](evidence/windows-x86_64-release.json) and installed targets. [Rollback index](rollback.json): target slots, not authorized installers. Null means unknown or absent, never zero latency or an empty but successful sample.
+
+From the migration repository root run `python -B migration/native/test_inventory.py -v` to check the frozen contracts. This neither launches a window nor qualifies the product.
+
+## Replaying a check
+
+Find a stable `checks[].id` (for example `library.favorite`), follow `replay` and compare with `expect`. `source` is relative to the pinned repository root; line ranges are inclusive. `issue` is the child responsible for preserving or changing the behavior. `status` records lack of execution evidence, **not** absence of the feature. Use `jq '.checks[] | select(.issue == 25)' migration/native/inventory.json` to list a child's checks. Keep these check IDs when recording results. Before each default switch and retirement, compare the integrated dev tree with the pin, add new IDs for changed behavior and rerun affected dependencies. Preserve the original source, expectations and unavailable attempt separately from later results.
+
+| Surface | How to interpret it |
+| --- | --- |
+| `reachable` | Follow the mounted app from Prompts, Dashboard or Settings, including automatic startup calls. `Mod` means Ctrl or macOS Command. A test of a store alone does not establish native reachability. |
+| `registered-only` | Invoke the named operation through the existing Runtime Bridge in a separate controlled adapter test; some have an API wrapper but no mounted caller. Do not add a menu, general CLI or test backdoor to the reference. |
+| `helper` | One action per request through the **matching installed launcher**, not the WebView or direct database writes. |
+| `persistence`, `capability`, `integration` | Inspect state after reopening, denials, transport or real OS behavior as specified. Use copies of the fixtures and fault injection at controlled external boundaries. |
+| `unprovisioned` | Updater UI and plugin commands exist, but the example endpoint and placeholder key are not a service. Do not contact them. |
+| `qualification` | Measurement or installed-product gates from #18 and its children, not promises that the old app already passes them. |
+
+The command inventory is a partition of `src-tauri/src/lib.rs:196-324`, using the command renames in `src-tauri/src/commands/` and the literal `app_status`: 90 reached through the shell, 35 without a mounted control, three updater operations without a provisioned service. The row that owns a wire name is not necessarily its only caller. For example, the editor and the palette also use library operations. Compare `src/components/layout/AppShell.tsx`, `src/features/settings/SettingsView.tsx` and `src/features/prompts/components/detail/PromptDetailModal.tsx` with the registrations, not just API declarations. There is no Rules destination, background sync workflow or general AI transport command. Sync has connection tests, scoped ZIP export and local backups. Media references in detail are not the binary image/video operations. The installed skill is not the retired Skill workspace.
+
+### Safe inputs and tests
+
+Use a disposable OS account or VM with supported input, GPU and display. Never open a personal root, log clipboard contents or include credentials, Prompt bodies, free-form errors, absolute user paths or raw screenshots in evidence. Use fresh working copies outside both checkouts, reset between independent scenarios **only after full exit**, and fence destructive or OS-changing checks to explicitly authorized disposable environments. Use mock evaluation profiles and isolated test transports, never live providers or production signing. If a prerequisite is missing, record unavailable rather than trying the user's settings.
+
+- For source-level exercises, `PROMPTHUB_TEST_APP_DATA_ROOT` must be an existing, absolute, isolated directory for both processes; the database belongs under `data/prompthub.db`. The override changes instance identity. For installed discovery leave **both** `PROMPTHUB_TEST_APP_DATA_ROOT` and `PROMPTHUB_TEST_INSTALL_ROOT` unset and work outside the checkout in a fresh account. Do not use an override to claim installation evidence.
+- Run the named frontend files via `npx vitest run <file>` in the pinned checkout after `npm ci`. A **Rust filter** means `cargo test --locked --manifest-path src-tauri/Cargo.toml --features helper-bin --lib <filter>`. For a named **integration target**, including `*_properties`, use `cargo test --locked --manifest-path src-tauri/Cargo.toml --features helper-bin --test <target>`. A zero-test match is not a pass. For registered-only behavior, pair service assertions with an adapter replay of `runtime.invoke(name, args)` from `src/runtime/index.ts`, using the row's wire name, camelCase arguments from the cited handler, and the real disposable state. Compare result data or `BridgeError.code`; a simulated bridge response alone is not backend evidence.
+- Helper replay: select the archived `skills/prompthub` directory matching the desktop/helper. From an unrelated directory, feed `python <matching-skill>/scripts/invoke.py` one UTF-8 object on stdin per invocation: `{"protocolVersion":1,"action":"status","input":{}}`. Use the other five inputs in `skills/prompthub/references/protocol-v1.json` with current synthetic IDs and versions. Pipe inputs and consume replies privately, not via command arguments or a transcript. Replay all six foreground, hidden and fully offline. A lost write receipt requires inspection, not resend.
+
+## Rebuilding the source reference
+
+These instructions identify inputs for a **new** reference build, not proof of an archived original binary. On each target OS start from a clean, separate repository with the pinned object available. Keep the migration tree and its branch out of this build. From that repository:
+
+```sh
+git worktree add --detach ../prompthub-legacy-4223c27 4223c27d85e8c1bfb6db522704b8c10c7ef28c08
+cd ../prompthub-legacy-4223c27
+git rev-parse HEAD
+git ls-tree HEAD package-lock.json src-tauri/Cargo.lock src-tauri/tauri.conf.json scripts/stage-helper.mjs skills/prompthub
+node --version
+npm --version
+rustc -vV
+cargo --version
+npm ci
+```
+
+Use Node 24 and Rust 1.90.0 selected for this build only (for example, `RUSTUP_TOOLCHAIN=1.90.0` in the build process environment). Require the full commit above and the following Git object IDs. Stop on a mismatch; do not update either lockfile. The source identities are **not** artifact SHA-256 digests.
+
+| Input | Git object |
+| --- | --- |
+| `package-lock.json` | `37fff35e7ab8babc4d1034483122a524e7a45175` |
+| `src-tauri/Cargo.lock` | `4651598440c1c07c64b2b2395244b54db561164b` |
+| `src-tauri/tauri.conf.json` | `8dd4e2942689ad6cc1c5170b11d7dee0ae55c406` |
+| `scripts/stage-helper.mjs` | `4db66b8178d40e33bd3dcdaf511964ad136a35d8` |
+| `skills/prompthub` tree | `7aacdec922e4709ebca5cca241a357ddbeb511b2` |
+
+Use the matching Tauri 2 build prerequisites. Capture the exact OS, SDK, compiler, WebView, bundler and package-tool versions before collecting evidence. With signing and publishing disabled, run the appropriate Release command from that detached checkout:
+
+| Target | Prerequisites and command |
+| --- | --- |
+| Windows x86_64 | MSVC C++ tools, Windows SDK, WebView2, NSIS and WiX. `npm run tauri -- build --target x86_64-pc-windows-msvc --bundles nsis,msi -- --locked` |
+| macOS universal | Xcode command line tools including `lipo`; `rustup target add --toolchain 1.90.0 x86_64-apple-darwin aarch64-apple-darwin` then `npm run tauri -- build --target universal-apple-darwin --bundles app,dmg -- --locked` |
+| Linux x86_64 | GCC/build tools, WebKitGTK 4.1, GTK, Ayatana AppIndicator, librsvg, OpenSSL development packages, deb and AppImage tooling. `npm run tauri -- build --target x86_64-unknown-linux-gnu --bundles deb,appimage -- --locked` |
+
+The Tauri hook builds the frontend and stages `prompthub-helper` using locked Cargo and `helper-bin`, including both macOS slices. Look under `src-tauri/target/<target>/release/` and its `bundle/` directory with the default Cargo target directory. Check the actual bundled helper, not merely the staging file. For Windows reference capture identify the exact Release `prompthub.exe`; distinguish this from an installed NSIS/MSI result. Record tool versions, commands, package metadata, binary SHA-256s and matching skill identity. Validate version 1.0.0, protocol 1 and `com.prompthub.desktop` against the artifacts before using them. No build or successful install is asserted here.
+
+## Measurement and attribution
+
+For scored runs use the untouched Release executable and the [capture procedure](capture/). Pair on the same hardware, 60 Hz, 1200×800 logical window, default settings and identical logical dataset digest. Capture offset, selection, visible IDs and controls at default and 800×600 minimum. Keep startup separately; for each case and size warm up 10 times, then pool three runs of 100 valid actions, nearest-rank p95 at rank 285. For motion pool frame intervals from three 10-second moving traces, reversing before boundaries. A wrong, stale, missing or unmatched result invalidates the run, not just the sample. Record list→grid and grid→list separately. Compare the first correct displayed page or view, not IPC resolution. Keep an idle foreground trace separate for #43.
+
+### Source observations, not measurements
+
+All paths below refer to the pin. `store` = `src/features/prompts/promptStore.ts`, `view` = `src/features/prompts/PromptsView.tsx`, `sql` = `src-tauri/src/services/prompt.rs`. These are candidate span boundaries, **not** installed instrumentation.
+
+| Span in the unavailable report | Start → end or child boundaries |
+| --- | --- |
+| `initialJoin` | `view:78-80` requests load. `store:301-365` launches `folder.list`, `tag.list`, `promptType.list`, `prompt.search`, `prompt.counts` and waits for the join before normal publication. Measure each send/response as well as the join. Counts can fail softly. |
+| `keywordDelay` | `components/LibraryToolbar.tsx:44` under `src/features/prompts/` → `store:108-116,421-428` sets/cancels a 200 ms timer → callback dispatches `refreshPrompts` at `367-397`. Configured delay is not actual elapsed time. |
+| `tagList`, `tagCounts` | `sql:1362-1397` reads ID/tag rows, decodes, deduplicates and sorts. Independently `sql:756-824` counts rows, favorites and folders and groups `json_each(prompts.tags)`. Separate the tag grouping from the rest of counts. |
+| `searchCount`, `searchPage` | `sql:1060-1166` builds predicates once, executes COUNT at `1116-1129`, then prepares and steps the ordered limited projection at `1131` onward. Include iteration, not only preparation. Time authorization and row presentation at `740-753` separately. |
+| `projection`, `layoutAndPresent` | Store publication → `view:108-111`, `libraryItem.ts:52-79` → `components/PromptList.tsx:111` or `PromptGrid.tsx:83` under the same feature → React commit, style/layout, paint, compositor and first verified displayed frame. `view:113-115` resets scroll on mode change. |
+| `favoriteRefresh` | `view:214,226` → `store:542-560`: update, page query (possibly last-page correction), best-effort `tag.list`, then `refreshCounts` at `475-494`. Mark first correct star/page and final count settlement separately. |
+
+**Hypotheses to test:** a late aggregate may delay the first usable page even when search is ready; a timer may dominate quiet typing but not filters; repeated tag enumeration, count and page work may scale differently; projection or presentation may dominate a switch. None is a measured cause. A favorite **filter** is not a favorite **mutation**.
+
+### Diagnostic replay, separate from scoring
+
+1. Use the same machine and clean fixture copies as the qualified run. Assign a scenario ID, input ordinal and dataset digest. Record a process-start marker, the first visible page, a quiet committed narrow search, a quick second edit before the timer expires, a folder change, both switches and one star mutation. Repeat per size. Use an external OS input/display trace as in [capture](capture/); timestamp input, not the UIA readback. Do not tune the reference.
+2. In a **separate unscored diagnostic build** of the pin, add only timing probes at the table boundaries. The Release profile strips symbols and uses LTO; a host CPU sample alone cannot identify JavaScript waits. Mark frontend begin/end with `performance.mark` and `performance.now()` around each call and publication, with a per-load/search generation and a counter per command. Mark bridge send and settle at `src/runtime/index.ts:120-146`. Collect renderer timeline events for task scheduling, React commit, layout, paint and compositing with screenshots, network payload capture and heap snapshots disabled. A paint event is not proof of display.
+3. On Windows record `QueryPerformanceCounter` ticks and frequency in the host around command entry, `read_conn` acquisition, each SQL interval, result mapping and return (`src-tauri/src/commands/prompt.rs:22-34,130-133`). Keep fixed event names, ordinals, counts and durations only. Never enable SQL text, argument dumps, bodies, keystrokes or bind-value tracing. Buffer in memory and export sanitized data after the run. Record the probe diff digest and diagnostic executable digest separately. If a compliant trace cannot be collected, leave the spans unavailable.
+4. Match command name and ordinal in a single controlled interaction at a time. Calibrate the renderer monotonic clock against host QPC before and after the sequence using paired send/receive marks around `app_status`, bounding offset by the two endpoints and recording uncertainty. Join to input and displayed frame IDs on the same QPC timeline. Reject ambiguous overlaps, excessive clock uncertainty, missing endpoints or wrong pages. For each interval use `1000 × (endTick − startTick) / frequency` in ms. Report the slowest joined branch and residual scheduling gaps, not the sum of overlapping requests. Report per-size counts, timings, missing spans and hypotheses alongside the trace manifest. Never substitute this instrumented run for the unmodified comparator.
+
+## Archive and rollback
+
+The release maintainer controls an access-restricted, offline, immutable archive outside Git. Retain references and compatible fallback sets through retirement and for the entire rollback support period. A target ID in `rollback.json` is **only a lookup slot**. At present every slot lacks a verified set: stop, do not install or switch defaults.
+
+1. For each OS/architecture/format independently, archive the original package, desktop, helper, matching skill tree with launcher, restore instructions, sanitized traces and operator record. Capture both macOS architectures even when sharing one universal package. Keep X11 and Wayland results distinct. Add targets for any additional shipped architecture. Do not store libraries, personal data, production keys or credentials in these records.
+2. Create a versioned manifest with a non-personal immutable retrieval ID, source commit, toolchain, OS/build, architecture, package, build IDs, app/helper versions, protocol, compatibility and capability requirements, individual artifact IDs, byte lengths and SHA-256s, evidence IDs and exact restore steps. Hash the manifest bytes separately. Record the archive locator, manifest ID and SHA-256 in the matching index entries; link the verified launcher and retrieval result to the same set. An expiring CI URL or reproducible rebuild is not retrieval.
+3. In a clean environment retrieve by that ID via the release custodian. Check the manifest digest against the independently tracked index, then check **each** file's length and SHA-256 before opening or installing it (`Get-FileHash -Algorithm SHA256`, `shasum -a 256` or `sha256sum`). Reject unavailable, modified, wrong-target or mismatched pairs. Record the actual platform, build, artifact and evidence IDs, operator role, retrieval result and sign-off. No fabricated locator or approval may fill missing fields.
+4. For a qualified run append a sanitized summary under `evidence/<exeSha256>/<os>-<architecture>-<package>.json` and link it from the index without rewriting the failed attempt. Bind each check ID and outcome to the exact binary, environment (including graphics, display, scale, IME and tools), fixture seed, generator command and logical digest. Include method, units, case, size, validity, sample count, p95, immutable raw-set ID and digest. Keep reader observations and human approval distinct from automation. A missing measurement, archive or approval blocks the gate.
+5. Rehearse on synthetic default and custom roots. Write records, revisions, tags through the helper, usage, media, private content and settings with the candidate. Fully exit including tray; stop helper activity and verify the owner and IPC endpoint have released the root. Restore **only** the verified program/helper pair for the same format. Explicitly select its compatible launcher without replacing a user-installed skill. Reopen the same root, verify schema and writes (unlock first for private data), exercise all six actions, edit with the old build, exit fully, and verify the return to native. Never restore a library snapshot to undo software changes.
+6. Busy owner: stop switching and request orderly exit. Bad pointer or uncertain compatibility: preserve data and diagnostics; do not initialize another root. Missing archive, digest mismatch or launcher mismatch: stop before mutation and request the verified matching set. Unknown write outcome: inspect current state before authorizing any further write. Keep the last qualified product available on failure.

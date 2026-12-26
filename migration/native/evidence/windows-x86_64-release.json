@@ -1,0 +1,261 @@
+{
+  "schemaVersion": 1,
+  "commit": "4223c27d85e8c1bfb6db522704b8c10c7ef28c08",
+  "os": "windows",
+  "architecture": "x86_64",
+  "package": "release",
+  "status": "unavailable",
+  "valid": false,
+  "reason": "Interactive desktop, but no authorized disposable OS account or VM, 60 Hz run, operator trace or release-maintainer sign-off. No library was opened for measurement.",
+  "environment": {
+    "interactive": true,
+    "activeRefreshHz": [
+      240,
+      143
+    ],
+    "requiredRefreshHz": 60,
+    "authorizedDisposableSession": false
+  },
+  "method": "Required, not performed: Windows UI Automation, native input including Chinese IME, QPC input-to-presentation correlation per capture/. Cold startup is separate from warmed actions; scroll measures moving frame intervals.",
+  "exeSha256": null,
+  "archive": null,
+  "operator": null,
+  "signOff": null,
+  "datasets": [
+    {
+      "size": 25,
+      "snapshotSha256": null,
+      "windows": null,
+      "metrics": [
+        {
+          "case": "startup",
+          "unit": "ms",
+          "sampleCount": 0,
+          "valid": false,
+          "p95": null
+        },
+        {
+          "case": "echo-zero",
+          "unit": "ms",
+          "sampleCount": 0,
+          "valid": false,
+          "p95": null
+        },
+        {
+          "case": "echo-broad",
+          "unit": "ms",
+          "sampleCount": 0,
+          "valid": false,
+          "p95": null
+        },
+        {
+          "case": "echo-narrow",
+          "unit": "ms",
+          "sampleCount": 0,
+          "valid": false,
+          "p95": null
+        },
+        {
+          "case": "echo-ime",
+          "unit": "ms",
+          "sampleCount": 0,
+          "valid": false,
+          "p95": null
+        },
+        {
+          "case": "search-zero",
+          "unit": "ms",
+          "sampleCount": 0,
+          "valid": false,
+          "p95": null
+        },
+        {
+          "case": "search-broad",
+          "unit": "ms",
+          "sampleCount": 0,
+          "valid": false,
+          "p95": null
+        },
+        {
+          "case": "search-narrow",
+          "unit": "ms",
+          "sampleCount": 0,
+          "valid": false,
+          "p95": null
+        },
+        {
+          "case": "search-ime",
+          "unit": "ms",
+          "sampleCount": 0,
+          "valid": false,
+          "p95": null
+        },
+        {
+          "case": "folder",
+          "unit": "ms",
+          "sampleCount": 0,
+          "valid": false,
+          "p95": null
+        },
+        {
+          "case": "tag",
+          "unit": "ms",
+          "sampleCount": 0,
+          "valid": false,
+          "p95": null
+        },
+        {
+          "case": "favorite",
+          "unit": "ms",
+          "sampleCount": 0,
+          "valid": false,
+          "p95": null
+        },
+        {
+          "case": "list-grid",
+          "unit": "ms",
+          "sampleCount": 0,
+          "valid": false,
+          "p95": null
+        },
+        {
+          "case": "grid-list",
+          "unit": "ms",
+          "sampleCount": 0,
+          "valid": false,
+          "p95": null
+        },
+        {
+          "case": "scroll",
+          "unit": "ms",
+          "sampleCount": 0,
+          "valid": false,
+          "p95": null
+        }
+      ]
+    },
+    {
+      "size": 10000,
+      "snapshotSha256": null,
+      "windows": null,
+      "metrics": [
+        {
+          "case": "startup",
+          "unit": "ms",
+          "sampleCount": 0,
+          "valid": false,
+          "p95": null
+        },
+        {
+          "case": "echo-zero",
+          "unit": "ms",
+          "sampleCount": 0,
+          "valid": false,
+          "p95": null
+        },
+        {
+          "case": "echo-broad",
+          "unit": "ms",
+          "sampleCount": 0,
+          "valid": false,
+          "p95": null
+        },
+        {
+          "case": "echo-narrow",
+          "unit": "ms",
+          "sampleCount": 0,
+          "valid": false,
+          "p95": null
+        },
+        {
+          "case": "echo-ime",
+          "unit": "ms",
+          "sampleCount": 0,
+          "valid": false,
+          "p95": null
+        },
+        {
+          "case": "search-zero",
+          "unit": "ms",
+          "sampleCount": 0,
+          "valid": false,
+          "p95": null
+        },
+        {
+          "case": "search-broad",
+          "unit": "ms",
+          "sampleCount": 0,
+          "valid": false,
+          "p95": null
+        },
+        {
+          "case": "search-narrow",
+          "unit": "ms",
+          "sampleCount": 0,
+          "valid": false,
+          "p95": null
+        },
+        {
+          "case": "search-ime",
+          "unit": "ms",
+          "sampleCount": 0,
+          "valid": false,
+          "p95": null
+        },
+        {
+          "case": "folder",
+          "unit": "ms",
+          "sampleCount": 0,
+          "valid": false,
+          "p95": null
+        },
+        {
+          "case": "tag",
+          "unit": "ms",
+          "sampleCount": 0,
+          "valid": false,
+          "p95": null
+        },
+        {
+          "case": "favorite",
+          "unit": "ms",
+          "sampleCount": 0,
+          "valid": false,
+          "p95": null
+        },
+        {
+          "case": "list-grid",
+          "unit": "ms",
+          "sampleCount": 0,
+          "valid": false,
+          "p95": null
+        },
+        {
+          "case": "grid-list",
+          "unit": "ms",
+          "sampleCount": 0,
+          "valid": false,
+          "p95": null
+        },
+        {
+          "case": "scroll",
+          "unit": "ms",
+          "sampleCount": 0,
+          "valid": false,
+          "p95": null
+        }
+      ]
+    }
+  ],
+  "profiles": {
+    "initialJoin": null,
+    "keywordDelay": null,
+    "tagList": null,
+    "tagCounts": null,
+    "searchCount": null,
+    "searchPage": null,
+    "projection": null,
+    "layoutAndPresent": null,
+    "favoriteRefresh": null
+  }
+}
