@@ -142,25 +142,26 @@ pub(super) struct Draft {
 }
 
 impl Play {
-    pub(super) fn sets(self, drafts: Drafts) -> View {
-        if let Some(draft) = drafts.sets.get() {
+    pub(super) fn sets(self, draft: Signal<Option<Draft>>) -> View {
+        if let Some(draft) = draft.get() {
             return Sets { play: self, draft }.view();
         }
+        // The page may be gone by the time the authorized editor gets this
+        // receipt. Do not dereference its controls or its Stored editor then.
+        let w = self
+            .editor
+            .with(|editor| CopyText::for_tag(editor.panel.language.get()));
         self.task(api::test_set_list, move |items| {
-            drafts
-                .owner
-                .run(|| drafts.sets.set(Some(Draft::new(self, items))));
+            draft.set(Some(Draft::new(w, items)));
         });
         column()
     }
 }
 
 impl Draft {
-    fn new(play: Play, items: Vec<TestSet>) -> Self {
+    fn new(w: &'static CopyText, items: Vec<TestSet>) -> Self {
         Self {
-            w: play
-                .editor
-                .with(|editor| CopyText::for_tag(editor.panel.language.get())),
+            w,
             list: signal(items),
             selected: signal(None),
             pending: signal(Pending::None),

@@ -208,6 +208,8 @@ fn saved_versions(id: String, state: &AppState) -> Result<Vec<Revision>, AppErro
 pub(super) struct Drafts {
     owner: Owner,
     sets: Signal<Option<sets::Draft>>,
+    busy: Signal<bool>,
+    notice: Signal<String>,
 }
 
 impl Drafts {
@@ -215,6 +217,8 @@ impl Drafts {
         Self {
             owner: Owner::current(),
             sets: signal_with(None, SignalEquals::Never),
+            busy: signal(false),
+            notice: signal(String::new()),
         }
     }
 }
@@ -276,6 +280,19 @@ impl Form {
 
 impl Play {
     fn view(self, drafts: Drafts) -> View {
+        let set_page = Self {
+            owner: drafts.owner,
+            busy: drafts.busy,
+            notice: drafts.notice,
+            ..self
+        };
+        let current = move |section| {
+            if section == Section::Sets {
+                set_page
+            } else {
+                self
+            }
+        };
         let mut sections = row();
         for (id, name, section) in [
             ("play-setup", self.w.setup, Section::Setup),
@@ -292,14 +309,14 @@ impl Play {
                         name,
                         move || self.section.get() == section,
                         move || {
-                            if !self.busy.get_untracked() && self.section.get_untracked() != section
-                            {
+                            let active = self.section.get_untracked();
+                            if active != section && !current(active).busy.get_untracked() {
                                 self.clear();
                                 self.section.set(section);
                             }
                         },
                     )
-                    .disabled(self.busy),
+                    .disabled(move || current(self.section.get()).busy.get()),
             );
         }
         column()
@@ -308,7 +325,7 @@ impl Play {
                 self.stream.active.get().then(|| self.running())
             }))
             .child(dynamic(move || {
-                let message = self.notice.get();
+                let message = current(self.section.get()).notice.get();
                 (!message.is_empty()).then(|| {
                     text(message)
                         .test_id("play-notice")
@@ -323,7 +340,7 @@ impl Play {
                     Section::Setup => self.setup(),
                     Section::Profiles => self.profile_view(),
                     Section::History => self.history(),
-                    Section::Sets => self.sets(drafts),
+                    Section::Sets => set_page.sets(drafts.sets),
                     Section::Matrix => self.matrix(),
                     Section::Labels => self.labels(),
                 }

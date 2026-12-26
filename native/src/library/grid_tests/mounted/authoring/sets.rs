@@ -72,6 +72,49 @@ fn sets_keep_edits_and_broken_import_when_returning_from_another_playground_tab(
 }
 
 #[test]
+fn sets_receipts_reach_the_same_draft_after_leaving_the_page_during_writes() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let id = seed(&state, 1).pop().unwrap();
+    let mut window = open_sets(state.state.clone(), &id);
+    window.type_value("sets-name", "First");
+    window.type_value("sets-case-name", "Original");
+    let navigate_during = |w: &mut Window, action: &str, saved: &str| {
+        // Hold connection acquisition, not a conflicting SQLite writer: a
+        // deferred read-to-write upgrade can fail immediately with SQLITE_BUSY.
+        let admission = state.pool.lock().unwrap();
+        w.press(action);
+        w.press("editor-definition");
+        assert!(w.find("editor-body").is_some());
+        drop(admission);
+        w.press("editor-playground");
+        w.until(|w| w.find("play-sets").is_some());
+        w.press("play-sets");
+        w.until(|w| w.find(saved).is_some());
+    };
+    navigate_during(&mut window, "sets-save", "sets-select-0");
+    let first = test_set_list(&state).unwrap().remove(0);
+    window.type_value("sets-name", "Renamed");
+    window.press("sets-save");
+    window.until(|w| w.text.values().any(|s| s == "Saved"));
+    let saved = test_set_list(&state).unwrap();
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].id, first.id);
+    assert_eq!(saved[0].cases[0].id, first.cases[0].id);
+    assert_eq!(saved[0].name, "Renamed");
+    window.press("sets-export");
+    window.until(|w| {
+        w.text
+            .get(&w.id("sets-json"))
+            .is_some_and(|s| s.starts_with('{'))
+    });
+    navigate_during(&mut window, "sets-import", "sets-select-1");
+    let imported = test_set_list(&state).unwrap();
+    assert_eq!(imported.len(), 2);
+    assert_ne!(imported[0].id, imported[1].id);
+}
+
+#[test]
 fn sets_keep_new_draft_during_import_and_switch_only_after_saving_or_discarding() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
