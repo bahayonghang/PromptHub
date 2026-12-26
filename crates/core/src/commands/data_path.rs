@@ -70,10 +70,10 @@ pub fn apply_change(
     token: &str,
 ) -> Result<ApplyResult, AppError> {
     ensure_ready(state)?;
+    let mut handoff = state.begin_handoff(std::time::Duration::from_secs(30))?;
     data_path::validate_change(&state.paths.data, &state.config_path, target, action)?;
     validate_fixed_roots(state, target)?;
     confirm_tokens(runtime)?.consume(data_path::ConfirmKind::Change, target, token)?;
-    let mut handoff = state.begin_handoff(std::time::Duration::from_secs(30))?;
     handoff.protect_mutation();
     match data_path::apply_confirmed_change(&state.paths.data, &state.config_path, target, action) {
         Ok(result) => {
@@ -191,9 +191,11 @@ pub fn recover(
     source: &std::path::Path,
     token: &str,
 ) -> Result<ApplyResult, AppError> {
-    ensure_ready(state)?;
-    data_path::validate_database_directory(source)?;
-    confirm_tokens(runtime)?.consume(data_path::ConfirmKind::Recovery, source, token)?;
+    {
+        let _lease = super::write_operation(state)?;
+        data_path::validate_database_directory(source)?;
+        confirm_tokens(runtime)?.consume(data_path::ConfirmKind::Recovery, source, token)?;
+    }
     replace_active(state, || {
         data_path::replace_data_directory(source, &state.paths.data)?;
         Ok(ApplyResult {
@@ -435,6 +437,14 @@ mod tests {
         });
         assert_eq!(result.unwrap_err().code_str(), "CONFLICT");
         assert!(!entered);
+        let runtime = CommandRuntimeState::default();
+        let missing = tmp.path().join("missing");
+        for refusal in [
+            apply_change(&state, &runtime, &missing, "migrate", "invalid"),
+            recover(&state, &runtime, &missing, "invalid"),
+        ] {
+            assert_eq!(refusal.unwrap_err().code_str(), "CONFLICT");
+        }
     }
 
     #[test]

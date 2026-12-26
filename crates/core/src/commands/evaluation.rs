@@ -21,8 +21,10 @@ pub fn render(
     inputs: std::collections::BTreeMap<String, String>,
     state: &AppState,
 ) -> Result<RenderedPrompt, AppError> {
-    read_conn(state).and_then(|conn| {
-        evaluation::render_prompt(&conn, &state.encryption, &prompt_revision_id, &inputs)
+    super::with_access(state, || {
+        read_conn(state).and_then(|conn| {
+            evaluation::render_prompt(&conn, &state.encryption, &prompt_revision_id, &inputs)
+        })
     })
 }
 
@@ -32,30 +34,30 @@ pub async fn run(
     state: &AppState,
     sink: &dyn evaluation::EvaluationEventSink,
 ) -> Result<PromptRun, AppError> {
-    ensure_ready(state)?;
-    if request_id.trim().is_empty() {
-        return Err(AppError::validation("requestId is required"));
-    }
-    let context = async_context(state)?;
-    let request = state.register_owned_request(request_id)?;
-    evaluation::execute_run(
-        &context.pool,
+    let request = admit_request(state, request_id, sink)?;
+    let result = evaluation::execute_run(
+        &request.context.pool,
         &state.encryption,
         &DefaultProviderAdapter,
         input,
         None,
-        &request.handle,
-        sink,
+        &request.registration.handle,
+        &request,
     )
-    .await
+    .await?;
+    request.publication.finish(result)
 }
 
 pub fn run_list(state: &AppState) -> Result<Vec<PromptRun>, AppError> {
-    read_conn(state).and_then(|conn| evaluation::list_runs(&conn, &state.encryption))
+    super::with_access(state, || {
+        read_conn(state).and_then(|conn| evaluation::list_runs(&conn, &state.encryption))
+    })
 }
 
 pub fn run_get(id: String, state: &AppState) -> Result<PromptRun, AppError> {
-    read_conn(state).and_then(|conn| evaluation::get_run(&conn, &state.encryption, &id))
+    super::with_access(state, || {
+        read_conn(state).and_then(|conn| evaluation::get_run(&conn, &state.encryption, &id))
+    })
 }
 
 pub fn cancel(request_id: String, state: &AppState) -> Result<(), AppError> {
@@ -95,6 +97,54 @@ pub fn evaluator_create(
     conn(state).and_then(|conn| evaluation::create_evaluator(&conn, input))
 }
 
+struct ActiveRequest<'a> {
+    registration: crate::state::RegisteredRequest<'a>,
+    context: AsyncContext,
+    publication: super::Publication<'a>,
+    sink: &'a dyn evaluation::EvaluationEventSink,
+}
+
+fn admit_request<'a>(
+    state: &'a AppState,
+    request_id: &str,
+    sink: &'a dyn evaluation::EvaluationEventSink,
+) -> Result<ActiveRequest<'a>, AppError> {
+    ensure_ready(state)?;
+    if request_id.trim().is_empty() {
+        return Err(AppError::validation("requestId is required"));
+    }
+    let publication = super::Publication::capture(state)?;
+    let context = async_context(state)?;
+    let registration = state.register_owned_request(request_id)?;
+    Ok(ActiveRequest {
+        registration,
+        context,
+        publication,
+        sink,
+    })
+}
+
+impl evaluation::EvaluationEventSink for ActiveRequest<'_> {
+    fn emit_run_chunk(&self, run_id: &str, chunk: &str) {
+        // Only enqueue the chunk while its original admission is valid. Terminal
+        // and progress events carry identifiers and status, never prompt content.
+        let _ = self
+            .publication
+            .state
+            .publish_if_current(self.publication.admitted, || {
+                self.sink.emit_run_chunk(run_id, chunk);
+            });
+    }
+
+    fn emit_run_terminal(&self, run_id: &str, status: &str) {
+        self.sink.emit_run_terminal(run_id, status);
+    }
+
+    fn emit_matrix_progress(&self, id: &str, completed: i64, total: i64, cell: &str) {
+        self.sink.emit_matrix_progress(id, completed, total, cell);
+    }
+}
+
 // The pool closes before the lease. The lease spans provider awaits and final SQL.
 struct AsyncContext {
     pool: crate::storage::DbPool,
@@ -118,21 +168,17 @@ pub async fn matrix_run(
     state: &AppState,
     sink: &dyn evaluation::EvaluationEventSink,
 ) -> Result<EvaluationRunDetail, AppError> {
-    ensure_ready(state)?;
-    if request_id.trim().is_empty() {
-        return Err(AppError::validation("requestId is required"));
-    }
-    let context = async_context(state)?;
-    let request = state.register_owned_request(request_id)?;
-    evaluation::run_matrix(
-        &context.pool,
+    let request = admit_request(state, request_id, sink)?;
+    let result = evaluation::run_matrix(
+        &request.context.pool,
         &state.encryption,
         &DefaultProviderAdapter,
         input,
-        &request.handle,
-        sink,
+        &request.registration.handle,
+        &request,
     )
-    .await
+    .await?;
+    request.publication.finish(result)
 }
 
 pub async fn matrix_retry(
@@ -141,21 +187,17 @@ pub async fn matrix_retry(
     state: &AppState,
     sink: &dyn evaluation::EvaluationEventSink,
 ) -> Result<EvaluationRunDetail, AppError> {
-    ensure_ready(state)?;
-    if request_id.trim().is_empty() {
-        return Err(AppError::validation("requestId is required"));
-    }
-    let context = async_context(state)?;
-    let request = state.register_owned_request(request_id)?;
-    evaluation::retry_evaluation_run(
-        &context.pool,
+    let request = admit_request(state, request_id, sink)?;
+    let result = evaluation::retry_evaluation_run(
+        &request.context.pool,
         &state.encryption,
         &DefaultProviderAdapter,
         &id,
-        &request.handle,
-        sink,
+        &request.registration.handle,
+        &request,
     )
-    .await
+    .await?;
+    request.publication.finish(result)
 }
 
 pub fn matrix_list(state: &AppState) -> Result<Vec<EvaluationRun>, AppError> {
@@ -232,6 +274,46 @@ mod tests {
         fn emit_run_terminal(&self, _run: &str, _status: &str) {}
         fn emit_matrix_progress(&self, _run: &str, _completed: i64, _total: i64, _cell: &str) {}
     }
+    #[test]
+    fn revocation_drops_late_chunks_and_results_but_not_terminal_status() {
+        struct Events(Mutex<Vec<String>>);
+        impl EvaluationEventSink for Events {
+            fn emit_run_chunk(&self, run: &str, chunk: &str) {
+                self.0.lock().unwrap().push(format!("{run}:{chunk}"));
+            }
+            fn emit_run_terminal(&self, run: &str, status: &str) {
+                self.0.lock().unwrap().push(format!("{run}:{status}"));
+            }
+            fn emit_matrix_progress(&self, _: &str, _: i64, _: i64, _: &str) {
+                panic!("unexpected matrix event");
+            }
+        }
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = state_from_base(tmp.path());
+        run_startup(&state).unwrap();
+        let events = Events(Mutex::new(Vec::new()));
+        let db = conn(&state).unwrap();
+        let security = &state.encryption;
+        crate::services::security::set_master_password(&db, security, "test-password").unwrap();
+        let stale = admit_request(&state, "active", &events).unwrap();
+        stale.emit_run_chunk("one", "before");
+        crate::services::security::lock(security).unwrap();
+        stale.emit_run_chunk("one", "locked");
+        crate::services::security::unlock(&db, security, "test-password").unwrap();
+        stale.emit_run_chunk("one", "after");
+        stale.emit_run_terminal("one", "success");
+        assert_eq!(
+            stale.publication.finish("old").unwrap_err().code_str(),
+            "UNAUTHORIZED"
+        );
+        let fresh = admit_request(&state, "new", &events).unwrap();
+        fresh.emit_run_chunk("two", "fresh");
+        assert_eq!(
+            *events.0.lock().unwrap(),
+            ["one:before", "one:success", "two:fresh"]
+        );
+    }
+
     struct PausedProvider {
         entered: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
         release: tokio::sync::Semaphore,

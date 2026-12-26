@@ -756,6 +756,51 @@ mod tests {
         assert_eq!(state.paths, paths);
     }
     #[test]
+    fn admitted_private_read_cannot_cross_a_lock_unlock_cycle() {
+        use crate::commands::prompt::prompt_get;
+        use crate::services::{prompt, security};
+
+        let state = AppState::default();
+        let pool = crate::storage::create_memory_pool().unwrap();
+        let conn = pool.get().unwrap();
+        crate::storage::init_schema(&conn).unwrap();
+        state.set_pool(pool).unwrap();
+        state.set_ready(true);
+        security::set_master_password(&conn, &state.encryption, "test-password").unwrap();
+        let private = prompt::create_secure(
+            &conn,
+            &state.encryption,
+            prompt::PromptCreate {
+                title: "Synthetic".into(),
+                user_prompt: "revoked body".into(),
+                is_private: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        std::thread::scope(|scope| {
+            // Hold the pool lock until the real command has acquired its lease.
+            let paused = state.pool.lock().unwrap();
+            let pending = scope.spawn(|| prompt_get(private.id.clone(), &state));
+            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            while state.operations.admission.lock().unwrap().active == 0 {
+                assert!(std::time::Instant::now() < deadline, "read did not enter");
+                std::thread::yield_now();
+            }
+            security::lock(&state.encryption).unwrap();
+            security::unlock(&conn, &state.encryption, "test-password").unwrap();
+            drop(conn);
+            drop(paused);
+            assert_eq!(
+                pending.join().unwrap().unwrap_err().code_str(),
+                "UNAUTHORIZED"
+            );
+        });
+        let fresh = prompt_get(private.id, &state).unwrap();
+        assert_eq!(fresh.user_prompt, "revoked body");
+    }
+
+    #[test]
     fn handoff_drains_accepted_operations_and_blocks_later_requests() {
         let state = Arc::new(AppState::default());
         let first = state.admit(true).unwrap();

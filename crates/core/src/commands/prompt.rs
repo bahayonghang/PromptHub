@@ -8,15 +8,21 @@ use crate::state::AppState;
 use super::{conn, read_conn};
 
 pub fn prompt_list(state: &AppState) -> Result<Vec<Prompt>, AppError> {
-    read_conn(state).and_then(|conn| prompt::list_secure(&conn, &state.encryption))
+    super::with_access(state, || {
+        read_conn(state).and_then(|conn| prompt::list_secure(&conn, &state.encryption))
+    })
 }
 
 pub fn prompt_get(id: String, state: &AppState) -> Result<Prompt, AppError> {
-    read_conn(state).and_then(|conn| prompt::get_secure(&conn, &state.encryption, &id))
+    super::with_access(state, || {
+        read_conn(state).and_then(|conn| prompt::get_secure(&conn, &state.encryption, &id))
+    })
 }
 
 pub fn prompt_search(query: SearchQuery, state: &AppState) -> Result<PromptPage, AppError> {
-    read_conn(state).and_then(|conn| prompt::search_secure(&conn, &state.encryption, query))
+    super::with_access(state, || {
+        read_conn(state).and_then(|conn| prompt::search_secure(&conn, &state.encryption, query))
+    })
 }
 
 pub fn prompt_counts(state: &AppState) -> Result<PromptCounts, AppError> {
@@ -24,7 +30,9 @@ pub fn prompt_counts(state: &AppState) -> Result<PromptCounts, AppError> {
 }
 
 pub fn prompt_create(input: PromptCreate, state: &AppState) -> Result<Prompt, AppError> {
-    conn(state).and_then(|conn| prompt::create_secure(&conn, &state.encryption, input))
+    super::with_access(state, || {
+        conn(state).and_then(|conn| prompt::create_secure(&conn, &state.encryption, input))
+    })
 }
 
 pub fn prompt_update(
@@ -32,7 +40,9 @@ pub fn prompt_update(
     patch: PromptUpdate,
     state: &AppState,
 ) -> Result<Prompt, AppError> {
-    conn(state).and_then(|conn| prompt::update_secure(&conn, &state.encryption, &id, patch))
+    super::with_access(state, || {
+        conn(state).and_then(|conn| prompt::update_secure(&conn, &state.encryption, &id, patch))
+    })
 }
 
 pub fn prompt_delete(id: String, state: &AppState) -> Result<(), AppError> {
@@ -40,10 +50,12 @@ pub fn prompt_delete(id: String, state: &AppState) -> Result<(), AppError> {
 }
 
 pub fn prompt_duplicate(id: String, state: &AppState) -> Result<Prompt, AppError> {
-    conn(state).and_then(|conn| {
-        let duplicated = prompt::duplicate(&conn, &id)?;
-        let key = crate::services::security::unlocked_key(&state.encryption)?;
-        prompt::present_prompt(duplicated, key.as_deref())
+    super::with_access(state, || {
+        conn(state).and_then(|conn| {
+            let duplicated = prompt::duplicate(&conn, &id)?;
+            let key = crate::services::security::unlocked_key(&state.encryption)?;
+            prompt::present_prompt(duplicated, key.as_deref())
+        })
     })
 }
 
@@ -72,7 +84,10 @@ pub fn prompt_copy(
     values: HashMap<String, String>,
     state: &AppState,
 ) -> Result<PromptCopy, AppError> {
-    read_conn(state).and_then(|conn| prompt::copy_secure(&conn, &state.encryption, &id, &values))
+    super::with_access(state, || {
+        read_conn(state)
+            .and_then(|conn| prompt::copy_secure(&conn, &state.encryption, &id, &values))
+    })
 }
 
 pub fn prompt_increment_usage(

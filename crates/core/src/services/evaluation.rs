@@ -605,6 +605,9 @@ pub struct ProviderOutput {
     pub usage: Option<Value>,
 }
 
+/// A host enqueues events synchronously, in call order. Chunk publication is
+/// serialized with revocation: never re-enter the encryption mutex or wait for
+/// a consumer here. Terminal and progress events carry no generated content.
 pub trait EvaluationEventSink: Send + Sync {
     fn emit_run_chunk(&self, run_id: &str, chunk: &str);
     fn emit_run_terminal(&self, run_id: &str, status: &str);

@@ -46,6 +46,37 @@ pub fn ensure_ready(state: &AppState) -> Result<(), AppError> {
     }
 }
 
+// Capture before connection admission: waiting for a pool slot must not let an
+// earlier request borrow the authority of a later unlock.
+struct Publication<'a> {
+    state: &'a AppState,
+    admitted: crate::state::AuthorizationSnapshot,
+}
+
+impl<'a> Publication<'a> {
+    fn capture(state: &'a AppState) -> Result<Self, AppError> {
+        Ok(Self {
+            state,
+            admitted: state.authorization_snapshot()?,
+        })
+    }
+
+    fn finish<T>(&self, value: T) -> Result<T, AppError> {
+        let mut accepted = None;
+        self.state
+            .publish_if_current(self.admitted, || accepted = Some(value))?;
+        accepted.ok_or_else(|| AppError::unauthorized("library access changed during the request"))
+    }
+}
+
+fn with_access<T>(
+    state: &AppState,
+    operation: impl FnOnce() -> Result<T, AppError>,
+) -> Result<T, AppError> {
+    let publication = Publication::capture(state)?;
+    publication.finish(operation()?)
+}
+
 pub(crate) fn allow_private_network(state: &AppState) -> bool {
     read_conn(state)
         .ok()

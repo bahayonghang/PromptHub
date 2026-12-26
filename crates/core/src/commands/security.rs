@@ -25,11 +25,7 @@ pub fn security_change_master_password(
 }
 
 pub fn security_unlock(password: String, state: &AppState) -> Result<(), AppError> {
-    unlock_with_state(state, &password)
-}
-
-fn unlock_with_state(state: &AppState, password: &str) -> Result<(), AppError> {
-    conn(state).and_then(|conn| security::unlock(&conn, &state.encryption, password))
+    conn(state).and_then(|conn| security::unlock(&conn, &state.encryption, &password))
 }
 
 pub fn security_lock(state: &AppState) -> Result<(), AppError> {
@@ -97,7 +93,9 @@ mod tests {
             .unwrap()
             .pending_restart();
         assert_eq!(
-            unlock_with_state(&state, "unused").unwrap_err().code_str(),
+            security_unlock("unused".into(), &state)
+                .unwrap_err()
+                .code_str(),
             "CONFLICT"
         );
         assert_eq!(

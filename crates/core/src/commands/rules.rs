@@ -18,7 +18,7 @@ pub fn rules_list(state: &AppState) -> Result<Vec<RuleFileContent>, AppError> {
 }
 
 pub fn rules_scan(state: &AppState) -> Result<Vec<RuleFileContent>, AppError> {
-    scan_with_state(state)
+    conn(state).and_then(|conn| rules::scan(&conn))
 }
 
 pub fn rules_read(id: String, state: &AppState) -> Result<RuleFileContent, AppError> {
@@ -63,10 +63,6 @@ pub fn rules_delete_version(
     conn(state).and_then(|conn| rules::delete_version(&conn, &rule_id, &version_id))
 }
 
-fn scan_with_state(state: &AppState) -> Result<Vec<RuleFileContent>, crate::error::AppError> {
-    conn(state).and_then(|conn| rules::scan(&conn))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -79,7 +75,7 @@ mod tests {
             .begin_handoff(std::time::Duration::ZERO)
             .unwrap()
             .pending_restart();
-        assert_eq!(scan_with_state(&state).unwrap_err().code_str(), "CONFLICT");
+        assert_eq!(rules_scan(&state).unwrap_err().code_str(), "CONFLICT");
         assert_eq!(
             crate::commands::read_conn(&state)
                 .unwrap()
