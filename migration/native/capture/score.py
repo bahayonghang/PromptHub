@@ -1,4 +1,4 @@
-"""Validate Windows reference captures. No desktop or product dependencies."""
+"""Validate Windows captures and publish Tauri references. No desktop or product dependencies."""
 import argparse
 from collections import defaultdict
 from hashlib import sha256
@@ -13,6 +13,7 @@ sys.path.insert(0, str(NATIVE))
 from native_reference import Invalid, reference, require, unique
 
 METHOD = "uia-sendinput-dxgi-v2"
+NATIVE_METHOD = "nsh-uia-sendinput-dxgi-v2"
 CASES = {"startup", "search-zero", "search-broad", "search-narrow", "search-ime",
          "folder", "tag", "favorite", "list-grid", "grid-list", "scroll"}
 
@@ -57,8 +58,12 @@ def measure(sample, before, after, hz, *, search):
     return result, echo
 
 
+def _nearest_rank(count):
+    return (95 * count + 99) // 100
+
+
 def rank95(values):
-    return sorted(values)[(95 * len(values) - 1) // 100]
+    return sorted(values)[_nearest_rank(len(values)) - 1]
 
 
 def motion(sample, expected, hz, *, warm):
@@ -103,7 +108,8 @@ def motion(sample, expected, hz, *, warm):
         previous, prior = stamp, offset
     require(frames[0][0] - start <= hz // 10 and -hz // 50 <= frames[-1][0] - last <= hz // 10,
             "motion not driven")
-    require(len(directions) == 2 and duration <= sum(intervals) <= duration + hz // 10,
+    # Stop at the first interval crossing the target; trailing fast frames dilute p95.
+    require(len(directions) == 2 and frames[-2][0] < frames[0][0] + duration <= frames[-1][0],
             "incomplete or padded movement")
     return intervals
 
@@ -112,7 +118,7 @@ def fields(obj, names):
     require(type(obj) is dict and obj.keys() == set(names.split()), "unexpected or missing fields")
 
 
-def environment(env):
+def environment(env, *, native=False):
     numbers = "winBuild cpuCount memoryMiB gpuVendor gpuDevice refreshHz dpi width height"
     fields(env, f"os arch webview machine recorderSha256 dotnet {numbers}")
     for key in numbers.split():
@@ -122,11 +128,12 @@ def environment(env):
             and env["width"] >= 1280 and env["height"] >= 900, "wrong display or platform")
     require(re.fullmatch(r"[0-9a-f]{32}", env["machine"])
             and re.fullmatch(r"[0-9a-f]{64}", env["recorderSha256"])
-            and re.fullmatch(r"10\.[0-9]{1,5}\.[0-9]{1,5}", env["dotnet"])
-            and re.fullmatch(r"[0-9]{1,6}(?:\.[0-9]{1,6}){3}", env["webview"]), "invalid environment ID")
+            and re.fullmatch(r"10\.[0-9]{1,5}\.[0-9]{1,5}", env["dotnet"]), "invalid environment ID")
+    require(env["webview"] == "none" if native else
+            re.fullmatch(r"[0-9]{1,6}(?:\.[0-9]{1,6}){3}", env["webview"]), "invalid WebView version")
 
 
-def windows(observations, expected):
+def windows(observations, expected, *, native=False):
     require(len(observations) == 2, "missing window")
     for entry, dims in zip(observations, [(1200, 800), (800, 600)]):
         fields(entry, "width height offset rows controls")
@@ -146,6 +153,11 @@ def windows(observations, expected):
         for row in rows:
             fields(row, "id open copy favorite")
             require(all(type(row[k]) is bool for k in ("open", "copy", "favorite")), "missing action")
+            if native:
+                # Every eleventh v1 record starts locked. Its body cannot be copied.
+                locked = int(row["id"][2:]) % 11 == 0
+                require(row["open"] and row["favorite"] and row["copy"] != locked,
+                        "incorrect native row controls")
     return observations
 
 
@@ -160,8 +172,21 @@ def read_manifest(native, size, build):
     return manifest, raw
 
 
-def dataset(path, size, exe, build):
+def idle_observation(idle, last, end, hz):
+    fields(idle, "start end foreground dropped presents")
+    start = integer(idle["start"], last + 1)
+    stop = integer(idle["end"])
+    require(stop <= end and 60 * hz <= stop - start <= 61 * hz, "invalid idle duration")
+    require(idle["foreground"] is True and integer(idle["dropped"]) == 0, "lost idle observation")
+    return {"durationTicks": stop - start, "foreground": True, "dropped": 0,
+            "presents": integer(idle["presents"])}
+
+
+def dataset(path, size, exe, build, *, fixture_pin=None, native_commit=None, helper_sha256=None):
     manifest, raw = read_manifest(NATIVE, size, build)
+    if fixture_pin is not None:
+        require(sha256(raw.replace(b"\r\n", b"\n")).hexdigest() == fixture_pin, "changed v1 fixture")
+    native = native_commit is not None
     cases = manifest["cases"]
     identity = {"size": size, "manifestSha256": sha256(raw).hexdigest(),
                 "snapshotSha256": manifest["snapshotSha256"]}
@@ -177,11 +202,14 @@ def dataset(path, size, exe, build):
 
         header = read()
         env = header["environment"]
-        environment(env)
+        environment(env, native=native)
         hz = integer(header["frequency"], 1000)
-        require(header == {**identity, "frequency": hz, "environment": env, "version": 2,
-                           "method": METHOD, "build": build, "exeSha256": exe},
-                "build, capture or fixture mismatch")
+        expected = {**identity, "frequency": hz, "environment": env, "version": 2,
+                    "method": METHOD, "build": build, "exeSha256": exe}
+        if native:
+            expected.update(method=NATIVE_METHOD, build=native_commit, reference=build,
+                            helperSha256=helper_sha256)
+        require(header == expected, "build, capture or fixture mismatch")
         integer(header["size"])
         integer(header["version"])
         for case in cases:
@@ -206,20 +234,28 @@ def dataset(path, size, exe, build):
                         continue
                     delay, echo = measure(record, before, after, hz, search=name.startswith("search-"))
                     if cold:
-                        identity["windows"] = windows(record["windows"], after)
+                        identity["windows"] = windows(record["windows"], after, native=native)
                         identity["startupMs"] = 1000 * delay / hz
                     elif run:
                         metrics[name].append(delay)
                         if echo is not None:
                             metrics[name.replace("search-", "echo-")].append(echo)
         trailer = read()
-        fields(trailer, "complete end")
+        fields(trailer, "complete end idle" if native else "complete end")
         require(trailer["complete"] is True and integer(trailer["end"]) >= last, "incomplete recording")
+        if native:
+            identity["idle"] = idle_observation(trailer["idle"], last, trailer["end"], hz)
         require(not stream.read(1), "unexpected extra action")
     results = [{"case": "startup", "value": identity.pop("startupMs"), "unit": "ms",
                 "sampleCount": 1, "p95": None, "valid": True}]
-    results.extend({"case": key, "sampleCount": len(values), "p95": rank95(values) * 1000 / hz,
-                    "unit": "ms", "valid": True} for key, values in metrics.items())
+    for key, values in metrics.items():
+        ticks = rank95(values)
+        metric = {"case": key, "sampleCount": len(values), "p95": ticks * 1000 / hz,
+                  "unit": "ms", "valid": True}
+        if fixture_pin is not None:
+            # Comparisons use integer QPC ticks; ms are presentation only.
+            metric.update(p95Ticks=ticks, rank=_nearest_rank(len(values)))
+        results.append(metric)
     return {
         **identity, "seed": manifest["seed"], "schema": manifest["schema"], "frequency": hz,
         "generator": manifest["generator"], "generatorSha256": manifest["generatorSha256"],
