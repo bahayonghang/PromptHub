@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "issue": 29,
+  "id": "win-x64-29-cua-ed0b4b63f9",
+  "commit": "ed0b4b63f9f6525dcf627e47ead835c001189f4b",
+  "os": "windows",
+  "architecture": "x86_64",
+  "package": "release",
+  "status": "built-not-qualified",
+  "valid": false,
+  "installed": false,
+  "defaultHost": "tauri",
+  "signed": false,
+  "archived": false,
+  "build": {
+    "identity": "com.prompthub.desktop",
+    "version": "1.0.0",
+    "nativeRust": "1.100.1",
+    "helperRust": "1.90.0",
+    "exeSha256": "3a62b227be26cc39a25946676308d3e2b43d53d155bc8e5d43f19f56c02a60a8",
+    "helperSha256": "149f3d561ee3264adca16027f3f8eb030e292568b9825f4a4bc600c8b4bc1c6a"
+  },
+  "checks": [
+    "Windows: just ci passed (655 Rust, 538 frontend, 26 per timezone x 3, 24 harness, 17 skill); just native-check passed (117 Rust, 4 Python checks, dependency policy, lint and Release builds).",
+    "native/tests/desktop_pair.py passed: paired ownership and activation plus all six online/offline launcher examples. Test processes warned about missing icon resources.",
+    "The paired probe compares private projection before lock, while locked, after unlock and after a locked restart. Helper get and tag writes cannot distinguish private and absent IDs. All checks passed against the same root, including offline after release.",
+    "Native regressions include duplicate setup, private creation crossing an authorization boundary, pending private detail and search followed by lock/unlock, delayed preview and clipboard denial, failed guarded save, further typing during save, atomic failed rotation and provider completion racing rekey."
+  ],
+  "interactive": {
+    "driver": "CUA Driver, Windows UIA and native input at 125%",
+    "steps": [
+      "Set up a disposable password. An incorrect unlock followed by empty submit now replaces, rather than duplicates, the error in the accessibility tree. Retry succeeds without moving the masked entry.",
+      "Created a public control via the matching helper and saved a private record using Ctrl+S. Before lock, while locked and after unlock, unfiltered desktop browsing returned both IDs, public keyword one ID, private title keyword none. Helper totals were 1 unfiltered, 1 public, 0 for private title or body; private get returned NOT_FOUND.",
+      "Keep editing retained private typing. Discard locked and removed draft text from UIA, retaining the stored version. Save before lock produced a second encrypted revision and removed the edited text from UIA. The locked card exposed the permitted title and lock status, not the body. Locked details were read-only, copy and the private creation switch disabled.",
+      "Rotated the password. Checked the stored body and two revisions for encrypted field formats, the database and WAL for absence of both body markers, and MATCH against private markers (no hits) and a public control (one hit). Restart was locked. Old password rejected; new password reopened the edited revision. Clean exit."
+    ]
+  },
+  "limits": [
+    "Development on Windows, native Release with isolated synthetic roots and the matching helper. No installed-platform qualification, reader sign-off, or release/default change."
+  ]
+}
