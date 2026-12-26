@@ -434,7 +434,10 @@ impl Component for Library {
                 let saved = settings_get(&desktop)?;
                 let language = locale::normalize(&saved.language);
                 Words::for_tag(language);
+                #[cfg(not(target_os = "macos"))]
                 let tray = window::tray(language);
+                #[cfg(target_os = "macos")]
+                let tray = language;
                 Ok::<_, AppError>((desktop, changes, saved, tray))
             })
             .await
@@ -447,6 +450,12 @@ impl Component for Library {
                     return;
                 }
             };
+            // AppKit status items must be created and dropped on the UI thread.
+            #[cfg(target_os = "macos")]
+            let tray = nsh_core::element::run_on_main_thread(move || window::tray(tray))
+                .await
+                .ok()
+                .flatten();
             let mut activations = desktop.activations();
             spawn(async move {
                 while activations.changed().await.is_ok() {

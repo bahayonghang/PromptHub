@@ -76,7 +76,12 @@ fn invalid_combinations_cannot_steal_typing_or_window_controls() {
         let error = Binding::parse(Action::NewPrompt, Global, key).unwrap_err();
         assert_eq!(error.code, ErrorCode::Validation, "{key}");
     }
-    for key in ["Alt+F4", "F11", "Ctrl+Q"] {
+    let reserved = if cfg!(target_os = "macos") {
+        ["Cmd+H", "Cmd+M", "Cmd+Q"]
+    } else {
+        ["Alt+F4", "F11", "Ctrl+Q"]
+    };
+    for key in reserved {
         let error = Binding::parse(Action::Dashboard, Local, key).unwrap_err();
         assert_eq!(error.code, ErrorCode::Conflict, "{key}");
     }

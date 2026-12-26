@@ -36,6 +36,30 @@ object = { version = "=0.40.0", default-features = false, features = ["read_core
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
 tokio = { version = "1", features = ["rt", "sync"] }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "=0.6.5"
+block2 = "=0.6.2"
+dispatch2 = { version = "=0.3.1", default-features = false, features = ["std", "objc2"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = [
+    "std", "NSArray", "NSString", "NSBundle", "NSError", "NSObject", "NSUUID",
+] }
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
+    "std", "NSApplication", "NSAppearance", "NSWorkspace", "NSAccessibility",
+    "NSMenu", "NSMenuItem", "NSStatusBar", "NSStatusItem", "NSButton", "NSControl",
+    "NSResponder", "NSStatusBarButton", "NSView", "objc2-core-foundation",
+] }
+objc2-user-notifications = { version = "=0.3.2", default-features = false, features = [
+    "std", "block2", "UNError", "UNUserNotificationCenter", "UNNotificationContent",
+    "UNNotificationRequest", "UNNotificationTrigger", "UNNotification",
+] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd = { version = "=0.14.3", default-features = false, features = ["async-io", "settings"] }
+futures-lite = "=2.7.0"
+
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", default-features = false, features = [
     "Data_Xml_Dom",

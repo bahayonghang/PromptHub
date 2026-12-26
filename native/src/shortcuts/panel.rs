@@ -106,7 +106,11 @@ pub fn section(panel: Panel, bindings: Rc<Bindings>) -> AnyElement {
                     .child(
                         field(w.accelerator, draft.keys, colors)
                             .element_ref(&draft.target)
-                            .placeholder("Ctrl+Shift+K".to_owned())
+                            .placeholder(if cfg!(target_os = "macos") {
+                                "Cmd+Shift+K".to_owned()
+                            } else {
+                                "Ctrl+Shift+K".to_owned()
+                            })
                             .placeholder_color(rgb(colors.muted))
                             .w(px(216.))
                             .max_w_full()
@@ -160,7 +164,14 @@ pub fn section(panel: Panel, bindings: Rc<Bindings>) -> AnyElement {
                 for (index, &row) in plan.bindings().iter().enumerate() {
                     let name = format!(
                         "{} · {} · {}",
-                        row.stroke.label(Os::Windows, false),
+                        row.stroke.label(
+                            if cfg!(target_os = "macos") {
+                                Os::MacOs
+                            } else {
+                                Os::Windows
+                            },
+                            false,
+                        ),
                         w.name(row.action),
                         w.mode(row.mode)
                     );
