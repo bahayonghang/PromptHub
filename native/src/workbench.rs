@@ -11,7 +11,7 @@ use prompthub_native::{
 };
 
 use crate::{
-    controls::action,
+    controls::{action, focus_ref},
     design::{self, Design, Palette},
     library::{Session, Surface},
     maintenance, preferences, transfer,
@@ -44,8 +44,8 @@ impl Navigation {
 pub fn mount(surface: Surface) -> impl IntoElement {
     let navigation = Navigation {
         current: signal_with(&routes::LIBRARY, SignalEquals::Never),
-        back: element_ref(),
-        settings: element_ref(),
+        back: focus_ref(),
+        settings: focus_ref(),
     };
     view()
         .size_full()
@@ -244,6 +244,7 @@ fn rail(
         folders = folders.child(
             view()
                 .key(id.clone())
+                .element_ref(&focus_ref())
                 .accessible(true)
                 .role(AccessibilityRole::Button)
                 .label(folder.name.clone())
@@ -311,6 +312,7 @@ fn destination_link(
     } else {
         entry
             .pl_3()
+            .element_ref(&focus_ref())
             .focusable(true)
             .on_press(move || navigation.open(destination))
             .hover(|s| s.bg(rgb(colors.sheet)))

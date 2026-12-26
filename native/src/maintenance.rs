@@ -16,7 +16,7 @@ use prompthub_core::{
 use prompthub_native::publication::LibraryView;
 
 use crate::{
-    controls::{Panel, action, field},
+    controls::{Panel, action, field, focus_ref},
     design::{Design, Palette},
 };
 use work::{Job, Notice, Page, Section};
@@ -387,7 +387,7 @@ impl Session {
         }
         let review = self.review;
         let cancel = move || review.set(None);
-        let safe = element_ref();
+        let safe = focus_ref();
         nsh_core::element::after_render(move || safe.focus());
         let mut buttons = actions().child(action(w.cancel, w.cancel, c, cancel).element_ref(&safe));
         if preview.action() == Action::Switch {

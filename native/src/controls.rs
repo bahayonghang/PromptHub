@@ -20,6 +20,14 @@ pub struct Panel {
     pub language: Memo<&'static str>,
 }
 
+// NSH forwards text input focus to AccessKit automatically. A pressable
+// needs an explicit accessibility target, including after a pane remount.
+pub fn focus_ref() -> ElementRef {
+    let target = element_ref();
+    target.on_focus_in(move || target.set_accessibility_focus());
+    target
+}
+
 pub fn action(
     caption: impl Into<SharedString>,
     label: impl Into<SharedString>,
@@ -27,6 +35,7 @@ pub fn action(
     press: impl Fn() + 'static,
 ) -> View {
     view()
+        .element_ref(&focus_ref())
         .accessible(true)
         .role(AccessibilityRole::Button)
         .label(label.into())

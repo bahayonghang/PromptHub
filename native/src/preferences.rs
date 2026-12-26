@@ -10,7 +10,7 @@ use prompthub_core::{
 use serde_json::json;
 
 use crate::{
-    controls::{Panel, action},
+    controls::{Panel, action, focus_ref},
     design::{ACCENTS, Appearance, Palette},
 };
 
@@ -187,7 +187,7 @@ impl Editor {
         Rc::new(Self {
             panel,
             status: signal(None),
-            focus: element_ref(),
+            focus: focus_ref(),
         })
     }
 
@@ -493,7 +493,7 @@ fn reading_controls(
 pub fn appearance(panel: Panel) -> AnyElement {
     let editor = Editor::new(panel);
     let fonts = fonts::Picker::new();
-    let zoom_target = element_ref();
+    let zoom_target = focus_ref();
     dynamic(move || {
         let words = Words::for_tag(editor.panel.language.get());
         let saved = editor.panel.settings.get();

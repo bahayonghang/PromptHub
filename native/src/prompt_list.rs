@@ -322,9 +322,11 @@ impl ListView {
             LazyLock::new(|| capture(navigation_keys().chain([Key::Enter])));
         let colors = self.design.colors;
         let words = self.words;
+        let target = self.target(index);
         let main = view()
             .test_id(&format!("prompt-row-{}", row.id))
-            .element_ref(&self.target(index))
+            .element_ref(&target)
+            .on_focus(move || target.set_accessibility_focus())
             .accessible(true)
             .role(AccessibilityRole::Option)
             .label(move || {
