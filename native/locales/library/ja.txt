@@ -1,0 +1,14 @@
+library=プロンプトライブラリ
+loading=プロンプトを読み込み中…
+empty=プロンプトはまだありません
+failed=ライブラリを開けませんでした
+refresh=更新
+refreshed=ライブラリを更新しました
+quit=終了
+refresh_label=ライブラリを更新
+quit_label=PromptHub を終了
+titles=プロンプトのタイトル
+locked=ロック中
+retry=再試行
+selected=選択中
+range=全 {total} 件中 {first}～{last} 件

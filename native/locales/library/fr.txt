@@ -1,0 +1,14 @@
+library=Bibliothèque de prompts
+loading=Chargement des prompts…
+empty=Aucun prompt pour le moment
+failed=Impossible d’ouvrir la bibliothèque
+refresh=Actualiser
+refreshed=Bibliothèque actualisée
+quit=Quitter
+refresh_label=Actualiser la bibliothèque
+quit_label=Quitter PromptHub
+titles=Titres des prompts
+locked=Verrouillé
+retry=Réessayer
+selected=Sélectionné
+range=De {first} à {last} sur {total}

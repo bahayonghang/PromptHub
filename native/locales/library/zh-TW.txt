@@ -1,0 +1,14 @@
+library=提示詞庫
+loading=正在載入提示詞…
+empty=目前沒有提示詞
+failed=無法開啟提示詞庫
+refresh=重新整理
+refreshed=已重新整理提示詞庫
+quit=結束
+refresh_label=重新整理提示詞庫
+quit_label=結束 PromptHub
+titles=提示詞標題
+locked=已鎖定
+retry=重試
+selected=已選取
+range=第 {first} 至 {last} 筆，共 {total} 筆

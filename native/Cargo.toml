@@ -1,0 +1,33 @@
+[workspace]
+resolver = "3"
+
+[package]
+name = "prompthub-native"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "prompthub-native"
+path = "src/main.rs"
+
+[dependencies]
+prompthub-core = { path = "../crates/core" }
+nsh-core = { version = "=0.11.0", default-features = false }
+nsh-platform-gpui = { version = "=0.11.0", default-features = false }
+# The adapter accepts semver upgrades. Keep its renderer and platform on one tested pair.
+gpui = { package = "gpui-fast", version = "=0.1.23", default-features = false }
+gpui_platform = { package = "gpui-fast-platform", version = "=0.1.23", default-features = false }
+tokio = { version = "1", features = ["rt", "sync"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", default-features = false, features = ["Foundation", "UI_ViewManagement"] }
+
+[dev-dependencies]
+rusqlite = { version = "0.37", features = ["bundled", "hooks"] }
+serde_json = "1"
+tempfile = "3"

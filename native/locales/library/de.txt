@@ -1,0 +1,14 @@
+library=Prompt-Bibliothek
+loading=Prompts werden geladen…
+empty=Noch keine Prompts
+failed=Bibliothek konnte nicht geöffnet werden
+refresh=Aktualisieren
+refreshed=Bibliothek aktualisiert
+quit=Beenden
+refresh_label=Bibliothek aktualisieren
+quit_label=PromptHub beenden
+titles=Prompt-Titel
+locked=Gesperrt
+retry=Erneut versuchen
+selected=Ausgewählt
+range={first} bis {last} von {total}

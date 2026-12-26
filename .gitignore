@@ -30,6 +30,7 @@ coverage/
 # ---------------------------------------------------------------------------
 # Cargo build artifacts
 /target/
+/native/target/
 src-tauri/target/
 # Tauri-generated schemas (regenerated on build)
 src-tauri/gen/schemas/

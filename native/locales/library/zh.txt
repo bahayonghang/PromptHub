@@ -1,0 +1,14 @@
+library=提示词库
+loading=正在加载提示词…
+empty=暂无提示词
+failed=无法打开提示词库
+refresh=刷新
+refreshed=提示词库已刷新
+quit=退出
+refresh_label=刷新提示词库
+quit_label=退出 PromptHub
+titles=提示词标题
+locked=已锁定
+retry=重试
+selected=已选中
+range=第 {first} 至 {last} 条，共 {total} 条

@@ -1,0 +1,14 @@
+library=Prompt library
+loading=Loading prompts…
+empty=No prompts yet
+failed=Could not open library
+refresh=Refresh
+refreshed=Library refreshed
+quit=Quit
+refresh_label=Refresh library
+quit_label=Quit PromptHub
+titles=Prompt titles
+locked=Locked
+retry=Retry
+selected=Selected
+range={first} to {last} of {total}
