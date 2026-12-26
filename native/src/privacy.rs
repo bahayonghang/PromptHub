@@ -180,20 +180,10 @@ pub fn section(
                     .child(row)
                     .child(text(w.metadata).text_color(rgb(c.muted)));
                 let feedback = session.feedback.get();
-                if let Some(result) = feedback {
-                    let message = match result {
-                        Err(ErrorCode::Unauthorized) => w.incorrect,
-                        Err(ErrorCode::Conflict) => w.conflict,
-                        Err(ErrorCode::Validation) => w.length,
-                        Err(_) => w.failed,
-                        Ok(()) => w.changed,
-                    };
-                    body = body.child(notice(message));
-                }
                 if mode == Mode::Change && !matches!(feedback, Some(Err(_))) {
                     after_render(move || lock.focus());
                 }
-                body.child(session.form(mode, access, w, c, matches!(feedback, Some(Err(_)))))
+                body.child(session.form(mode, access, w, c, feedback))
             }
         }
     })
@@ -247,7 +237,7 @@ impl Security {
         access: AuthorizationSnapshot,
         w: &'static Words,
         c: Palette,
-        rejected: bool,
+        feedback: Option<Result<(), ErrorCode>>,
     ) -> View {
         let composing = self.composing;
         cleanup(move || {
@@ -257,13 +247,21 @@ impl Security {
         let password = signal(String::new());
         let confirmation = signal(String::new());
         let targets = [element_ref(), element_ref(), element_ref()];
-        let error = signal(None::<&'static str>);
+        // Reuse one live region so a new validation error replaces the last
+        // service response without moving the password fields on retry.
+        let message = signal(feedback.map(|result| match result {
+            Err(ErrorCode::Unauthorized) => w.incorrect,
+            Err(ErrorCode::Conflict) => w.conflict,
+            Err(ErrorCode::Validation) => w.length,
+            Err(_) => w.failed,
+            Ok(()) => w.changed,
+        }));
         let (caption, id, first, last) = match mode {
             Mode::Setup => (w.setup, "security-setup", 1, 2),
             Mode::Unlock => (w.unlock, "security-unlock", 0, 0),
             Mode::Change => (w.change, "security-change", 0, 2),
         };
-        if mode != Mode::Change || rejected {
+        if mode != Mode::Change || matches!(feedback, Some(Err(_))) {
             after_render(move || targets[first].focus());
         }
         let session = self.clone();
@@ -271,8 +269,8 @@ impl Security {
             if composing.get_untracked() {
                 return;
             }
-            let invalid = |index: usize, message| {
-                error.set(Some(message));
+            let invalid = |index: usize, reason| {
+                message.set(Some(reason));
                 targets[index].focus();
             };
             if first == 0 && current.with_untracked(String::is_empty) {
