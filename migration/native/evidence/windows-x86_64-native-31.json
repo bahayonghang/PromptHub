@@ -23,7 +23,7 @@
   "checks": [
     "just native-check: 135 Rust passed, 1 paired target ignored in the ordinary suite; 5 Python checks passed.",
     "just fmt-check, just clippy, just test-rust: passed; 655 passed, 2 ignored.",
-    "migration/native/tests/desktop_pair.py: two hosts, exclusive ownership, activation, all six operations online and offline; append during draft, explicit replacement, no-op, stale version, failed writes."
+    "native/tests/desktop_pair.py: two hosts, exclusive ownership, activation, all six operations online and offline; append during draft, explicit replacement, no-op, stale version, failed writes."
   ],
   "interactive": {
     "fixture": 10000,
