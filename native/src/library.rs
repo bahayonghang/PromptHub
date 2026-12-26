@@ -152,16 +152,17 @@ impl Session {
                 live.search.borrow_mut().view.select(surface.selected.get());
             }
         });
+        let editor = Editor::new(
+            panel.clone(),
+            Rc::new(move |changed| {
+                if let Some(live) = session.get_untracked() {
+                    live.finish_edit(changed);
+                }
+            }),
+        );
         Rc::new(Self {
-            copy: CopyFlow::new(panel.clone()),
-            editor: Editor::new(
-                panel.clone(),
-                Rc::new(move |changed| {
-                    if let Some(live) = session.get_untracked() {
-                        live.finish_edit(changed);
-                    }
-                }),
-            ),
+            copy: editor.copy.clone(),
+            editor,
             new_button: focus_ref(),
             details: signal(None),
             viewport: stored(Viewport::default()),

@@ -1,0 +1,257 @@
+use super::*;
+use prompthub_core::{
+    commands::{dashboard::dashboard_stats, prompt::prompt_get},
+    models::{PromptMessage, Variable},
+};
+use std::sync::{
+    Mutex,
+    atomic::{AtomicBool, Ordering},
+};
+
+impl Window {
+    fn editor_command(&mut self, stroke: &str) {
+        let key = nsh_core::keymap::Keystroke::parse_with(stroke, false).unwrap();
+        let hit = self.bindings.find(key, true, false);
+        assert!(
+            hit.consumed(),
+            "{stroke} leaked into the focused editor input"
+        );
+        let command = hit.fired().unwrap();
+        self.core.component_event(
+            nsh_core::ROOT_ID,
+            EventKind::KeyCommand,
+            &EventPayload::Value(nsh_core::PayloadValue::Number(command as f64)),
+        );
+        self.render();
+    }
+    fn type_value(&mut self, id: &str, value: &str) {
+        let id = self.id(id);
+        self.core.input_changed(id, value, 1);
+        self.core.component_event(
+            id,
+            EventKind::ChangeText,
+            &EventPayload::Text {
+                text: value.into(),
+                count: 1,
+            },
+        );
+        self.render();
+    }
+}
+
+#[test]
+fn authoring_mounted_chat_variables_media_types_and_reference_guard() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let target = prompt_create(
+        PromptCreate {
+            title: "First".into(),
+            user_prompt: "日本語".into(),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap()
+    .id;
+    let id = prompt_create(
+        PromptCreate {
+            title: "Second".into(),
+            user_prompt: "@@First@@".into(),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap()
+    .id;
+    let mut window = Window::new(state.state.clone(), by_title());
+    window.key(&format!("prompt-row-{id}"), "Enter");
+    window.until(|w| w.find("editor-title").is_some());
+    window.press("editor-mode-chat");
+    window.press("editor-add-assistant");
+    let input = window.id("editor-message-1");
+    window.type_value("editor-message-1", "{{who}}");
+    assert_eq!(window.id("editor-message-1"), input);
+    window.press("editor-variables");
+    window.press("editor-discover");
+    window.type_value("editor-default-0", "旅人");
+    window.press("editor-metadata");
+    window.press("editor-pin");
+    window.type_value("editor-notes", "Résumé");
+    window.until(|w| w.find("editor-custom-name").is_some());
+    window.press("editor-base-video");
+    window.type_value("editor-custom-name", "  Film ");
+    window.press("editor-create-type");
+    window.until(|w| w.find("editor-custom-0").is_some());
+    window.press("editor-media");
+    window.type_value("editor-video", "missing.mp4");
+    window.press("editor-add-video");
+    window.press("editor-check-files");
+    window.until(|w| w.text.values().any(|s| s == "Not found: missing.mp4"));
+    window.type_value("editor-image-url", "file:///forbidden.png");
+    window.press("editor-download");
+    window.until(|w| {
+        w.text
+            .values()
+            .any(|s| s.starts_with("Could not add that file."))
+    });
+    window.press("editor-save");
+    window.until(|w| w.text.values().any(|s| s == "Saved"));
+    let p = prompt_get(id.clone(), &state).unwrap();
+    assert!(p.is_pinned);
+    assert_eq!(p.messages[1].content, "{{who}}");
+    assert_eq!(p.variables[0].default_value.as_deref(), Some("旅人"));
+    assert_eq!(p.videos, ["missing.mp4"]);
+    assert!(p.images.is_empty());
+    assert_eq!(p.notes.as_deref(), Some("Résumé"));
+    assert_eq!(p.prompt_type, prompthub_core::models::PromptType::Video);
+    assert!(p.type_definition_id.is_some());
+    window.press("editor-preview");
+    window.until(|w| w.find("editor-preview-text").is_some());
+    assert_eq!(
+        window.text[&window.id("editor-preview-text")],
+        "[User]\n日本語\n\n[Assistant]\n旅人"
+    );
+    window.press("editor-references");
+    let open = format!("editor-outgoing-{target}");
+    window.until(|w| w.find(&open).is_some());
+    window.type_value("editor-title", "Later");
+    window.press(&open);
+    window.press("editor-cancel");
+    window.press(&open);
+    window.press("editor-discard");
+    window.until(|w| w.find("editor-body").is_some());
+    window.press("editor-references");
+    window.until(|w| w.find(&format!("editor-incoming-{id}")).is_some());
+    assert_eq!(prompt_get(id, &state).unwrap().title, "Second");
+}
+
+#[test]
+fn list_grid_and_editor_share_exact_clipboard_decisions_and_usage() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    prompt_create(
+        PromptCreate {
+            title: "Context".into(),
+            user_prompt: "{{where}}".into(),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap();
+    let id = prompt_create(
+        PromptCreate {
+            title: "Scene".into(),
+            prompt_type: Some("image".into()),
+            messages: Some(vec![
+                PromptMessage {
+                    role: "system".into(),
+                    content: "@@Context@@".into(),
+                },
+                PromptMessage {
+                    role: "user".into(),
+                    content: "{{who}}".into(),
+                },
+                PromptMessage {
+                    role: "assistant".into(),
+                    content: "見た".into(),
+                },
+            ]),
+            variables: Some(vec![Variable {
+                name: "who".into(),
+                label: None,
+                r#type: "text".into(),
+                required: true,
+                default_value: Some("友人".into()),
+                options: None,
+            }]),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap()
+    .id;
+    let transfers = Arc::new(Mutex::new(Vec::new()));
+    let deny = Arc::new(AtomicBool::new(false));
+    let out = transfers.clone();
+    let blocked = deny.clone();
+    let context = EngineContext::default().with(crate::copy::Clipboard(Arc::new(move |value| {
+        if blocked.load(Ordering::Acquire) {
+            return Err(AppError::io("denied"));
+        }
+        out.lock().unwrap().push(value);
+        Ok(())
+    })));
+    let mut window = Window::with_context(state.state.clone(), by_title(), context);
+    let count = |n: i64| {
+        assert_eq!(prompt_get(id.clone(), &state).unwrap().usage_count, n);
+        assert_eq!(
+            dashboard_stats(&state)
+                .unwrap()
+                .usage_trend
+                .iter()
+                .map(|d| d.count)
+                .sum::<u64>(),
+            n as u64
+        );
+        assert_eq!(transfers.lock().unwrap().len(), n as usize);
+    };
+    let button = format!("prompt-copy-{id}");
+    for (surface, control) in [&button[..], &button, "editor-copy"]
+        .into_iter()
+        .enumerate()
+    {
+        if surface == 1 {
+            window.press("layout-grid");
+        }
+        if surface == 2 {
+            window.key(&format!("prompt-card-{id}"), "Enter");
+            window.until(|w| w.find(control).is_some());
+        }
+        let before = surface as i64;
+        window.press(control);
+        window.until(|w| w.find("copy-value-0").is_some());
+        window.press("copy-confirm");
+        assert!(window.find("prompt-copy-fill").is_some());
+        window.press("copy-cancel");
+        count(before);
+        for denied in [true, false] {
+            deny.store(denied, Ordering::Release);
+            if surface == 2 && !denied {
+                window.editor_command("ctrl+enter");
+            } else {
+                window.press(control);
+            }
+            window.until(|w| w.find("copy-value-0").is_some());
+            window.type_value("copy-value-0", "東京");
+            window.press("copy-confirm");
+            window.until(|w| w.find("prompt-copy-feedback").is_some());
+            count(before + i64::from(!denied));
+        }
+        assert_eq!(
+            transfers.lock().unwrap()[surface],
+            "[System]\n東京\n\n[User]\n友人\n\n[Assistant]\n見た"
+        );
+    }
+    window.editor_command("ctrl+n");
+    assert!(
+        window.find("editor-confirm").is_none(),
+        "copy dirtied the saved prompt"
+    );
+    window.until(|w| w.find("editor-message-0").is_some());
+    window.type_value("editor-message-0", "Été\n{{city}}");
+    window.press("editor-variables");
+    window.press("editor-discover");
+    window.press("editor-variable-select-0");
+    window.type_value("editor-options-0", "Paris\n東京");
+    window.editor_command("ctrl+enter");
+    window.until(|w| w.find("copy-value-0").is_some());
+    window.press("copy-choice-0-1");
+    window.press("copy-confirm");
+    window.until(|w| {
+        w.find("prompt-copy-feedback").is_some() && transfers.lock().unwrap().len() == 4
+    });
+    assert_eq!(transfers.lock().unwrap()[3], "Été\n東京");
+    let summary = dashboard_stats(&state).unwrap();
+    assert_eq!(summary.totals.prompts, 2);
+    assert_eq!(summary.usage_trend.iter().map(|d| d.count).sum::<u64>(), 3);
+}

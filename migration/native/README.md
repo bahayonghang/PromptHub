@@ -126,6 +126,30 @@ deletion, then confirm another. Check the original, the nearest surviving
 row and keyboard focus after each dismissal. Check undo, redo, long text
 and Enter during real IME composition separately from ordinary text entry.
 
+### Definition and clipboard parity (#28)
+
+Use one disposable definition containing a required value with no default
+and a second variable with a default. Check the create draft before saving,
+then use the saved record from the list, the grid and its editor. Use the
+platform modifier plus Enter in the editor. Do not paste into another app.
+
+For **each** entry point, submit missing input, cancel, provide the required
+value and confirm, then repeat with another process holding the clipboard
+open only for the transfer. Check the default substitution as part of the
+filled output. Compare the entire expected Unicode value in memory. On
+Windows, check the clipboard sequence and confirm that the clipboard owner
+belongs to the exact test process before reading `CF_UNICODETEXT`. Stop if a
+different application intervenes. Never read the prior clipboard contents.
+
+Compare the stored counter and the number of `prompt_usage_events` for the
+same ID before and after each action. A successful saved copy increments
+both by one without changing the revision or update time. A draft copy
+transfers text but does not create a record or usage. Missing input,
+cancellation and denial leave both the clipboard sequence and usage
+unchanged. Save only the comparison result and count deltas.
+
+### Dashboard and preferences
+
 Open Dashboard before and after a successful copy. Check the lifetime
 total, the seven daily counts for the Prompt and the local date in Daily
 usage. A pre-existing total without events must not populate the chart.

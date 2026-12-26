@@ -1,0 +1,131 @@
+{
+  "schemaVersion": 1,
+  "issue": 28,
+  "id": "win-x64-28-cua-16c0ce84aa",
+  "commit": "16c0ce84aa5d2a8b621eb2ecf8e309f0571c50fd",
+  "os": "windows",
+  "architecture": "x86_64",
+  "package": "release",
+  "status": "built-not-qualified",
+  "valid": false,
+  "installed": false,
+  "defaultHost": "tauri",
+  "signed": false,
+  "archived": false,
+  "build": {
+    "identity": "com.prompthub.desktop",
+    "version": "1.0.0",
+    "nativeRust": "1.100.1",
+    "helperRust": "1.90.0",
+    "exeSha256": "7a08549801c543780865ab205ed3657374ccf643937bb72e26d94aec3a351bb9",
+    "helperSha256": "14c7ccfdfaf7ac4924171f3806ca7372825c9697f77f1404669d3ac39d055c7b"
+  },
+  "checks": [
+    "just native-check: 141 Rust tests passed, 1 paired probe ignored in this suite, 5 Python checks passed.",
+    "just fmt-check, just clippy, just test-rust: passed, 655 Rust tests passed, 2 ignored.",
+    "Mounted regression: Details opens the body-free projection, Enter edits the image definition; both preserve the custom type and all four tags."
+  ],
+  "interactive": {
+    "driver": "CUA Driver / UI Automation, Windows x64, 125%, fresh isolated library and matching helper",
+    "definition": "Chat initially, explicit Text for a new template, Text again on next creation. After explicit Chat and restart a fresh draft used Chat. Saved system, user, assistant order and mixed scripts checked through the helper after restart.",
+    "media": "Pinned, notes, custom image type and missing image/video names persisted (read-only SQLite v8 check). Case/space duplicate rejected, both missing files identified.",
+    "references": "Keep editing retained the unsaved title, Discard followed an outgoing link. Checked incoming link, renamed the target, returned via the same ID. Preview filled both discovered values in the expanded Chat.",
+    "transfer": "One definition, one default and one required value. Draft and detail via Ctrl+Enter. Compared Win32 UTF-16 only after checking the clipboard owner, denied via a second process holding the clipboard. Compared all counters, usage events, revision and updated time before and after every attempt.",
+    "clipboard": {
+      "draft": {
+        "missing": {
+          "clipboard": "unchanged",
+          "usageDelta": 0,
+          "eventDelta": 0
+        },
+        "cancel": {
+          "clipboard": "unchanged",
+          "usageDelta": 0,
+          "eventDelta": 0
+        },
+        "filled": {
+          "clipboard": "matched",
+          "usageDelta": 0,
+          "eventDelta": 0
+        },
+        "denied": {
+          "clipboard": "unchanged",
+          "usageDelta": 0,
+          "eventDelta": 0
+        }
+      },
+      "list": {
+        "missing": {
+          "clipboard": "unchanged",
+          "usageDelta": 0,
+          "eventDelta": 0
+        },
+        "cancel": {
+          "clipboard": "unchanged",
+          "usageDelta": 0,
+          "eventDelta": 0
+        },
+        "filled": {
+          "clipboard": "matched",
+          "usageDelta": 1,
+          "eventDelta": 1
+        },
+        "denied": {
+          "clipboard": "unchanged",
+          "usageDelta": 0,
+          "eventDelta": 0
+        }
+      },
+      "grid": {
+        "missing": {
+          "clipboard": "unchanged",
+          "usageDelta": 0,
+          "eventDelta": 0
+        },
+        "cancel": {
+          "clipboard": "unchanged",
+          "usageDelta": 0,
+          "eventDelta": 0
+        },
+        "filled": {
+          "clipboard": "matched",
+          "usageDelta": 1,
+          "eventDelta": 1
+        },
+        "denied": {
+          "clipboard": "unchanged",
+          "usageDelta": 0,
+          "eventDelta": 0
+        }
+      },
+      "editor": {
+        "missing": {
+          "clipboard": "unchanged",
+          "usageDelta": 0,
+          "eventDelta": 0
+        },
+        "cancel": {
+          "clipboard": "unchanged",
+          "usageDelta": 0,
+          "eventDelta": 0
+        },
+        "filled": {
+          "clipboard": "matched",
+          "usageDelta": 1,
+          "eventDelta": 1
+        },
+        "denied": {
+          "clipboard": "unchanged",
+          "usageDelta": 0,
+          "eventDelta": 0
+        }
+      }
+    },
+    "finalUsage": 3,
+    "finalEvents": 3,
+    "revisionAfterCopies": 1
+  },
+  "limits": [
+    "Development on Windows, native Release with isolated synthetic roots and the matching helper. No installed-platform qualification, reader sign-off, or release/default change."
+  ]
+}

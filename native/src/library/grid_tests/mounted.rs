@@ -69,6 +69,9 @@ impl Component for Fixture {
             prompthub_core::commands::folder::folder_list(&fixture.state).unwrap(),
         )));
         surface.session.set(Some(live.clone()));
+        if engine_context::<crate::copy::Clipboard>().is_some() {
+            surface.ready(None);
+        }
         if let Some(delay) = engine_context::<tokio::sync::watch::Receiver<()>>() {
             let (read, query) = live.search.borrow_mut().request(&fixture.state).unwrap();
             let result = fetch_page(query, &fixture.state);
@@ -88,12 +91,15 @@ impl Component for Fixture {
                     .child(live.filters(surface.copy(), surface.design.get().colors)),
             )
             .child(live.results())
+            .child(live.copy.overlay())
+            .child(live.editor.overlay())
     }
 }
 
 struct Window {
     core: Core<ApproxTextEngine>,
     nodes: HashMap<NodeId, Box<ViewProps>>,
+    bindings: Arc<nsh_core::keymap::Keymap>,
     order: Vec<NodeId>,
     focus: Option<NodeId>,
     scroll: HashMap<NodeId, f32>,
@@ -111,6 +117,11 @@ impl Window {
         let context = context.with(Fixture { state, query });
         let _entered = context.enter();
         let mut core = Core::new(ApproxTextEngine, size(px(1200.), px(800.)));
+        core.set_environment(nsh_core::element::Environment {
+            os: nsh_core::platform::Os::Windows,
+            idiom: nsh_core::platform::Idiom::Desktop,
+            ..Default::default()
+        });
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -125,6 +136,7 @@ impl Window {
         let mut window = Self {
             core,
             nodes: HashMap::new(),
+            bindings: Arc::default(),
             order: vec![],
             focus: None,
             scroll: HashMap::new(),
@@ -148,6 +160,7 @@ impl Window {
             for item in batch.into_iter().flat_map(|batch| batch.items) {
                 match item {
                     MountItem::TreeOrder(ids) => self.order = ids,
+                    MountItem::Keymap(map) => self.bindings = map,
                     MountItem::Text { id, text, .. } => {
                         self.text.insert(id, text.text.clone());
                     }
@@ -333,6 +346,8 @@ fn seed(state: &AppState, count: usize) -> Vec<String> {
         })
         .collect()
 }
+
+mod authoring;
 
 fn by_title() -> SearchQuery {
     SearchQuery {
@@ -1061,10 +1076,32 @@ fn card_disclosure_retains_the_custom_type_pinned_status_and_all_tags() {
         |needle: &str, window: &Window| window.text.values().any(|text| text.contains(needle));
     assert!(visible("Storyboard", &window));
     assert!(visible("one, two +2", &window));
-    window.key(&card, "Enter");
+    window.press(&format!("prompt-details-{}", prompt.id));
     assert!(visible("Type: Storyboard", &window));
     assert!(visible("Tags: one, two, three, four", &window));
     assert!(!visible("synthetic body", &window));
+    drop(window);
+
+    // Enter now opens an editable image definition, not the body-free disclosure.
+    let mut window = Window::new(state.state.clone(), by_title());
+    window.press("layout-grid");
+    window.key(&card, "Enter");
+    window.until(|w| w.find("editor-body").is_some());
+    window.press("editor-metadata");
+    window.until(|w| w.find("editor-custom-0").is_some());
+    assert_eq!(window.label("editor-custom-0"), "Storyboard · Image");
+    for name in ["editor-custom-0", "editor-pin"] {
+        assert_eq!(
+            window.nodes[&window.id(name)].accessibility.state.pressed,
+            Some(Checked::True)
+        );
+    }
+    for (i, tag) in ["one", "two", "three", "four"].iter().enumerate() {
+        assert_eq!(
+            window.label(&format!("editor-remove-tag-{i}")),
+            format!("Remove: {tag}")
+        );
+    }
 }
 
 #[test]

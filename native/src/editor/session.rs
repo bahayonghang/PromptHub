@@ -1,23 +1,31 @@
 //! Editor transitions run on the UI thread. Only a Job crosses to the worker.
+#[path = "draft.rs"]
+mod draft;
+use draft::Snapshot;
+pub use draft::{Draft, kind_name};
 use nsh_core::prelude::*;
 use prompthub_core::{
     commands::{
         prompt::{
-            prompt_create_at, prompt_delete_at, prompt_duplicate_at, prompt_get, prompt_update_at,
+            prompt_create_at, prompt_delete_at, prompt_duplicate_at, prompt_get,
+            prompt_update_fields_at,
         },
+        prompt_copy::Source,
         security::security_lock,
     },
     error::AppError,
-    models::{Prompt, PromptType},
-    services::prompt::{PromptCreate, PromptUpdate},
+    models::{Prompt, PromptMessage},
+    services::prompt::{EditorGuard, PromptCreate, PromptUpdate},
     state::{AppState, AuthorizationSnapshot},
 };
 use prompthub_native::publication::{LibraryView, Read};
+use std::collections::HashMap;
 
 #[derive(Clone)]
 pub enum Action {
     Go(Intent),
     TogglePrivate,
+    Copy,
     Save,
     Escape,
     Discard,
@@ -43,6 +51,7 @@ pub fn shortcuts(composing: bool, layer: Layer) -> impl Iterator<Item = (&'stati
         (!composing).then_some(("escape", Action::Escape)),
         (!composing && layer == Layer::None).then_some(("mod+n", Action::Go(Intent::New(None)))),
         (!composing && layer != Layer::Delete).then_some(("mod+s", Action::Save)),
+        (!composing && layer == Layer::None).then_some(("mod+enter", Action::Copy)),
     ]
     .into_iter()
     .flatten()
@@ -51,6 +60,7 @@ pub fn shortcuts(composing: bool, layer: Layer) -> impl Iterator<Item = (&'stati
 pub enum Effect {
     None,
     Run(Job),
+    Copy(Source, AuthorizationSnapshot),
     Finish(bool),
     Quit,
 }
@@ -60,7 +70,6 @@ pub enum Screen {
     Closed,
     Loading,
     Failed,
-    Unsupported,
     Revoked,
     Form(u64),
 }
@@ -77,6 +86,9 @@ pub enum Status {
     Idle,
     RequiredTitle,
     RequiredBody,
+    RequiredVariable,
+    ModeConflict,
+    TagConflict,
     Saving,
     Saved,
     SaveFailed,
@@ -101,7 +113,12 @@ pub struct Job {
 enum Operation {
     Load(String),
     Create(Box<PromptCreate>, AuthorizationSnapshot),
-    Update(String, Box<PromptUpdate>, AuthorizationSnapshot),
+    Update(
+        String,
+        Box<PromptUpdate>,
+        EditorGuard,
+        AuthorizationSnapshot,
+    ),
     Duplicate(String, AuthorizationSnapshot),
     Delete(String, AuthorizationSnapshot),
 }
@@ -111,7 +128,9 @@ impl Job {
         let result = match self.operation {
             Operation::Load(id) => prompt_get(id, state),
             Operation::Create(input, access) => prompt_create_at(*input, access, state),
-            Operation::Update(id, patch, access) => prompt_update_at(id, *patch, access, state),
+            Operation::Update(id, patch, guard, access) => {
+                prompt_update_fields_at(&id, *patch, guard, access, state)
+            }
             Operation::Duplicate(id, access) => prompt_duplicate_at(id, access, state),
             Operation::Delete(id, access) => {
                 return prompt_delete_at(id, access, state).map(|()| None);
@@ -121,48 +140,32 @@ impl Job {
     }
 }
 
-#[derive(Default)]
-struct Text {
-    private: bool,
-    title: String,
-    body: String,
-    system: String,
-    description: String,
-}
-
-impl From<Prompt> for Text {
-    fn from(prompt: Prompt) -> Self {
-        Self {
-            private: prompt.is_private,
-            title: prompt.title,
-            body: prompt.user_prompt,
-            system: prompt.system_prompt.unwrap_or_default(),
-            description: prompt.description.unwrap_or_default(),
-        }
-    }
-}
-
 pub struct Session {
     pub screen: Signal<Screen>,
     pub status: Signal<Status>,
     pub layer: Signal<Layer>,
     pub existing: Signal<bool>,
-    pub private: Signal<bool>,
+    pub draft: Draft,
     pub chat: Signal<bool>,
-    pub title: Signal<String>,
-    pub body: Signal<String>,
-    pub system: Signal<String>,
-    pub description: Signal<String>,
+    pub values: Signal<HashMap<String, String>>,
+    pub preferred_chat: bool,
     id: Option<String>,
-    folder: Option<String>,
-    saved: Text,
+    saved: Snapshot,
     sequence: u64,
     reads: LibraryView,
     pending: Option<Read>,
-    submitted: Option<Text>,
+    submitted: Option<Snapshot>,
     access: Option<AuthorizationSnapshot>,
     next: Option<Intent>,
     changed: bool,
+}
+
+impl std::ops::Deref for Session {
+    type Target = Draft;
+
+    fn deref(&self) -> &Draft {
+        &self.draft
+    }
 }
 
 impl Session {
@@ -172,15 +175,12 @@ impl Session {
             status: signal(Status::Idle),
             layer: signal(Layer::None),
             existing: signal(false),
-            private: signal(false),
+            draft: Draft::new(),
             chat: signal(false),
-            title: signal(String::new()),
-            body: signal(String::new()),
-            system: signal(String::new()),
-            description: signal(String::new()),
+            preferred_chat: false,
+            values: signal(HashMap::new()),
             id: None,
-            folder: None,
-            saved: Text::default(),
+            saved: Snapshot::default(),
             sequence: 0,
             reads: LibraryView::default(),
             pending: None,
@@ -196,11 +196,81 @@ impl Session {
     }
 
     pub fn dirty(&self) -> bool {
-        self.private.get() != self.saved.private
-            || self.title.with(|s| *s != self.saved.title)
-            || self.body.with(|s| *s != self.saved.body)
-            || self.system.with(|s| *s != self.saved.system)
-            || self.description.with(|s| *s != self.saved.description)
+        self.draft.changed(&self.saved)
+    }
+
+    pub fn initial_mode(&mut self, chat: bool) {
+        self.preferred_chat = chat;
+        if matches!(self.screen.get_untracked(), Screen::Form(_))
+            && self.id.is_none()
+            && !self.dirty()
+        {
+            self.switch_mode(chat);
+        }
+    }
+
+    pub fn switch_mode(&mut self, chat: bool) -> bool {
+        if chat != self.chat.get_untracked() {
+            if chat {
+                let mut rows = Vec::with_capacity(2);
+                let system = self.system.get_untracked();
+                if !system.is_empty() {
+                    rows.push(PromptMessage {
+                        role: "system".into(),
+                        content: system,
+                    });
+                }
+                rows.push(PromptMessage {
+                    role: "user".into(),
+                    content: self.body.get_untracked(),
+                });
+                self.messages.set(rows);
+            } else {
+                let Some((system, user)) = self.saved.text_slots(self.draft) else {
+                    self.status.set(Status::ModeConflict);
+                    return false;
+                };
+                self.system.set(system);
+                self.body.set(user);
+                self.messages.set(Vec::new());
+            }
+            self.chat.set(chat);
+            // The default empty user row is a presentation choice, not a
+            // reason to interrupt closing an otherwise untouched new draft.
+            if self.id.is_none() {
+                self.saved.messages = if chat {
+                    vec![PromptMessage {
+                        role: "user".into(),
+                        content: String::new(),
+                    }]
+                } else {
+                    Vec::new()
+                };
+            }
+        }
+        self.preferred_chat = chat;
+        self.status.set(Status::Idle);
+        true
+    }
+
+    pub fn source(&self, preview: bool) -> Source {
+        if let Some(id) = &self.id
+            && (!preview || !self.dirty())
+        {
+            return Source::Saved(id.clone());
+        }
+        Source::Draft(Box::new(PromptCreate {
+            is_private: Some(self.private.get_untracked()),
+            user_prompt: self.body.get_untracked(),
+            system_prompt: Some(self.system.get_untracked()),
+            messages: Some(self.messages.get_untracked()),
+            variables: Some(self.variables.get_untracked()),
+            ..Default::default()
+        }))
+    }
+
+    pub fn catalog_changed(&mut self) {
+        self.changed = true;
     }
 
     pub fn locking(&self) -> bool {
@@ -221,18 +291,19 @@ impl Session {
         self.status.set(Status::Idle);
         self.screen.set(screen);
         self.id = None;
-        self.folder = None;
         self.existing.set(false);
-        self.private.set(false);
         self.chat.set(false);
-        self.saved = Text::default();
-        self.title.set(String::new());
-        self.system.set(String::new());
-        self.description.set(String::new());
-        self.body.set(String::new());
+        self.values.set(HashMap::new());
+        self.saved = Snapshot::default();
+        self.draft.present(&self.saved, None);
     }
 
     pub fn revoke(&mut self, state: &AppState) {
+        self.values.set(HashMap::new());
+        self.check_access(state);
+    }
+
+    fn check_access(&mut self, state: &AppState) {
         if let Some(access) = self.access
             && state.authorization_snapshot().ok() != Some(access)
         {
@@ -243,7 +314,7 @@ impl Session {
     }
 
     pub fn act(&mut self, action: Action, state: &AppState) -> Effect {
-        self.revoke(state);
+        self.check_access(state);
         if self.status.get_untracked().writing() {
             if self.next.is_none() {
                 let saving = self.status.get_untracked() == Status::Saving;
@@ -270,6 +341,22 @@ impl Session {
                     self.private.set(!self.private.get_untracked());
                 }
                 Effect::None
+            }
+            (Layer::None, Action::Copy)
+                if matches!(self.screen.get_untracked(), Screen::Form(_)) =>
+            {
+                if self.id.is_none() && !self.valid_body() {
+                    self.status.set(Status::RequiredBody);
+                    return Effect::None;
+                }
+                let Ok(access) = state.authorization_snapshot() else {
+                    return Effect::None;
+                };
+                if self.access.is_some_and(|previous| previous != access) {
+                    self.clear(Screen::Revoked);
+                    return Effect::None;
+                }
+                Effect::Copy(self.source(false), access)
             }
             (Layer::None, Action::Go(intent)) => self.navigate(intent, state),
             (Layer::None, Action::Escape) => self.navigate(Intent::Close, state),
@@ -317,7 +404,11 @@ impl Session {
             Intent::New(folder) => {
                 self.sequence += 1;
                 self.clear(Screen::Form(self.sequence));
-                self.folder = folder;
+                self.saved.folder = folder;
+                self.folder.set(self.saved.folder.clone());
+                if self.preferred_chat {
+                    self.switch_mode(true);
+                }
             }
             Intent::Open(id) => {
                 self.clear(Screen::Loading);
@@ -392,8 +483,16 @@ impl Session {
             self.status.set(Status::RequiredTitle);
             return Effect::None;
         }
-        if !self.chat.get_untracked() && self.body.with_untracked(|s| s.trim().is_empty()) {
+        if !self.draft.valid_body() {
             self.status.set(Status::RequiredBody);
+            return Effect::None;
+        }
+        if self
+            .variables
+            .with_untracked(|fields| *fields != self.saved.variables)
+            && !self.draft.valid_variables()
+        {
+            self.status.set(Status::RequiredVariable);
             return Effect::None;
         }
         if !self.dirty() {
@@ -409,34 +508,12 @@ impl Session {
             self.clear(Screen::Revoked);
             return Effect::None;
         }
-        let submitted = Text {
-            private: self.private.get_untracked(),
-            title: self.title.get_untracked(),
-            body: self.body.get_untracked(),
-            system: self.system.get_untracked(),
-            description: self.description.get_untracked(),
-        };
+        let submitted = self.draft.capture();
         let operation = if let Some(id) = &self.id {
-            let patch = PromptUpdate {
-                is_private: (submitted.private != self.saved.private).then_some(submitted.private),
-                title: changed(&submitted.title, &self.saved.title),
-                user_prompt: changed(&submitted.body, &self.saved.body),
-                system_prompt: changed(&submitted.system, &self.saved.system),
-                description: changed(&submitted.description, &self.saved.description),
-                ..Default::default()
-            };
-            Operation::Update(id.clone(), Box::new(patch), access)
+            let (patch, guard) = submitted.patch(&self.saved);
+            Operation::Update(id.clone(), Box::new(patch), guard, access)
         } else {
-            let input = PromptCreate {
-                is_private: Some(submitted.private),
-                title: submitted.title.clone(),
-                user_prompt: submitted.body.clone(),
-                system_prompt: changed(&submitted.system, ""),
-                description: changed(&submitted.description, ""),
-                folder_id: self.folder.clone(),
-                ..Default::default()
-            };
-            Operation::Create(Box::new(input), access)
+            Operation::Create(Box::new(submitted.create()), access)
         };
         self.status.set(Status::Saving);
         self.submitted = Some(submitted);
@@ -467,14 +544,24 @@ impl Session {
         if self.sequence != ticket {
             return Effect::None;
         }
-        self.revoke(state);
+        self.check_access(state);
         let Some(permit) = self.pending.take() else {
             return Effect::None;
         };
         let status = self.status.get_untracked();
         let prompt = match result {
-            Err(_) => {
+            Err(error) => {
+                let tags_conflict = status == Status::Saving
+                    && error.code_str() == "CONFLICT"
+                    && error
+                        .details
+                        .as_ref()
+                        .and_then(|details| details.get("field"))
+                        .is_some_and(|value| value == "tags");
                 self.failure(status);
+                if tags_conflict {
+                    self.status.set(Status::TagConflict);
+                }
                 return Effect::None;
             }
             Ok(None) => {
@@ -493,27 +580,15 @@ impl Session {
                 self.clear(Screen::Revoked);
                 return;
             }
-            if prompt.prompt_type != PromptType::Text {
-                self.clear(Screen::Unsupported);
-                return;
-            }
             self.access = private.then_some(access);
-            self.private.set(private);
-            self.chat.set(!prompt.messages.is_empty());
-            self.folder = prompt.folder_id.clone();
             self.id = Some(prompt.id.clone());
             self.existing.set(true);
-            let saved = Text::from(prompt);
-            if let Some(submitted) = self.submitted.take() {
-                merge(self.title, &submitted.title, &saved.title);
-                merge(self.body, &submitted.body, &saved.body);
-                merge(self.system, &submitted.system, &saved.system);
-                merge(self.description, &submitted.description, &saved.description);
-            } else {
-                self.title.set(saved.title.clone());
-                self.body.set(saved.body.clone());
-                self.system.set(saved.system.clone());
-                self.description.set(saved.description.clone());
+            let saved = Snapshot::from(prompt);
+            let submitted = self.submitted.take();
+            self.draft.present(&saved, submitted.as_ref());
+            self.chat.set(!self.messages.with_untracked(Vec::is_empty));
+            if submitted.is_none() {
+                self.values.set(HashMap::new());
                 self.screen.set(Screen::Form(ticket));
             }
             self.saved = saved;
@@ -551,15 +626,5 @@ impl Session {
             }
         }
         Effect::None
-    }
-}
-
-fn changed(value: &str, before: &str) -> Option<String> {
-    (value != before).then(|| value.to_owned())
-}
-
-fn merge(field: Signal<String>, submitted: &str, saved: &str) {
-    if submitted != saved && field.with_untracked(|live| live == submitted) {
-        field.set(saved.to_owned());
     }
 }

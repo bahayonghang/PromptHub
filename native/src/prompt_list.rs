@@ -84,7 +84,7 @@ impl Row {
     }
 
     fn editable(&self) -> bool {
-        !self.locked && self.kind == PromptType::Text
+        !self.locked
     }
 
     fn selected(&self, id: Option<&str>) -> bool {

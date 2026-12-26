@@ -211,13 +211,23 @@ pub fn resolve_and_store(
             }
         }
     }
-    tx.execute(
-        "DELETE FROM prompt_references WHERE source_prompt_id = ?1",
-        [prompt_id],
-    )
-    .map_err(|error| db_err("failed to replace prompt references", error))?;
+    // A resolved token identifies a row, not whoever currently has its old
+    // title. Only new or unresolved tokens need another title lookup.
+    for edge in list_for_prompts(tx, &[prompt_id.to_owned()])? {
+        if edge.resolution == "resolved"
+            && edge.target_prompt_id.is_some()
+            && seen.remove(&edge.token_title)
+        {
+            continue;
+        }
+        tx.execute(
+            "DELETE FROM prompt_references WHERE source_prompt_id = ?1 AND token_title = ?2",
+            params![prompt_id, edge.token_title],
+        )
+        .map_err(|error| db_err("failed to remove prompt reference", error))?;
+    }
     let now = now_millis();
-    for title in titles {
+    for title in titles.into_iter().filter(|title| seen.contains(title)) {
         let (target, resolution) = resolve_title(tx, &title)?;
         insert_row(tx, prompt_id, target.as_deref(), &title, resolution, now)?;
     }
