@@ -17,6 +17,25 @@
     "authorizedDisposableSession": false
   },
   "method": "Required, not performed: Windows UI Automation, native input including Chinese IME, QPC input-to-presentation correlation per capture/. Cold startup is separate from warmed actions; scroll measures moving frame intervals.",
+  "localBuildOnly": {
+    "status": "built-not-qualified",
+    "target": "x86_64-pc-windows-msvc",
+    "node": "24.24.0",
+    "npm": "11.21.3",
+    "rust": "1.90.0",
+    "commands": [
+      "npm ci --no-audit --no-fund",
+      "npm run tauri -- build --no-bundle --target x86_64-pc-windows-msvc -- --locked",
+      "TAURI_ENV_TARGET_TRIPLE=x86_64-pc-windows-msvc node scripts/stage-helper.mjs"
+    ],
+    "exeSha256": "72f9180e49121d16fb1d9b63dc96bddb7d1330c7ff99821e99cad3dab3e512bf",
+    "helperSha256": "895c02b0b6044f92ec3fa5b420de1e8d9170882c61f9f8d00392d56023be8b20",
+    "stagedHelperMatches": true,
+    "skillSourceTree": "7aacdec922e4709ebca5cca241a357ddbeb511b2",
+    "signed": false,
+    "launched": false,
+    "archived": false
+  },
   "exeSha256": null,
   "archive": null,
   "operator": null,
