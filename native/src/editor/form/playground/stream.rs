@@ -12,7 +12,7 @@ enum Event {
 }
 
 // Both single runs and matrices cancel on disposal, including queued delivery.
-pub(super) struct Cancel(pub(super) RequestHandle);
+pub(super) struct Cancel(RequestHandle);
 impl Drop for Cancel {
     fn drop(&mut self) {
         self.0.cancel();
@@ -21,9 +21,9 @@ impl Drop for Cancel {
 
 // Only the mounted view owns the slot. If cancellation or disposal already
 // released it, admission cancels synchronously before the provider can start.
-type Slot = std::sync::Arc<std::sync::OnceLock<Cancel>>;
+pub(super) type Slot = std::sync::Arc<std::sync::OnceLock<Cancel>>;
 
-fn admission() -> (Slot, impl FnOnce(RequestHandle) + Send + 'static) {
+pub(super) fn admission() -> (Slot, impl FnOnce(RequestHandle) + Send + 'static) {
     let slot = Slot::default();
     let destination = std::sync::Arc::downgrade(&slot);
     (slot, move |handle| {

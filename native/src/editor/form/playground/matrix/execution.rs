@@ -5,7 +5,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::mpsc;
 
 enum Event {
-    Admitted(Cancel),
     Child(String),
     Progress {
         run: String,
@@ -95,6 +94,8 @@ impl Matrix {
         self.stopping.set(false);
         self.progress
             .set(format!("{}: 0/{count}", self.words.processed));
+        let (slot, admit) = stream::admission();
+        self.cancel.replace(Some(slot));
         self.active.set(true);
         self.detail.set(None);
         self.source.replace(retry.clone());
@@ -112,8 +113,8 @@ impl Matrix {
                     .build()
                     .map_err(|_| AppError::internal("matrix runtime unavailable"))?;
                 let admitted = |handle| {
+                    admit(handle);
                     let _ = queued.send(());
-                    let _ = sink.tx.send(Event::Admitted(Cancel(handle)));
                 };
                 if let Some(id) = retry {
                     runtime.block_on(api::matrix_retry_at(access, id, &worker, &sink, admitted))
@@ -144,11 +145,6 @@ impl Matrix {
                         state.publish_if_current(access, || {
                             for event in events.drain(..) {
                                 match event {
-                                    Event::Admitted(cancel) => {
-                                        if !self.stopping.get_untracked() {
-                                            self.cancel.replace(Some(cancel));
-                                        }
-                                    }
                                     Event::Child(id) => self.child.set(Some(id)),
                                     Event::Progress {
                                         run,

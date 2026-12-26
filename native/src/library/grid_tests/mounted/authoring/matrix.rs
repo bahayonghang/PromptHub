@@ -204,6 +204,42 @@ fn matrix_paged_keys_and_changed_cases_keep_original_evidence() {
 }
 
 #[test]
+fn matrix_cancel_before_admission_does_not_require_another_frame() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let id = fixture(&state, 0);
+    let mut window = open(state.state.clone(), &id, false);
+    window.press("matrix-set-0");
+    window.press("matrix-revision-0");
+    window.press("matrix-profile-0");
+    window.press("matrix-evaluator-0");
+    let registration = state.requests.lock().unwrap();
+    window.press("matrix-run");
+    window.press("matrix-cancel");
+    drop(registration);
+
+    // Delay rendering until the worker records its terminal state. The UI has
+    // already accepted Cancel; processing a progress event must not be required.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        if let Some(run) = api::matrix_list(&state).unwrap().first()
+            && run.status != "running"
+        {
+            assert_eq!(run.status, "cancelled");
+            break;
+        }
+        window
+            .wake
+            .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+            .unwrap();
+    }
+    window.render();
+    window.until(|w| w.find("matrix-summary").is_some());
+    assert!(window.text[&window.id("matrix-summary")].contains("Cancelled"));
+    assert!(api::run_list(&state).unwrap().is_empty());
+}
+
+#[test]
 fn matrix_progress_cancel_last_cell_reopen_and_retry_with_cache() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
