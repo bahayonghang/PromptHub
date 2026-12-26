@@ -215,61 +215,59 @@ impl CopyFlow {
         let flow = self.clone();
         let state = self.panel.state.clone();
         let request = attempt.request.clone();
-        self.panel.owner.run(|| {
-            spawn(async move {
-                let result = blocking(move || request.resolve(&state, values)).await;
-                if !flow.owns(&attempt) {
+        self.panel.submit(async move {
+            let result = blocking(move || request.resolve(&state, values)).await;
+            if !flow.owns(&attempt) {
+                return;
+            }
+            if attempt.origin.node().is_none() {
+                flow.cancel_request();
+                flow.busy.set(None);
+                return;
+            }
+            let outcome = match result {
+                Ok(Ok(Step::Fill(fields, values))) => {
+                    flow.publish(&attempt, permit, || {
+                        flow.form.set(Some(Rc::new(Form {
+                            attempt: attempt.clone(),
+                            fields,
+                            values: RefCell::new(values),
+                        })))
+                    });
                     return;
                 }
-                if attempt.origin.node().is_none() {
-                    flow.cancel_request();
-                    flow.busy.set(None);
-                    return;
-                }
-                let outcome = match result {
-                    Ok(Ok(Step::Fill(fields, values))) => {
-                        flow.publish(&attempt, permit, || {
-                            flow.form.set(Some(Rc::new(Form {
-                                attempt: attempt.clone(),
-                                fields,
-                                values: RefCell::new(values),
-                            })))
-                        });
-                        return;
-                    }
-                    Ok(Ok(Step::Ready(payload))) => {
-                        let state = flow.panel.state.clone();
+                Ok(Ok(Step::Ready(payload))) => {
+                    let state = flow.panel.state.clone();
+                    #[cfg(test)]
+                    let clipboard = flow.clipboard.clone();
+                    match blocking(move || {
                         #[cfg(test)]
-                        let clipboard = flow.clipboard.clone();
-                        match blocking(move || {
-                            #[cfg(test)]
-                            if let Some(target) = clipboard {
-                                return payload.write(
-                                    &state,
-                                    |text| Ok(text.to_owned()),
-                                    |text| (target.0)(text),
-                                );
-                            }
-                            write(&state, *payload)
-                        })
-                        .await
-                        {
-                            Ok(Ok(receipt)) => Outcome::Copied(receipt),
-                            _ => Outcome::Denied,
+                        if let Some(target) = clipboard {
+                            return payload.write(
+                                &state,
+                                |text| Ok(text.to_owned()),
+                                |text| (target.0)(text),
+                            );
                         }
+                        write(&state, *payload)
+                    })
+                    .await
+                    {
+                        Ok(Ok(receipt)) => Outcome::Copied(receipt),
+                        _ => Outcome::Denied,
                     }
-                    _ => Outcome::Failed,
-                };
-                let mut dismiss = None;
-                flow.publish(&attempt, permit, || {
-                    flow.current.take();
-                    flow.busy.set(None);
-                    dismiss = Some(flow.feedback.replace(attempt.id.clone(), outcome));
-                });
-                if let Some(dismiss) = dismiss {
-                    flow.expire(dismiss);
                 }
+                _ => Outcome::Failed,
+            };
+            let mut dismiss = None;
+            flow.publish(&attempt, permit, || {
+                flow.current.take();
+                flow.busy.set(None);
+                dismiss = Some(flow.feedback.replace(attempt.id.clone(), outcome));
             });
+            if let Some(dismiss) = dismiss {
+                flow.expire(dismiss);
+            }
         });
     }
 

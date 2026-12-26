@@ -17,6 +17,7 @@ use crate::{
     copy::CopyFlow,
     design::{Design, Palette},
     privacy,
+    window::Exit,
 };
 use prompthub_native::routes::modal_keys;
 use session::{Action, Effect, Intent, Layer, Screen, Session, Status, shortcuts};
@@ -107,6 +108,10 @@ impl Editor {
         self.act(Action::Go(Intent::Quit));
     }
 
+    pub(crate) fn request_restart(self: &Rc<Self>, access: AuthorizationSnapshot, exit_epoch: u64) {
+        self.act(Action::Go(Intent::Restart(access, exit_epoch)));
+    }
+
     pub fn revoke(self: &Rc<Self>) {
         batch(|| {
             self.authorization
@@ -134,7 +139,7 @@ impl Editor {
             self.revoke();
         }
         if self.copy.active() {
-            if matches!(action, Action::Go(Intent::Quit)) {
+            if matches!(action, Action::Go(Intent::Quit | Intent::Restart(..))) {
                 self.copy.revoke();
             } else {
                 return;
@@ -157,7 +162,8 @@ impl Editor {
         match effect {
             Effect::None => {}
             Effect::Finish(changed) => (self.finish)(changed),
-            Effect::Quit => self.panel.host.approved(),
+            Effect::Quit => self.panel.host.approved(Exit::Quit),
+            Effect::Restart(epoch) => self.panel.host.approved(Exit::Restart(epoch)),
             Effect::Copy(source, access) => {
                 let editor = Rc::downgrade(self);
                 let values = self.session.borrow().values.get_untracked();
@@ -180,20 +186,17 @@ impl Editor {
                 // Dialog dismissal must never cancel an admitted write. The
                 // window owns delivery; the blocking task owns core admission.
                 let worker = blocking(move || job.run(&state));
-                self.panel.owner.run(|| {
-                    spawn(async move {
-                        let result = worker.await.unwrap_or_else(|_| {
-                            Err(AppError::internal("Prompt editor worker stopped"))
-                        });
-                        let effect = batch(|| {
-                            editor.session.borrow_mut().complete(
-                                ticket,
-                                result,
-                                &editor.panel.state,
-                            )
-                        });
-                        editor.apply(effect);
+                self.panel.submit(async move {
+                    let result = worker.await.unwrap_or_else(|_| {
+                        Err(AppError::internal("Prompt editor worker stopped"))
                     });
+                    let effect = batch(|| {
+                        editor
+                            .session
+                            .borrow_mut()
+                            .complete(ticket, result, &editor.panel.state)
+                    });
+                    editor.apply(effect);
                 });
             }
         }

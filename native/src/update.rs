@@ -7,10 +7,12 @@ use prompthub_core::ownership;
 const TARGET: &str = "windows-x86_64-pair-v1";
 
 mod activation;
-pub use activation::{acknowledge, arm_restart, exit_code, supervise};
+pub use activation::{acknowledge, supervise};
 mod package;
 pub use package::{Progress, Staged};
 mod release;
+mod restart;
+pub use restart::{arm_restart, exit_code};
 mod transport;
 pub use release::{Channel, Release};
 

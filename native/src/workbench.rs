@@ -155,7 +155,7 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                         .into_element()
                 }),
                 Location::Shortcuts => untracked(|| shortcuts::section(panel, bindings.clone())),
-                Location::Updates => untracked(|| updates::section(panel)),
+                Location::Updates => untracked(|| updates::section(panel, session.editor.clone())),
             };
             let body = view()
                 .flex_row()

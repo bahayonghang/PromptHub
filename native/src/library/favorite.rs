@@ -88,34 +88,29 @@ impl Session {
         let live = self.clone();
         let state = self.panel.state.clone();
         let id = request.id.to_string();
-        self.panel.owner.run(|| {
-            spawn(async move {
-                let result =
-                    blocking(move || prompt_favorite_at(&id, favorite, auth, &state)).await;
-                batch(|| {
-                    live.favorites.busy.set(false);
-                    if !live.visible.get() {
-                        return;
-                    }
-                    // The write belongs to the window, not the old search. A
-                    // new scope needs its own fresh page, not the old cursor.
-                    let mut reload = Refresh::Kept;
-                    let delivered = live.panel.state.publish_if_current(auth, || match result {
-                        Ok(Ok(change)) => reload = live.apply_favorite(&request, change),
-                        _ if live.favorites.restore.get() => {
-                            live.favorites.failure.set(Some(request))
-                        }
-                        _ => {}
-                    });
-                    // Do not take a new read permit under the authorization mutex.
-                    if matches!(delivered, Ok(true))
-                        && let Refresh::Query(origin) = reload
-                    {
-                        let pending = live.resume.get();
-                        live.reload(false, origin);
-                        live.resume.replace(pending);
-                    }
+        self.panel.submit(async move {
+            let result = blocking(move || prompt_favorite_at(&id, favorite, auth, &state)).await;
+            batch(|| {
+                live.favorites.busy.set(false);
+                if !live.visible.get() {
+                    return;
+                }
+                // The write belongs to the window, not the old search. A
+                // new scope needs its own fresh page, not the old cursor.
+                let mut reload = Refresh::Kept;
+                let delivered = live.panel.state.publish_if_current(auth, || match result {
+                    Ok(Ok(change)) => reload = live.apply_favorite(&request, change),
+                    _ if live.favorites.restore.get() => live.favorites.failure.set(Some(request)),
+                    _ => {}
                 });
+                // Do not take a new read permit under the authorization mutex.
+                if matches!(delivered, Ok(true))
+                    && let Refresh::Query(origin) = reload
+                {
+                    let pending = live.resume.get();
+                    live.reload(false, origin);
+                    live.resume.replace(pending);
+                }
             });
         });
     }

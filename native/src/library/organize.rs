@@ -425,41 +425,39 @@ impl Session {
         let live = self.clone();
         let state = self.panel.state.clone();
         let selected = request.selected.clone();
-        self.panel.owner.run(|| {
-            spawn(async move {
-                let result = blocking(move || write.run(&selected, auth, &state))
-                    .await
-                    .unwrap_or_else(|_| Err(AppError::internal("Organization worker stopped")));
-                batch(|| {
-                    if !live
-                        .organize
-                        .dialog
-                        .with_untracked(|r| r.as_ref().is_some_and(|r| Rc::ptr_eq(r, &request)))
-                    {
-                        return;
-                    }
-                    live.organize.busy.set(false);
-                    let mut focus = None;
-                    let delivered = live.panel.state.publish_if_current(auth, || match result {
-                        Err(error) => live.organize.error.set(Some(error.code)),
-                        Ok(write) => {
-                            live.organize.dialog.set(None);
-                            focus = Some(match write {
-                                Committed::Batch => live.organize.toggle,
-                                _ => live.search_field,
-                            });
-                            live.reconcile_organization(write);
-                        }
-                    });
-                    if !matches!(delivered, Ok(true)) {
-                        live.organize.reset();
-                    } else if let Some(target) = focus {
-                        live.reload(false, None);
-                        live.context.counts.refresh(&live.panel);
-                        live.context.favorite_count.set(None);
-                        after_render(move || target.focus());
+        self.panel.submit(async move {
+            let result = blocking(move || write.run(&selected, auth, &state))
+                .await
+                .unwrap_or_else(|_| Err(AppError::internal("Organization worker stopped")));
+            batch(|| {
+                if !live
+                    .organize
+                    .dialog
+                    .with_untracked(|r| r.as_ref().is_some_and(|r| Rc::ptr_eq(r, &request)))
+                {
+                    return;
+                }
+                live.organize.busy.set(false);
+                let mut focus = None;
+                let delivered = live.panel.state.publish_if_current(auth, || match result {
+                    Err(error) => live.organize.error.set(Some(error.code)),
+                    Ok(write) => {
+                        live.organize.dialog.set(None);
+                        focus = Some(match write {
+                            Committed::Batch => live.organize.toggle,
+                            _ => live.search_field,
+                        });
+                        live.reconcile_organization(write);
                     }
                 });
+                if !matches!(delivered, Ok(true)) {
+                    live.organize.reset();
+                } else if let Some(target) = focus {
+                    live.reload(false, None);
+                    live.context.counts.refresh(&live.panel);
+                    live.context.favorite_count.set(None);
+                    after_render(move || target.focus());
+                }
             });
         });
     }

@@ -393,8 +393,8 @@ impl Form {
         column().child(rows).child(add)
     }
 
-    // Spawn under the mounted pane's owner. Disposal drops delivery, not an
-    // already admitted worker; publish only within the original generation.
+    // The window waits for submitted work even if the pane is disposed.
+    // Only the original pane and authorization may receive its result.
     fn run<T: Send + 'static>(
         self,
         editor: &Editor,
@@ -412,13 +412,16 @@ impl Form {
             }
             work(&worker)
         });
-        spawn(async move {
+        let pane = Owner::current();
+        editor.panel.submit(async move {
             let result = task
                 .await
                 .unwrap_or_else(|_| Err(AppError::internal("editor worker stopped")));
-            if self.screen.get_untracked() == Screen::Form(self.serial) {
-                batch(|| {
-                    let _ = state.publish_if_current(access, || finish(result));
+            if pane.is_live() && self.screen.get_untracked() == Screen::Form(self.serial) {
+                pane.run(|| {
+                    batch(|| {
+                        let _ = state.publish_if_current(access, || finish(result));
+                    });
                 });
             }
         });

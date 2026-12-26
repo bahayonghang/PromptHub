@@ -77,12 +77,10 @@ impl Editor {
         let mode = self.mode;
         mode.writing.set(true);
         let worker = blocking(move || write(&state, chat));
-        self.panel.owner.run(|| {
-            spawn(async move {
-                let success = matches!(worker.await, Ok(Ok(())));
-                mode.failed.set(!success);
-                mode.writing.set(false);
-            });
+        self.panel.submit(async move {
+            let success = matches!(worker.await, Ok(Ok(())));
+            mode.failed.set(!success);
+            mode.writing.set(false);
         });
     }
 }

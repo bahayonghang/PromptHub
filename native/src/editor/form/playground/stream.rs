@@ -83,7 +83,9 @@ impl Play {
     }
 
     pub(super) fn start(self, input: PromptRunInput) {
-        let state = self.editor.with(|editor| editor.panel.state.clone());
+        let (state, queued) = self
+            .editor
+            .with(|editor| (editor.panel.state.clone(), editor.panel.pending_admission()));
         let access = self.access;
         let stream = self.stream;
         self.busy.set(true);
@@ -99,6 +101,7 @@ impl Play {
                     .build()
                     .map_err(|_| AppError::internal("provider runtime unavailable"))?;
                 runtime.block_on(api::run_at(access, input, &worker, &sink, |handle| {
+                    let _ = queued.send(());
                     let _ = sink.0.send(Event::Admitted(handle));
                 }))
             });

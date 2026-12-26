@@ -95,7 +95,9 @@ impl Matrix {
             return;
         }
         let input = retry.is_none().then(|| self.input());
-        let state = play.editor.with(|e| e.panel.state.clone());
+        let (state, queued) = play
+            .editor
+            .with(|e| (e.panel.state.clone(), e.panel.pending_admission()));
         let access = play.access;
         play.clear();
         play.busy.set(true);
@@ -119,6 +121,7 @@ impl Matrix {
                     .build()
                     .map_err(|_| AppError::internal("matrix runtime unavailable"))?;
                 let admitted = |handle| {
+                    let _ = queued.send(());
                     let _ = sink.tx.send(Event::Admitted(Cancel(handle)));
                 };
                 if let Some(id) = retry {

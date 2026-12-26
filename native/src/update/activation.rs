@@ -3,8 +3,7 @@ use std::{
     fs::File,
     io::{Read, Write},
     path::Path,
-    process::{Command, ExitCode},
-    sync::atomic::{AtomicBool, Ordering as AtomicOrdering},
+    process::Command,
 };
 
 use prompthub_core::{identity, ownership};
@@ -14,6 +13,7 @@ use super::{
     Channel, Failure, Result, Staged, Updater,
     package::{Slot, pin},
     release::valid_hash,
+    restart::RESTART,
 };
 
 #[cfg(all(test, windows, feature = "update-fixture"))]
@@ -22,8 +22,6 @@ mod replay;
 
 const CURRENT: &str = "current.json";
 const REQUEST: &str = "request.json";
-const RESTART: u8 = 42;
-static ARMED: AtomicBool = AtomicBool::new(false);
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -241,16 +239,4 @@ pub fn acknowledge() -> Result<()> {
         updater.confirm(state.current)?;
     }
     Ok(())
-}
-
-pub fn arm_restart(armed: bool) {
-    ARMED.store(armed, AtomicOrdering::Release);
-}
-
-pub fn exit_code(code: ExitCode) -> ExitCode {
-    if code == ExitCode::SUCCESS && ARMED.load(AtomicOrdering::Acquire) {
-        ExitCode::from(RESTART)
-    } else {
-        code
-    }
 }

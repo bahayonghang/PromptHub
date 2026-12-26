@@ -9,10 +9,13 @@ use prompthub_core::{
 };
 use prompthub_native::{
     publication::LibraryView,
-    update::{self, Channel, Failure, Progress, Release, Staged, Updater},
+    update::{Channel, Failure, Progress, Release, Staged, Updater},
 };
 
-use crate::controls::{Panel, action};
+use crate::{
+    controls::{Panel, action},
+    editor::Editor,
+};
 
 crate::catalog!(
     Words,
@@ -114,6 +117,7 @@ impl Phase {
 
 struct Session {
     panel: Panel,
+    editor: Rc<Editor>,
     owner: Owner,
     phase: Signal<Phase>,
     progress: Signal<Progress>,
@@ -159,6 +163,7 @@ impl Session {
         self.phase.set(initial);
         let state = panel.state.clone();
         let epoch = permit.authorization();
+        let exit_epoch = panel.host.exit_epoch();
         let (tx, mut rx) = tokio::sync::watch::channel(None);
         let progress = self.progress;
         self.owner.run(|| {
@@ -234,9 +239,13 @@ impl Session {
                     });
                     if !committed.unwrap_or(false) {
                         session.phase.set(Phase::Error(Failure::Busy));
-                    } else if restart && session.panel.host.active() {
-                        update::arm_restart(true);
-                        session.panel.host.approved();
+                    } else if restart
+                        && session.panel.host.active()
+                        && session.panel.host.exit_epoch() == exit_epoch
+                    {
+                        // The palette can open a draft while the request is being written.
+                        // Only the editor can approve it, outside the authorization mutex.
+                        session.editor.request_restart(epoch, exit_epoch);
                     }
                 });
             })
@@ -244,11 +253,12 @@ impl Session {
     }
 }
 
-pub fn section(panel: Panel) -> AnyElement {
+pub fn section(panel: Panel, editor: Rc<Editor>) -> AnyElement {
     let phase = signal(Phase::Loading);
     let progress = signal(Progress::Verifying);
     let session = Rc::new(Session {
         panel,
+        editor,
         owner: Owner::current(),
         phase,
         progress,

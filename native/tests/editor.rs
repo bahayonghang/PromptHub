@@ -589,6 +589,95 @@ fn quit_during_an_admitted_mutation_waits_for_its_actual_result() {
 }
 
 #[test]
+fn restart_after_opening_a_draft_requires_a_fresh_decision_after_keep_or_failed_save() {
+    fixture(|editor, state| {
+        let access = state.authorization_snapshot().unwrap();
+        let restart = || Action::Go(Intent::Restart(access, 1));
+        let id = create(state, "Original", false);
+        perform(editor, state, Action::Go(Intent::Open(id.clone())));
+        editor.title.set("Still editing".into());
+
+        assert!(matches!(editor.act(restart(), state), Effect::None));
+        assert!(editor.layer.get() == Layer::Changes);
+        assert!(matches!(editor.act(Action::Escape, state), Effect::None));
+        assert!(editor.dirty());
+        assert_eq!(editor.title.get(), "Still editing");
+
+        let pool = state.pool.lock().unwrap().clone().unwrap();
+        let db = pool.get().unwrap();
+        db.execute_batch("CREATE TRIGGER reject_save BEFORE UPDATE ON prompts BEGIN SELECT RAISE(ABORT, 'read only'); END;").unwrap();
+        assert!(matches!(editor.act(restart(), state), Effect::None));
+        assert!(matches!(perform(editor, state, Action::Save), Effect::None));
+        assert!(editor.status.get() == Status::SaveFailed);
+        assert_eq!(editor.title.get(), "Still editing");
+        assert_eq!(prompt_get(id.clone(), state).unwrap().title, "Original");
+
+        db.execute_batch("DROP TRIGGER reject_save").unwrap();
+        assert!(matches!(perform(editor, state, Action::Save), Effect::None));
+        assert_eq!(prompt_get(id, state).unwrap().title, "Still editing");
+        assert!(matches!(
+            editor.act(Action::Go(Intent::Quit), state),
+            Effect::Quit
+        ));
+    });
+}
+
+#[test]
+fn restart_waits_for_the_final_draft_and_never_replays_after_later_typing() {
+    fixture(|editor, state| {
+        let access = state.authorization_snapshot().unwrap();
+        let restart = || Action::Go(Intent::Restart(access, 1));
+        editor.act(Action::Go(Intent::New(None)), state);
+        editor.title.set("Unsaved".into());
+        editor.body.set("First draft".into());
+        let Effect::Run(job) = editor.act(Action::Save, state) else {
+            panic!("expected save");
+        };
+        assert!(matches!(editor.act(restart(), state), Effect::None));
+        editor.body.set("Later draft".into());
+        assert!(matches!(
+            editor.complete(job.ticket, job.run(state), state),
+            Effect::None
+        ));
+        assert!(editor.dirty());
+        assert_eq!(editor.body.get(), "Later draft");
+        let id = editor.id().unwrap().to_owned();
+        assert!(matches!(editor.act(restart(), state), Effect::None));
+        assert!(matches!(
+            perform(editor, state, Action::Save),
+            Effect::Restart(1)
+        ));
+        assert!(editor.screen.get() == Screen::Closed);
+        assert_eq!(prompt_get(id, state).unwrap().user_prompt, "Later draft");
+    });
+}
+
+#[test]
+fn stale_restart_cannot_discard_a_draft_after_authorization_changes() {
+    fixture(|editor, state| {
+        let key = "isolated restart fixture";
+        security_set_master_password(key.into(), state).unwrap();
+        let access = state.authorization_snapshot().unwrap();
+        editor.act(Action::Go(Intent::New(None)), state);
+        editor.title.set("Public draft".into());
+        let restart = |access| Action::Go(Intent::Restart(access, 2));
+        assert!(matches!(editor.act(restart(access), state), Effect::None));
+        security_lock(state).unwrap();
+        security_unlock(key.into(), state).unwrap();
+        assert!(matches!(editor.act(Action::Discard, state), Effect::None));
+        assert_eq!(editor.title.get(), "Public draft");
+        assert!(editor.dirty());
+        let fresh = state.authorization_snapshot().unwrap();
+        assert!(matches!(editor.act(restart(fresh), state), Effect::None));
+        assert!(matches!(
+            editor.act(Action::Discard, state),
+            Effect::Restart(2)
+        ));
+        assert!(editor.screen.get() == Screen::Closed);
+    });
+}
+
+#[test]
 fn save_while_quitting_does_not_discard_typing_after_submission() {
     fixture(|editor, state| {
         editor.act(Action::Go(Intent::New(None)), state);

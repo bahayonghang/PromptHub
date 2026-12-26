@@ -44,6 +44,7 @@ pub enum Intent {
     Close,
     Lock,
     Quit,
+    Restart(AuthorizationSnapshot, u64),
     Duplicate,
     Delete,
 }
@@ -68,6 +69,7 @@ pub enum Effect {
     Copy(Source, AuthorizationSnapshot),
     Finish(bool),
     Quit,
+    Restart(u64),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -353,7 +355,7 @@ impl Session {
             if self.next.is_none() {
                 let saving = self.status.get_untracked() == Status::Saving;
                 self.next = match action {
-                    Action::Go(Intent::Quit) => Some(Intent::Quit),
+                    Action::Go(intent @ (Intent::Quit | Intent::Restart(..))) => Some(intent),
                     Action::Escape if saving => Some(Intent::Close),
                     Action::Go(intent) if saving => Some(intent),
                     _ => None,
@@ -492,6 +494,13 @@ impl Session {
             Intent::Quit => {
                 self.clear(Screen::Closed);
                 return Effect::Quit;
+            }
+            Intent::Restart(access, exit_epoch) => {
+                // A decision may outlive the update worker's publication permit.
+                return match state.publish_if_current(access, || self.clear(Screen::Closed)) {
+                    Ok(true) => Effect::Restart(exit_epoch),
+                    _ => Effect::None,
+                };
             }
             Intent::Delete if self.existing.get_untracked() => self.layer.set(Layer::Delete),
             Intent::Duplicate if self.existing.get_untracked() => {

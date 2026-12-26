@@ -1,4 +1,10 @@
 //! One window owns all close requests, including those received before settings load.
+mod exit;
+#[cfg(test)]
+mod tests;
+
+pub(crate) use exit::Exit;
+use exit::{Intent, Phase, Quit};
 use std::time::Duration;
 
 use nsh_core::{
@@ -9,10 +15,10 @@ use nsh_core::{
 };
 use prompthub_core::services::window::{CloseAction, CloseDecision, parse_close_action};
 use prompthub_native::routes::modal_keys;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 use crate::{
-    controls::{action, focus_ref},
+    controls::{Panel, action, focus_ref},
     library::Surface,
     tray::{Event, Tray},
 };
@@ -35,27 +41,33 @@ crate::catalog!(
     no_tray
 );
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Intent {
-    Close,
-    Quit,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Phase {
-    Opening(Option<Intent>),
-    Active,
-    Hidden,
-    Ask,
-    Waiting,
-    Draining,
-    Blocked,
-}
-
 #[derive(Clone, Copy)]
 pub struct Host {
     phase: Signal<Phase>,
     tray: Signal<bool>,
+    submitted: Signal<usize>,
+    exit_epoch: Stored<u64>,
+}
+
+impl Panel {
+    /// Count from submission, before the worker can acquire its core lease.
+    /// Pane disposal and authorization changes may suppress delivery, not persistence.
+    pub(crate) fn submit(&self, job: impl Future<Output = ()> + 'static) {
+        let tracked = self.host.track(job);
+        self.owner.run(|| {
+            spawn(tracked);
+        });
+    }
+
+    /// Release the queue barrier when core owns the request lease, not when
+    /// the network finishes. A rejected worker drops the sender instead.
+    pub(crate) fn pending_admission(&self) -> oneshot::Sender<()> {
+        let (tx, rx) = oneshot::channel();
+        self.submit(async move {
+            let _ = rx.await;
+        });
+        tx
+    }
 }
 
 impl Host {
@@ -63,7 +75,26 @@ impl Host {
         Self {
             phase: signal(Phase::Opening(None)),
             tray: signal(false),
+            submitted: signal(0),
+            exit_epoch: stored(0),
         }
+    }
+
+    fn track(self, job: impl Future<Output = ()>) -> impl Future<Output = ()> {
+        self.submitted.update(|n| *n += 1);
+        async move {
+            job.await;
+            self.submitted.update(|n| *n -= 1);
+        }
+    }
+
+    fn begin_drain(self, saving: bool, maintenance: bool) -> Option<Exit> {
+        let exit = self
+            .phase
+            .get()
+            .drain(saving, maintenance, self.submitted.get())?;
+        self.phase.set(Phase::Draining);
+        Some(exit)
     }
 
     pub fn active(self) -> bool {
@@ -73,14 +104,26 @@ impl Host {
     pub fn covers_content(self) -> bool {
         matches!(
             self.phase.get(),
-            Phase::Ask | Phase::Waiting | Phase::Draining | Phase::Blocked
+            Phase::Ask | Phase::Waiting(_) | Phase::Draining | Phase::Blocked
         )
     }
 
+    pub(crate) fn exit_epoch(self) -> u64 {
+        self.exit_epoch.get()
+    }
+
+    // A late install must not revive an intervening close, even after dismissal.
+    fn supersede_install(self) {
+        self.exit_epoch
+            .replace(self.exit_epoch.get().wrapping_add(1));
+    }
+
     /// The editor calls this only after successful persistence or explicit discard.
-    pub fn approved(self) {
-        if self.phase.get_untracked() == Phase::Active {
-            self.phase.set(Phase::Waiting);
+    pub(crate) fn approved(self, exit: Exit) {
+        if self.phase.get_untracked() == Phase::Active
+            && !matches!(exit, Exit::Restart(epoch) if epoch != self.exit_epoch())
+        {
+            self.phase.set(Phase::Waiting(exit));
         }
     }
 }
@@ -92,12 +135,10 @@ impl Surface {
         desktop::on_quit_request(move || self.quit());
         #[cfg(target_os = "macos")]
         desktop::on_reopen(move || self.activate());
-        // Wait for already queued settings/file work before closing core admission.
         effect(move || {
-            if self.host.phase.get() != Phase::Waiting || saving.get() || maintenance.get() {
+            let Some(exit) = self.host.begin_drain(saving.get(), maintenance.get()) else {
                 return;
-            }
-            self.host.phase.set(Phase::Draining);
+            };
             let Some(live) = self.session.get_untracked() else {
                 return desktop::quit();
             };
@@ -105,11 +146,13 @@ impl Surface {
             live.panel.owner.run(|| {
                 spawn(async move {
                     match blocking(move || state.drain_for_exit(Duration::from_secs(30))).await {
-                        Ok(Ok(())) => desktop::quit(),
-                        _ => {
-                            prompthub_native::update::arm_restart(false);
-                            self.host.phase.set(Phase::Blocked);
+                        Ok(Ok(())) => {
+                            if matches!(exit, Exit::Restart(_)) {
+                                prompthub_native::update::arm_restart();
+                            }
+                            desktop::quit();
                         }
+                        _ => self.host.phase.set(Phase::Blocked),
                     }
                 })
             });
@@ -174,6 +217,7 @@ impl Surface {
     }
 
     fn close(self) {
+        self.host.supersede_install();
         let phase = self.host.phase;
         match phase.get_untracked() {
             Phase::Opening(None) => phase.set(Phase::Opening(Some(Intent::Close))),
@@ -205,20 +249,26 @@ impl Surface {
     }
 
     pub fn quit(self) {
+        self.host.supersede_install();
         let phase = self.host.phase;
-        match phase.get_untracked() {
-            Phase::Opening(_) => return phase.set(Phase::Opening(Some(Intent::Quit))),
-            Phase::Waiting | Phase::Draining => return,
-            Phase::Ask | Phase::Blocked => phase.set(Phase::Active),
-            Phase::Hidden | Phase::Active => {}
-        }
-        if let Some(live) = self.session.get_untracked()
-            && live.editor.active()
-        {
-            self.activate();
-            live.editor.request_quit();
-        } else {
-            phase.set(Phase::Waiting);
+        let live = self
+            .session
+            .get_untracked()
+            .filter(|live| live.editor.active());
+        match phase.get_untracked().quit(live.is_some()) {
+            Quit::Queue => phase.set(Phase::Opening(Some(Intent::Quit))),
+            Quit::Ignore => {}
+            Quit::Guard => {
+                phase.set(Phase::Active);
+                self.activate();
+                live.unwrap().editor.request_quit();
+            }
+            Quit::Wait { restore } => {
+                if restore {
+                    self.activate();
+                }
+                phase.set(Phase::Waiting(Exit::Quit));
+            }
         }
     }
 
