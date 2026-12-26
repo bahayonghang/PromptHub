@@ -4,6 +4,7 @@ profiles=Profils
 history=Historique
 sets=Jeux de tests
 matrix=Matrice
+labels=Repères de version
 save_first=Enregistrez le prompt avant de le lancer.
 saved_only=L’exécution utilise la version enregistrée, pas le brouillon.
 revision=Version enregistrée

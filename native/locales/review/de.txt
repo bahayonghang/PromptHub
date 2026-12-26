@@ -1,0 +1,12 @@
+pick=Klicken oder mit Enter auswählen. Die letzten beiden Zellen werden verglichen. Erneut auswählen zum Entfernen.
+selected=Zellen vergleichen
+cell=Zelldetails
+outputs=Ausgaben
+inputs=Eingaben
+checks=Bewertungen
+unavailable=Keine Ausgabe aufgezeichnet
+pending=Ausstehende Bewertungen
+pass=Bestanden
+fail=Nicht bestanden
+missing=Dieses Ergebnis ist nicht verfügbar. Öffnen Sie die Matrix erneut.
+failed=Bewertung konnte nicht gespeichert werden. Versuchen Sie es erneut.

@@ -1,0 +1,15 @@
+baseline=Référence
+candidate=Candidate
+evaluated=Versions évaluées
+empty=Exécutez une matrice pour étiqueter les versions évaluées avec succès.
+set_baseline=Définir comme référence
+set_candidate=Définir comme candidate
+history=Historique des étiquettes
+moved=Déplacement
+rolled_back=Restauration
+restore=Rétablir
+unset=Non définie
+unavailable=Indisponible
+reload=Impossible de charger l’historique des étiquettes. Actualisez pour réessayer.
+write_failed=Impossible d’enregistrer l’étiquette. Réessayez.
+missing=Cette version n’est plus disponible. Actualisez pour voir les versions disponibles.

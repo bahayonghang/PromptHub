@@ -1,0 +1,15 @@
+baseline=基準
+candidate=候選
+evaluated=已評估版本
+empty=請先執行評估矩陣，再為評估成功的版本設定標籤。
+set_baseline=設為基準
+set_candidate=設為候選
+history=標籤記錄
+moved=移動
+rolled_back=回復
+restore=回復
+unset=未設定
+unavailable=無法使用
+reload=無法載入標籤記錄，請重新整理後再試。
+write_failed=無法儲存標籤，請再試一次。
+missing=此版本已無法使用，請重新整理以查看可設定標籤的版本。

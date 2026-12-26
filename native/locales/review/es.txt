@@ -1,0 +1,12 @@
+pick=Haz clic o pulsa Intro para comparar las dos últimas celdas elegidas. Repite para quitar una celda.
+selected=Comparar celdas
+cell=Detalles de la celda
+outputs=Salidas
+inputs=Entradas
+checks=Evaluaciones
+unavailable=No se registró ninguna salida
+pending=Pendientes de revisión
+pass=Aprobar
+fail=Rechazar
+missing=Este resultado no está disponible. Vuelve a abrir la matriz.
+failed=No se pudo guardar la revisión. Inténtalo de nuevo.

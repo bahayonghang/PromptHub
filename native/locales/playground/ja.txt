@@ -4,6 +4,7 @@ profiles=プロファイル
 history=実行履歴
 sets=テストセット
 matrix=評価マトリクス
+labels=バージョンラベル
 save_first=先にプロンプトを保存してください。
 saved_only=下書きではなく、保存済みの版を実行します。
 revision=保存済みの版

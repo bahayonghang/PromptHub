@@ -1,0 +1,12 @@
+pick=クリックまたは Enter で選んだ直近の 2 セルを比較します。もう一度選ぶと解除します。
+selected=比較するセル
+cell=セルの詳細
+outputs=出力
+inputs=入力
+checks=評価結果
+unavailable=出力の記録なし
+pending=レビュー待ち
+pass=合格
+fail=不合格
+missing=この結果は利用できません。マトリクスを開き直してください。
+failed=レビューを保存できませんでした。もう一度お試しください。

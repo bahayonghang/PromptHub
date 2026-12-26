@@ -4,6 +4,7 @@ profiles=Profile
 history=Verlauf
 sets=Testsätze
 matrix=Matrix
+labels=Versionsmarken
 save_first=Prompt vor dem Ausführen speichern.
 saved_only=Ausgeführt wird die gespeicherte Version, nicht der Entwurf.
 revision=Gespeicherte Version

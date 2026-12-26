@@ -1,9 +1,13 @@
+mod manual;
+mod review;
+
 use super::*;
 use nsh_core::{
     element::after_render,
     keymap::{Key, Keystroke},
 };
-use prompthub_core::models::EvaluationCell;
+use prompthub_core::models::{EvaluationCell, EvaluationResult};
+use review::{Compared, Mode, ReviewText};
 use std::sync::LazyLock;
 
 const PAGE: usize = 8;
@@ -13,6 +17,11 @@ struct Cells {
     matrix: Matrix,
     detail: Stored<Rc<EvaluationRunDetail>>,
     selected: Signal<usize>,
+    targets: Stored<Vec<ElementRef>>,
+    picks: Signal<[Option<usize>; 2]>,
+    mode: Signal<Mode>,
+    compared: Signal<Option<Rc<Vec<Compared>>>>,
+    words: &'static ReviewText,
     page: Memo<usize>,
     last: usize,
 }
@@ -93,17 +102,34 @@ impl Matrix {
         let Some(last) = detail.cells.len().checked_sub(1) else {
             return body;
         };
-        let selected = signal(0);
+        let Selection { current, picks } = self.restore.with(std::mem::take);
+        let selected = signal(current);
         let cells = Cells {
             matrix: self,
             detail: stored(detail),
             selected,
+            targets: stored(
+                (0..PAGE.min(last + 1))
+                    .map(|_| crate::controls::focus_ref())
+                    .collect(),
+            ),
+            picks: signal(picks),
+            mode: signal(Mode::Cell),
+            compared: signal_with(None, SignalEquals::Never),
+            words: play
+                .editor
+                .with(|editor| ReviewText::for_tag(editor.panel.language.get())),
             page: computed(move || selected.get() / PAGE),
             last,
         };
-        body.child(text(w.navigate))
+        body.child(cells.pending())
+            .child(text(format!("{} {}", w.navigate, cells.words.pick)))
             .child(dynamic(move || cells.rows()))
-            .child(dynamic(move || cells.evidence()))
+            .child(cells.switcher())
+            .child(dynamic(move || match cells.mode.get() {
+                Mode::Cell => cells.evidence(),
+                mode => cells.comparison(mode),
+            }))
             .child(play.detail())
     }
 
@@ -149,6 +175,28 @@ impl Matrix {
         }
         caption
     }
+
+    fn assessment(self, result: &EvaluationResult) -> String {
+        let w = self.words;
+        let state = match result.passed {
+            Some(true) => w.passed,
+            Some(false) => w.failed,
+            None => w.skipped,
+        };
+        let mut status = self.catalog.with(|catalog| {
+            let name = catalog
+                .evaluators
+                .iter()
+                .find(|e| e.id == result.evaluator_id)
+                .map(|e| &e.name)
+                .unwrap_or(&result.evaluator_id);
+            format!("{name} · {} · {state}", result.kind)
+        });
+        if let Some(score) = result.score {
+            status.push_str(&format!(" · {}: {score}", w.score));
+        }
+        status
+    }
 }
 
 impl Cells {
@@ -157,8 +205,8 @@ impl Cells {
         if play.busy.get_untracked() || !play.form.live() || play.form.composing.get_untracked() {
             return;
         }
-        if index != self.selected.get_untracked() {
-            play.clear();
+        if index != self.selected.get_untracked() || self.mode.get_untracked() != Mode::Cell {
+            self.show(Mode::Cell);
             self.selected.set(index);
         }
         if let Some(target) = target {
@@ -188,11 +236,7 @@ impl Cells {
         let play = self.matrix.play;
         let start = self.page.get() * PAGE;
         let end = (start + PAGE).min(self.last + 1);
-        let targets = stored(
-            (start..end)
-                .map(|_| crate::controls::focus_ref())
-                .collect::<Vec<_>>(),
-        );
+        let targets = self.targets;
         let focus = targets.with(|items| items[self.selected.get_untracked() - start]);
         after_render(move || focus.focus());
         let mut body = view().flex_col().gap_1();
@@ -226,8 +270,8 @@ impl Cells {
                     .choice(
                         &format!("matrix-cell-{i}"),
                         caption,
-                        move || self.selected.get() == i,
-                        move || self.select(i, Some(target)),
+                        move || self.picks.get().contains(&Some(i)),
+                        move || self.pick(i, target),
                     )
                     .element_ref(&target)
                     .disabled(play.busy)
@@ -243,7 +287,7 @@ impl Cells {
                             "PageUp" => i.saturating_sub(PAGE),
                             "Home" => 0,
                             "End" => self.last,
-                            "Enter" => i,
+                            "Enter" => return self.pick(i, target),
                             _ => return,
                         };
                         let target = (start..end)
@@ -270,26 +314,17 @@ impl Cells {
                 body = body.child(text(message.clone()).test_id("matrix-error"));
             }
             for (i, result) in cell.results.iter().enumerate() {
-                let state = match result.passed {
-                    Some(true) => w.passed,
-                    Some(false) => w.failed,
-                    None => w.skipped,
-                };
-                let name = matrix.catalog.with(|catalog| {
-                    catalog
-                        .evaluators
-                        .iter()
-                        .find(|e| e.id == result.evaluator_id)
-                        .map(|e| e.name.clone())
-                        .unwrap_or_else(|| result.evaluator_id.clone())
-                });
-                let mut status = format!("{name} · {} · {state}", result.kind);
-                if let Some(score) = result.score {
-                    status.push_str(&format!(" · {}: {score}", w.score));
-                }
                 body = body
-                    .child(label(status).test_id(&format!("matrix-result-{i}")))
+                    .child(label(matrix.assessment(result)).test_id(&format!("matrix-result-{i}")))
                     .child(text(result.evidence.clone()).test_id(&format!("matrix-evidence-{i}")));
+                if result.kind == "manual"
+                    && cell.status == "success"
+                    && cell.prompt_run_id.is_some()
+                    && data.run.status != "running"
+                    && cell.sort_order < data.run.completed_cells
+                {
+                    body = body.child(self.manual(cell, result, i));
+                }
             }
             if let Some(id) = &cell.prompt_run_id {
                 let id = id.clone();
@@ -298,7 +333,8 @@ impl Cells {
                         play.form
                             .button("matrix-child", format!("{} · {id}", w.child), move || {
                                 let id = id.clone();
-                                play.task(
+                                play.result.set(None);
+                                self.load(
                                     move |state| api::run_get(id, state),
                                     move |child| play.result.set(Some(Rc::new(child))),
                                 );

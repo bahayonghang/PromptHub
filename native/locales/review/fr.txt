@@ -1,0 +1,12 @@
+pick=Cliquez ou appuyez sur Entrée pour comparer les deux dernières cellules choisies. Répétez pour en retirer une.
+selected=Comparer les cellules
+cell=Détails de la cellule
+outputs=Sorties
+inputs=Entrées
+checks=Évaluations
+unavailable=Aucune sortie enregistrée
+pending=En attente de révision
+pass=Accepter
+fail=Refuser
+missing=Ce résultat est indisponible. Rouvrez la matrice pour l’actualiser.
+failed=Impossible d’enregistrer la révision. Réessayez.

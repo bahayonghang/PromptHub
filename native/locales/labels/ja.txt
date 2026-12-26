@@ -1,0 +1,15 @@
+baseline=基準
+candidate=候補
+evaluated=評価済みのバージョン
+empty=マトリクスを実行すると、評価が完了したバージョンにラベルを設定できます。
+set_baseline=基準に設定
+set_candidate=候補に設定
+history=ラベルの履歴
+moved=移動
+rolled_back=復元
+restore=戻す
+unset=未設定
+unavailable=利用不可
+reload=ラベルの履歴を読み込めません。更新して再試行してください。
+write_failed=ラベルを保存できません。もう一度お試しください。
+missing=このバージョンは利用できません。更新して対象のバージョンを確認してください。

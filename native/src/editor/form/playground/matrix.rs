@@ -21,6 +21,12 @@ struct Catalog {
 
 type Picks = Signal<BTreeSet<usize>>;
 
+#[derive(Default)]
+struct Selection {
+    current: usize,
+    picks: [Option<usize>; 2],
+}
+
 #[derive(Clone, Copy)]
 struct Matrix {
     play: Play,
@@ -38,6 +44,7 @@ struct Matrix {
     progress: Signal<String>,
     child: Signal<Option<String>>,
     detail: Signal<Option<Rc<EvaluationRunDetail>>>,
+    restore: Stored<Selection>,
     source: Stored<Option<String>>,
 }
 
@@ -88,6 +95,7 @@ impl Play {
                     progress: signal(String::new()),
                     child: signal(None),
                     detail: signal_with(None, SignalEquals::Never),
+                    restore: stored(Selection::default()),
                     source: stored(None),
                 };
                 column().child(dynamic(move || {
@@ -108,6 +116,7 @@ impl Matrix {
     fn status(self, status: &str) -> &'static str {
         match status {
             "pending" => self.words.pending,
+            "skipped" => self.words.skipped,
             "running" => self.play.w.running,
             "cancelled" => self.play.w.cancelled,
             "success" => self.play.w.success,

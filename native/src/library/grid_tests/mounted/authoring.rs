@@ -8,8 +8,10 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+mod labels;
 mod matrix;
 mod playground;
+mod review;
 mod sets;
 
 impl Window {

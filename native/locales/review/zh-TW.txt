@@ -1,0 +1,12 @@
+pick=按一下或按 Enter 選取要比較的儲存格，只保留最近兩個。再次選取即可移除。
+selected=比較儲存格
+cell=儲存格詳細資料
+outputs=輸出
+inputs=輸入
+checks=評估結果
+unavailable=未記錄輸出
+pending=待人工評估
+pass=通過
+fail=未通過
+missing=此結果無法使用。請重新開啟矩陣以更新。
+failed=無法儲存評估，請重試。

@@ -225,6 +225,30 @@ For cancellation select one uncached, valid case and a delayed local profile.
 Stop while its child runs. Reopen the saved matrix after restart and compare
 status, processed and failed counts; there must be no live progress or lease.
 
+### Reviewing recorded evidence (#38)
+
+Use a synthetic Prompt with two saved versions and two local echo profiles.
+Save two ordered cases and a manual evaluator, then run all eight cells.
+Keep the library for a second launch. Never substitute the draft or the
+latest test-set values for recorded run inputs.
+
+1. From the library press Ctrl+K, find the Prompt and press Enter. Tab to
+   Playground, then Matrix. Open the saved run. Navigate with arrows, Home
+   and End. Pick three distinct cells, retain only the last two, then switch
+   among outputs, inputs and evaluator evidence. Check that order and the
+   matching revision and profile survive each switch.
+2. Cancel a pending judgment. Neither evidence nor pending count may change.
+   Confirm a decision, reopen, and check the saved outcome. A cache hit on
+   a new matrix reuses execution, not a previous human judgment. Compare
+   the child to Run history. A protected revision of a now-public Prompt
+   must not expose inputs or offer to load redacted settings while locked.
+3. In Labels move baseline between the two evaluated versions; set candidate
+   independently. Roll back baseline from history. Check both targets and
+   the appended movement after restarting. Compare the revision, run and
+   matrix rows before and after the moves: only label data should change.
+   Repeat with an uncommitted writer holding the disposable database. The
+   UI must keep the last committed target, and retry only after release.
+
 ### Definition and clipboard parity (#28)
 
 Use one disposable definition containing a required value with no default

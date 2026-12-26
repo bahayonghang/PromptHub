@@ -1,4 +1,5 @@
 mod history;
+mod labels;
 mod matrix;
 mod profiles;
 mod sets;
@@ -25,6 +26,7 @@ crate::catalog!(
     history,
     sets,
     matrix,
+    labels,
     save_first,
     saved_only,
     revision,
@@ -70,6 +72,7 @@ enum Section {
     History,
     Sets,
     Matrix,
+    Labels,
 }
 
 struct Revision {
@@ -181,6 +184,7 @@ impl Play {
             ("play-history", self.w.history, Section::History),
             ("play-sets", self.w.sets, Section::Sets),
             ("play-matrix", self.w.matrix, Section::Matrix),
+            ("play-labels", self.w.labels, Section::Labels),
         ] {
             sections = sections.child(
                 self.form
@@ -222,6 +226,7 @@ impl Play {
                     Section::History => self.history(),
                     Section::Sets => self.sets(),
                     Section::Matrix => self.matrix(),
+                    Section::Labels => self.labels(),
                 }
             }))
     }

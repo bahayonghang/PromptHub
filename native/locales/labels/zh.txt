@@ -1,0 +1,15 @@
+baseline=基准
+candidate=候选
+evaluated=已评估版本
+empty=请先运行评估矩阵，再为评估成功的版本设置标签。
+set_baseline=设为基准
+set_candidate=设为候选
+history=标签历史
+moved=移动
+rolled_back=回滚
+restore=回滚
+unset=未设置
+unavailable=不可用
+reload=无法加载标签历史，请刷新重试。
+write_failed=无法保存标签，请重试。
+missing=此版本已不可用，请刷新查看可设置标签的版本。

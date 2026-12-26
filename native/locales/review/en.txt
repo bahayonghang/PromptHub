@@ -1,0 +1,12 @@
+pick=Click or press Enter to compare the last two cells you pick. Repeat to remove a cell.
+selected=Compare cells
+cell=Cell details
+outputs=Outputs
+inputs=Inputs
+checks=Evaluator results
+unavailable=No output recorded
+pending=Awaiting review
+pass=Pass
+fail=Fail
+missing=This result is unavailable. Reopen the matrix to refresh it.
+failed=Could not save the review. Try again.

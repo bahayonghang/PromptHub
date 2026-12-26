@@ -1,0 +1,15 @@
+baseline=Referenz
+candidate=Kandidat
+evaluated=Bewertete Versionen
+empty=Führen Sie eine Matrix aus, um erfolgreich bewertete Versionen zu markieren.
+set_baseline=Als Referenz festlegen
+set_candidate=Als Kandidat festlegen
+history=Label-Verlauf
+moved=Verschoben
+rolled_back=Zurückgesetzt
+restore=Zurücksetzen
+unset=Nicht festgelegt
+unavailable=Nicht verfügbar
+reload=Label-Verlauf konnte nicht geladen werden. Bitte aktualisieren.
+write_failed=Label konnte nicht gespeichert werden. Versuchen Sie es erneut.
+missing=Diese Version ist nicht mehr verfügbar. Aktualisieren Sie die Liste der verfügbaren Versionen.

@@ -1,0 +1,12 @@
+pick=单击或按 Enter 选择要比较的单元格，只保留最近两个。再次选择即可移除。
+selected=对比单元格
+cell=单元格详情
+outputs=输出
+inputs=输入
+checks=评估结果
+unavailable=未记录输出
+pending=待人工评估
+pass=通过
+fail=不通过
+missing=此结果不可用。请重新打开矩阵以刷新。
+failed=无法保存评估，请重试。

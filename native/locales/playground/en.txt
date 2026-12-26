@@ -4,6 +4,7 @@ profiles=Profiles
 history=Run history
 sets=Test sets
 matrix=Matrix
+labels=Labels
 save_first=Save this prompt before running it.
 saved_only=Runs use the saved version, not your draft.
 revision=Saved version

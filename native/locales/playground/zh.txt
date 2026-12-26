@@ -4,6 +4,7 @@ profiles=执行配置
 history=运行历史
 sets=测试集
 matrix=评测矩阵
+labels=版本标签
 save_first=请先保存提示词再运行。
 saved_only=仅运行已保存的版本，不含草稿改动。
 revision=已保存版本

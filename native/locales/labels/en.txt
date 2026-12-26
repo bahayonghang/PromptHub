@@ -1,0 +1,15 @@
+baseline=Baseline
+candidate=Candidate
+evaluated=Evaluated versions
+empty=Run a matrix to label a successfully evaluated version.
+set_baseline=Set baseline
+set_candidate=Set candidate
+history=Label history
+moved=Move
+rolled_back=Rollback
+restore=Roll back
+unset=Not set
+unavailable=Unavailable
+reload=Could not load label history. Refresh to try again.
+write_failed=Could not save the label. Try again.
+missing=This version is no longer available. Refresh to see eligible versions.

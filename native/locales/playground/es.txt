@@ -4,6 +4,7 @@ profiles=Perfiles
 history=Historial
 sets=Conjuntos de prueba
 matrix=Matriz
+labels=Etiquetas de versión
 save_first=Guarda el prompt antes de ejecutarlo.
 saved_only=Se usa la versión guardada, no el borrador.
 revision=Versión guardada
