@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "issue": 42,
+  "id": "win-x64-42-cua-4e87cce828",
+  "commit": "4e87cce828cc140645670f678f9209b7ec2d5388",
+  "os": "windows",
+  "architecture": "x86_64",
+  "package": "release",
+  "status": "built-not-qualified",
+  "valid": false,
+  "installed": false,
+  "defaultHost": "tauri",
+  "signed": false,
+  "archived": false,
+  "build": {
+    "identity": "com.prompthub.desktop",
+    "version": "1.0.0",
+    "nativeRust": "1.100.1",
+    "helperRust": "1.90.0",
+    "exeSha256": "77a5f9fa1debb93caa00cf5e8db11c8ce820b2a6b35e5091c8c84707e835fd38",
+    "helperSha256": "d6ebb1a5d7949b10a2ea73f985b9c1d457590679b00de4d9c8050bef3c2b6519"
+  },
+  "checks": [
+    "Local Windows: just ci passed (655 Rust, 538 frontend, 26 per timezone x 3, 24 harness, 17 skill); just native-check passed (97 Rust, two release-graph checks, dependency policy, lint and Release builds).",
+    "native/tests/desktop_pair.py passed: paired ownership and activation plus all six online/offline launcher examples. The test process emitted the known missing-icon warning. Live provider smoke was not enabled.",
+    "The first CI attempt stalled in backup_create_snapshot_is_consistent_under_wal_writes. A pinned read fixed backup starvation; the unchanged test and full CI passed.",
+    "The isolated replay used locally generated test trust, valid and rejected manifests, wrong target, wrong signer, mixed roles, downgrade, tampering, interrupted transfer, live owner, failed publication and interrupted activation recovery. No production signing, update request or installation."
+  ],
+  "interactive": {
+    "driver": "CUA Driver, Windows x86-64",
+    "fixture": {
+      "current": "1.0.0",
+      "next": "1.0.1",
+      "old": "60d02861b05b6bab03944d05597d5b93ec928f7c175882dfc625c4fe9c7f4a27",
+      "nextId": "9a99a50c2bfdbc646f17d08a557415de7c18695a00e7353ab68f21f5e19b4633",
+      "desktop": [
+        "5bc51d7ac04a91d3c878adc4fb222c8decf425a661300d5d24f68e07129ac097",
+        "d34fa9c4b06db0daa38c680e3587ab1a55ccb7927c0ff48b78c77d6493f896c1"
+      ],
+      "helper": [
+        "897f8f1d1a370adefffb50b5d3dcbbccfeefee56fe77c816524272efbf0af4f5",
+        "377cf9ba5777e195ca3da92cb925bd97f6ee5999f2c58b5cedc7ba196fcbb121"
+      ],
+      "sourceBase": "f1ff5a8663a9b52797d87595a7753a983182d02c",
+      "note": "The isolated signed pair was built from the updater changes before the separate WAL fix. The ordinary release hashes above include the fix."
+    },
+    "steps": [
+      "Hide to tray removed the 1.0.0 window while the online launcher read succeeded. A second launch restored the same owner and selection.",
+      "Stable rejected the invalid signature before download. Tampered bytes failed verification before Install. The old selection and owner version were unchanged.",
+      "Check again → Download and verify → Verified version 1.0.1 → Install and restart. A new owner acknowledged the trial; the selected release matched the new signed envelope. The retained synthetic record was visible and readable with launcher and helper 1.0.1. A new check returned up to date. Quit removed the window and the offline read passed. The marked disposable fixture was cleaned.",
+      "An ordinary Release showed the installed platform and an unavailable message with no check control."
+    ]
+  },
+  "limits": [
+    "No installed package, production service or real key. The exit exercised after the restart was full in-window Quit, not Explorer tray-menu Exit. Each installed format needs its own positive and negative replay."
+  ]
+}
