@@ -1,0 +1,124 @@
+using System.Windows;
+
+sealed class Input(nint window)
+{
+    [StructLayout(LayoutKind.Explicit, Size = 40)]
+    struct Event
+    {
+        [FieldOffset(0)] public uint Type;
+        [FieldOffset(8)] public ushort Key;
+        [FieldOffset(12)] public uint KeyFlags;
+        [FieldOffset(16)] public int Wheel;
+        [FieldOffset(20)] public uint MouseFlags;
+        [FieldOffset(24)] public long KeyTag;
+        [FieldOffset(32)] public long MouseTag;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct Rectangle { public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct PointXY { public int X, Y; }
+
+    [DllImport("user32")] static extern bool GetWindowRect(nint hwnd, out Rectangle rect);
+    [DllImport("user32")] static extern bool GetClientRect(nint hwnd, out Rectangle rect);
+    [DllImport("user32")] static extern bool ClientToScreen(nint hwnd, ref PointXY origin);
+    [DllImport("user32")] static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int w, int h, uint flags);
+    [DllImport("user32")] static extern nint GetForegroundWindow();
+    [DllImport("user32")] static extern uint GetWindowThreadProcessId(nint hwnd, out uint pid);
+    [DllImport("user32")] static extern nint GetKeyboardLayout(uint thread);
+    [DllImport("user32")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32")] static extern nint WindowFromPoint(PointXY point);
+    [DllImport("user32")] static extern nint GetAncestor(nint hwnd, uint flags);
+    [DllImport("user32")] static extern uint SendInput(uint count, Event[] input, int size);
+    [DllImport("user32")] static extern uint GetDpiForWindow(nint hwnd);
+    [DllImport("user32")] static extern nint GetDC(nint hwnd);
+    [DllImport("user32")] static extern int ReleaseDC(nint hwnd, nint dc);
+    [DllImport("gdi32")] static extern int GetDeviceCaps(nint dc, int attr);
+    [DllImport("user32")] static extern int GetSystemMetrics(int index);
+    [DllImport("user32")] static extern bool SetProcessDpiAwarenessContext(nint awareness);
+    [DllImport("kernel32")] static extern bool GetPhysicallyInstalledSystemMemory(out ulong kb);
+
+    internal static (int width, int height, int refresh, ulong memory) Display()
+    {
+        if (!SetProcessDpiAwarenessContext(-4) || !Environment.UserInteractive ||
+            GetSystemMetrics(80) != 1 || GetSystemMetrics(0x1000) != 0 ||
+            !GetPhysicallyInstalledSystemMemory(out ulong kb)) throw new InvalidDataException();
+        nint dc = GetDC(0);
+        int refresh = GetDeviceCaps(dc, 116); // VREFRESH
+        ReleaseDC(0, dc);
+        int width = GetSystemMetrics(0), height = GetSystemMetrics(1);
+        if (width < 1280 || height < 900 || refresh != 60) throw new InvalidDataException();
+        return (width, height, refresh, kb / 1024);
+    }
+
+    internal void Foreground()
+    {
+        if (window == 0 || GetForegroundWindow() != window || GetDpiForWindow(window) != 96)
+            throw new InvalidDataException();
+    }
+
+    internal Box Client()
+    {
+        Foreground();
+        PointXY origin = new();
+        if (!ClientToScreen(window, ref origin) || !GetClientRect(window, out var rect))
+            throw new InvalidDataException();
+        return new(origin.X, origin.Y, rect.Right, rect.Bottom);
+    }
+
+    internal void Resize(int width, int height)
+    {
+        var client = Client();
+        if (!GetWindowRect(window, out var bounds) || !SetWindowPos(window, 0, 0, 0,
+            bounds.Right - bounds.Left + width - client.Width,
+            bounds.Bottom - bounds.Top + height - client.Height, 6)) throw new InvalidDataException();
+        Thread.Sleep(500);
+        if (Client().Width != width || Client().Height != height) throw new InvalidDataException();
+    }
+
+    internal void Move(int x, int y)
+    {
+        Foreground();
+        if (!SetCursorPos(x, y) || GetAncestor(WindowFromPoint(new() { X = x, Y = y }), 2) != window)
+            throw new InvalidDataException();
+    }
+
+    long Send(params Event[] events)
+    {
+        Foreground();
+        long stamp = Stopwatch.GetTimestamp();
+        foreach (ref Event e in events.AsSpan())
+            if (e.Type == 1) e.KeyTag = stamp; else e.MouseTag = stamp;
+        if (SendInput((uint)events.Length, events, 40) != events.Length) throw new InvalidDataException();
+        return stamp;
+    }
+
+    internal long Click(Rect rect)
+    {
+        if (rect.IsEmpty || rect.Width <= 0 || rect.Height <= 0) throw new InvalidDataException();
+        int x = (int)(rect.Left + rect.Width / 2), y = (int)(rect.Top + rect.Height / 2);
+        Move(x, y);
+        Thread.Sleep(80);
+        Move(x, y);
+        return Send(new() { MouseFlags = 2 }, new() { MouseFlags = 4 });
+    }
+
+    internal long Wheel(int delta) => Send(new Event { MouseFlags = 0x800, Wheel = delta });
+
+    internal long Key(ushort key) => Send(new() { Type = 1, Key = key }, new() { Type = 1, Key = key, KeyFlags = 2 });
+
+    internal void Clear() => Send(new() { Type = 1, Key = 17 }, new() { Type = 1, Key = 65 },
+        new() { Type = 1, Key = 65, KeyFlags = 2 }, new() { Type = 1, Key = 17, KeyFlags = 2 },
+        new() { Type = 1, Key = 8 }, new() { Type = 1, Key = 8, KeyFlags = 2 });
+
+    internal void TogglePinyin()
+    {
+        // The disposable session starts with Microsoft Pinyin in English mode.
+        // Shift changes conversion mode in the focused control, not the OS layout.
+        if ((GetKeyboardLayout(GetWindowThreadProcessId(window, out _)) & 0xffff) != 0x0804)
+            throw new InvalidDataException();
+        Key(16);
+        Thread.Sleep(120);
+    }
+}
