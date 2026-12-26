@@ -31,9 +31,88 @@ static class PixelChecks
         }
     }
 
+    static bool Invalid(Action act)
+    {
+        try { act(); }
+        catch (InvalidDataException) { return true; }
+        return false;
+    }
+
+    static bool NativePages()
+    {
+        if (NativeLibrary.Total("1 to 50 of 10000") != 10000 ||
+            NativeLibrary.Total("No prompts found · 0") != 0 ||
+            !Invalid(() => NativeLibrary.Total("1 to 49 of 10000")) ||
+            !Invalid(() => NativeLibrary.Total("51 to 100 of 10000")) ||
+            !Invalid(() => NativeLibrary.Total("Loading prompts…"))) return false;
+        var ids = new List<string> { "PH00001", "PH00002", "PH00003" };
+        var tail = new Page(["PH00002", "PH00003", "PH00004"], 4, "PH00002", "grid");
+        if (!Invalid(() => NativeLibrary.Append(ids, tail with { pageIds = ["PH00004"] }, 4, "grid")) ||
+            !Invalid(() => NativeLibrary.Append(ids, tail with { pageIds = ["PH00002", "PH00004"] }, 4, "grid")) ||
+            !Invalid(() => NativeLibrary.Append(ids, tail with { pageIds = ["PH00002", "PH00009", "PH00004"] }, 4, "grid")) ||
+            !Invalid(() => NativeLibrary.Append(ids, tail, 4, "list")) ||
+            !Invalid(() => NativeLibrary.Append(ids, tail, 5, "grid"))) return false;
+        NativeLibrary.Append(ids, tail, 4, "grid");
+        if (!ids.SequenceEqual(["PH00001", "PH00002", "PH00003", "PH00004"])) return false;
+        if (NativeRelease.Version("desktop:1.0.0", "desktop:") != NativeRelease.Version("helper:1.0.0", "helper:") ||
+            !Invalid(() => NativeRelease.Version("desktop:1.0.0", "helper:")) ||
+            !Invalid(() => NativeRelease.Version("helper:1.0.0\0", "helper:"))) return false;
+        return true;
+    }
+
+    static bool Idle()
+    {
+        long start = Stopwatch.Frequency, end = start * 61;
+        var counter = new PresentCounter();
+        void Pair(long t, uint status = 0)
+        {
+            counter.Observe(7, t, 42, 0, 1, 9, 24, 0);
+            counter.Observe(7, t + 1, 43, 0, 2, 9, 4, status);
+        }
+        Pair(start - 8);
+        if (!Invalid(() => counter.Count(start, end, false))) return false;
+        Pair(end + 8);
+        if (counter.Count(start, end, false) != 0 || !Invalid(() => counter.Count(start, end, true)) ||
+            !Invalid(() => counter.Count(start, end - 1, false))) return false;
+        Pair(start + 1000);
+        counter.Observe(8, end - 70, 55, 0, 1, 14, 24, 0);
+        counter.Observe(8, end - 60, 56, 0, 2, 14, 4, 0);
+        if (counter.Count(start, end, false) != 2) return false;
+        counter.Observe(8, end - 10, 42, 0, 1, 9, 24, 0);
+        if (!Invalid(() => counter.Count(start, end, false))) return false;
+        counter.Observe(8, end - 9, 43, 0, 2, 9, 4, 0);
+        var incomplete = counter;
+        incomplete.Observe(8, end - 8, 42, 0, 1, 9, 16, 0); // truncated at SyncInterval
+        incomplete.Observe(8, end - 7, 43, 0, 2, 9, 4, 0);
+        if (!Invalid(() => incomplete.Count(start, end, false))) return false;
+        counter = new PresentCounter();
+        Pair(start - 10);
+        Pair(end - 5, 1);
+        Pair(end + 10);
+        return Invalid(() => counter.Count(start, end, false));
+    }
+
+    static bool Directions()
+    {
+        long step = Stopwatch.Frequency / 20;
+        List<long[]> inputs = [], frames = [];
+        for (int i = 0; i <= 20; i++)
+        {
+            inputs.Add([1 + step * i, i <= 10 ? 1 : -1]);
+            frames.Add([2 + step * i, 100 + (i <= 10 ? i : 20 - i)]);
+        }
+        void Check() => Trace.ValidateMotion(frames, inputs, 1, 2 + step * 20, step * 20);
+        Check();
+        frames[3][1] = 101; // reversed before any wheel-up dispatch
+        return Invalid(Check);
+    }
+
     internal static int Run()
     {
         if (!TitleMovement()) return 8;
+        if (!NativePages()) return 12;
+        if (!Idle()) return 13;
+        if (!Directions()) return 14;
         byte[] text = new byte[40 * 20 * 4];
         byte[] blink = (byte[])text.Clone();
         for (int y = 1; y < 18; y++) blink[(y * 40 + 21) * 4] = 255;
@@ -67,6 +146,29 @@ static class PixelChecks
             !Rejected([result], proof with { Last = stale.Last }) ||
             !Rejected([result, old with { Time = start + 5 }], proof) ||
             !Rejected([result with { Time = start + 5 }], proof)) return 7;
+
+        // A same-count switch must not certify a third (wrong) layout just
+        // because a later presentation eventually converged on the target.
+        var grid = result with { Count = old.Count };
+        var switched = new Trace.Proof(start + 3, grid with { Time = start + 4 }, grid with { Time = start * 2 });
+        try
+        {
+            Trace.Classify([old with { Body = [3] }, grid], start, start * 2, 0, baseline, switched, false, native: true);
+            return 9;
+        }
+        catch (InvalidDataException) { }
+
+        var pending = old with { Body = [9], Count = [9], BlankPanel = true };
+        var updates = Trace.Classify([pending, result], start, start * 2, 0, baseline, proof, true, native: true);
+        if (updates[0][1] is not false || updates[1][1] is not true) return 10;
+        if (!Invalid(() => Trace.Classify([pending, result], start, start * 2, 0, baseline, proof, true,
+            native: true, emptyCaption: [9]))) return 15;
+        try
+        {
+            Trace.Classify([pending with { Count = result.Count }, result], start, start * 2, 0, baseline, proof, true, native: true);
+            return 11;
+        }
+        catch (InvalidDataException) { }
 
         // Exercise the same UIA-to-manifest decision as the live recorder:
         // an intact count and first row must not hide a wrong next row.

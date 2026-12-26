@@ -1,6 +1,6 @@
 using System.Windows.Automation;
 
-sealed class Input(nint window)
+sealed class Input(nint window, int processId)
 {
     [StructLayout(LayoutKind.Explicit, Size = 40)]
     struct Event
@@ -54,8 +54,51 @@ sealed class Input(nint window)
 
     internal void Foreground()
     {
-        if (window == 0 || GetForegroundWindow() != window || GetDpiForWindow(window) != 96)
+        if (window == 0 || GetForegroundWindow() != window || GetDpiForWindow(window) != 96 ||
+            GetWindowThreadProcessId(window, out uint actual) == 0 || actual != processId)
             throw new InvalidDataException();
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct LastInput { public uint Size, Stamp; }
+    [StructLayout(LayoutKind.Sequential, Size = 48)]
+    struct Message { }
+    delegate void ForegroundChange(nint hook, uint type, nint hwnd, int obj, int child, uint thread, uint time);
+    [DllImport("user32")] static extern bool GetLastInputInfo(ref LastInput input);
+    [DllImport("user32")] static extern nint SetWinEventHook(uint min, uint max, nint module,
+        ForegroundChange callback, uint process, uint thread, uint flags);
+    [DllImport("user32")] static extern bool UnhookWinEvent(nint hook);
+    [DllImport("user32")] static extern bool PeekMessageW(out Message message, nint hwnd, uint min, uint max, uint remove);
+
+    internal (long start, long end) Idle()
+    {
+        bool interrupted = false;
+        ForegroundChange changed = (_, _, hwnd, _, _, _, _) => interrupted |= hwnd != window;
+        // Out-of-context EVENT_SYSTEM_FOREGROUND is delivered on this thread.
+        nint hook = SetWinEventHook(3, 3, 0, changed, 0, 0, 0);
+        if (hook == 0) throw new InvalidDataException();
+        try
+        {
+            LastInput last = new() { Size = 8 };
+            if (!GetLastInputInfo(ref last)) throw new InvalidDataException();
+            uint previous = last.Stamp;
+            var client = Client();
+            long start = Stopwatch.GetTimestamp(), end;
+            do
+            {
+                Thread.Sleep(10);
+                while (PeekMessageW(out _, 0, 0, 0, 1)) { }
+                if (interrupted || Client() != client || !GetLastInputInfo(ref last) || last.Stamp != previous)
+                    throw new InvalidDataException();
+                end = Stopwatch.GetTimestamp();
+            } while (end - start < 60 * Stopwatch.Frequency);
+            return (start, end);
+        }
+        finally
+        {
+            if (!UnhookWinEvent(hook)) throw new InvalidDataException();
+            GC.KeepAlive(changed);
+        }
     }
 
     internal Box Client()

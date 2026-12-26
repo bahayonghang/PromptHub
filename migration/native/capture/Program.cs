@@ -3,11 +3,16 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 
 if (args is ["self-test"]) return PixelChecks.Run();
-if (args is not ["--disposable-release", var app, var digest, var fixture, var machine, var destination])
+NativeRelease? native = null;
+if (args is ["--disposable-native", _, _, var helperSha, var candidate, var pin, _, _, _])
+    native = new(helperSha, candidate, pin);
+else if (args is not ["--disposable-release", _, _, _, _, _])
 {
-    Console.Error.WriteLine("Expected self-test or --disposable-release EXE SHA256 FIXTURE_ROOT MACHINE_ID NEW_JSONL");
+    Console.Error.WriteLine("Expected self-test, --disposable-release EXE SHA256 FIXTURE_ROOT MACHINE_ID NEW_JSONL or " +
+        "--disposable-native EXE SHA256 HELPER_SHA256 BUILD REFERENCE FIXTURE_ROOT MACHINE_ID NEW_JSONL");
     return 64;
 }
+string app = args[1], digest = args[2], fixture = args[^3], machine = args[^2], destination = args[^1];
 
 string scope = "preflight";
 try
@@ -16,8 +21,11 @@ try
         Path.GetFullPath(destination).StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(fixture)) +
             Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
         !Path.IsPathFullyQualified(app) || !Path.IsPathFullyQualified(destination) ||
-        !string.Equals(Path.GetFileName(app), "prompthub.exe", StringComparison.OrdinalIgnoreCase) ||
-        !Regex.IsMatch(machine, "^[0-9a-f]{32}$") || !Regex.IsMatch(digest, "^[0-9a-f]{64}$") ||
+        !string.Equals(Path.GetFileName(app), native == null ? "prompthub.exe" : "prompthub-native.exe", StringComparison.OrdinalIgnoreCase) ||
+        !Regex.IsMatch(machine, @"\A[0-9a-f]{32}\z") || !Regex.IsMatch(digest, @"\A[0-9a-f]{64}\z") ||
+        Process.GetProcessesByName("prompthub-native").Length != 0 ||
+        native != null && (Console.IsInputRedirected || Environment.GetEnvironmentVariables().Keys.Cast<string>()
+            .Any(k => k.StartsWith("PROMPTHUB_", StringComparison.OrdinalIgnoreCase))) ||
         Process.GetProcessesByName("prompthub").Length != 0 || Process.GetProcessesByName("prompthub-helper").Length != 0 ||
         Environment.GetEnvironmentVariable("PROMPTHUB_TEST_APP_DATA_ROOT") != null ||
         Environment.GetEnvironmentVariables().Keys.Cast<string>().Any(k => k.StartsWith("WEBVIEW2_", StringComparison.OrdinalIgnoreCase)))
@@ -29,7 +37,9 @@ try
     using var recorder = File.OpenRead(typeof(Trace).Assembly.Location);
     string recorderSha256 = Hex(SHA256.HashData(recorder));
     if (Hex(SHA256.HashData(executable)) != digest) throw new InvalidDataException();
-    var (manifest, manifestHash, build) = Fixture(fixture);
+    var (manifest, manifestHash, reference) = Fixture(fixture, native);
+    using var helper = native?.PinPair(app, executable);
+    if (helper != null && (!SingleLink(executable) || !SingleLink(helper))) throw new InvalidDataException();
     var display = Input.Display();
     using var desktop = new Desktop(display.width, display.height);
     using var output = new StreamWriter(new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None))
@@ -44,32 +54,46 @@ try
     if (!SpinWait.SpinUntil(() => { process.Refresh(); return process.MainWindowHandle != 0; }, 15000))
         throw new InvalidDataException();
     nint window = process.MainWindowHandle;
-    var input = new Input(window);
-    Library Read() => new(window, input);
+    var input = new Input(window, process.Id);
+    Library Observe(string keyword) => native == null ? new WebLibrary(window, input, keyword)
+        : new NativeLibrary(window, input, keyword);
+    Library Read() => Observe("");
     Thread.Sleep(2000);
     var initial = Read();
     if (input.Client() is not { Width: 1200, Height: 800 }) throw new InvalidDataException();
-    string webview = Process.GetProcessesByName("msedgewebview2")
-        .Select(p => p.MainModule!.FileVersionInfo.FileVersion!).Distinct().Single();
-    if (!Regex.IsMatch(webview, @"^[0-9]{1,6}(\.[0-9]{1,6}){3}$")) throw new InvalidDataException();
-    output.WriteLine(JsonSerializer.Serialize(new {
-        version = 2, build, exeSha256 = digest, method = "uia-sendinput-dxgi-v2", frequency = Stopwatch.Frequency,
-        size = manifest.GetProperty("size"), snapshotSha256 = manifest.GetProperty("snapshotSha256"),
-        manifestSha256 = manifestHash,
-        environment = new {
+    string webview = "none";
+    if (native == null)
+    {
+        webview = Process.GetProcessesByName("msedgewebview2")
+            .Select(p => p.MainModule!.FileVersionInfo.FileVersion!).Distinct().Single();
+        if (!Regex.IsMatch(webview, @"^[0-9]{1,6}(\.[0-9]{1,6}){3}$")) throw new InvalidDataException();
+    }
+    var header = new Dictionary<string, object> {
+        ["version"] = 2, ["build"] = native?.Build ?? reference, ["exeSha256"] = digest,
+        ["method"] = native == null ? "uia-sendinput-dxgi-v2" : NativeRelease.Method, ["frequency"] = Stopwatch.Frequency,
+        ["size"] = manifest.GetProperty("size"), ["snapshotSha256"] = manifest.GetProperty("snapshotSha256"),
+        ["manifestSha256"] = manifestHash,
+        ["environment"] = new {
             machine, os = "windows", arch = "x86_64", winBuild = Environment.OSVersion.Version.Build,
             cpuCount = Environment.ProcessorCount, memoryMiB = display.memory, gpuVendor = desktop.Vendor,
             gpuDevice = desktop.DeviceId, refreshHz = display.refresh, dpi = 96, display.width, display.height, webview,
             recorderSha256, dotnet = Environment.Version.ToString()
         }
-    }));
+    };
+    if (native != null)
+    {
+        header["reference"] = reference;
+        header["helperSha256"] = native.HelperSha256;
+    }
+    output.WriteLine(JsonSerializer.Serialize(header));
     var cases = manifest.GetProperty("cases").EnumerateArray().ToArray();
     var first = cases[0].GetProperty("actions")[0];
     trace.FinishCold(start, initial, first, Read, () => {
         input.Resize(800, 600);
         var minimum = Read();
-        minimum.Result.Expect(first);
-        return minimum.Window();
+        var observation = minimum.Window();
+        minimum.Complete(first);
+        return observation;
     });
     input.Resize(1200, 800);
     foreach (var scenario in cases.Skip(1))
@@ -89,21 +113,19 @@ try
                 var source = Read();
                 if (kind == "scroll")
                 {
-                    source.Result.Expect(steps[^2]);
+                    source.ExpectViewport(steps[^2]);
                     trace.Scroll(input, source, action, run, index, Read);
-                    source.Top();
                     continue;
                 }
-                source.Result.Expect(steps[0]);
-                source.CheckAnchor();
+                var before = source.Complete(steps[0]);
                 if (name == "grid-list")
                 {
                     source.Click("Grid view");
                     Thread.Sleep(350);
                     source = Read();
+                    before = source.Complete(steps[^2]);
                 }
-                source.Result.Expect(steps[^2]);
-                source.CheckAnchor();
+                before.Expect(steps[^2]);
                 if (search) source.FocusSearch();
                 if (kind == "ime") input.TogglePinyin();
                 long Activate() => kind switch {
@@ -114,8 +136,8 @@ try
                     "favorite" => source.Click("Favorites"),
                     _ => throw new InvalidDataException()
                 };
-                var target = trace.Action(name, action, run, index, source, Activate,
-                    () => new Library(window, input, search ? value : ""), search);
+                var target = trace.Action(name, action, run, index, source, before, Activate,
+                    () => Observe(search ? value : ""), search);
                 if (search)
                 {
                     if (kind == "ime") input.TogglePinyin();
@@ -127,7 +149,30 @@ try
             }
         }
     }
-    output.WriteLine(JsonSerializer.Serialize(new { complete = true, end = Stopwatch.GetTimestamp() }));
+    if (native != null)
+    {
+        scope = "foreground idle";
+        void Switch(bool grid)
+        {
+            ReadLayout(!grid).Click(grid ? "Grid view" : "List view");
+            Thread.Sleep(450);
+            ReadLayout(grid);
+        }
+        NativeLibrary ReadLayout(bool grid)
+        {
+            var page = (NativeLibrary)Read();
+            page.ExpectViewport(grid ? cases.Single(c => c.GetProperty("id").GetString() == "list-grid")
+                .GetProperty("actions")[1] : first);
+            return page;
+        }
+        var idle = PresentTrace.Measure(process, input, () => {
+            Switch(true);
+            Switch(false);
+            ReadLayout(false).RequireRest();
+        });
+        output.WriteLine(JsonSerializer.Serialize(new { complete = true, end = Stopwatch.GetTimestamp(), idle }));
+    }
+    else output.WriteLine(JsonSerializer.Serialize(new { complete = true, end = Stopwatch.GetTimestamp() }));
     Console.WriteLine("Recorded. Exit the product including tray before switching roots. Offline validation required.");
     return 0;
 }
@@ -152,7 +197,7 @@ static long Type(Input input, string keys)
 
 static string Hex(byte[] bytes) => Convert.ToHexStringLower(bytes);
 
-static (JsonElement, string, string) Fixture(string path)
+static (JsonElement, string, string) Fixture(string path, NativeRelease? release)
 {
     if (!Path.IsPathFullyQualified(path)) throw new InvalidDataException();
     var root = new DirectoryInfo(path);
@@ -176,6 +221,7 @@ static (JsonElement, string, string) Fixture(string path)
     var size = marker.GetProperty("size").GetInt32();
     if (size is not (25 or 10000)) throw new InvalidDataException();
     byte[] raw = File.ReadAllBytes(Path.Combine(native, "fixtures", "v1", $"{size}.json"));
+    release?.VerifyInputs(build, size, raw);
     var manifest = JsonSerializer.Deserialize<JsonElement>(raw, strict);
     if (manifest.GetProperty("reference").GetString() != build ||
         manifest.GetProperty("size").GetInt32() != size || manifest.GetProperty("version").GetInt32() != 1 ||

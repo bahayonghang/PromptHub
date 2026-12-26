@@ -102,9 +102,18 @@ readonly unsafe struct Pixels(nint address, int pitch, int width, int height, in
         return true;
     }
 
-    internal uint[] Stripe(Box box)
+    internal bool Flat(Box box)
+    {
+        uint color = MemoryMarshal.Cast<byte, uint>(Row(box, 0))[0];
+        for (int y = 0; y < box.Height; y++)
+            if (MemoryMarshal.Cast<byte, uint>(Row(box, y)).ContainsAnyExcept(color)) return false;
+        return true;
+    }
+
+    internal uint[] Stripe(Box box, bool rgbOnly)
     {
         uint[] rows = new uint[box.Height];
+        Span<uint> rgb = stackalloc uint[rgbOnly ? box.Width : 0];
         for (int i = 0; i < rows.Length; i++)
         {
             var line = MemoryMarshal.Cast<byte, uint>(Row(box, i));
@@ -112,7 +121,12 @@ readonly unsafe struct Pixels(nint address, int pitch, int width, int height, in
             if (line.ContainsAnyExcept(line[0]))
             {
                 HashCode hash = new();
-                hash.AddBytes(Row(box, i));
+                if (rgbOnly)
+                {
+                    for (int x = 0; x < line.Length; x++) rgb[x] = line[x] & 0xffffff;
+                    hash.AddBytes(MemoryMarshal.AsBytes(rgb));
+                }
+                else hash.AddBytes(Row(box, i));
                 rows[i] = (uint)hash.ToHashCode();
             }
         }
