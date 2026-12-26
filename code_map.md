@@ -5,12 +5,19 @@ commands, and safety constraints live in `AGENTS.md`.
 
 ## Top-Level Routing
 
-- `src/` — React/TypeScript frontend; start here for UI, state, i18n, and the
-  Runtime Bridge. See `src/code_map.md`.
-- `crates/core/` — shared typed operations, services, storage and SQLite schema.
-- `native/` — opt-in Windows Rust host with its own lockfile and compiler. `src/main.rs` opens the GPUI Fast window, `src/library.rs` binds NSH, and `src/publication.rs` fences reads.
-- `crates/helper/` — standalone helper executable and process tests.
-- `src-tauri/` — Runtime Bridge adapters and OS integration. See `src-tauri/code_map.md` for all three Rust packages.
+- `src/` and `src-tauri/`: React frontend, Runtime Bridge and Tauri host.
+  These remain the default desktop and recovery path on all platforms.
+  See `src/code_map.md` and `src-tauri/code_map.md`.
+- `crates/core/`: typed operations, services, storage, ownership and helper
+  protocol shared by both hosts and the standalone `crates/helper/` executable.
+- `native/`: opt-in Rust NSH/GPUI Fast candidate with its own lockfile,
+  toolchain and tests. It calls core operations directly, without the bridge.
+- `migration/native/`: replay inventory, fixture generator, presentation
+  capture and `package/` builders for Windows, macOS and Linux.
+  [Development and installed records](migration/native/evidence/index.json)
+  are distinct. The [rollback index](migration/native/rollback.json) is not
+  proof of retrieval. See [retirement gates](migration/native/README.md#reversible-retirement-48)
+  and the [archive procedure](migration/native/README.md#archive-and-rollback).
 - `skills/prompthub/SKILL.md` — natural-language routing for the installed skill.
   `skills/prompthub/scripts/invoke.py` discovers the matching desktop helper from
   any working directory. Start with [installation and usage](skills/prompthub/README.md).
@@ -31,7 +38,7 @@ commands, and safety constraints live in `AGENTS.md`.
 ## Key Entrypoints
 
 - `src/main.tsx` — frontend bootstrap (theme + i18n + React root).
-- `src/runtime/index.ts` — Runtime Bridge: the only path from frontend to backend.
+- `src/runtime/index.ts`: the React frontend's only path to Tauri.
 - `src-tauri/src/lib.rs` — `run()` builds the Tauri app and registers every
   command in `invoke_handler!` (the full command list lives here).
 - `src-tauri/src/main.rs` — thin binary entry calling `prompthub_lib::run()`.
@@ -39,7 +46,25 @@ commands, and safety constraints live in `AGENTS.md`.
 - `crates/core/src/services/evaluation.rs` — profile revisions, chat rendering,
   provider adapters, immutable runs, evaluators, matrices, cache, and labels.
 
-## Cross-Boundary Contract
+## Native candidate (`native/src/`)
+
+- `main.rs`, `startup.rs`, `workbench.rs`: window, library ownership and
+  navigation. `workbench/palette.rs` handles command search and actions.
+- `library/`, `publication.rs`, `prompt_list/`, `return_point.rs`: paged
+  search, stale results, favorites, folders, tags, batch actions and list/grid focus.
+- `editor/`, `copy.rs`, `privacy.rs`: text and Chat drafts, variables,
+  references, clipboard usage and locking. `editor/form/history.rs` compares
+  and restores revisions. `editor/form/playground/` covers profiles, runs,
+  test sets, evaluation matrices, review and labels.
+- `dashboard.rs`, `preferences.rs`, `design.rs`, `locale.rs`: local-day usage,
+  appearance, reading controls and the seven catalogs in `native/locales/`.
+- `transfer.rs`, `transfer/bundle.rs`, `maintenance.rs`: connection tests,
+  ZIP export, portable bundles, backups and data directory handoff.
+- `window.rs`, `tray.rs`, `shortcuts.rs`, `system.rs`: closing, activation
+  and OS facilities. `updates.rs` displays availability; `update/` handles
+  signed package verification and activation.
+
+## Tauri Runtime Bridge Contract
 
 - Commands are named `domain.action` (e.g. `prompt.create`, `settings.get`) on
   the wire via `#[tauri::command(rename = "...")]`; the frontend calls them by
@@ -65,7 +90,7 @@ Skip these during search and navigation. The rules about which of them must not
 be edited live in `AGENTS.md`.
 
 - `dist/` — Vite build output.
-- `target/` — workspace build output. `src-tauri/target/` holds bundle sidecars.
+- `target/` and `native/target/`: workspace build outputs. `src-tauri/target/` holds bundle sidecars.
 - `src-tauri/gen/schemas/` — Tauri-generated ACL/capability schemas; regenerated on build.
 - `node_modules/` — installed dependencies.
 - `ref/` — read-only Electron reference tree; gitignored, excluded from the build.

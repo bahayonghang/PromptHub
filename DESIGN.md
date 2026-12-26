@@ -127,6 +127,27 @@ Airy Glass follows the operating system on first launch. PromptHub, Catppuccin,
 and Claude keep their stored appearance and accent. Sky supplies the input and
 output roles in Airy Glass.
 
+### Native workbench
+
+The CSS examples, translucent surfaces and contrast tables below describe the
+default Tauri desktop. The opt-in NSH/GPUI Fast candidate uses
+[opaque Rust palettes](native/src/design.rs) for the rail and reading surface.
+It preserves theme, density and font preferences without requiring WebView
+styles or blur. System high contrast takes precedence over the window's
+monochrome option. Window zoom and contrast leave saved font size and OS
+settings unchanged.
+
+Keep selection and keyboard focus visible across list/grid changes. At narrow
+widths or larger text sizes, move actions below the title rather than shrinking
+the text. Keep the full title available in Details. Do not publish a search
+during IME composition or expose locked content through accessible labels.
+
+At default density, check for at least 10 complete list rows at 1200×800
+and 6 at 800×600 logical client size. Exclude clipped and offscreen rows.
+These are [reading and focus checks](migration/native/README.md#reading-and-focus-replay-43),
+not measured results. Verify speech and presented frames separately on each
+installed target before [retirement](migration/native/README.md#reversible-retirement-48).
+
 ## Colourway
 
 The colourway is a dial. `apply` sets it from the project: an accent token the project already has, then the project content, then the default. The roles, the material, and the contrast gates are the same in every colourway. Only the hex values below change: nine in the light group and nine in the dark group.
@@ -526,11 +547,11 @@ Pills stay pills. The focus ring stays 2px `{colors.input}`. Keyboard focus does
 
 ## Known Gaps
 
-- No high-contrast palette. Under system high contrast, paper and overlays turn opaque and every color stays as it is.
+- Tauri Airy Glass has no separate high-contrast palette. Under system high contrast, paper and overlays turn opaque and every color stays as it is.
 - No chart palette.
 - `{colors.ink}` and `{colors.muted}` do not tint with the colourway. On a warm field they read slightly cool.
 - Contrast ratios above are measured on the eight field backgrounds of each group, on paper and the neutral well over them, on the two semantic wells, and on the opaque fallback: `#FFFFFF` in the light group, the paper color in the dark group. The dark group is also measured on overlays. They are not measured on photographs, not on content that shows through an overlay, and not on a well inside an overlay.
 - The neutral well is 0.04. At 0.05, `{colors.muted}` on the worst paper is 4.50:1 in some derived colourways, which leaves no margin.
 - Blob positions and sizes are a starting point for a desktop window. They are not tokens.
-- Figtree availability varies by host. The default stack checks local Figtree, then Noto Sans SC and the existing locale and platform fallbacks. User fonts keep their preferred order. Titles use weight 600. The app bundles IBM Plex Mono for prompt text, code, and diffs. All fonts resolve offline with the existing dependencies.
+- Figtree availability varies by host. The default stack checks local Figtree, then Noto Sans SC and the existing locale and platform fallbacks. User fonts keep their preferred order. Titles use weight 600. The Tauri frontend bundles IBM Plex Mono for prompt text, code, and diffs. The native host uses locally installed faces and platform fallbacks.
 - Line-height is specified for Chinese body text only (1.7). Other roles do not add a second line-height.

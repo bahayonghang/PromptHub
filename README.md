@@ -2,7 +2,7 @@
 
 # PromptHub
 
-**本地优先的 AI Prompt 与规则管理桌面应用**
+**本地优先的 AI Prompt 管理桌面应用**
 
 基于 Tauri 2 + React 18 + Rust 重写
 
@@ -22,11 +22,13 @@
 
 ---
 
-PromptHub 把你的 Prompt、Prompt 版本和平台规则集中放进一个本地工作区，提供全文搜索、加密保护、多服务商 AI 测试以及备份同步能力。
+PromptHub 把你的 Prompt、Prompt 版本集中放进一个本地工作区，提供全文搜索、加密保护、AI 测试以及备份能力。
 
 数据默认存在你自己的电脑上。
 
-> 本仓库是 PromptHub **桌面端**在 [Tauri](https://tauri.app/) 上的全新重写：Rust 后端重新实现原 Electron 主进程的全部职责，并通过 Tauri 命令 / 事件暴露给前端；React 前端经由统一的运行时桥接层（Runtime Bridge）调用后端。原 Electron 实现作为只读参考保留在 `ref/PromptHub`。
+> **Tauri 2 + React remains the default desktop and recovery path on all platforms.**
+> The Rust NSH/GPUI Fast host is an [opt-in candidate](#native-candidate).
+> The original Electron app in `ref/PromptHub` is read-only.
 
 ## 目录
 
@@ -35,6 +37,7 @@ PromptHub 把你的 Prompt、Prompt 版本和平台规则集中放进一个本�
 - [环境要求](#环境要求)
 - [快速开始](#快速开始)
 - [常用命令](#常用命令)
+- [Native candidate](#native-candidate)
 - [持续集成](#持续集成)
 - [项目结构](#项目结构)
 - [架构概览](#架构概览)
@@ -44,40 +47,34 @@ PromptHub 把你的 Prompt、Prompt 版本和平台规则集中放进一个本�
 ## 核心能力
 
 ### 📝 Prompt 管理
-- 文件夹、标签层级组织，CRUD 全覆盖
+- Organize prompts in nested folders, apply tags and edit selections in batches.
 - 模板变量 `{{variable}}`，复制 / 测试时填值
 - 基于 SQLite FTS5 的全文搜索
-- 多媒体附件（图片 / 视频）管理与预览
+- Link other prompts with `@@Title` and keep media references in the definition.
 - 用 Codex 保存非私密提示词、查库、按 ID 读取，以及给单条记录追加、替换或清空标签。桌面完全退出或驻留托盘时都可用。[技能安装与使用](skills/prompthub/README.md)
 
 ### 🕒 版本控制
-- 每次保存自动写入历史版本
-- 版本对比、差异查看、一键回滚
-
-### 📐 Rules（AI 编程规则）
-- 集中管理 `.cursor/rules`、`.claude/CLAUDE.md`、`AGENTS.md` 等规则文件
-- 基于内容哈希（SHA-256）检测同步状态与本地改动
-- 历史快照预览与恢复
+- Compare saved revisions or restore one as a new revision without losing earlier history.
 
 ### 🤖 AI 测试
-- 多服务商支持（OpenAI、Anthropic、Gemini、Azure、自定义 endpoint 等）
+- Run saved revisions with Local echo or an OpenAI-compatible endpoint.
 - 流式响应，支持取消在途请求
-- 同一 Prompt 多模型并行对比
+- Compare revisions and profiles across test cases, review results and move baseline or candidate labels.
 
 ### 💾 数据、同步与备份
 - 本地优先，数据默认留在本机
-- WebDAV 与 S3 备份 / 同步传输
+- Preview portable `.prompthub` imports, export bundles and manage local backups.
 - ZIP 导出选定范围
-- 启动自动拉取 + 后台定时同步
+- WebDAV and S3 connection tests do not schedule background sync.
 
 ### 🔐 隐私与安全
 - 主密码保护，AES-256-GCM 加密（scrypt 派生密钥）
-- 私密文件夹内容加密存储
+- Private prompts stay out of keyword results and the helper, even when unlocked.
 - 跨平台离线运行：Windows / macOS / Linux
 
 ### 🌐 系统集成与多语言
 - 全局快捷键、开机自启、系统通知、托盘
-- 应用内自动更新（签名校验）
+- Unmanaged builds have no trusted update source.
 - 7 种界面语言：简体中文、繁體中文、English、日本語、Deutsch、Español、Français
 
 ## 技术栈
@@ -95,6 +92,8 @@ PromptHub 把你的 Prompt、Prompt 版本和平台规则集中放进一个本�
 | 测试 | Vitest + fast-check（前端）、proptest（Rust） |
 
 ## 环境要求
+
+These are build requirements for the default desktop. Installed users do not need Node.js, Rust or `just`. The optional Codex skill uses Python 3.8+ and the matching desktop helper.
 
 - **Node.js** 24（`package.json` `engines` 与 CI 使用的支持版本）
 - **Rust** ≥ 1.90（含 Cargo；当前锁定依赖图要求该下限）
@@ -138,8 +137,28 @@ npm run tauri build
 | `just check-harness` | Verify shared instructions, sibling imports and documented rule paths |
 | `just test-timezones` | Dashboard date regressions in UTC, America/Chicago and Asia/Shanghai |
 | `just ci` | Full gate: product build/tests, Rust fmt/Clippy, Python harness tests, instruction structure, three-timezone regressions |
-| `just native-check` | Windows: locked NSH/GPUI Fast graphs, lint, tests, release desktop and matching Rust 1.90 helper |
-| `just native-run` | Open the opt-in library, editor, Dashboard and Settings. The editor's [Playground](migration/native/README.md#single-run-playground-36) runs saved revisions; use Local echo for testing. Use a disposable account and synthetic data: Copy writes to the clipboard and System can change Windows login registration. Use Quit to release the library. |
+
+## Native candidate
+
+Use a disposable account, synthetic data and Local echo. Copy changes the clipboard and System can change login registration. Quit fully, including the tray, before switching hosts. Both hosts share the Rust core and library ownership.
+
+The candidate supports paged search, list and grid views, favorites, batch editing, the command palette, text and Chat prompts, private revisions and Playground evaluations. Dashboard shows local-day usage. Settings includes seven languages, appearance, storage, backups and platform-dependent system controls. There is no Rules workspace or separate media browser.
+
+Run these developer commands from the repository root with rustup (native Rust 1.100.1, helper 1.90.0), `just` and Python. Keep `RUSTUP_TOOLCHAIN` unset. Use a new absolute `OUTPUT` directory outside the checkout for each build. `RUNTIME` is the pinned Linux Type 2 AppImage runtime.
+
+| Command | Purpose |
+| --- | --- |
+| `just native-ci` | Run the native and shared checks alongside the default desktop's `just ci`. |
+| `just native-timezones` | Check Dashboard dates in UTC, America/Chicago and Asia/Shanghai. |
+| `just native-check` | Check locked dependencies, lint, test and build the release desktop and helper. |
+| `just native-standalone OUTPUT` | Build the core, helper and host without the Tauri or React build inputs. |
+| `just native-debug` | Build for debugging. |
+| `just native-run` | Open a new isolated library; the printed directory is retained after Quit. |
+| `just native-windows OUTPUT` | Package Windows x64 NSIS and MSI candidates. |
+| `just native-macos OUTPUT` | Package the universal macOS app and DMG. |
+| `just native-linux OUTPUT RUNTIME` | Package Linux x86_64 deb and AppImage candidates. |
+
+See [build requirements and retirement gates](migration/native/README.md#reversible-retirement-48). The [evidence index](migration/native/evidence/index.json) records development checks, not installed qualification. Keep Tauri until all targets have installed evidence and signed-off [archive and rollback checks](migration/native/README.md#archive-and-rollback). For recovery, restore only the verified same-format desktop and helper, select their matching launcher and leave the library in place.
 
 ## 持续集成
 
@@ -175,13 +194,15 @@ PromptHub/
 │   ├── components/         # 布局与视图组件
 │   ├── features/           # 业务模块（prompts / settings / system）
 │   ├── locales/            # 7 种语言的国际化资源
-│   ├── runtime/            # Runtime Bridge —— 前端访问后端的唯一入口
+│   ├── runtime/            # React's Runtime Bridge to Tauri
 │   ├── store/              # Zustand 状态
 │   └── theme/              # 主题与设计 token
 ├── Cargo.toml              # Rust 1.90 workspace and release version
 ├── crates/
 │   ├── core/               # Typed operations, services, storage, ownership and helper protocol
 │   └── helper/             # Standalone desktop helper and process tests
+├── native/                 # Opt-in NSH/GPUI Fast host and independent Cargo.lock
+├── migration/native/       # Replay procedures, package builders and rollback index
 ├── src-tauri/              # Tauri desktop host
 │   ├── src/                # Runtime Bridge commands, events, windows and updater
 │   ├── Cargo.toml
@@ -192,7 +213,7 @@ PromptHub/
 
 ## 架构概览
 
-- **命令层（Command Layer）**：Rust 后端将每个能力暴露为 Tauri 命令，返回统一的 `CommandResult<T>` 结构（成功携带数据，失败携带错误码与可读信息）；异步通知（更新状态、快捷键触发、窗口状态、AI 流式分片）通过 Tauri 事件下发。
+- **Shared core**: the native candidate calls typed Rust operations directly. The default desktop adapts them to Tauri commands returning `CommandResult<T>` and sends asynchronous notifications through Tauri events.
 - **运行时桥接层（Runtime Bridge）**：前端所有后端调用与事件订阅都经过 `src/runtime`，组件不直接依赖 `@tauri-apps/api`。桥接层还提供能力描述符（capability descriptor），对不可用能力的调用直接短路返回错误。
 - **存储引擎（Storage Engine）**：Rust 原生持久化层，使用 bundled SQLite（含 FTS5）与 r2d2 连接池，时间戳统一以 UTC 毫秒 / ISO 8601 表示。
 

@@ -507,6 +507,60 @@ Keep Tauri as the default. Use Debian 12 amd64 with Python 3.11+, dpkg-deb and d
 3. From an unrelated directory run `python3 -ISB /absolute/linux/audit.py --disposable-account --format deb --state native --mode online --manifest <current>/manifest.json --launcher <external>/invoke.py --wrong-launcher <other>/invoke.py --wrong-manifest <next>/manifest.json`. Keep build.py next to audit.py. Repeat while hidden and offline, with appimage plus `--image /absolute/PromptHub.AppImage`; add `--require-deb` to prove precedence, then move just the exited image aside and require `--stale` offline rejection. Restore the image and relaunch. For reference replace the current manifest with `--exe-sha256 <hash> --helper-sha256 <hash>` and use the archived launcher. For AppImage hash the entire image. Repeat all six operations separately, ensuring helper calls never activate the window and second launches do.
 4. Verify wrong-target, corrupt update and busy-owner rejection before `package_replay apply-disposable <format> <phs> <package> <install>`. Use /usr/bin for deb (isolated operator authorizes pkexec dpkg) or the full installed image path for AppImage. The latter exchanges the exact image, retains its predecessor in a private sibling and refreshes registration on verified restart. Re-audit with the new launcher and swap the mismatch inputs. Rehearse archived same-format rollback and native return with new tags, attachments, history, settings and private writes under the selected custom root. Never restore a database.
 5. Repeat per display protocol and package. Exercise local bindings, X11 global grabs (global unavailable on Wayland), IME, scale and portal preferences, tray loss, denied facilities and login. Record AT-SPI and separate Orca observations, complete the matched inventory, density and presented-frame protocol. No installed evidence is inferred from Windows or cross-compilation.
+## Reversible retirement (#48)
+
+**Development only.** No default changed. An issue closure, a source export or an
+extracted package does not qualify an installation. Keep both desktops and
+both sets of gates until the [archive and rollback](#archive-and-rollback)
+procedure succeeds on every target. With the current index,
+`python -ISB migration/native/rollback.py --archive <external> --all` must
+refuse retirement. Do not replace the software while either host or helper
+owns the library. Never roll data back to an older snapshot for a downgrade.
+
+### Build without the fallback
+
+From a clean integration checkout, use Git, just, Python 3.11+, Rust 1.90.0
+with rustfmt and Clippy, and the toolchain in [native/rust-toolchain.toml](../../native/rust-toolchain.toml).
+Remove global toolchain and target directory overrides. Use the platform SDK
+and package tools listed above. A Rust registry or a verified offline mirror is
+needed to fetch the locked sources. No Node, WebView, Tauri CLI, old build
+tree or installed PromptHub is required for the native build.
+
+1. Run `just native-standalone ../isolated-source`. The destination must not
+   exist. The export uses **committed HEAD**, never ignored output, untracked
+   files or the working copy. Only the exported workspace loses its Tauri
+   member; the exporter rejects new, changed or legacy packages in the
+   projected lock. Discard a failed export, not the checkout.
+2. In that directory run `just native-ci`. This checks surviving guidance,
+   launcher compatibility, core and helper, three Dashboard zones, graphs,
+   lint, Rust and Python tests, and builds the locked Release pair. The
+   [coverage map](reconciliation.json) also lists comparator gates that still
+   run via `just ci` in the full checkout. Node 24 is only required there and
+   for the optional skill tooling (`just test-skills-install`, `just skills-install`).
+   The standalone snapshot is not a new Git checkout: the archived-launcher
+   test needs local reference history; always run the actual external archive
+   verifier separately.
+3. `just native-debug` builds the debugger pair. Set
+   `PROMPTHUB_TEST_APP_DATA_ROOT` to the same **new empty absolute directory**
+   in both debug processes. `just native-run` starts a Release window on a fresh
+   isolated library and prints its retained path. Use a disposable account:
+   clipboard, notifications, shortcuts and login settings remain real OS effects.
+4. Build with `just native-windows OUTPUT`, `just native-macos OUTPUT` or
+   `just native-linux OUTPUT RUNTIME` on that OS. Use a new external output
+   path. The Windows builder accepts `--tools` for an independent directory
+   containing the pinned NSIS and WiX tools. No command installs or publishes
+   automatically. Follow the platform installation and audit procedures above
+   for each format in a disposable account. For **installed** discovery remove
+   all test overrides and run the matching external skill from outside the
+   checkout, including while hidden and after full exit. The Python launcher
+   is optional for using the desktop; developers' build tools are not runtime
+   requirements.
+
+Before any future removal, validate installed update and recovery receipts,
+retrieve the exact reference packages, helpers, launchers and instructions
+from controlled external storage, and verify the entire archive again. Retain
+that archive, this evidence index and the independent checker after retirement.
+Do not infer an operator's signature from automated results.
 ## Archive and rollback
 
 The release maintainer controls an access-restricted, offline, immutable archive outside Git. Retain references and compatible fallback sets through retirement and for the entire rollback support period. The [independent index](rollback.json) covers six distribution forms and eight OS/architecture slots. Only the two Windows sets have local staging receipts. They are **not** verified releases. See the [candidate rehearsal](evidence/rollback-native-47.json). Do not install, change defaults or retire the fallback based on development checks.

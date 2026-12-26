@@ -2,7 +2,7 @@
 
 # PromptHub
 
-**A local-first desktop app for managing AI prompts and rules**
+**A local-first desktop app for managing AI prompts**
 
 Rewritten on Tauri 2 + React 18 + Rust
 
@@ -22,11 +22,13 @@ Rewritten on Tauri 2 + React 18 + Rust
 
 ---
 
-PromptHub brings your prompts, prompt versions, and platform rules into a single local workspace, with full-text search, encryption, multi-provider AI testing, and backup/sync.
+PromptHub keeps prompts and their revisions in a searchable local library. You can compare model responses, protect private prompts and back up the library.
 
 Your data stays on your own machine by default.
 
-> This repository is a clean rewrite of the PromptHub **desktop app** on [Tauri](https://tauri.app/): the Rust backend reimplements all former Electron main-process responsibilities and exposes them through Tauri commands/events, while the React frontend calls the backend through a unified Runtime Bridge. The original Electron implementation is kept as read-only reference under `ref/PromptHub`.
+> **Tauri 2 + React remains the default desktop and recovery path on all platforms.**
+> The Rust NSH/GPUI Fast host is an [opt-in candidate](#native-candidate).
+> The original Electron app in `ref/PromptHub` is read-only.
 
 ## Table of Contents
 
@@ -35,6 +37,7 @@ Your data stays on your own machine by default.
 - [Prerequisites](#prerequisites)
 - [Getting Started](#getting-started)
 - [Common Commands](#common-commands)
+- [Native candidate](#native-candidate)
 - [Continuous Integration](#continuous-integration)
 - [Project Structure](#project-structure)
 - [Architecture](#architecture)
@@ -44,40 +47,34 @@ Your data stays on your own machine by default.
 ## Features
 
 ### 📝 Prompt Management
-- Folder and tag hierarchy with full CRUD
+- Organize prompts in nested folders, apply tags and edit selections in batches.
 - Template variables `{{variable}}`, filled in when copying / testing
 - Full-text search powered by SQLite FTS5
-- Image / video attachment management and preview
+- Link other prompts with `@@Title` and keep media references in the definition.
 - Use Codex to save non-private prompts, search, read by ID, or append, replace and clear tags on one record with the desktop open, in the tray or fully exited. [Skill installation and usage](skills/prompthub/README.md)
 
 ### 🕒 Version Control
-- Every save records a history version automatically
-- Version diff, comparison, and one-click rollback
-
-### 📐 Rules (AI Coding Rules)
-- Centrally manage rule files like `.cursor/rules`, `.claude/CLAUDE.md`, `AGENTS.md`
-- Content-hash (SHA-256) based sync-status and local-change detection
-- History snapshot preview and restore
+- Compare saved revisions or restore one as a new revision without losing earlier history.
 
 ### 🤖 AI Testing
-- Multi-provider support (OpenAI, Anthropic, Gemini, Azure, custom endpoints, etc.)
-- Streaming responses with in-flight cancellation
-- Compare multiple models on the same prompt in parallel
+- Run saved revisions with Local echo or an OpenAI-compatible endpoint.
+- Stream a response, cancel a run or inspect its recorded inputs and output.
+- Compare revisions and profiles across test cases, review results and move baseline or candidate labels.
 
 ### 💾 Data, Sync & Backup
 - Local-first: data stays on your machine by default
-- WebDAV and S3 backup / sync transport
-- ZIP export of a selected scope
-- Auto-pull on startup + scheduled background sync
+- Preview portable `.prompthub` imports, export bundles and manage local backups.
+- Export a selected scope as a ZIP.
+- WebDAV and S3 connection tests do not schedule background sync.
 
 ### 🔐 Privacy & Security
 - Master-password protection with AES-256-GCM encryption (scrypt-derived key)
-- Encrypted storage for private folder contents
+- Private prompts stay out of keyword results and the helper, even when unlocked.
 - Cross-platform offline operation: Windows / macOS / Linux
 
 ### 🌐 System Integration & i18n
 - Global shortcuts, auto-launch, system notifications, tray
-- Built-in auto-updater with signature verification
+- Unmanaged builds have no trusted update source.
 - 7 UI languages: Simplified Chinese, Traditional Chinese, English, Japanese, German, Spanish, French
 
 ## Tech Stack
@@ -95,6 +92,8 @@ Your data stays on your own machine by default.
 | Testing | Vitest + fast-check (frontend), proptest (Rust) |
 
 ## Prerequisites
+
+These are build requirements for the default desktop. Installed users do not need Node.js, Rust or `just`. The optional Codex skill uses Python 3.8+ and the matching desktop helper.
 
 - **Node.js** 24 (supported line in `package.json` `engines` and CI)
 - **Rust** ≥ 1.90 (with Cargo; required by the locked dependency graph)
@@ -138,15 +137,35 @@ Artifacts are written to `target/release/bundle/`, producing installers for the 
 | `just check-harness` | Verify shared instructions, sibling imports and documented rule paths |
 | `just test-timezones` | Dashboard date regressions in UTC, America/Chicago and Asia/Shanghai |
 | `just ci` | Full gate: product build/tests, Rust fmt/Clippy, Python harness tests, instruction structure, three-timezone regressions |
-| `just native-check` | Windows: locked NSH/GPUI Fast graphs, lint, tests, release desktop and matching Rust 1.90 helper |
-| `just native-run` | Open the opt-in library, editor, Dashboard and Settings. Use a disposable account and synthetic data: Copy writes to the clipboard and System can change Windows login registration. Use Quit to release the library. |
+
+## Native candidate
+
+Use a disposable account, synthetic data and Local echo. Copy changes the clipboard and System can change login registration. Quit fully, including the tray, before switching hosts. Both hosts share the Rust core and library ownership.
+
+The candidate supports paged search, list and grid views, favorites, batch editing, the command palette, text and Chat prompts, private revisions and Playground evaluations. Dashboard shows local-day usage. Settings includes seven languages, appearance, storage, backups and platform-dependent system controls. There is no Rules workspace or separate media browser.
+
+Run these developer commands from the repository root with rustup (native Rust 1.100.1, helper 1.90.0), `just` and Python. Keep `RUSTUP_TOOLCHAIN` unset. Use a new absolute `OUTPUT` directory outside the checkout for each build. `RUNTIME` is the pinned Linux Type 2 AppImage runtime.
+
+| Command | Purpose |
+| --- | --- |
+| `just native-ci` | Run the native and shared checks alongside the default desktop's `just ci`. |
+| `just native-timezones` | Check Dashboard dates in UTC, America/Chicago and Asia/Shanghai. |
+| `just native-check` | Check locked dependencies, lint, test and build the release desktop and helper. |
+| `just native-standalone OUTPUT` | Build the core, helper and host without the Tauri or React build inputs. |
+| `just native-debug` | Build for debugging. |
+| `just native-run` | Open a new isolated library; the printed directory is retained after Quit. |
+| `just native-windows OUTPUT` | Package Windows x64 NSIS and MSI candidates. |
+| `just native-macos OUTPUT` | Package the universal macOS app and DMG. |
+| `just native-linux OUTPUT RUNTIME` | Package Linux x86_64 deb and AppImage candidates. |
+
+See [build requirements and retirement gates](migration/native/README.md#reversible-retirement-48). The [evidence index](migration/native/evidence/index.json) records development checks, not installed qualification. Keep Tauri until all targets have installed evidence and signed-off [archive and rollback checks](migration/native/README.md#archive-and-rollback). For recovery, restore only the verified same-format desktop and helper, select their matching launcher and leave the library in place.
 
 ## Continuous Integration
 
 The workflow in `.github/workflows/ci.yml` runs on pull requests into `main` or `dev`. Direct pushes do not start that job.
 
 The default Tauri job installs Node.js 24 and Rust 1.90, then runs `npm ci` and `just ci`.
-An independent Windows job runs `just native-check` with Rust 1.100.1 selected by
+The independent Windows job uses the native toolchain selected by
 `native/rust-toolchain.toml`. GPUI Fast 0.1.23 requires stable `std::mem::DropGuard`;
 the NSH 0.11.0 compiler floor alone is insufficient. Use rustup's Cargo proxy
 without a global `RUSTUP_TOOLCHAIN` override. Run `just native-lint`,
@@ -180,13 +199,15 @@ PromptHub/
 │   ├── components/         # Layout and view components
 │   ├── features/           # Domain modules (prompts / settings / system)
 │   ├── locales/            # i18n resources for 7 languages
-│   ├── runtime/            # Runtime Bridge — the only entry to the backend
+│   ├── runtime/            # React's Runtime Bridge to Tauri
 │   ├── store/              # Zustand state
 │   └── theme/              # Theme and design tokens
 ├── Cargo.toml              # Rust 1.90 workspace and release version
 ├── crates/
 │   ├── core/               # Typed operations, services, storage, ownership and helper protocol
 │   └── helper/             # Standalone desktop helper and process tests
+├── native/                 # Opt-in NSH/GPUI Fast host and independent Cargo.lock
+├── migration/native/       # Replay procedures, package builders and rollback index
 ├── src-tauri/              # Tauri desktop host
 │   ├── src/                # Runtime Bridge commands, events, windows and updater
 │   ├── Cargo.toml
@@ -197,7 +218,7 @@ PromptHub/
 
 ## Architecture
 
-- **Command Layer**: the Rust backend exposes each capability as a Tauri command returning a uniform `CommandResult<T>` (data on success, an error code + human-readable message on failure). Async notifications (updater status, shortcut triggers, window state, AI stream chunks) are delivered via Tauri events.
+- **Shared core**: the native candidate calls typed Rust operations directly. The default desktop adapts them to Tauri commands returning `CommandResult<T>` and sends asynchronous notifications through Tauri events.
 - **Runtime Bridge**: all frontend backend calls and event subscriptions go through `src/runtime`; components never import `@tauri-apps/api` directly. The bridge also exposes a capability descriptor and short-circuits calls to unavailable capabilities with a structured error.
 - **Storage Engine**: a Rust-native persistence layer using bundled SQLite (with FTS5) and an r2d2 connection pool, with timestamps normalized to UTC milliseconds / ISO 8601.
 
