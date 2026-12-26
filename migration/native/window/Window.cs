@@ -64,6 +64,7 @@ sealed class Window(Process process, Library library)
         using var cache = request.Activate();
         var nodes = root.FindAll(TreeScope.Descendants, new OrCondition(
                 new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem),
                 new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text)))
             .Cast<AutomationElement>().Select(e => e.Cached)
             .Where(e => !e.IsOffscreen && e.BoundingRectangle is { Width: > 0, Height: > 0 } rect &&
@@ -71,7 +72,7 @@ sealed class Window(Process process, Library library)
             .ToArray();
         var buttons = nodes.Where(e => e.ControlType == ControlType.Button && e.IsEnabled).ToArray();
         bool Enabled(string name) => buttons.Count(e => e.Name == name) == 1;
-        var text = nodes.Where(e => e.ControlType == ControlType.Text)
+        var text = nodes.Where(e => e.ControlType == ControlType.Text || e.ControlType == ControlType.ListItem)
             .OrderBy(e => e.BoundingRectangle.Top).ThenBy(e => e.BoundingRectangle.Left).Select(e => e.Name).ToArray();
         return new(text, Enabled(Observation.QuitName), Enabled(Observation.RefreshName),
             buttons.Where(e => e.HasKeyboardFocus).Select(e => e.Name).SingleOrDefault());

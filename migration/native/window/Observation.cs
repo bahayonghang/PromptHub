@@ -17,7 +17,7 @@ sealed record Observation(string[] Text, bool Quit, bool Refresh, string? Focus)
         return library switch
         {
             Library.Sample => titles.Take(3).SequenceEqual([
-                "PH00001 Étude 设计", "PH00002 Étude 设计 Atlas", "PH00003 Étude 设计 中国"]),
+                "PH00001 Étude 设计", "PH00002 Étude 设计 Atlas · Pinned", "PH00003 Étude 设计 中国"]),
             Library.Empty => !titles.Any(),
             Library.Broken => !titles.Any() && Text.Any(s => s.Contains("invalid data-path config:", StringComparison.Ordinal)),
             _ => false

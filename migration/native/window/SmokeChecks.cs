@@ -3,10 +3,11 @@ static class SmokeChecks
 {
     internal static void Run()
     {
-        const string first = "PH00001 Étude 设计", second = "PH00002 Étude 设计 Atlas",
+        const string first = "PH00001 Étude 设计", second = "PH00002 Étude 设计 Atlas · Pinned",
             third = "PH00003 Étude 设计 中国";
         var sample = new Observation([first, second, third], Quit: true, Refresh: true, Focus: null);
         Require(sample.Matches(Library.Sample, null));
+        Require(!(sample with { Text = [first, "PH00002 Étude 设计 Atlas", third] }).Matches(Library.Sample, null));
         Require(!(sample with { Text = [second, first, third] }).Matches(Library.Sample, null));
         Require(!(sample with { Text = [first, second, "PH00003"] }).Matches(Library.Sample, null));
         Require(!(sample with { Quit = false }).Matches(Library.Sample, null));

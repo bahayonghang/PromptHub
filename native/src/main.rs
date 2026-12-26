@@ -1,9 +1,17 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod controls;
 mod design;
 mod library;
+mod maintenance;
+mod preferences;
+mod prompt_list;
+mod transfer;
+mod workbench;
 
 use std::process::ExitCode;
+
+pub use prompthub_native::catalog;
 
 use nsh_core::{
     access::{Capabilities, WindowsGrant},
