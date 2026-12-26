@@ -1,4 +1,5 @@
 mod cells;
+mod evidence;
 mod execution;
 
 use super::*;
@@ -8,9 +9,37 @@ use prompthub_core::models::{
 use std::collections::BTreeSet;
 
 crate::catalog!(
-    MatrixText, "matrix", test_set, cases, checks, missing, choose, execute, cells, processed,
-    failed, passed, skipped, pending, reused, child, no_child, score, navigate, history, retry,
-    retry_of, back, changed
+    MatrixText,
+    "matrix",
+    test_set,
+    cases,
+    checks,
+    missing,
+    choose,
+    execute,
+    cells,
+    processed,
+    failed,
+    passed,
+    skipped,
+    pending,
+    reused,
+    child,
+    no_child,
+    score,
+    navigate,
+    history,
+    retry,
+    retry_of,
+    back,
+    changed,
+    awaiting,
+    no_expected,
+    no_needle,
+    exact_output,
+    must_contain,
+    observed,
+    required
 );
 
 struct Catalog {
@@ -117,10 +146,7 @@ impl Matrix {
         match status {
             "pending" => self.words.pending,
             "skipped" => self.words.skipped,
-            "running" => self.play.w.running,
-            "cancelled" => self.play.w.cancelled,
-            "success" => self.play.w.success,
-            _ => self.play.w.error,
+            _ => self.play.status(status),
         }
     }
 
@@ -213,7 +239,9 @@ impl Matrix {
                 &format!("matrix-evaluator-{i}"),
                 format!(
                     "{} · {} · {}",
-                    evaluator.name, evaluator.kind, evaluator.config
+                    evaluator.name,
+                    self.kind(&evaluator.kind),
+                    evaluator.config
                 ),
             ));
         }

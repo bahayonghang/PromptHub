@@ -190,7 +190,7 @@ impl Matrix {
                 .find(|e| e.id == result.evaluator_id)
                 .map(|e| &e.name)
                 .unwrap_or(&result.evaluator_id);
-            format!("{name} · {} · {state}", result.kind)
+            format!("{name} · {} · {state}", self.kind(&result.kind))
         });
         if let Some(score) = result.score {
             status.push_str(&format!(" · {}: {score}", w.score));
@@ -316,7 +316,10 @@ impl Cells {
             for (i, result) in cell.results.iter().enumerate() {
                 body = body
                     .child(label(matrix.assessment(result)).test_id(&format!("matrix-result-{i}")))
-                    .child(text(result.evidence.clone()).test_id(&format!("matrix-evidence-{i}")));
+                    .child(
+                        text(matrix.evidence_text(result).into_owned())
+                            .test_id(&format!("matrix-evidence-{i}")),
+                    );
                 if result.kind == "manual"
                     && cell.status == "success"
                     && cell.prompt_run_id.is_some()

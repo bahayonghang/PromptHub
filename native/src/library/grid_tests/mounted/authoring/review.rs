@@ -146,7 +146,7 @@ fn keyboard_picks_only_the_last_two_and_switches_recorded_evidence() {
     assert!(
         window
             .label("review-check-0")
-            .contains("Tone · manual · Skipped")
+            .contains("Tone · Manual review · Skipped")
     );
     assert!(
         window

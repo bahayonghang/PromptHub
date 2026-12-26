@@ -213,6 +213,14 @@ fn playground_blocks_local_destinations_and_keeps_profile_revisions() {
     window.until(|w| w.find("play-profile-1").is_some());
     let profiles = profile_list(&state).unwrap();
     assert_eq!(profiles.len(), 2);
-    assert!(profiles.iter().any(|p| p.revision == 1 && p.name == "Blocked"));
-    assert!(profiles.iter().any(|p| p.revision == 2 && p.name == "Revised"));
+    assert!(
+        profiles
+            .iter()
+            .any(|p| p.revision == 1 && p.name == "Blocked")
+    );
+    assert!(
+        profiles
+            .iter()
+            .any(|p| p.revision == 2 && p.name == "Revised")
+    );
 }

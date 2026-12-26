@@ -284,7 +284,7 @@ impl Cells {
                         value,
                         "\n\n{}\n{}",
                         matrix.assessment(result),
-                        result.evidence
+                        matrix.evidence_text(result)
                     );
                 }
             }

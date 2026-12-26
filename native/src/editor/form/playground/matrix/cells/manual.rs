@@ -99,12 +99,7 @@ impl Cells {
         play.task(
             move |state| {
                 Ok(api::manual_result_at(
-                    cell,
-                    evaluator,
-                    passed,
-                    "Manual review".into(),
-                    access,
-                    state,
+                    cell, evaluator, passed, access, state,
                 ))
             },
             move |result| match result {

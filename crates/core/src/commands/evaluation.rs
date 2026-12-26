@@ -336,21 +336,17 @@ pub fn manual_result_at(
     cell_id: String,
     evaluator_id: String,
     passed: bool,
-    evidence: String,
     admitted: AuthorizationSnapshot,
     state: &AppState,
 ) -> Result<EvaluationCell, AppError> {
     let db = conn(state)?;
     state.with_admitted_key(admitted, |key| {
-        if evidence != evaluation::MANUAL_REVIEW {
-            return Err(AppError::validation("invalid manual review evidence"));
-        }
         evaluation::set_manual_result(
             &db,
             &cell_id,
             &evaluator_id,
             passed,
-            &evidence,
+            evaluation::MANUAL_REVIEW,
             key.is_some(),
         )
     })
@@ -728,16 +724,8 @@ mod tests {
 
         let access = state.authorization_snapshot().unwrap();
         crate::services::security::lock(&state.encryption).unwrap();
-        let score = |access| {
-            manual_result_at(
-                cell.id.clone(),
-                manual.clone(),
-                false,
-                "Manual review".into(),
-                access,
-                &state,
-            )
-        };
+        let score =
+            |access| manual_result_at(cell.id.clone(), manual.clone(), false, access, &state);
         assert_eq!(score(access).unwrap_err().code_str(), "UNAUTHORIZED");
         let current = state.authorization_snapshot().unwrap();
         let saved = score(current).unwrap();
@@ -1024,16 +1012,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            manual_result_at(
-                cell.id.clone(),
-                manual,
-                true,
-                "Manual review".into(),
-                access,
-                &state
-            )
-            .unwrap_err()
-            .code_str(),
+            manual_result_at(cell.id.clone(), manual, true, access, &state)
+                .unwrap_err()
+                .code_str(),
             "UNAUTHORIZED"
         );
         assert_eq!(matrix_get(detail.run.id.clone(), &state).unwrap(), detail);
