@@ -1,4 +1,14 @@
 library=提示词库
+settings=设置
+general=常规
+appearance=外观
+storage=存储与导出
+backup=备份
+data_path=数据目录
+folders=文件夹
+clear_folder=清除文件夹筛选
+return_library=返回提示词库
+settings_label=打开设置
 loading=正在加载提示词…
 empty=暂无提示词
 failed=无法打开提示词库

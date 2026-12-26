@@ -22,6 +22,19 @@ impl LibraryView {
         }
     }
 
+    pub fn folder(&mut self, id: Option<String>) {
+        if self.query.folder_id != id {
+            self.query.folder_id = id;
+            self.query.offset = None;
+            self.selection = None;
+            self.invalidate();
+        }
+    }
+
+    pub fn active_folder(&self) -> Option<&str> {
+        self.query.folder_id.as_deref()
+    }
+
     pub fn select(&mut self, id: Option<String>) {
         if self.selection != id {
             self.selection = id;
@@ -95,6 +108,31 @@ mod tests {
         drop(view);
         closed.publish(&state, || delivered.push(5)).unwrap();
         assert_eq!(delivered, [2]);
+    }
+
+    #[test]
+    fn clearing_a_folder_rejects_its_late_page_and_preserves_other_filters() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::startup::open(dir.path()).unwrap();
+        let mut view = LibraryView::default();
+        view.scope(SearchQuery {
+            keyword: Some("Atlas".into()),
+            offset: Some(50),
+            ..Default::default()
+        });
+        view.folder(Some("research".into()));
+        let (pending, scoped) = view.request(&state).unwrap();
+        assert_eq!(scoped.folder_id.as_deref(), Some("research"));
+        assert_eq!(scoped.offset.unwrap_or_default(), 0);
+        view.folder(None);
+        let (_, cleared) = view.request(&state).unwrap();
+        assert_eq!(cleared.folder_id, None);
+        assert_eq!(cleared.keyword.as_deref(), Some("Atlas"));
+        assert!(
+            !pending
+                .publish(&state, || panic!("stale folder page"))
+                .unwrap()
+        );
     }
 
     #[test]

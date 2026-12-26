@@ -1,4 +1,14 @@
 library=Prompt library
+settings=Settings
+general=General
+appearance=Appearance
+storage=Storage and export
+backup=Backups
+data_path=Data directory
+folders=Folders
+clear_folder=Clear folder filter
+return_library=Back to library
+settings_label=Open settings
 loading=Loading prompts…
 empty=No prompts yet
 failed=Could not open library

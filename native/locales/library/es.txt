@@ -1,4 +1,14 @@
 library=Biblioteca de prompts
+settings=Ajustes
+general=Generalidades
+appearance=Apariencia
+storage=Almacenamiento y exportación
+backup=Copias de seguridad
+data_path=Carpeta de datos
+folders=Carpetas
+clear_folder=Quitar filtro de carpeta
+return_library=Volver a la biblioteca
+settings_label=Abrir ajustes
 loading=Cargando prompts…
 empty=Aún no hay prompts
 failed=No se pudo abrir la biblioteca

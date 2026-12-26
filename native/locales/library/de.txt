@@ -1,4 +1,14 @@
 library=Prompt-Bibliothek
+settings=Einstellungen
+general=Allgemein
+appearance=Darstellung
+storage=Speicher und Export
+backup=Sicherungen
+data_path=Datenordner
+folders=Ordner
+clear_folder=Ordnerfilter entfernen
+return_library=Zurück zur Bibliothek
+settings_label=Einstellungen öffnen
 loading=Prompts werden geladen…
 empty=Noch keine Prompts
 failed=Bibliothek konnte nicht geöffnet werden

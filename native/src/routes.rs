@@ -4,10 +4,22 @@ use crate::locale::LibraryText;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FocusTarget {
     Refresh,
+    Back,
     Quit,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Location {
+    Library,
+    General,
+    Appearance,
+    Storage,
+    Backup,
+    DataPath,
+}
+
 pub struct Destination {
+    pub location: Location,
     pub id: &'static str,
     pub settings_section: Option<&'static str>,
     pub title: fn(&LibraryText) -> &'static str,
@@ -15,13 +27,35 @@ pub struct Destination {
 }
 
 pub const LIBRARY: Destination = Destination {
+    location: Location::Library,
     id: "library",
     settings_section: None,
     title: |copy| copy.library,
     initial_action: FocusTarget::Refresh,
 };
 
-pub const DESTINATIONS: &[Destination] = &[LIBRARY];
+const fn section(
+    location: Location,
+    name: &'static str,
+    title: fn(&LibraryText) -> &'static str,
+) -> Destination {
+    Destination {
+        location,
+        id: "settings",
+        settings_section: Some(name),
+        title,
+        initial_action: FocusTarget::Back,
+    }
+}
+
+pub const DESTINATIONS: &[Destination] = &[
+    LIBRARY,
+    section(Location::General, "general", |copy| copy.general),
+    section(Location::Appearance, "appearance", |copy| copy.appearance),
+    section(Location::Storage, "storage", |copy| copy.storage),
+    section(Location::Backup, "backup", |copy| copy.backup),
+    section(Location::DataPath, "dataPath", |copy| copy.data_path),
+];
 
 pub fn resolve(id: &str, section: Option<&str>) -> Option<&'static Destination> {
     DESTINATIONS
@@ -50,6 +84,23 @@ mod tests {
         assert_eq!(route.first_action(true), FocusTarget::Refresh);
         assert!(resolve("library", Some("general")).is_none());
         assert!(resolve("settings", None).is_none());
-        assert!(resolve("settings", Some("backup")).is_none());
+        assert!(resolve("settings", Some("about")).is_none());
+    }
+
+    #[test]
+    fn every_mounted_settings_section_has_one_localized_destination() {
+        for section in ["general", "appearance", "storage", "backup", "dataPath"] {
+            let route = resolve("settings", Some(section)).expect(section);
+            assert_eq!(
+                DESTINATIONS
+                    .iter()
+                    .filter(|item| item.settings_section == Some(section))
+                    .count(),
+                1
+            );
+            let title = (route.title)(LibraryText::for_tag("zh-TW"));
+            assert_ne!(title, (route.title)(LibraryText::for_tag("en")));
+            assert_ne!(title, LibraryText::for_tag("zh-TW").library);
+        }
     }
 }

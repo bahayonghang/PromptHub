@@ -1,47 +1,54 @@
 use std::fmt::Write;
-use std::sync::LazyLock;
 
-struct Catalog {
-    tag: &'static str,
-    #[cfg(test)]
-    source: &'static str,
-    text: LazyLock<LibraryText>,
+pub const LANGUAGES: [&str; 7] = ["en", "zh", "zh-TW", "ja", "de", "es", "fr"];
+
+pub fn normalize(tag: &str) -> &'static str {
+    let mut parts = tag.split(['-', '_']);
+    let language = parts.next().unwrap_or_default();
+    if language.eq_ignore_ascii_case("zh")
+        && parts.any(|p| p.eq_ignore_ascii_case("Hant") || p.eq_ignore_ascii_case("TW"))
+    {
+        return "zh-TW";
+    }
+    LANGUAGES
+        .into_iter()
+        .find(|code| code.eq_ignore_ascii_case(language))
+        .unwrap_or("en")
 }
 
+/// Every surface declares its visible and accessible copy together. An unsupported
+/// locale can fall back; a broken supported catalog must fail its own contract test.
+#[macro_export]
 macro_rules! catalog {
-    ($tag:literal) => {{
-        const SOURCE: &str = include_str!(concat!("../locales/library/", $tag, ".txt"));
-        Catalog {
-            tag: $tag,
-            #[cfg(test)]
-            source: SOURCE,
-            text: LazyLock::new(|| {
-                LibraryText::parse(SOURCE.lines())
-                    .unwrap_or_else(|key| panic!("Invalid library catalog for {}: {key}", $tag))
-            }),
-        }
-    }};
-}
-
-static CATALOGS: [Catalog; 7] = [
-    catalog!("en"),
-    catalog!("zh"),
-    catalog!("zh-TW"),
-    catalog!("ja"),
-    catalog!("de"),
-    catalog!("es"),
-    catalog!("fr"),
-];
-
-// The same schema defines the host's typed fields and all required translation keys.
-macro_rules! library_text {
-    ($($key:ident),+ $(,)?) => {
+    ($name:ident, $folder:literal, $($key:ident $(=> $check:path)?),+ $(,)?) => {
         #[derive(Debug)]
-        pub struct LibraryText {
+        pub struct $name {
             $(pub $key: &'static str,)+
         }
 
-        impl LibraryText {
+        impl $name {
+            const SOURCES: [&'static str; $crate::locale::LANGUAGES.len()] = [
+                include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/locales/", $folder, "/en.txt")),
+                include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/locales/", $folder, "/zh.txt")),
+                include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/locales/", $folder, "/zh-TW.txt")),
+                include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/locales/", $folder, "/ja.txt")),
+                include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/locales/", $folder, "/de.txt")),
+                include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/locales/", $folder, "/es.txt")),
+                include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/locales/", $folder, "/fr.txt")),
+            ];
+
+            pub fn for_tag(tag: &str) -> &'static Self {
+                use std::sync::OnceLock;
+                use $crate::locale::{LANGUAGES, normalize};
+                static CATALOGS: [OnceLock<$name>; LANGUAGES.len()] =
+                    [const { OnceLock::new() }; LANGUAGES.len()];
+                let code = normalize(tag);
+                let index = LANGUAGES.iter().position(|&item| item == code).unwrap();
+                CATALOGS[index].get_or_init(|| {
+                    Self::parse(Self::SOURCES[index].lines())
+                        .unwrap_or_else(|key| panic!("Invalid {}/{code}: {key}", $folder))
+                })
+            }
             fn parse(lines: impl Iterator<Item = &'static str>) -> Result<Self, &'static str> {
                 $(let mut $key = None;)+
                 for line in lines {
@@ -57,16 +64,31 @@ macro_rules! library_text {
                 let text = Self {
                     $($key: $key.ok_or(stringify!($key))?,)+
                 };
-                if !valid_range(text.range) {
-                    return Err("range");
-                }
+                $($(if !$check(text.$key) {
+                    return Err(stringify!($key));
+                })?)+
                 Ok(text)
+            }
+        }
+
+        #[cfg(test)]
+        #[test]
+        fn complete_localized_surface_in_every_language() {
+            for (tag, source) in $crate::locale::LANGUAGES.into_iter().zip($name::SOURCES) {
+                let text = $name::for_tag(tag);
+                $(assert!(!text.$key.trim().is_empty());)+
+                for line in source.lines() {
+                    let (key, _) = line.split_once('=').unwrap();
+                    let missing = source.lines().filter(|&item| item != line);
+                    assert_eq!($name::parse(missing).unwrap_err(), key, "{tag}");
+                }
             }
         }
     };
 }
 
-library_text!(
+catalog!(
+    LibraryText, "library",
     library,
     loading,
     empty,
@@ -80,7 +102,17 @@ library_text!(
     locked,
     retry,
     selected,
-    range,
+    range => valid_range,
+    settings,
+    general,
+    appearance,
+    storage,
+    backup,
+    data_path,
+    folders,
+    clear_folder,
+    return_library,
+    settings_label,
 );
 
 fn valid_range(template: &str) -> bool {
@@ -92,23 +124,6 @@ fn valid_range(template: &str) -> bool {
 }
 
 impl LibraryText {
-    pub fn for_tag(tag: &str) -> &'static Self {
-        let mut parts = tag.split(['-', '_']);
-        let language = parts.next().unwrap_or_default();
-        let requested = if language.eq_ignore_ascii_case("zh")
-            && parts.any(|p| p.eq_ignore_ascii_case("Hant") || p.eq_ignore_ascii_case("TW"))
-        {
-            "zh-TW"
-        } else {
-            language
-        };
-        &CATALOGS
-            .iter()
-            .find(|catalog| catalog.tag.eq_ignore_ascii_case(requested))
-            .unwrap_or(&CATALOGS[0])
-            .text
-    }
-
     pub fn page_range(&self, first: u64, last: u64, total: u64) -> String {
         let mut result = String::with_capacity(self.range.len());
         let mut rest = self.range;
@@ -134,19 +149,18 @@ mod tests {
 
     #[test]
     fn every_catalog_requires_visible_and_accessible_text_without_fallback() {
-        for catalog in &CATALOGS {
+        for (tag, source) in LANGUAGES.into_iter().zip(LibraryText::SOURCES) {
             for (key, blank) in [
                 ("refresh", "refresh="),
                 ("refresh_label", "refresh_label= \t\u{3000}"),
             ] {
-                let deleted = catalog
-                    .source
+                let deleted = source
                     .lines()
                     .filter(|line| line.split_once('=').unwrap().0 != key);
                 for replacement in [None, Some(blank)] {
                     let changed = deleted.clone().chain(replacement);
                     let error = LibraryText::parse(changed).unwrap_err();
-                    assert_eq!(error, key, "{}", catalog.tag);
+                    assert_eq!(error, key, "{tag}");
                 }
             }
         }
@@ -154,11 +168,8 @@ mod tests {
 
     #[test]
     fn range_requires_exactly_one_of_each_named_placeholder() {
-        for catalog in &CATALOGS {
-            let without_range = catalog
-                .source
-                .lines()
-                .filter(|line| !line.starts_with("range="));
+        for (tag, source) in LANGUAGES.into_iter().zip(LibraryText::SOURCES) {
+            let without_range = source.lines().filter(|line| !line.starts_with("range="));
             for invalid in [
                 "range={first} to {last}",
                 "range={first} to {first} of {total}",
@@ -170,7 +181,7 @@ mod tests {
             ] {
                 let changed = without_range.clone().chain([invalid]);
                 let error = LibraryText::parse(changed).unwrap_err();
-                assert_eq!(error, "range", "{}: {invalid}", catalog.tag);
+                assert_eq!(error, "range", "{tag}: {invalid}");
             }
         }
     }
