@@ -201,6 +201,14 @@
       "package": "app+dmg",
       "status": "not-built-on-target",
       "summary": "macos-universal-native-45.json"
+    },
+    {
+      "issue": 46,
+      "os": "linux",
+      "architecture": "x86_64",
+      "package": "deb+appimage",
+      "status": "not-built-on-target",
+      "summary": "linux-x86_64-native-46.json"
     }
   ],
   "installed": [

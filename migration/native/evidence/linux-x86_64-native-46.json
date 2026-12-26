@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "issue": 46,
+  "id": "linux-x86_64-native-46",
+  "commit": "3e2bcd152a2130a445b8c3aa388fada5b52f479f",
+  "os": "linux",
+  "architecture": "x86_64",
+  "package": "deb+appimage",
+  "status": "not-built-on-target",
+  "valid": false,
+  "installed": false,
+  "defaultHost": "tauri",
+  "signed": false,
+  "archived": false,
+  "checks": [
+    "Windows host: locked Linux normal dependency graph accepted; Rust 1.100.1 cargo check and cargo clippy --all-targets --locked --offline --target x86_64-unknown-linux-gnu (-D warnings) passed with Zig targeting glibc 2.36 and RUST_FONTCONFIG_DLOPEN=1. No linking or execution implied.",
+    "Display denial and Vulkan denial tests passed. Nine Linux packaging and audit tests passed on Windows, including pinned descriptor discovery. Skill tests: 17 passed, two Linux-only cases skipped on Windows."
+  ],
+  "interactive": [],
+  "limits": [
+    "No installed Linux session. Repeat on Wayland and X11, including Vulkan denial, access and reader, FUSE exit, stale and deb precedence, installed signed upgrade and recovery, matched timings and clean archive retrieval. No operator sign-off."
+  ],
+  "signOff": null
+}
