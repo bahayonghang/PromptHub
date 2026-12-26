@@ -24,7 +24,6 @@ present=Clé enregistrée
 absent=Sans clé
 clear_key=Ne pas utiliser la clé pour cette version
 invalid=Vérifiez le nom, le modèle, l’URL et l’objet JSON.
-confirm_delete=Supprimer ce profil et toutes ses versions ?
 in_use=Ce profil est utilisé, verrouillé ou modifié.
 required=Obligatoire
 render=Aperçu des messages

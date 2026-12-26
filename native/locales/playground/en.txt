@@ -24,7 +24,6 @@ present=Key saved
 absent=No key
 clear_key=Omit key in new revision
 invalid=Check the name, model, URL and JSON object.
-confirm_delete=Delete this profile and all its revisions?
 in_use=The profile is in use, locked or has changed.
 required=Required
 render=Preview messages

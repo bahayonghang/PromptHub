@@ -24,7 +24,6 @@ present=已存密钥
 absent=无密钥
 clear_key=新版本不使用密钥
 invalid=请检查名称、模型、URL 和 JSON 对象。
-confirm_delete=删除此配置及所有版本？
 in_use=配置已被使用、锁定或更改。
 required=必填
 render=预览消息

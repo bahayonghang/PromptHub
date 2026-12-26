@@ -24,7 +24,6 @@ present=Clave guardada
 absent=Sin clave
 clear_key=Omitir clave en la nueva versión
 invalid=Revisa el nombre, el modelo, la URL y el objeto JSON.
-confirm_delete=¿Eliminar el perfil y todas sus versiones?
 in_use=El perfil está en uso, bloqueado o modificado.
 required=Obligatorio
 render=Ver mensajes

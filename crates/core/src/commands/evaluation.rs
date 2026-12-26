@@ -28,17 +28,6 @@ pub fn profile_save_at(
     })
 }
 
-pub fn profile_delete_unused_at(
-    latest_id: &str,
-    admitted: AuthorizationSnapshot,
-    state: &AppState,
-) -> Result<(), AppError> {
-    let db = conn(state)?;
-    state.with_admitted_key(admitted, |key| {
-        evaluation::delete_unused_profile(&db, latest_id, key.is_some())
-    })
-}
-
 pub fn prompt_history(
     prompt: &str,
     offset: u32,
@@ -564,8 +553,6 @@ mod tests {
         assert!(!moved.has_credential);
         security::lock(&state.encryption).unwrap();
         assert!(profile_save_at(input, Some(&first.id), access, &state).is_err());
-        let locked = state.authorization_snapshot().unwrap();
-        assert!(profile_delete_unused_at(&moved.id, locked, &state).is_err());
         let dto = profile_list(&state).unwrap();
         assert_eq!(dto.len(), 4);
         assert!(!serde_json::to_string(&dto)

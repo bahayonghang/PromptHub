@@ -24,7 +24,6 @@ present=キー保存済み
 absent=キーなし
 clear_key=新版でキーを使わない
 invalid=名前、モデル、URL、JSON オブジェクトを確認してください。
-confirm_delete=すべての版を含めて削除しますか？
 in_use=使用中、ロック中、または変更済みです。
 required=必須
 render=メッセージを確認

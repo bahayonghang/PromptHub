@@ -162,31 +162,6 @@ pub(crate) fn append_profile(
     get_profile(conn, &id)
 }
 
-/// Removing a never-used profile is all-or-nothing. Never renumber a revision
-/// or orphan a history record, even if a run started during confirmation.
-pub(crate) fn delete_unused_profile(
-    conn: &Connection,
-    latest_id: &str,
-    unlocked: bool,
-) -> Result<(), AppError> {
-    let profile = get_profile(conn, latest_id)?;
-    let removed = conn.execute(
-        "DELETE FROM execution_profile_revisions WHERE profile_id=?1
-         AND NOT EXISTS (
-            SELECT 1 FROM execution_profile_revisions p WHERE p.profile_id=?1 AND
-             (p.revision>?2 OR (NOT ?3 AND p.credential IS NOT NULL)
-              OR EXISTS(SELECT 1 FROM prompt_runs r WHERE r.profile_revision_id=p.id)
-              OR EXISTS(SELECT 1 FROM evaluation_cells c WHERE c.profile_revision_id=p.id)
-              OR EXISTS(SELECT 1 FROM evaluation_runs e, json_each(e.profile_revision_ids) j WHERE j.value=p.id))
-         )",
-        params![profile.profile_id,profile.revision,unlocked],
-    ).map_err(|error| db_err("failed to delete profile", error))?;
-    if removed == 0 {
-        return Err(AppError::conflict("profile is in use, changed, or locked"));
-    }
-    Ok(())
-}
-
 pub fn list_profiles(conn: &Connection) -> Result<Vec<ExecutionProfileRevision>, AppError> {
     let mut stmt = conn
         .prepare(

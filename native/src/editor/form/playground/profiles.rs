@@ -79,7 +79,7 @@ impl Play {
         let secret = signal(String::new());
         let clear = signal(false);
         let has_key = profile.is_some_and(|p| p.has_credential);
-        let mut body = column()
+        let body = column()
             .child(f.field("play-name", w.profile_name, name, 0.))
             .child(
                 row()
@@ -197,49 +197,7 @@ impl Play {
                 );
             })
             .disabled(self.busy);
-        body = body.child(row().child(save));
-        if let Some(p) = profile {
-            let confirm = signal(false);
-            let latest = self.profiles.with_untracked(|profiles| {
-                profiles
-                    .iter()
-                    .filter(|item| item.profile_id == p.profile_id)
-                    .max_by_key(|item| item.revision)
-                    .unwrap()
-                    .id
-                    .clone()
-            });
-            body = body.child(dynamic(move || {
-                if !confirm.get() {
-                    return row().child(
-                        f.button("play-delete", f.w.delete, move || confirm.set(true))
-                            .disabled(self.busy),
-                    );
-                }
-                let latest = latest.clone();
-                row()
-                    .child(text(w.confirm_delete))
-                    .child(f.button("play-keep", f.w.cancel, move || confirm.set(false)))
-                    .child(
-                        f.button("play-confirm-delete", f.w.delete, move || {
-                            let id = latest.clone();
-                            let access = self.access;
-                            self.task(
-                                move |state| {
-                                    api::profile_delete_unused_at(&id, access, state)?;
-                                    api::profile_list(state)
-                                },
-                                move |profiles| {
-                                    self.profile.set(None);
-                                    self.profiles.set(profiles);
-                                },
-                            );
-                        })
-                        .disabled(self.busy),
-                    )
-            }));
-        }
-        body
+        body.child(row().child(save))
     }
 }
 

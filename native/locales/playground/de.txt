@@ -24,7 +24,6 @@ present=Schlüssel gespeichert
 absent=Kein Schlüssel
 clear_key=Neue Version ohne Schlüssel
 invalid=Name, Modell, URL und JSON-Objekt prüfen.
-confirm_delete=Profil mit allen Versionen löschen?
 in_use=Profil in Verwendung, gesperrt oder geändert.
 required=Erforderlich
 render=Nachrichtenvorschau

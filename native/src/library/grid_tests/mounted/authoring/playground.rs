@@ -174,15 +174,11 @@ fn playground_stream_accepts_input_before_completion_and_cancels_without_partial
     window.press("editor-save");
     window.until(|w| w.text.values().any(|s| s == "Saved"));
     assert_eq!(prompt_get(id, &state).unwrap().title, "Still interactive");
-    window.press("play-profiles");
-    window.press("play-delete");
-    window.press("play-confirm-delete");
-    window.until(|w| w.text.values().any(|s| s.contains("profile is in use")));
     assert_eq!(profile_list(&state).unwrap().len(), 1);
 }
 
 #[test]
-fn playground_blocks_local_destinations_and_deletes_only_unused_profiles() {
+fn playground_blocks_local_destinations_and_keeps_profile_revisions() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
     let id = prompt_create(
@@ -211,8 +207,12 @@ fn playground_blocks_local_destinations_and_deletes_only_unused_profiles() {
     window.until(|w| w.text.values().any(|s| s.contains("blocked this URL")));
     assert!(run_list(&state).unwrap().is_empty());
     window.press("play-profiles");
-    window.press("play-delete");
-    window.press("play-confirm-delete");
-    window.until(|w| w.find("play-profile-0").is_none());
-    assert!(profile_list(&state).unwrap().is_empty());
+    assert!(window.find("play-delete").is_none());
+    window.type_value("play-name", "Revised");
+    window.press("play-save");
+    window.until(|w| w.find("play-profile-1").is_some());
+    let profiles = profile_list(&state).unwrap();
+    assert_eq!(profiles.len(), 2);
+    assert!(profiles.iter().any(|p| p.revision == 1 && p.name == "Blocked"));
+    assert!(profiles.iter().any(|p| p.revision == 2 && p.name == "Revised"));
 }

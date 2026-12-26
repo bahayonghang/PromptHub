@@ -46,7 +46,6 @@ crate::catalog!(
     absent,
     clear_key,
     invalid,
-    confirm_delete,
     in_use,
     required,
     render,
