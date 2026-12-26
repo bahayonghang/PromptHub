@@ -15,8 +15,20 @@ use std::{
 type Result<T, E = Box<dyn std::error::Error>> = std::result::Result<T, E>;
 type Pair = [String; 3];
 const LIMIT: u64 = 512 * 1024 * 1024;
+#[cfg(windows)]
 const FILES: [&str; 3] = ["prompthub.exe", "prompthub-helper.exe", "invoke.py"];
+#[cfg(unix)]
+const FILES: [&str; 3] = ["prompthub", "prompthub-helper", "invoke.py"];
+#[cfg(windows)]
 const FORMATS: [&str; 2] = ["nsis", "msi"];
+#[cfg(target_os = "macos")]
+const FORMATS: [&str; 2] = ["app", "dmg"];
+#[cfg(target_os = "linux")]
+const FORMATS: [&str; 2] = ["deb", "appimage"];
+
+#[cfg(target_os = "macos")]
+#[path = "package_replay/macos.rs"]
+mod platform;
 
 fn ephemeral() -> SigningKey {
     let mut seed = [0; 32];
@@ -27,6 +39,11 @@ fn ephemeral() -> SigningKey {
 fn pinned(path: &Path) -> Result<File> {
     let mut options = File::options();
     options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
@@ -185,20 +202,63 @@ fn prepare(before: &Path, after: &Path) -> Result<()> {
     Ok(())
 }
 
+#[cfg(any(windows, target_os = "macos"))]
 fn apply(checked: Checked, install: &Path) -> Result<()> {
-    if !cfg!(all(windows, target_arch = "x86_64"))
-        || ownership::isolated_base()
-            .map_err(|_| "Invalid root")?
-            .is_some()
+    if !cfg!(any(
+        all(windows, target_arch = "x86_64"),
+        all(
+            target_os = "macos",
+            any(target_arch = "aarch64", target_arch = "x86_64")
+        )
+    )) || ownership::isolated_base()
+        .map_err(|_| "Invalid root")?
+        .is_some()
         || std::env::var_os("PROMPTHUB_TEST_INSTALL_ROOT").is_some()
         || !install.is_absolute()
     {
-        return Err("Only an installed disposable Windows account without overrides".into());
+        return Err("Only a supported installed disposable account without overrides".into());
     }
     let root = ownership::app_base(None).map_err(|_| "No data root")?;
     let owner = ownership::try_acquire(&root)
         .map_err(|_| "Cannot check owner")?
         .ok_or("Exit desktop, tray and helper first")?;
+    #[cfg(windows)]
+    let program = activate(&checked, install)?;
+    #[cfg(target_os = "macos")]
+    let program = {
+        let scratch = tempfile::tempdir()?;
+        let package = checked.copy_verified(scratch.path())?;
+        platform::activate(&checked.release, &package, install)?
+    };
+    drop(owner);
+    Command::new(&program)
+        .current_dir(program.parent().ok_or("Missing program directory")?)
+        .spawn()?;
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+impl Checked {
+    // Installer tools reopen their inputs by name. Give them a private
+    // verified copy, not a path that could have changed after the check.
+    fn copy_verified(&self, root: &Path) -> Result<PathBuf> {
+        use std::io::Seek;
+        let path = root.join(self.path.file_name().ok_or("Missing package name")?);
+        let mut input = &self._pin;
+        input.rewind()?;
+        let mut file = File::create_new(&path)?;
+        io::copy(&mut input.take(self.release.size + 1), &mut file)?;
+        file.sync_all()?;
+        drop(file);
+        if digest(&pinned(&path)?)? != self.release.sha256 {
+            return Err("Package changed during staging".into());
+        }
+        Ok(path)
+    }
+}
+
+#[cfg(windows)]
+fn activate(checked: &Checked, install: &Path) -> Result<PathBuf> {
     if pair(install)? != checked.release.from {
         return Err("Not the exact installed starting pair".into());
     }
@@ -214,11 +274,7 @@ fn apply(checked: Checked, install: &Path) -> Result<()> {
     if !status.success() || pair(install)? != checked.release.to {
         return Err("Activation failed; stop and inspect the installation".into());
     }
-    drop(owner);
-    Command::new(install.join(FILES[0]))
-        .current_dir(install)
-        .spawn()?;
-    Ok(())
+    Ok(install.join(FILES[0]))
 }
 
 fn main() -> Result<()> {
@@ -250,6 +306,7 @@ fn main() -> Result<()> {
             println!("Verified {kind} {}", checked.release.version);
             Ok(())
         }
+        #[cfg(any(windows, target_os = "macos"))]
         ("apply-disposable", [install]) => apply(checked, Path::new(install)),
         _ => Err("No installation requested".into()),
     }
@@ -266,25 +323,26 @@ mod tests {
         fs::write(&artifact, b"disposable payload").unwrap();
         let key = ephemeral();
         let pair = ["a".repeat(64), "b".repeat(64), "c".repeat(64)];
-        let mut release = Release::new("msi", "1.0.1", pair.clone(), pair, &artifact).unwrap();
+        let [other, target] = FORMATS;
+        let mut release = Release::new(target, "1.0.1", pair.clone(), pair, &artifact).unwrap();
         let verify = |release: &Release, kind: &str| {
             let bytes = serde_json::to_vec(release).unwrap();
             let signed = [key.sign(&bytes).to_bytes().as_slice(), &bytes].concat();
             check(&key.verifying_key(), kind, &signed, &artifact)
         };
-        let valid = verify(&release, "msi").unwrap();
+        let valid = verify(&release, target).unwrap();
         assert_eq!(valid.release.version, "1.0.1");
         drop(valid);
-        assert!(verify(&release, "nsis").is_err());
+        assert!(verify(&release, other).is_err());
         for version in ["1.0.0", "0.9.9", "1.0.2-alpha", "v1.0.1"] {
             release.version = version.to_owned();
-            assert!(verify(&release, "msi").is_err());
+            assert!(verify(&release, target).is_err());
         }
         release.version = "1.0.1".to_owned();
         release.to[1].clear();
-        assert!(verify(&release, "msi").is_err());
+        assert!(verify(&release, target).is_err());
         release.to[1] = "b".repeat(64);
         fs::write(&artifact, b"tampered!! payload").unwrap();
-        assert!(verify(&release, "msi").is_err());
+        assert!(verify(&release, target).is_err());
     }
 }
