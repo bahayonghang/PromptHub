@@ -80,15 +80,7 @@ pub async fn run_at(
     sink: &dyn evaluation::EvaluationEventSink,
     on_admitted: impl FnOnce(RequestHandle),
 ) -> Result<PromptRun, AppError> {
-    let id = uuid::Uuid::new_v4().to_string();
-    let request = admit_request(state, &id, sink)?;
-    if request.publication.admitted != admitted {
-        return Err(AppError::unauthorized(
-            "library access changed before execution",
-        ));
-    }
-    on_admitted(request.registration.handle.clone());
-    execute(request, input).await
+    execute(admit_request_at(admitted, state, sink, on_admitted)?, input).await
 }
 
 async fn execute(request: ActiveRequest<'_>, input: PromptRunInput) -> Result<PromptRun, AppError> {
@@ -181,18 +173,40 @@ fn admit_request<'a>(
     })
 }
 
+fn admit_request_at<'a>(
+    admitted: AuthorizationSnapshot,
+    state: &'a AppState,
+    sink: &'a dyn evaluation::EvaluationEventSink,
+    on_admitted: impl FnOnce(RequestHandle),
+) -> Result<ActiveRequest<'a>, AppError> {
+    let id = uuid::Uuid::new_v4().to_string();
+    let request = admit_request(state, &id, sink)?;
+    if request.publication.admitted != admitted {
+        return Err(AppError::unauthorized(
+            "library access changed before execution",
+        ));
+    }
+    on_admitted(request.registration.handle.clone());
+    Ok(request)
+}
+
+impl ActiveRequest<'_> {
+    fn emit_if_active(&self, emit: impl FnOnce()) -> bool {
+        let published =
+            self.publication
+                .state
+                .publish_if_current(self.publication.admitted, || {
+                    if !self.registration.handle.is_cancelled() {
+                        emit();
+                    }
+                });
+        matches!(published, Ok(true))
+    }
+}
+
 impl evaluation::EvaluationEventSink for ActiveRequest<'_> {
     fn emit_run_chunk(&self, run_id: &str, chunk: &str) {
-        // Only enqueue the chunk while its original admission is valid. Terminal
-        // and progress events carry identifiers and status, never prompt content.
-        let _ = self
-            .publication
-            .state
-            .publish_if_current(self.publication.admitted, || {
-                if !self.registration.handle.is_cancelled() {
-                    self.sink.emit_run_chunk(run_id, chunk);
-                }
-            });
+        self.emit_if_active(|| self.sink.emit_run_chunk(run_id, chunk));
     }
 
     fn emit_run_terminal(&self, run_id: &str, status: &str) {
@@ -200,7 +214,10 @@ impl evaluation::EvaluationEventSink for ActiveRequest<'_> {
     }
 
     fn emit_matrix_progress(&self, id: &str, completed: i64, total: i64, cell: &str) {
-        self.sink.emit_matrix_progress(id, completed, total, cell);
+        if !self.emit_if_active(|| self.sink.emit_matrix_progress(id, completed, total, cell)) {
+            // Do not start another cell after the original authorization was lost.
+            self.registration.handle.cancel();
+        }
     }
 }
 
@@ -227,10 +244,26 @@ pub async fn matrix_run(
     state: &AppState,
     sink: &dyn evaluation::EvaluationEventSink,
 ) -> Result<EvaluationRunDetail, AppError> {
-    let request = admit_request(state, request_id, sink)?;
+    execute_matrix(admit_request(state, request_id, sink)?, input).await
+}
+
+pub async fn matrix_run_at(
+    admitted: AuthorizationSnapshot,
+    input: EvaluationMatrixInput,
+    state: &AppState,
+    sink: &dyn evaluation::EvaluationEventSink,
+    on_admitted: impl FnOnce(RequestHandle),
+) -> Result<EvaluationRunDetail, AppError> {
+    execute_matrix(admit_request_at(admitted, state, sink, on_admitted)?, input).await
+}
+
+async fn execute_matrix(
+    request: ActiveRequest<'_>,
+    input: EvaluationMatrixInput,
+) -> Result<EvaluationRunDetail, AppError> {
     let result = evaluation::run_matrix(
         &request.context.pool,
-        &state.encryption,
+        &request.publication.state.encryption,
         &DefaultProviderAdapter,
         input,
         &request.registration.handle,
@@ -246,12 +279,28 @@ pub async fn matrix_retry(
     state: &AppState,
     sink: &dyn evaluation::EvaluationEventSink,
 ) -> Result<EvaluationRunDetail, AppError> {
-    let request = admit_request(state, request_id, sink)?;
+    retry_matrix(admit_request(state, request_id, sink)?, &id).await
+}
+
+pub async fn matrix_retry_at(
+    admitted: AuthorizationSnapshot,
+    id: String,
+    state: &AppState,
+    sink: &dyn evaluation::EvaluationEventSink,
+    on_admitted: impl FnOnce(RequestHandle),
+) -> Result<EvaluationRunDetail, AppError> {
+    retry_matrix(admit_request_at(admitted, state, sink, on_admitted)?, &id).await
+}
+
+async fn retry_matrix(
+    request: ActiveRequest<'_>,
+    id: &str,
+) -> Result<EvaluationRunDetail, AppError> {
     let result = evaluation::retry_evaluation_run(
         &request.context.pool,
-        &state.encryption,
+        &request.publication.state.encryption,
         &DefaultProviderAdapter,
-        &id,
+        id,
         &request.registration.handle,
         &request,
     )
@@ -264,7 +313,15 @@ pub fn matrix_list(state: &AppState) -> Result<Vec<EvaluationRun>, AppError> {
 }
 
 pub fn matrix_get(id: String, state: &AppState) -> Result<EvaluationRunDetail, AppError> {
-    read_conn(state).and_then(|conn| evaluation::get_evaluation_run(&conn, &id))
+    let publication = super::Publication::capture(state)?;
+    let conn = read_conn(state)?;
+    let detail = evaluation::get_evaluation_run(&conn, &id)?;
+    evaluation::authorize_matrix(
+        &conn,
+        &detail.run.prompt_revision_ids,
+        publication.admitted.is_unlocked(),
+    )?;
+    publication.finish(detail)
 }
 
 pub fn manual_result(
@@ -470,6 +527,193 @@ mod tests {
         }
     }
 
+    fn matrix_fixture(state: &AppState) -> EvaluationMatrixInput {
+        let connection = conn(state).unwrap();
+        let prompt = crate::services::prompt::create(
+            &connection,
+            crate::services::prompt::PromptCreate {
+                title: "Fixture".into(),
+                user_prompt: "hello".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let revision = crate::services::version::list(&connection, &prompt.id)
+            .unwrap()
+            .pop()
+            .unwrap();
+        let profile = evaluation::create_profile(
+            &connection,
+            &state.encryption,
+            ExecutionProfileInput {
+                profile_id: None,
+                name: "Mock".into(),
+                provider: "mock".into(),
+                endpoint: None,
+                model: "deterministic".into(),
+                parameters: serde_json::json!({"response":"yes"}),
+                credential: None,
+            },
+        )
+        .unwrap();
+        let test_set = evaluation::save_test_set(
+            &connection,
+            TestSetInput {
+                id: None,
+                name: "Set".into(),
+                cases: vec![TestCaseInput {
+                    id: None,
+                    name: "Case".into(),
+                    inputs: Default::default(),
+                    expected_output: Some("yes".into()),
+                    annotations: serde_json::json!({}),
+                }],
+            },
+        )
+        .unwrap();
+        let evaluator = evaluation::create_evaluator(
+            &connection,
+            EvaluatorInput {
+                name: "Exact".into(),
+                kind: "exact".into(),
+                config: serde_json::json!({}),
+            },
+        )
+        .unwrap();
+        EvaluationMatrixInput {
+            test_set_id: test_set.id,
+            prompt_revision_ids: vec![revision.id],
+            profile_revision_ids: vec![profile.id],
+            evaluator_ids: vec![evaluator.id],
+        }
+    }
+
+    #[tokio::test]
+    async fn native_matrix_lock_blocks_private_evidence_and_cache_replay() {
+        use crate::services::{prompt, security, version};
+        let tmp = tempfile::tempdir().unwrap();
+        let state = state_from_base(tmp.path());
+        run_startup(&state).unwrap();
+        let mut matrix = matrix_fixture(&state);
+        {
+            let db = conn(&state).unwrap();
+            security::set_master_password(&db, &state.encryption, "fixture-password").unwrap();
+            let prompt = prompt::create_secure(
+                &db,
+                &state.encryption,
+                prompt::PromptCreate {
+                    title: "Private".into(),
+                    user_prompt: "private fixture".into(),
+                    is_private: Some(true),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            matrix.prompt_revision_ids =
+                vec![version::list(&db, &prompt.id).unwrap().pop().unwrap().id];
+        }
+        let access = state.authorization_snapshot().unwrap();
+        let detail = matrix_run_at(access, matrix, &state, &Sink, |_| {})
+            .await
+            .unwrap();
+        assert_eq!(detail.cells[0].results[0].passed, Some(true));
+        let id = detail.run.id.clone();
+        assert_eq!(matrix_get(id.clone(), &state).unwrap(), detail);
+
+        security::lock(&state.encryption).unwrap();
+        let locked = state.authorization_snapshot().unwrap();
+        assert_eq!(
+            matrix_get(id.clone(), &state).unwrap_err().code_str(),
+            "UNAUTHORIZED"
+        );
+        assert_eq!(
+            matrix_retry_at(locked, id, &state, &Sink, |_| {})
+                .await
+                .unwrap_err()
+                .code_str(),
+            "UNAUTHORIZED"
+        );
+        assert_eq!(matrix_list(&state).unwrap(), [detail.run]);
+        assert!(state.requests.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn native_matrix_admission_binds_cancel_and_retry_across_restart() {
+        struct StopOnChunk(Mutex<Option<RequestHandle>>);
+        impl EvaluationEventSink for StopOnChunk {
+            fn emit_run_chunk(&self, _: &str, _: &str) {
+                self.0.lock().unwrap().as_ref().unwrap().cancel();
+            }
+            fn emit_run_terminal(&self, _: &str, status: &str) {
+                assert_eq!(status, "cancelled");
+            }
+            fn emit_matrix_progress(&self, _: &str, _: i64, _: i64, _: &str) {
+                panic!("cancelled request published stale progress")
+            }
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let state = state_from_base(tmp.path());
+        run_startup(&state).unwrap();
+        let matrix = matrix_fixture(&state);
+        let access = state.authorization_snapshot().unwrap();
+        let stop = StopOnChunk(Mutex::new(None));
+        let first = matrix_run_at(access, matrix.clone(), &state, &stop, |handle| {
+            *stop.0.lock().unwrap() = Some(handle);
+        })
+        .await
+        .unwrap();
+        assert_eq!(first.run.status, "cancelled");
+        assert_eq!((first.run.completed_cells, first.run.failed_cells), (1, 1));
+        assert_eq!(first.cells[0].status, "cancelled");
+        assert!(first.cells[0].results.is_empty());
+        assert!(state.requests.lock().unwrap().is_empty());
+        drop(state);
+
+        let state = state_from_base(tmp.path());
+        run_startup(&state).unwrap();
+        let id = first.run.id.clone();
+        assert_eq!(matrix_get(id.clone(), &state).unwrap(), first);
+        assert_eq!(
+            matrix_run_at(access, matrix, &state, &Sink, |_| panic!(
+                "stale run admitted"
+            ))
+            .await
+            .unwrap_err()
+            .code_str(),
+            "UNAUTHORIZED"
+        );
+        assert_eq!(
+            matrix_retry_at(access, id.clone(), &state, &Sink, |_| panic!(
+                "stale retry admitted"
+            ))
+            .await
+            .unwrap_err()
+            .code_str(),
+            "UNAUTHORIZED"
+        );
+        assert_eq!(
+            matrix_list(&state).unwrap().as_slice(),
+            std::slice::from_ref(&first.run)
+        );
+
+        let current = state.authorization_snapshot().unwrap();
+        let retry = matrix_retry_at(current, id.clone(), &state, &Sink, |handle| {
+            stop.0.lock().unwrap().as_ref().unwrap().cancel();
+            assert!(!handle.is_cancelled());
+        })
+        .await
+        .unwrap();
+        assert_ne!(retry.run.id, first.run.id);
+        assert_eq!(retry.run.status, "success");
+        assert_eq!(retry.run.failed_cells, 0);
+        assert_eq!(retry.cells[0].results[0].passed, Some(true));
+        assert!(!retry.cells[0].cache_hit);
+        assert_ne!(retry.cells[0].prompt_run_id, first.cells[0].prompt_run_id);
+        assert_eq!(matrix_get(id, &state).unwrap(), first);
+        assert!(state.requests.lock().unwrap().is_empty());
+        assert!(state.begin_handoff(Duration::ZERO).is_ok());
+    }
+
     #[tokio::test]
     async fn run_matrix_and_retry_leases_span_await_and_cancellation_finalization() {
         for mode in ["run", "matrix", "retry"] {
@@ -477,67 +721,7 @@ mod tests {
                 let tmp = tempfile::TempDir::new().unwrap();
                 let state = Arc::new(state_from_base(&tmp.path().join("app")));
                 run_startup(&state).unwrap();
-                let (revision, profile, test_set, evaluator) = {
-                    let connection = conn(&state).unwrap();
-                    let prompt = crate::services::prompt::create(
-                        &connection,
-                        crate::services::prompt::PromptCreate {
-                            title: "Fixture".into(),
-                            user_prompt: "hello".into(),
-                            ..Default::default()
-                        },
-                    )
-                    .unwrap();
-                    let revision = crate::services::version::list(&connection, &prompt.id)
-                        .unwrap()
-                        .pop()
-                        .unwrap();
-                    let profile = evaluation::create_profile(
-                        &connection,
-                        &state.encryption,
-                        ExecutionProfileInput {
-                            profile_id: None,
-                            name: "Mock".into(),
-                            provider: "mock".into(),
-                            endpoint: None,
-                            model: "deterministic".into(),
-                            parameters: serde_json::json!({"response":"yes"}),
-                            credential: None,
-                        },
-                    )
-                    .unwrap();
-                    let test_set = evaluation::save_test_set(
-                        &connection,
-                        TestSetInput {
-                            id: None,
-                            name: "Set".into(),
-                            cases: vec![TestCaseInput {
-                                id: None,
-                                name: "Case".into(),
-                                inputs: Default::default(),
-                                expected_output: Some("yes".into()),
-                                annotations: serde_json::json!({}),
-                            }],
-                        },
-                    )
-                    .unwrap();
-                    let evaluator = evaluation::create_evaluator(
-                        &connection,
-                        EvaluatorInput {
-                            name: "Exact".into(),
-                            kind: "exact".into(),
-                            config: serde_json::json!({}),
-                        },
-                    )
-                    .unwrap();
-                    (revision, profile, test_set, evaluator)
-                };
-                let matrix = EvaluationMatrixInput {
-                    test_set_id: test_set.id,
-                    prompt_revision_ids: vec![revision.id.clone()],
-                    profile_revision_ids: vec![profile.id.clone()],
-                    evaluator_ids: vec![evaluator.id],
-                };
+                let matrix = matrix_fixture(&state);
                 let retry_id = if mode == "retry" {
                     let context = async_context(&state).unwrap();
                     let cancelled = CancellationToken::new();
@@ -575,8 +759,16 @@ mod tests {
                             &active_state.encryption,
                             adapter.as_ref(),
                             PromptRunInput {
-                                prompt_revision_id: revision.id,
-                                profile_revision_id: profile.id,
+                                prompt_revision_id: matrix
+                                    .prompt_revision_ids
+                                    .into_iter()
+                                    .next()
+                                    .unwrap(),
+                                profile_revision_id: matrix
+                                    .profile_revision_ids
+                                    .into_iter()
+                                    .next()
+                                    .unwrap(),
                                 inputs: Default::default(),
                                 test_case_id: None,
                             },

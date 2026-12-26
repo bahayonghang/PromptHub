@@ -1,6 +1,6 @@
 //! Local prompt execution, deterministic evaluation, caching, and labels.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Mutex;
@@ -20,7 +20,8 @@ use crate::storage::mapping::prompt_version_from_row;
 use crate::storage::time::{millis_to_iso8601, now_millis};
 use crate::storage::DbPool;
 
-pub const RUNTIME_VERSION: &str = "evaluation-v1";
+// V1 accepted non-finite numeric scores and treated missing regexes as matches.
+pub const RUNTIME_VERSION: &str = "evaluation-v2";
 const PROVIDER_TIMEOUT: Duration = Duration::from_secs(120);
 const MAX_REDIRECTS: usize = 5;
 
@@ -349,9 +350,20 @@ pub fn save_test_set(conn: &Connection, input: TestSetInput) -> Result<TestSet, 
     if input.cases.len() > 1000 {
         return Err(AppError::validation("test set exceeds 1000 cases"));
     }
+    let mut case_ids = HashSet::new();
     for case in &input.cases {
+        if let Some(id) = &case.id {
+            if id.trim().is_empty() || !case_ids.insert(id) {
+                return Err(AppError::validation("invalid or duplicate test case id"));
+            }
+        }
         if case.name.trim().is_empty() {
             return Err(AppError::validation("test case name is required"));
+        }
+        if case.inputs.keys().any(|name| name.trim().is_empty()) {
+            return Err(AppError::validation(
+                "test case input names cannot be blank",
+            ));
         }
         if !case.annotations.is_object() {
             return Err(AppError::validation(
@@ -489,6 +501,29 @@ fn evaluator_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<EvaluatorConf
     })
 }
 
+fn evaluator_regex(config: &Value) -> Result<Regex, AppError> {
+    let pattern = config
+        .get("pattern")
+        .and_then(Value::as_str)
+        .filter(|pattern| !pattern.is_empty())
+        .ok_or_else(|| AppError::validation("regex evaluator pattern is required"))?;
+    Regex::new(pattern)
+        .map_err(|error| AppError::validation(format!("invalid evaluator regex: {error}")))
+}
+
+fn numeric_threshold(config: &Value) -> Result<(f64, &str), AppError> {
+    let threshold = config
+        .get("threshold")
+        .and_then(Value::as_f64)
+        .ok_or_else(|| AppError::validation("numeric evaluator threshold is required"))?;
+    let operator = match config.get("operator").map(Value::as_str) {
+        None => "gte",
+        Some(Some(op @ ("gt" | "gte" | "lt" | "lte" | "eq"))) => op,
+        _ => return Err(AppError::validation("invalid numeric evaluator operator")),
+    };
+    Ok((threshold, operator))
+}
+
 pub fn create_evaluator(
     conn: &Connection,
     input: EvaluatorInput,
@@ -496,23 +531,23 @@ pub fn create_evaluator(
     if input.name.trim().is_empty() {
         return Err(AppError::validation("evaluator name is required"));
     }
-    if !matches!(
-        input.kind.as_str(),
-        "manual" | "exact" | "contains" | "regex" | "numeric"
-    ) {
-        return Err(AppError::validation("unsupported evaluator kind"));
-    }
     if !input.config.is_object() {
         return Err(AppError::validation("evaluator config must be an object"));
     }
-    if input.kind == "regex" {
-        let pattern = input
-            .config
-            .get("pattern")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        Regex::new(pattern)
-            .map_err(|error| AppError::validation(format!("invalid evaluator regex: {error}")))?;
+    match input.kind.as_str() {
+        "manual" => {}
+        "exact" | "contains" => {
+            if input.config.get("value").is_some_and(|v| !v.is_string()) {
+                return Err(AppError::validation("evaluator value must be a string"));
+            }
+        }
+        "regex" => {
+            evaluator_regex(&input.config)?;
+        }
+        "numeric" => {
+            numeric_threshold(&input.config)?;
+        }
+        _ => return Err(AppError::validation("unsupported evaluator kind")),
     }
     let id = uuid::Uuid::new_v4().to_string();
     conn.execute(
@@ -592,14 +627,8 @@ pub fn evaluate_output(
             }
         }
         "regex" => {
-            let pattern = evaluator
-                .config
-                .get("pattern")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let passed = Regex::new(pattern)
-                .map_err(|error| AppError::validation(format!("invalid evaluator regex: {error}")))?
-                .is_match(output);
+            let pattern = evaluator_regex(&evaluator.config)?;
+            let passed = pattern.is_match(output);
             (
                 Some(passed),
                 Some(if passed { 1.0 } else { 0.0 }),
@@ -608,20 +637,15 @@ pub fn evaluate_output(
             )
         }
         "numeric" => {
-            let value: f64 = output
+            let value = output
                 .trim()
-                .parse()
-                .map_err(|_| AppError::validation("numeric evaluator output is not a number"))?;
-            let threshold = evaluator
-                .config
-                .get("threshold")
-                .and_then(Value::as_f64)
-                .ok_or_else(|| AppError::validation("numeric evaluator threshold is required"))?;
-            let operator = evaluator
-                .config
-                .get("operator")
-                .and_then(Value::as_str)
-                .unwrap_or("gte");
+                .parse::<f64>()
+                .ok()
+                .filter(|value| value.is_finite())
+                .ok_or_else(|| {
+                    AppError::validation("numeric evaluator output must be a finite number")
+                })?;
+            let (threshold, operator) = numeric_threshold(&evaluator.config)?;
             let passed = match operator {
                 "gt" => value > threshold,
                 "gte" => value >= threshold,
@@ -1347,16 +1371,19 @@ fn evaluation_cell_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Evaluat
     })
 }
 
+fn evaluation_run_by_id(conn: &Connection, id: &str) -> Result<EvaluationRun, AppError> {
+    conn.query_row(
+        "SELECT * FROM evaluation_runs WHERE id = ?1",
+        [id],
+        evaluation_run_from_row,
+    )
+    .optional()
+    .map_err(|error| db_err("failed to read evaluation run", error))?
+    .ok_or_else(|| AppError::not_found(format!("evaluation run `{id}` not found")))
+}
+
 pub fn get_evaluation_run(conn: &Connection, id: &str) -> Result<EvaluationRunDetail, AppError> {
-    let run = conn
-        .query_row(
-            "SELECT * FROM evaluation_runs WHERE id = ?1",
-            [id],
-            evaluation_run_from_row,
-        )
-        .optional()
-        .map_err(|error| db_err("failed to read evaluation run", error))?
-        .ok_or_else(|| AppError::not_found(format!("evaluation run `{id}` not found")))?;
+    let run = evaluation_run_by_id(conn, id)?;
     let mut stmt = conn
         .prepare(
             "SELECT * FROM evaluation_cells WHERE evaluation_run_id = ?1 ORDER BY sort_order,id",
@@ -1382,23 +1409,44 @@ pub fn list_evaluation_runs(conn: &Connection) -> Result<Vec<EvaluationRun>, App
     Ok(runs)
 }
 
-fn persist_cancelled_evaluation(
-    conn: &Connection,
-    evaluation_run_id: &str,
+fn commit_matrix_step(
+    tx: rusqlite::Transaction<'_>,
+    id: &str,
+    status: &str,
     completed: i64,
     failed: i64,
-) -> Result<EvaluationRunDetail, AppError> {
-    conn.execute(
-        "UPDATE evaluation_cells SET status='cancelled' WHERE evaluation_run_id=?1 AND status IN ('pending','running')",
-        [evaluation_run_id],
+) -> Result<(), AppError> {
+    if status == "cancelled" {
+        tx.execute(
+            "UPDATE evaluation_cells SET status='cancelled' WHERE evaluation_run_id=?1 AND status IN ('pending','running')",
+            [id],
+        )
+        .map_err(|error| db_err("failed to cancel evaluation cells", error))?;
+    }
+    tx.execute(
+        "UPDATE evaluation_runs SET status=?1,completed_at=?2,completed_cells=?3,failed_cells=?4 WHERE id=?5",
+        params![status, (status != "running").then(now_millis), completed, failed, id],
     )
-    .map_err(|error| db_err("failed to cancel evaluation cells", error))?;
-    conn.execute(
-        "UPDATE evaluation_runs SET status='cancelled',completed_at=?1,completed_cells=?2,failed_cells=?3 WHERE id=?4",
-        params![now_millis(), completed, failed, evaluation_run_id],
-    )
-    .map_err(|error| db_err("failed to cancel evaluation run", error))?;
-    get_evaluation_run(conn, evaluation_run_id)
+    .map_err(|error| db_err("failed to update evaluation progress", error))?;
+    tx.commit()
+        .map_err(|error| db_err("failed to commit evaluation progress", error))
+}
+
+// Cache hits bypass execute_run. Check revision access before creating a
+// matrix or disclosing its evidence, even when no provider will be called.
+pub(crate) fn authorize_matrix(
+    conn: &Connection,
+    revisions: &[String],
+    unlocked: bool,
+) -> Result<(), AppError> {
+    for id in revisions {
+        if revision_is_private(conn, id)? && !unlocked {
+            return Err(AppError::unauthorized(
+                "unlock the library to access private evaluations",
+            ));
+        }
+    }
+    Ok(())
 }
 
 pub async fn run_matrix(
@@ -1418,9 +1466,7 @@ pub async fn run_matrix(
         ));
     }
     let (test_set, evaluators) = {
-        let conn = pool.get().map_err(|error| {
-            AppError::io(format!("failed to acquire database connection: {error}"))
-        })?;
+        let conn = pool_conn(pool)?;
         let test_set = get_test_set(&conn, &input.test_set_id)?;
         if test_set.cases.is_empty() {
             return Err(AppError::validation("matrix test set has no cases"));
@@ -1430,19 +1476,16 @@ pub async fn run_matrix(
             .iter()
             .map(|id| evaluator_by_id(&conn, id))
             .collect::<Result<Vec<_>, _>>()?;
-        for revision in &input.prompt_revision_ids {
-            get_revision(&conn, encryption, revision)?;
-        }
+        let unlocked = crate::logging::lock_mutex(encryption, "encryption state")?.is_unlocked();
+        authorize_matrix(&conn, &input.prompt_revision_ids, unlocked)?;
         (test_set, evaluators)
     };
     let total = (input.prompt_revision_ids.len()
         * input.profile_revision_ids.len()
         * test_set.cases.len()) as i64;
     let evaluation_run_id = uuid::Uuid::new_v4().to_string();
-    {
-        let conn = pool.get().map_err(|error| {
-            AppError::io(format!("failed to acquire database connection: {error}"))
-        })?;
+    let cells = {
+        let conn = pool_conn(pool)?;
         let tx = conn
             .unchecked_transaction()
             .map_err(|error| db_err("failed to start evaluation matrix", error))?;
@@ -1463,133 +1506,105 @@ pub async fn run_matrix(
             ],
         )
         .map_err(|error| db_err("failed to create evaluation run", error))?;
-        let mut order = 0_i64;
+        let mut cells = Vec::with_capacity(total as usize);
         for revision in &input.prompt_revision_ids {
             for profile in &input.profile_revision_ids {
                 for case in &test_set.cases {
+                    let cell_id = uuid::Uuid::new_v4().to_string();
                     let key = cache_key(revision, profile, case, &evaluators)?;
                     tx.execute(
                         "INSERT INTO evaluation_cells (id,evaluation_run_id,prompt_revision_id,profile_revision_id,test_case_id,status,cache_key,sort_order) VALUES (?1,?2,?3,?4,?5,'pending',?6,?7)",
                         params![
-                            uuid::Uuid::new_v4().to_string(),
+                            cell_id,
                             evaluation_run_id,
                             revision,
                             profile,
                             case.id,
                             key,
-                            order,
+                            cells.len() as i64,
                         ],
                     )
                     .map_err(|error| db_err("failed to create evaluation cell", error))?;
-                    order += 1;
+                    cells.push((cell_id, revision, profile, case, key));
                 }
             }
         }
         tx.commit()
             .map_err(|error| db_err("failed to commit evaluation matrix", error))?;
-    }
-
-    let cell_ids = {
-        let conn = pool.get().map_err(|error| {
-            AppError::io(format!("failed to acquire database connection: {error}"))
-        })?;
-        let mut stmt = conn
-            .prepare(
-                "SELECT id FROM evaluation_cells WHERE evaluation_run_id = ?1 ORDER BY sort_order",
-            )
-            .map_err(|error| db_err("failed to prepare matrix cells", error))?;
-        let ids = stmt
-            .query_map([&evaluation_run_id], |row| row.get::<_, String>(0))
-            .map_err(|error| db_err("failed to query matrix cells", error))?
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(|error| db_err("failed to map matrix cells", error))?;
-        ids
+        cells
     };
-    let mut completed = 0_i64;
+
     let mut failed = 0_i64;
-    let mut cancelled_child = false;
-    for cell_id in cell_ids {
-        if cancel.is_cancelled() {
-            let conn = pool.get().map_err(|error| {
-                AppError::io(format!("failed to acquire database connection: {error}"))
-            })?;
-            return persist_cancelled_evaluation(&conn, &evaluation_run_id, completed, failed);
-        }
-        let (revision_id, profile_id, case_id, key) = {
-            let conn = pool.get().map_err(|error| {
-                AppError::io(format!("failed to acquire database connection: {error}"))
-            })?;
+    for (index, (cell_id, revision, profile, case, key)) in cells.into_iter().enumerate() {
+        let cached = {
+            let conn = pool_conn(pool)?;
+            if cancel.is_cancelled() {
+                let tx = conn
+                    .unchecked_transaction()
+                    .map_err(|error| db_err("failed to start evaluation cancellation", error))?;
+                commit_matrix_step(tx, &evaluation_run_id, "cancelled", index as i64, failed)?;
+                break;
+            }
             conn.execute(
                 "UPDATE evaluation_cells SET status='running' WHERE id=?1",
                 [&cell_id],
             )
             .map_err(|error| db_err("failed to start evaluation cell", error))?;
             conn.query_row(
-                "SELECT prompt_revision_id,profile_revision_id,test_case_id,cache_key FROM evaluation_cells WHERE id=?1",
-                [&cell_id],
-                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, String>(3)?)),
-            )
-            .map_err(|error| db_err("failed to read evaluation cell", error))?
-        };
-        let case = test_set
-            .cases
-            .iter()
-            .find(|case| case.id == case_id)
-            .ok_or_else(|| AppError::internal("evaluation case disappeared"))?;
-        let cached = {
-            let conn = pool.get().map_err(|error| {
-                AppError::io(format!("failed to acquire database connection: {error}"))
-            })?;
-            conn.query_row(
-                "SELECT prompt_run_id,results FROM evaluation_cells WHERE cache_key=?1 AND status='success' AND id<>?2 ORDER BY rowid DESC LIMIT 1",
-                params![key, cell_id],
-                |row| Ok((row.get::<_, Option<String>>(0)?, row.get::<_, String>(1)?)),
+                "SELECT c.prompt_run_id,c.results
+                 FROM evaluation_cells c
+                 JOIN evaluation_runs m ON m.id=c.evaluation_run_id
+                 JOIN prompt_runs p ON p.id=c.prompt_run_id
+                 WHERE c.cache_key=?1 AND c.status='success' AND m.runtime_version=?2
+                   AND p.status='success' AND p.cache_key=c.cache_key
+                 ORDER BY c.rowid DESC LIMIT 1",
+                params![key, RUNTIME_VERSION],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
             )
             .optional()
             .map_err(|error| db_err("failed to read evaluation cache", error))?
         };
-        if let Some((prompt_run_id, results)) = cached {
-            let cached_results: Vec<EvaluationResult> = serde_json::from_str(&results)
-                .map_err(|error| AppError::internal(format!("invalid cached results: {error}")))?;
-            if cached_results
-                .iter()
-                .any(|result| result.passed == Some(false))
-            {
-                failed += 1;
-            }
-            let conn = pool.get().map_err(|error| {
-                AppError::io(format!("failed to acquire database connection: {error}"))
-            })?;
-            conn.execute(
-                "UPDATE evaluation_cells SET prompt_run_id=?1,status='success',cache_hit=1,results=?2,error=NULL WHERE id=?3",
-                params![prompt_run_id, results, cell_id],
-            )
-            .map_err(|error| db_err("failed to apply evaluation cache", error))?;
-        } else {
-            let run = execute_run(
-                pool,
-                encryption,
-                adapter,
-                PromptRunInput {
-                    prompt_revision_id: revision_id,
-                    profile_revision_id: profile_id,
-                    inputs: case.inputs.clone(),
-                    test_case_id: Some(case.id.clone()),
-                },
-                Some(key),
-                cancel,
-                sink,
-            )
-            .await;
-            let (prompt_run_id, status, results, error) = match run {
-                Ok(run) if run.status == "success" => {
-                    let output = run.output.as_deref().unwrap_or_default();
-                    let results = evaluators
-                        .iter()
-                        .map(|evaluator| {
-                            evaluate_output(evaluator, output, case.expected_output.as_deref())
-                                .or_else(|error| {
-                                    Ok(EvaluationResult {
+        let cache_hit = cached.is_some();
+        let (prompt_run_id, status, results, error, failed_cell) =
+            if let Some((prompt_run_id, results)) = cached {
+                let cached_results: Vec<EvaluationResult> = serde_json::from_str(&results)
+                    .map_err(|error| {
+                        AppError::internal(format!("invalid cached results: {error}"))
+                    })?;
+                let failed = cached_results
+                    .iter()
+                    .any(|result| result.passed == Some(false));
+                (
+                    Some(prompt_run_id),
+                    "success".to_string(),
+                    results,
+                    None,
+                    failed,
+                )
+            } else {
+                let run = execute_run(
+                    pool,
+                    encryption,
+                    adapter,
+                    PromptRunInput {
+                        prompt_revision_id: revision.clone(),
+                        profile_revision_id: profile.clone(),
+                        inputs: case.inputs.clone(),
+                        test_case_id: Some(case.id.clone()),
+                    },
+                    Some(key),
+                    cancel,
+                    sink,
+                )
+                .await;
+                let (prompt_run_id, status, results, error) = match run {
+                    Ok(run) if run.status == "success" && !cancel.is_cancelled() => {
+                        let output = run.output.as_deref().unwrap_or_default();
+                        let results = evaluators
+                            .iter()
+                            .map(|evaluator| {
+                                evaluate_output(evaluator, output, case.expected_output.as_deref())
+                                    .unwrap_or_else(|error| EvaluationResult {
                                         evaluator_id: evaluator.id.clone(),
                                         kind: evaluator.kind.clone(),
                                         passed: Some(false),
@@ -1597,64 +1612,63 @@ pub async fn run_matrix(
                                         skipped: false,
                                         evidence: error.message,
                                     })
-                                })
-                        })
-                        .collect::<Result<Vec<_>, AppError>>()?;
-                    if results.iter().any(|result| result.passed == Some(false)) {
-                        failed += 1;
+                            })
+                            .collect::<Vec<_>>();
+                        (Some(run.id), run.status, results, None)
                     }
-                    (Some(run.id), "success".to_string(), results, None)
-                }
-                Ok(run) => {
-                    failed += 1;
-                    (Some(run.id), run.status, Vec::new(), run.error)
-                }
-                Err(error) => {
-                    failed += 1;
-                    (
+                    Ok(run) => (Some(run.id), run.status, Vec::new(), run.error),
+                    Err(error) => (
                         None,
                         "error".to_string(),
                         Vec::new(),
                         Some(format!("[{}] {}", error.code_str(), error.message)),
-                    )
-                }
+                    ),
+                };
+                let failed = status != "success"
+                    || results.iter().any(|result| result.passed == Some(false));
+                (prompt_run_id, status, encode(&results)?, error, failed)
             };
-            cancelled_child |= status == "cancelled";
-            let conn = pool.get().map_err(|error| {
-                AppError::io(format!("failed to acquire database connection: {error}"))
-            })?;
-            conn.execute(
-                "UPDATE evaluation_cells SET prompt_run_id=?1,status=?2,results=?3,error=?4 WHERE id=?5",
-                params![prompt_run_id, status, encode(&results)?, error, cell_id],
+
+        // Commit the processed cell and its counts together. A stop after
+        // the child's terminal event still cancels the running cell, even
+        // on the last iteration; unstarted cells never enter either count.
+        let conn = pool_conn(pool)?;
+        let tx = conn
+            .unchecked_transaction()
+            .map_err(|error| db_err("failed to start evaluation progress", error))?;
+        let cancelled = status == "cancelled" || cancel.is_cancelled();
+        let completed = index as i64 + 1;
+        failed += i64::from(cancelled || failed_cell);
+        let parent = if cancelled {
+            if !cache_hit {
+                tx.execute(
+                    "UPDATE evaluation_cells SET prompt_run_id=?1 WHERE id=?2",
+                    params![prompt_run_id, cell_id],
+                )
+                .map_err(|error| db_err("failed to link cancelled evaluation cell", error))?;
+            }
+            "cancelled"
+        } else {
+            tx.execute(
+                "UPDATE evaluation_cells SET prompt_run_id=?1,status=?2,results=?3,error=?4,cache_hit=?5 WHERE id=?6",
+                params![prompt_run_id, status, results, error, cache_hit, cell_id],
             )
             .map_err(|error| db_err("failed to complete evaluation cell", error))?;
-        }
-        completed += 1;
-        let conn = pool.get().map_err(|error| {
-            AppError::io(format!("failed to acquire database connection: {error}"))
-        })?;
-        conn.execute(
-            "UPDATE evaluation_runs SET completed_cells=?1,failed_cells=?2 WHERE id=?3",
-            params![completed, failed, evaluation_run_id],
-        )
-        .map_err(|error| db_err("failed to update evaluation progress", error))?;
+            if completed == total {
+                "success"
+            } else {
+                "running"
+            }
+        };
+        commit_matrix_step(tx, &evaluation_run_id, parent, completed, failed)?;
+        drop(conn);
         sink.emit_matrix_progress(&evaluation_run_id, completed, total, &cell_id);
+        if cancelled {
+            break;
+        }
     }
-    let conn = pool
-        .get()
-        .map_err(|error| AppError::io(format!("failed to acquire database connection: {error}")))?;
-    // The per-cell pre-check does not run after the last cell. A persisted
-    // cancelled child is incompatible with parent success.
-    if cancelled_child {
-        persist_cancelled_evaluation(&conn, &evaluation_run_id, completed, failed)
-    } else {
-        conn.execute(
-            "UPDATE evaluation_runs SET status='success',completed_at=?1,completed_cells=?2,failed_cells=?3 WHERE id=?4",
-            params![now_millis(), completed, failed, evaluation_run_id],
-        )
-        .map_err(|error| db_err("failed to complete evaluation run", error))?;
-        get_evaluation_run(&conn, &evaluation_run_id)
-    }
+    let conn = pool_conn(pool)?;
+    get_evaluation_run(&conn, &evaluation_run_id)
 }
 
 pub async fn retry_evaluation_run(
@@ -1666,10 +1680,8 @@ pub async fn retry_evaluation_run(
     sink: &dyn EvaluationEventSink,
 ) -> Result<EvaluationRunDetail, AppError> {
     let previous = {
-        let conn = pool.get().map_err(|error| {
-            AppError::io(format!("failed to acquire database connection: {error}"))
-        })?;
-        get_evaluation_run(&conn, id)?.run
+        let conn = pool_conn(pool)?;
+        evaluation_run_by_id(&conn, id)?
     };
     run_matrix(
         pool,
@@ -1863,16 +1875,6 @@ mod tests {
     }
 
     #[derive(Default)]
-    struct RecordingSink(Mutex<Vec<(i64, i64)>>);
-    impl EvaluationEventSink for RecordingSink {
-        fn emit_run_chunk(&self, _run_id: &str, _chunk: &str) {}
-        fn emit_run_terminal(&self, _run_id: &str, _status: &str) {}
-        fn emit_matrix_progress(&self, _id: &str, completed: i64, total: i64, _cell: &str) {
-            self.0.lock().unwrap().push((completed, total));
-        }
-    }
-
-    #[derive(Default)]
     struct ChunkRecordingSink(Mutex<String>);
     impl EvaluationEventSink for ChunkRecordingSink {
         fn emit_run_chunk(&self, _run_id: &str, chunk: &str) {
@@ -1927,16 +1929,18 @@ mod tests {
         }
     }
 
+    type Progress = (i64, i64, String, String);
+
     #[derive(Default)]
-    struct MatrixProgressSink(Mutex<Vec<(i64, i64, String)>>);
+    struct MatrixProgressSink(Mutex<Vec<Progress>>);
     impl EvaluationEventSink for MatrixProgressSink {
         fn emit_run_chunk(&self, _run_id: &str, _chunk: &str) {}
         fn emit_run_terminal(&self, _run_id: &str, _status: &str) {}
-        fn emit_matrix_progress(&self, _id: &str, completed: i64, total: i64, cell: &str) {
+        fn emit_matrix_progress(&self, id: &str, completed: i64, total: i64, cell: &str) {
             self.0
                 .lock()
                 .unwrap()
-                .push((completed, total, cell.to_string()));
+                .push((completed, total, cell.to_string(), id.to_string()));
         }
     }
 
@@ -1966,7 +1970,7 @@ mod tests {
         input: EvaluationMatrixInput,
         pause_on: usize,
         cancel_while_paused: bool,
-    ) -> (EvaluationRunDetail, Vec<(i64, i64, String)>) {
+    ) -> (EvaluationRunDetail, Vec<Progress>) {
         let entered = Arc::new(tokio::sync::Barrier::new(2));
         let release = Arc::new(tokio::sync::Barrier::new(2));
         let adapter = NthPauseAdapter {
@@ -2206,6 +2210,27 @@ mod tests {
             ..exact
         };
         assert!(evaluate_output(&manual, "anything", None).unwrap().skipped);
+        let (pool, _, _) = setup();
+        let conn = pool.get().unwrap();
+        let contains = evaluator(&conn, "Substring", "contains", json!({"value":"42"}));
+        let regex = evaluator(&conn, "Pattern", "regex", json!({"pattern":"^4[0-9]$"}));
+        let numeric = evaluator(&conn, "Minimum", "numeric", json!({"threshold":42}));
+        for rule in [&contains, &regex, &numeric] {
+            let pass = evaluate_output(rule, "42", None).unwrap();
+            assert_eq!(pass.passed, Some(true));
+            assert!(!pass.evidence.is_empty());
+            let fail = evaluate_output(rule, "3", None).unwrap();
+            assert_eq!(fail.passed, Some(false));
+            assert!(!fail.evidence.is_empty());
+        }
+        for invalid in ["inf", "NaN", "1e999"] {
+            assert_eq!(
+                evaluate_output(&numeric, invalid, None)
+                    .unwrap_err()
+                    .code_str(),
+                "VALIDATION"
+            );
+        }
     }
 
     #[test]
@@ -2285,79 +2310,112 @@ mod tests {
     #[tokio::test]
     async fn matrix_rerun_uses_completed_cell_cache() {
         let (pool, encryption, revision) = setup();
-        let (profile, test_set, evaluator) = {
-            let conn = pool.get().unwrap();
-            let profile = create_profile(
-                &conn,
-                &encryption,
-                ExecutionProfileInput {
-                    profile_id: None,
-                    name: "Mock".into(),
-                    provider: "mock".into(),
-                    endpoint: None,
-                    model: "deterministic".into(),
-                    parameters: json!({ "response": "yes" }),
-                    credential: None,
-                },
-            )
-            .unwrap();
-            let test_set = save_test_set(
-                &conn,
-                TestSetInput {
-                    id: None,
-                    name: "Cases".into(),
-                    cases: vec![TestCaseInput {
-                        id: None,
-                        name: "One".into(),
-                        inputs: BTreeMap::from([("name".into(), "Ada".into())]),
-                        expected_output: Some("no".into()),
-                        annotations: json!({}),
-                    }],
-                },
-            )
-            .unwrap();
-            let evaluator = create_evaluator(
-                &conn,
-                EvaluatorInput {
-                    name: "Exact".into(),
-                    kind: "exact".into(),
-                    config: json!({}),
-                },
-            )
-            .unwrap();
-            (profile, test_set, evaluator)
+        let conn = pool.get().unwrap();
+        let profile = mock_profile(&conn, &encryption);
+        let mut set = TestSetInput {
+            id: None,
+            name: "Cases".into(),
+            cases: vec![TestCaseInput {
+                id: None,
+                name: "One".into(),
+                inputs: BTreeMap::from([("name".into(), "Ada".into())]),
+                expected_output: Some("no".into()),
+                annotations: json!({}),
+            }],
         };
+        let saved = save_test_set(&conn, set.clone()).unwrap();
+        set.id = Some(saved.id.clone());
+        set.cases[0].id = Some(saved.cases[0].id.clone());
         let input = EvaluationMatrixInput {
-            test_set_id: test_set.id,
+            test_set_id: saved.id,
             prompt_revision_ids: vec![revision.id],
             profile_revision_ids: vec![profile.id],
-            evaluator_ids: vec![evaluator.id],
+            evaluator_ids: vec![evaluator(&conn, "Exact", "exact", json!({})).id],
         };
-        let first = run_matrix(
-            &pool,
-            &encryption,
-            &DefaultProviderAdapter,
-            input.clone(),
-            &CancellationToken::new(),
-            &Sink,
-        )
-        .await
-        .unwrap();
+        drop(conn);
+        let run = async |input| {
+            run_matrix(
+                &pool,
+                &encryption,
+                &DefaultProviderAdapter,
+                input,
+                &CancellationToken::new(),
+                &Sink,
+            )
+            .await
+            .unwrap()
+        };
+        let first = run(input.clone()).await;
         assert!(!first.cells[0].cache_hit);
         assert_eq!(first.run.failed_cells, 1);
-        let second = run_matrix(
-            &pool,
-            &encryption,
-            &DefaultProviderAdapter,
-            input,
-            &CancellationToken::new(),
-            &Sink,
-        )
-        .await
-        .unwrap();
+        let second = run(input.clone()).await;
         assert!(second.cells[0].cache_hit);
+        assert_eq!(second.cells[0].prompt_run_id, first.cells[0].prompt_run_id);
         assert_eq!(second.cells[0].results[0].passed, Some(false));
         assert_eq!(second.run.failed_cells, 1);
+
+        let conn = pool.get().unwrap();
+        let other_revision =
+            crate::services::version::create(&conn, &revision.prompt_id, None).unwrap();
+        let other_profile = create_profile(
+            &conn,
+            &encryption,
+            ExecutionProfileInput {
+                profile_id: Some(profile.profile_id),
+                name: profile.name,
+                provider: profile.provider,
+                endpoint: profile.endpoint,
+                model: profile.model,
+                parameters: profile.parameters,
+                credential: None,
+            },
+        )
+        .unwrap();
+        let other_rule = evaluator(&conn, "Exact", "exact", json!({"value":"yes"}));
+        drop(conn);
+        for changed in [
+            EvaluationMatrixInput {
+                prompt_revision_ids: vec![other_revision.id],
+                ..input.clone()
+            },
+            EvaluationMatrixInput {
+                profile_revision_ids: vec![other_profile.id],
+                ..input.clone()
+            },
+            EvaluationMatrixInput {
+                evaluator_ids: vec![other_rule.id],
+                ..input.clone()
+            },
+        ] {
+            let result = run(changed).await;
+            assert!(!result.cells[0].cache_hit);
+            assert_ne!(result.cells[0].prompt_run_id, first.cells[0].prompt_run_id);
+        }
+        for (name, expected, hits) in [
+            ("Lin", "no", false),
+            ("Ada", "yes", false),
+            ("Ada", "no", true),
+        ] {
+            set.cases[0].inputs.insert("name".into(), name.into());
+            set.cases[0].expected_output = Some(expected.into());
+            save_test_set(&pool.get().unwrap(), set.clone()).unwrap();
+            let result = run(input.clone()).await;
+            assert_eq!(result.cells[0].cache_hit, hits);
+            assert_eq!(result.cells[0].results[0].passed, Some(expected == "yes"));
+        }
+
+        // A historical source with a different runtime cannot vouch for this
+        // result even when its stored key happens to match.
+        pool.get()
+            .unwrap()
+            .execute(
+                "UPDATE evaluation_runs SET runtime_version='older-runtime'",
+                [],
+            )
+            .unwrap();
+        let fresh = run(input).await;
+        assert!(!fresh.cells[0].cache_hit);
+        assert_ne!(fresh.cells[0].prompt_run_id, first.cells[0].prompt_run_id);
     }
 
     #[tokio::test]
@@ -2384,13 +2442,20 @@ mod tests {
                 TestSetInput {
                     id: None,
                     name: "Missing input".into(),
-                    cases: vec![TestCaseInput {
+                    cases: [
+                        BTreeMap::new(),
+                        BTreeMap::from([("name".into(), "Ada".into())]),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, inputs)| TestCaseInput {
                         id: None,
-                        name: "No name".into(),
-                        inputs: BTreeMap::new(),
+                        name: format!("Case {index}"),
+                        inputs,
                         expected_output: Some("yes".into()),
                         annotations: json!({}),
-                    }],
+                    })
+                    .collect(),
                 },
             )
             .unwrap();
@@ -2423,8 +2488,13 @@ mod tests {
         .unwrap();
 
         assert_eq!(detail.run.status, "success");
-        assert_eq!(detail.run.completed_cells, 1);
+        assert_eq!(detail.run.completed_cells, 2);
         assert_eq!(detail.run.failed_cells, 1);
+        assert_eq!(detail.cells[1].status, "success");
+        assert_eq!(detail.cells[1].results[0].passed, Some(true));
+        let runs = list_runs(&pool.get().unwrap(), &encryption).unwrap();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(detail.cells[1].prompt_run_id.as_ref(), Some(&runs[0].id));
         assert_eq!(detail.cells[0].status, "error");
         assert!(detail.cells[0].prompt_run_id.is_none());
         assert!(detail.cells[0]
@@ -2492,7 +2562,7 @@ mod tests {
             .unwrap();
             (second_revision, profiles, test_set, evaluator)
         };
-        let sink = RecordingSink::default();
+        let sink = MatrixProgressSink::default();
         let detail = run_matrix(
             &pool,
             &encryption,
@@ -2512,12 +2582,20 @@ mod tests {
         assert_eq!(detail.run.completed_cells, 80);
         assert_eq!(detail.run.failed_cells, 0);
         assert_eq!(detail.cells.len(), 80);
-        assert!(detail
-            .cells
-            .iter()
-            .enumerate()
-            .all(|(index, cell)| cell.sort_order == index as i64));
-        assert_eq!(sink.0.lock().unwrap().last(), Some(&(80, 80)));
+        for (index, cell) in detail.cells.iter().enumerate() {
+            assert_eq!(cell.sort_order, index as i64);
+            assert_eq!(
+                cell.prompt_revision_id,
+                detail.run.prompt_revision_ids[index / 40]
+            );
+            assert_eq!(
+                cell.profile_revision_id,
+                detail.run.profile_revision_ids[(index / 20) % 2]
+            );
+            assert_eq!(cell.test_case_id, test_set.cases[index % 20].id);
+            assert!(!cell.cache_hit);
+        }
+        assert_progress_matches_terminal(&detail, &sink.0.lock().unwrap());
     }
 
     #[tokio::test]
@@ -2594,6 +2672,12 @@ mod tests {
         .unwrap();
         assert_eq!(retried.cells[0].status, "success");
         assert!(!retried.cells[0].cache_hit);
+        assert_ne!(retried.run.id, first.run.id);
+        assert_ne!(retried.cells[0].prompt_run_id, first.cells[0].prompt_run_id);
+        assert_eq!(
+            get_evaluation_run(&pool.get().unwrap(), &first.run.id).unwrap(),
+            first
+        );
     }
 
     #[tokio::test]
@@ -3054,24 +3138,63 @@ mod tests {
             .all(|cell| cell.status != "error" && cell.status != "running"));
     }
 
-    fn assert_progress_matches_terminal(
-        persisted: &EvaluationRunDetail,
-        events: &[(i64, i64, String)],
-    ) {
-        let last = events.last().expect("matrix progress was emitted");
-        assert_eq!(last.0, persisted.run.completed_cells);
-        assert_eq!(last.1, persisted.run.total_cells);
-        for (completed, total, cell_id) in events {
+    fn assert_progress_matches_terminal(persisted: &EvaluationRunDetail, events: &[Progress]) {
+        assert_eq!(events.len() as i64, persisted.run.completed_cells);
+        for (index, (completed, total, cell_id, run_id)) in events.iter().enumerate() {
+            assert_eq!(*run_id, persisted.run.id);
             assert_eq!(*total, persisted.run.total_cells);
-            assert!(*completed <= persisted.run.completed_cells);
-            let cell = persisted
-                .cells
-                .iter()
-                .find(|cell| cell.id == *cell_id)
-                .unwrap();
+            assert_eq!(*completed, index as i64 + 1);
+            let cell = &persisted.cells[index];
+            assert_eq!(cell.id, *cell_id);
             assert_ne!(cell.status, "running");
             assert_ne!(cell.status, "pending");
         }
+    }
+
+    #[tokio::test]
+    async fn matrix_cancel_between_child_terminal_and_cell_commit_is_durable() {
+        struct Stop(CancellationToken);
+        impl EvaluationEventSink for Stop {
+            fn emit_run_chunk(&self, _: &str, _: &str) {}
+            fn emit_run_terminal(&self, _: &str, status: &str) {
+                assert_eq!(status, "success");
+                self.0.cancel();
+            }
+            fn emit_matrix_progress(&self, _: &str, completed: i64, total: i64, _: &str) {
+                assert_eq!((completed, total), (1, 1));
+            }
+        }
+        let (pool, encryption, revision) = setup();
+        let conn = pool.get().unwrap();
+        let input = EvaluationMatrixInput {
+            test_set_id: distinct_case_set(&conn, "Boundary", 1).id,
+            prompt_revision_ids: vec![revision.id],
+            profile_revision_ids: vec![mock_profile(&conn, &encryption).id],
+            evaluator_ids: vec![evaluator(&conn, "Exact", "exact", json!({})).id],
+        };
+        drop(conn);
+        let stop = Stop(CancellationToken::new());
+        let result = run_matrix(
+            &pool,
+            &encryption,
+            &DefaultProviderAdapter,
+            input,
+            &stop.0,
+            &stop,
+        )
+        .await
+        .unwrap();
+        let conn = pool.get().unwrap();
+        let saved = get_evaluation_run(&conn, &result.run.id).unwrap();
+        assert_eq!(saved.run.status, "cancelled");
+        assert_eq!((saved.run.completed_cells, saved.run.failed_cells), (1, 1));
+        assert_eq!(saved.cells[0].status, "cancelled");
+        assert!(saved.cells[0].results.is_empty());
+        let child_id = saved.cells[0].prompt_run_id.as_ref().unwrap();
+        assert_eq!(
+            get_run(&conn, &encryption, child_id).unwrap().status,
+            "success"
+        );
     }
 
     #[tokio::test]
@@ -3659,6 +3782,65 @@ mod tests {
         handle_b.abort();
     }
 
+    #[test]
+    fn matrix_case_edits_reject_invalid_rows_and_round_trip_in_display_order() {
+        let (pool, _, _) = setup();
+        let conn = pool.get().unwrap();
+        let original = distinct_case_set(&conn, "Cases", 2);
+        let mut edit: TestSetInput =
+            serde_json::from_str(&export_test_set(&conn, &original.id).unwrap()).unwrap();
+        edit.name = "Reordered".into();
+        edit.cases.reverse();
+        edit.cases[0].annotations = json!({"notes": ["first", "第二"]});
+        edit.cases[0].expected_output = Some("  one\n".into());
+        edit.cases[1].expected_output = None;
+        let mut invalid = edit.clone();
+        invalid.cases[1].inputs.insert("  ".into(), "bad".into());
+        assert_eq!(
+            save_test_set(&conn, invalid).unwrap_err().code_str(),
+            "VALIDATION"
+        );
+        for bad_id in [Some("".into()), edit.cases[0].id.clone()] {
+            let mut invalid = edit.clone();
+            invalid.cases[1].id = bad_id;
+            assert_eq!(
+                save_test_set(&conn, invalid).unwrap_err().code_str(),
+                "VALIDATION"
+            );
+        }
+        let mut invalid = serde_json::to_value(&original).unwrap();
+        invalid["cases"][1]["inputs"] = json!({"name":false});
+        assert_eq!(
+            import_test_set(&conn, &invalid.to_string())
+                .unwrap_err()
+                .code_str(),
+            "VALIDATION"
+        );
+        assert_eq!(
+            list_test_sets(&conn).unwrap().as_slice(),
+            std::slice::from_ref(&original)
+        );
+
+        let edited = save_test_set(&conn, edit).unwrap();
+        assert_eq!(edited.cases[0].id, original.cases[1].id);
+        let imported =
+            import_test_set(&conn, &export_test_set(&conn, &edited.id).unwrap()).unwrap();
+        assert_ne!(imported.id, edited.id);
+        assert_eq!(imported.cases.len(), 2);
+        assert_eq!(imported.cases[0].inputs["name"], "Ada-1");
+        assert_eq!(
+            imported.cases[0].annotations,
+            json!({"notes": ["first", "第二"]})
+        );
+        assert_eq!(
+            imported.cases[0].expected_output.as_deref(),
+            Some("  one\n")
+        );
+        assert_eq!(imported.cases[1].inputs["name"], "Ada-0");
+        assert_eq!(imported.cases[1].expected_output, None);
+        assert_ne!(imported.cases[0].id, edited.cases[0].id);
+    }
+
     #[tokio::test]
     async fn evaluation_input_validation_writes_nothing() {
         let (pool, encryption, revision) = setup();
@@ -3762,6 +3944,28 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(bad_regex.code_str(), "VALIDATION");
+        for (kind, config) in [
+            ("regex", json!({})),
+            ("regex", json!({"pattern":""})),
+            ("regex", json!({"pattern":42})),
+            ("numeric", json!({})),
+            ("numeric", json!({"threshold":"2"})),
+            ("numeric", json!({"threshold":2,"operator":"bad"})),
+            ("numeric", json!({"threshold":2,"operator":false})),
+            ("exact", json!({"value":42})),
+            ("contains", json!({"value":[] })),
+        ] {
+            let error = create_evaluator(
+                &conn,
+                EvaluatorInput {
+                    name: "Invalid".into(),
+                    kind: kind.into(),
+                    config,
+                },
+            )
+            .unwrap_err();
+            assert_eq!(error.code_str(), "VALIDATION");
+        }
 
         let empty_profile = create_profile(
             &conn,
