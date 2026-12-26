@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "issue": 35,
+  "id": "win-x64-35-cua-83cfff9f63",
+  "commit": "83cfff9f63fc6eac776e22d15ffd9966b48e40dd",
+  "os": "windows",
+  "architecture": "x86_64",
+  "package": "release",
+  "status": "built-not-qualified",
+  "valid": false,
+  "installed": false,
+  "defaultHost": "tauri",
+  "signed": false,
+  "archived": false,
+  "build": {
+    "identity": "com.prompthub.desktop",
+    "version": "1.0.0",
+    "nativeRust": "1.100.1",
+    "helperRust": "1.90.0",
+    "exeSha256": "7bcbd6906c9a5b162369b0077b6ab89e9ddf229f586e313c4620ba497cb7312e",
+    "helperSha256": "3acb425d839544b23c0027f5deba57bd7e25ddf99a1eb4dfc2f67480f9677b35"
+  },
+  "checks": [
+    "just fmt-check, just clippy and just test-rust: 664 Rust passed, 2 ignored. Includes type conflicts/remapping, validation and private keys, legacy and managed media, changed source, stale target and authorization checks plus injected install, commit and cleanup failures.",
+    "just native-check: 183 Rust passed, 1 paired probe ignored, 5 Python passed; includes mounted file selection, cancellation, conflict controls and recovery.",
+    "Built migration/native/window/legacy_bundle.rs with cargo +1.90.0 build --locked --example legacy_bundle in a disposable git archive of 4223c27d85e8c1bfb6db522704b8c10c7ef28c08 (src-tauri). export + verify succeeded against an empty in-memory library; verify also passed against native re-export."
+  ],
+  "interactive": {
+    "tool": "CUA Driver, Windows x64, isolated empty library and matching helper. Native file picker accessible edit and Preview / Cancel actions, no default library.",
+    "picker": "Exported an empty library. Cancelled the picker and rejected a v1 missing its declared image. Previewed a v1 copy (formatVersion=1, no typeDefinitions) and dismissed. Original v2 preview: one new Prompt, two folders, one revision, one image, no private rows, types or conflicts. Still zero rows or folders, no backup, only the empty export.",
+    "sources": {
+      "oldInputSha256": "972466a7ea829a7b5a5b913cb2033ffff6d185ccd4613f17cc4ed518244adeaf",
+      "nativeReturnSha256": "24ad972c102a8745796fd897a6d1be022fadae6d1bf423a95c494f78a9f176de"
+    },
+    "roundTrip": "Imported the frozen v2 file, exported from native, then previewed and imported with the frozen service. Verified Unicode title and body, nested folder edge, revision, filename and actual PNG bytes.",
+    "conflicts": "Each repeat preview found one conflict. Skip kept v1; Replace appended v2; Duplicate created a second Prompt at v1 with its own nested folder pair. Returning to the library showed both and two nested paths. Read-only checks: two Prompts, three revisions, four folders."
+  },
+  "limits": [
+    "Development on Windows, native Release with isolated synthetic roots and the matching helper. No installed-platform qualification, reader sign-off, or release/default change.",
+    "No crash-atomicity claim. Non-overwriting export requires destination hard-link support."
+  ]
+}
