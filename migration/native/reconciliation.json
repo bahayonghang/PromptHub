@@ -1,0 +1,368 @@
+{
+  "schemaVersion": 1,
+  "reviewedDev": "4223c27d85e8c1bfb6db522704b8c10c7ef28c08",
+  "platformDeltas": {
+    "windows": {
+      "status": "not-qualified",
+      "formats": ["nsis", "msi"],
+      "remaining": [
+        "For each x86_64 package bind all applicable replays to the installed pair, build hashes, environment and operator. Development summaries span different builds and do not establish installed results.",
+        "Repeat keyboard and UI Automation, physical IME cancel/commit, Narrator speech, clipboard denial, contrast, scaling and all seven locales. Match both fixtures to a valid 60 Hz reference with presented frames, profile spans, p95, complete rows and idle counts.",
+        "Use a disposable login for tray loss, focus, hotkey conflicts, actual login registration and notification delivery or denial. Exercise private reads, evaluation, settings, data handoff and helper concurrency on isolated libraries.",
+        "Verify registration, owner contention, upgrade, refusal, uninstall, archive retrieval, program-only rollback and signed update/restart independently. Repeat launcher discovery and mismatch rejection outside the checkout."
+      ]
+    },
+    "macos": {
+      "status": "not-qualified",
+      "formats": ["app", "dmg"],
+      "remaining": ["Keep Tauri. Both architectures need native installation, Accessibility Inspector and VoiceOver, presented frames, actual OS integration, signed update, helper discovery and rollback evidence on macOS."]
+    },
+    "linux": {
+      "status": "not-qualified",
+      "formats": ["deb", "appimage"],
+      "remaining": ["Keep Tauri. Repeat with AT-SPI and Orca, presented frames, actual OS integration, signed update, persistent helper discovery, Vulkan denial and rollback on Linux."]
+    }
+  },
+  "workflows": [
+    {
+      "checks": {
+        "baseline.capture": "Use both matched fixtures and a deliberately wrong page. The recorder and scoring tests do not supply a missing comparator.",
+        "baseline.attribution": "Correlate the legacy join, keyword delay, counts, query and rendering spans with a displayed frame. Diagnostic probes alone cannot identify a bottleneck."
+      },
+      "sources": ["migration/native/capture/Trace.cs", "migration/native/capture/score.py", "migration/native/profile/probe.rs"],
+      "gates": ["capture", "inventory"],
+      "evidence": [19]
+    },
+    {
+      "checks": {
+        "bridge.contract": "Tauri retains the envelope, wire events and unsubscribe path. NSH calls typed core operations; compare error codes and subscription lifetimes, not a second IPC bridge.",
+        "bridge.denied": "Keep the three prefix gates and grants on Tauri. Exercise native capability refusals separately from legacy pre-IPC denials."
+      },
+      "sources": ["src/runtime/index.ts", "src-tauri/src/lib.rs", "crates/core/src/error.rs", "crates/core/src/commands/system.rs"],
+      "gates": ["test", "test-rust", "native-check"],
+      "evidence": []
+    },
+    {
+      "checks": {
+        "network.policy": "Retain shared SSRF and cross-origin credential rules for evaluation, probes and media; use controlled transports only. Stream events do not add an AI destination."
+      },
+      "sources": ["crates/core/src/services/network_safety.rs", "crates/core/src/services/evaluation.rs", "native/src/transfer/provider.rs"],
+      "gates": ["test-rust", "native-check"],
+      "evidence": [36, 39]
+    },
+    {
+      "checks": {
+        "storage.identity": "Resolve the shared application ID and stable data-path pointer before opening schema 8. Check default and custom roots without moving sibling media, rules, backups or logs.",
+        "storage.upgrade": "Use shared initialization, pre-migration backup, FTS and interrupted evaluation recovery; reject a failed backup rather than starting with an empty replacement.",
+        "storage.retired": "Retain legacy rows without restoring a Skill workspace. Installed skill discovery is separate from schema initialization.",
+        "startup.ready": "Native startup binds the claimed state and loads settings and locale into the shell rather than waiting for a WebView app_status response.",
+        "startup.failure": "Inspect the native failure surface and original storage error for an invalid pointer. No repair, fallback root or second writer."
+      },
+      "sources": ["native/src/startup.rs", "native/src/library.rs", "crates/core/src/identity.rs", "crates/core/src/commands/startup.rs", "crates/core/src/storage/mod.rs", "native/tests/startup.rs"],
+      "gates": ["test-rust", "native-check"],
+      "evidence": [21]
+    },
+    {
+      "checks": {
+        "startup.owner": "Both hosts claim ownership before resolving storage. Distinguish activation from helper calls, including when IPC is degraded or a tray owner is already alive.",
+        "storage.admission": "Hold operation leases through finalization. Check failed readiness, handoff read-only writes and owner drain before replacement."
+      },
+      "sources": ["crates/core/src/ownership/windows.rs", "crates/core/src/state.rs", "native/src/startup.rs", "native/tests/desktop_pair.py", "crates/helper/tests/root_ownership.rs"],
+      "gates": ["test-rust", "native-check", "test-skill"],
+      "evidence": [22, 40, 41]
+    },
+    {
+      "checks": {
+        "shell.routes": "Library and Dashboard share the workbench with individual settings sections. Return with scope intact; no Rules, Skill or standalone Playground destination.",
+        "library.layout": "Check title, fallback, tag overflow, usage, version and reachable row actions on actual whole rows. Virtualized nodes are not a density count."
+      },
+      "sources": ["native/src/routes.rs", "native/src/workbench.rs", "native/src/prompt_list.rs", "native/src/prompt_list/layout.rs"],
+      "gates": ["native-check", "capture"],
+      "evidence": [23, 43]
+    },
+    {
+      "checks": {
+        "library.load": "Page and sidebar context load independently rather than waiting for the legacy join. Retry each failure without discarding usable results.",
+        "library.search": "NSH holds preedit, debounces committed text and fences late results. Exercise stale queries, locked metadata, clearing and physical IME cancellation.",
+        "library.scope": "Check exact AND tags, folder, favorite intersection and Recent ordering; changing scope resets the offset.",
+        "library.pages": "Compare all ordered IDs, total and last-page recovery. Native text edits reset the offset; a vanished page needs a fresh page and count."
+      },
+      "sources": ["native/src/library/context.rs", "native/src/library/search.rs", "native/src/publication.rs", "native/tests/search_snapshot.rs", "migration/native/window/search_pages.py"],
+      "gates": ["native-check", "test-rust"],
+      "evidence": [24]
+    },
+    {
+      "checks": {
+        "library.switch": "Check both layouts on the same projection with a scrolled anchor and surviving selection; legacy scroll reset is not native retention evidence.",
+        "library.favorite": "Check committed membership and counts in both views, removal of the last favorite and recovery after a failed write without a copy event."
+      },
+      "sources": ["native/src/library/favorite.rs", "native/src/return_point.rs", "native/src/library/grid_tests.rs", "migration/native/window/search_pages.py"],
+      "gates": ["native-check", "test-rust"],
+      "evidence": [25]
+    },
+    {
+      "checks": {
+        "api.all": "Keep the full-record list and locked redaction as adapter tests. The mounted library uses paged search, not a full-record load."
+      },
+      "sources": ["src-tauri/src/commands/prompt.rs", "crates/core/src/commands/prompt.rs", "native/src/library/search.rs"],
+      "gates": ["test-rust", "test"],
+      "evidence": []
+    },
+    {
+      "checks": {
+        "copy.persisted": "Unlike the legacy empty page input, native list, grid and editor can request required values. Compare reference expansion, defaults, substitution and message order before counting a copy.",
+        "copy.feedback": "Separate clipboard success from feedback and bookkeeping. Cancel, locked access and denial do not count; drafts transfer without recording usage.",
+        "copy.usage": "A successful persisted copy adds one event and counter together without changing the update time or history. Cross-check Dashboard after restart."
+      },
+      "sources": ["native/src/copy.rs", "native/src/copy/windows.rs", "native/src/copy/feedback.rs", "crates/core/src/commands/prompt_copy.rs", "native/tests/copy.rs"],
+      "gates": ["native-check", "test-rust"],
+      "evidence": [26, 28, 32]
+    },
+    {
+      "checks": {
+        "editor.lifecycle": "Open a selected item or create with Ctrl+N, validate and save, compare no-op and meaningful revisions, duplicate and cancel or confirm deletion. Restore row focus.",
+        "editor.dirty": "Guard selection, incoming palette results, close, Quit and tray Exit. Escape dismisses the upper dialog, failed Save keeps the draft, and a stale transition must not replay after dismissal."
+      },
+      "sources": ["native/src/editor.rs", "native/src/editor/session.rs", "native/src/window.rs", "native/src/workbench/palette.rs", "native/tests/editor.rs"],
+      "gates": ["native-check", "test-rust"],
+      "evidence": [27, 34, 41]
+    },
+    {
+      "checks": {
+        "editor.definition": "Round-trip text and ordered Chat roles, required values, defaults and mixed scripts separately from editor display mode.",
+        "editor.preference": "Native stores text or chat in native-editor-mode beside the stable pointer, not browser localStorage or SQLite. Check Chat default, explicit choice, write failure and restart.",
+        "editor.types": "Verify custom base kind and stable identity, conflicts after normalization and built-ins without a custom definition ID.",
+        "editor.references": "Check outgoing and incoming navigation across dirty edits, renamed targets and literal unresolved references at cycles, depth, ambiguity or lock.",
+        "editor.media": "The editor handles media references and missing names; this does not turn the image and video adapters into a file browser."
+      },
+      "sources": ["native/src/editor/draft.rs", "native/src/editor/mode.rs", "native/src/editor/form/metadata.rs", "native/src/editor/form/variables.rs", "native/src/editor/form/references.rs", "crates/core/src/services/reference.rs"],
+      "gates": ["native-check", "test-rust"],
+      "evidence": [28]
+    },
+    {
+      "checks": {
+        "security.access": "Distinguish setup, locked and unlocked. Check rotation, invalid old password and revocation of open views on relock.",
+        "security.private": "Check sealed revisions, settings and evaluation data, no private FTS hits and no helper access even after desktop unlock. Reopen locked after each host switch.",
+        "settings.secrets": "Only presence flags may return from settings. Verify authorized replacement, redacted nested updates and preserved ciphertext across unrelated edits."
+      },
+      "sources": ["native/src/privacy.rs", "native/src/privacy/tests.rs", "crates/core/src/services/security.rs", "crates/core/src/services/settings.rs", "native/tests/desktop_pair.py"],
+      "gates": ["native-check", "test-rust"],
+      "evidence": [29, 39]
+    },
+    {
+      "checks": {
+        "history.restore": "Check note length, comparisons to current content, cancellation and restore as a new revision with earlier history preserved."
+      },
+      "sources": ["native/src/editor/form/history.rs", "native/src/editor/form/history/diff.rs", "crates/core/src/commands/version.rs"],
+      "gates": ["native-check", "test-rust"],
+      "evidence": [30]
+    },
+    {
+      "checks": {
+        "organize.folder": "Reject cycles, persist order and clear descendant assignments without deleting Prompts.",
+        "organize.tags": "Check rename collisions, deletion and filtered membership. A concurrent helper append must survive a body-only editor save.",
+        "organize.batch": "Verify selected and off-page IDs through move, normalized tag additions, delete, cancellation and persisted revisions."
+      },
+      "sources": ["native/src/library/organize.rs", "native/src/library/organize/folders.rs", "crates/core/src/services/prompt.rs", "native/tests/desktop_pair.py"],
+      "gates": ["native-check", "test-rust", "test-skill"],
+      "evidence": [31]
+    },
+    {
+      "checks": {
+        "dashboard.activity": "Compare totals, distributions, latest edits and seven- and thirty-day local buckets before copy, after copy and after deletion. Do not invent events from lifetime totals."
+      },
+      "sources": ["native/src/dashboard.rs", "crates/core/src/services/dashboard.rs", "native/tests/dashboard.rs"],
+      "gates": ["test-timezones", "test-rust", "native-check"],
+      "evidence": [32]
+    },
+    {
+      "checks": {
+        "settings.general": "Check General, Appearance, Security, Storage and export, Backups, Data directory, System, Shortcuts and Updates. Change all seven languages with tray labels; saved launch flags are not OS registration or autosave evidence.",
+        "settings.appearance": "Check theme, font ordering and unavailable-face fallback live and on reopen. Separate window zoom and contrast from platform scaling and saved font size.",
+        "settings.document": "Patch shared app settings in both hosts without dropping unrelated fields. Check authorization, language and launch preferences independently of session shortcuts."
+      },
+      "sources": ["native/src/workbench.rs", "native/src/preferences.rs", "native/src/preferences/fonts.rs", "native/src/locale.rs", "crates/core/src/commands/settings.rs", "native/src/tray.rs"],
+      "gates": ["native-check", "test-rust", "test"],
+      "evidence": [33, 39, 40, 41, 42]
+    },
+    {
+      "checks": {
+        "palette.actions": "Exercise five hits and four actions from Library, Dashboard, Settings and a dirty editor. Verify result identity during refresh, composition and focus return without losing the original scope."
+      },
+      "sources": ["native/src/workbench/palette.rs", "native/src/library/palette.rs", "native/src/library/grid_tests/mounted/palette.rs"],
+      "gates": ["native-check"],
+      "evidence": [34]
+    },
+    {
+      "checks": {
+        "bundle.transfer": "Use the portable Prompt bundle, not the scoped ZIP or backup. Preview v1 and v2, check declared media, duplicate remapping and replace history.",
+        "bundle.reject": "Reject unsafe paths, incompatible types or keys and ordinary installation failures. Inspect originals and staged cleanup; do not infer crash atomicity."
+      },
+      "sources": ["native/src/transfer/bundle.rs", "crates/core/src/services/portable.rs", "crates/core/src/services/portable/media_paths.rs", "native/src/library/grid_tests/mounted/bundle.rs"],
+      "gates": ["native-check", "test-rust"],
+      "evidence": [35]
+    },
+    {
+      "checks": {
+        "run.profile": "Use Local echo and controlled transports. Verify immutable versions, presence-only credentials and no key carryover to another endpoint.",
+        "run.playground": "Preview the selected saved revision, not unsaved edits. Check missing input before dispatch, streamed output, cancellation and a single terminal result.",
+        "run.history": "Native pages saved Prompt history ten summaries at a time rather than filtering the last 500 loaded records. Reopen exact run inputs, revision, profile and outcome.",
+        "api.run": "Legacy runGet is registered-only. Native history selects a run by ID to load details; retain authorization, locked redaction and missing-ID checks."
+      },
+      "sources": ["native/src/editor/form/playground/profiles.rs", "native/src/editor/form/playground/stream.rs", "native/src/editor/form/playground/history.rs", "crates/core/src/commands/evaluation.rs"],
+      "gates": ["native-check", "test-rust"],
+      "evidence": [36]
+    },
+    {
+      "checks": {
+        "matrix.cases": "Validate set and evaluator drafts before save, round-trip order, whitespace and inputs through export and import.",
+        "matrix.execute": "Check revision, profile and case order, render failure without a child, progress, cancellation, cache reuse and new retry identity without rewriting original evidence."
+      },
+      "sources": ["native/src/editor/form/playground/sets.rs", "native/src/editor/form/playground/sets/evaluator.rs", "native/src/editor/form/playground/matrix/execution.rs", "crates/core/src/services/evaluation.rs"],
+      "gates": ["native-check", "test-rust"],
+      "evidence": [37]
+    },
+    {
+      "checks": {
+        "matrix.review": "Compare the last two cells and authorized evidence. Check manual cancellation and persisted decisions; cached execution must not carry a prior judgment.",
+        "matrix.labels": "Move baseline and candidate independently, then roll back by appending a movement. Read from the last commit on failure and preserve revision and run history."
+      },
+      "sources": ["native/src/editor/form/playground/matrix/cells/review.rs", "native/src/editor/form/playground/matrix/cells/manual.rs", "native/src/editor/form/playground/labels.rs"],
+      "gates": ["native-check", "test-rust"],
+      "evidence": [38]
+    },
+    {
+      "checks": {
+        "sync.probes": "Test WebDAV depth-zero listing and S3 bucket HEAD with controlled responses. Neither result shows that a scheduled sync service runs.",
+        "sync.export": "Check empty and selected scopes, destination and archive contents independently of backups and portable bundles.",
+        "api.export-cancel": "The reference has only a registered setter. Native Storage and export mounts cancellation for the running export. Distinguish acknowledged cancellation from an already completed write."
+      },
+      "sources": ["native/src/transfer.rs", "native/src/transfer/provider.rs", "crates/core/src/commands/sync.rs", "native/tests/transfer.rs"],
+      "gates": ["native-check", "test-rust"],
+      "evidence": [39]
+    },
+    {
+      "checks": {
+        "backup.lifecycle": "Preview and cancel or confirm backup restore and deletion. Verify pending restart, list refresh and restored contents. Never restore a backup for software rollback.",
+        "data.change": "Exercise migrate, switch and overwrite through fresh previews. Reject stale confirmation, compare active and selected paths before and after restart.",
+        "data.recover": "Scan recognized sources and confirm only a reviewed replacement. Check that recovery preserves the stable pointer.",
+        "api.path": "Retain the active-path getter as an adapter check. Native Backups and Data directory read status, including pending restart.",
+        "data.drain": "Check admission timeout, WAL retention, read-only success, reopened writes on reversal and closed admission if reversal fails."
+      },
+      "sources": ["native/src/maintenance/work.rs", "crates/core/src/commands/data_path.rs", "crates/core/src/commands/data_path/maintenance.rs", "crates/core/src/state.rs", "crates/core/tests/maintenance.rs"],
+      "gates": ["native-check", "test-rust"],
+      "evidence": [40]
+    },
+    {
+      "checks": {
+        "api.rules-project": "Adapter only: verify project uniqueness, removal and missing reads without adding a Rules workspace.",
+        "api.rules-content": "Adapter only: compare managed content, hashes and scan states; deny a scan while restart is pending.",
+        "api.rules-versions": "Adapter only: retain the newest twenty and delete one without changing other versions."
+      },
+      "sources": ["src-tauri/src/commands/rules.rs", "crates/core/src/commands/rules.rs", "crates/core/tests/rules_properties.rs"],
+      "gates": ["test-rust", "test"],
+      "evidence": []
+    },
+    {
+      "checks": {
+        "api.media-select": "Adapter only: bound file admission to the latest managed selection, excluding unsupported or unselected paths.",
+        "api.image-bytes": "Verify managed image names and no residual file on invalid buffer or base64 input.",
+        "api.image-files": "Compare image size and contents privately; constrain reads, deletion and clearing to the image root.",
+        "api.video-bytes": "Check supported video writes and no residual file on rejected bytes.",
+        "api.video-files": "Check managed video reads, size, removal and isolation from images. No separate native browser is implied.",
+        "api.image-download": "Test denied destinations, redirects and disguised SVG without writing files. There is no video download operation."
+      },
+      "sources": ["src-tauri/src/commands/media.rs", "crates/core/src/commands/media.rs", "crates/core/src/services/media.rs", "crates/core/tests/media_properties.rs"],
+      "gates": ["test-rust", "test"],
+      "evidence": []
+    },
+    {
+      "checks": {
+        "desktop.window": "Verify actual content-window state and bounds after minimize, maximize, restore and full screen, not just button state.",
+        "api.window": "Keep legacy visibility toggle and separate full-screen calls as adapter cases. Observe the native window transitions independently.",
+        "desktop.close": "OS close and System share Ask, hide-or-minimize and Exit. Tray Exit bypasses the preference but not a dirty editor or a pending write. Check timeout leaves the owner alive.",
+        "desktop.tray": "Repeat all six helper actions while hidden without stealing focus. The #41 integration record includes an ambiguous foreground change and a separate controlled replay. Verify localized Show, second launch and Exit before offline use.",
+        "desktop.degrade": "Test tray setup failure and loss while hidden. Check taskbar fallback, restoration and nonfatal capability refusal instead of inferring availability from a probe."
+      },
+      "sources": ["native/src/window.rs", "native/src/tray.rs", "native/src/tray/win32.rs", "native/tests/tray.rs", "src-tauri/src/commands/window.rs"],
+      "gates": ["native-check", "test-rust", "test-skill"],
+      "evidence": [22, 27, 41]
+    },
+    {
+      "checks": {
+        "desktop.shortcuts": "Check session-only local Dashboard, global Show and New Prompt, reserved editor bindings, conflicts and the 50-row limit. Local shortcuts must not fire while hidden; verify native dispatch rather than a bridge event."
+      },
+      "sources": ["native/src/shortcuts.rs", "native/src/shortcuts/plan.rs", "native/src/shortcuts/panel.rs", "native/src/shortcuts/windows.rs", "native/tests/shortcuts.rs"],
+      "gates": ["native-check", "test-rust"],
+      "evidence": [41]
+    },
+    {
+      "checks": {
+        "desktop.autostart": "System owns login registration and verifies the result. Check denial and another installation's entry separately from General preferences and start-minimized behavior.",
+        "desktop.notifications": "Check title and body bounds before delivery, then verify actual Windows notification permission, denial and delivery independently.",
+        "desktop.info": "Verify displayed identity, cache refresh and allowed runtime paths; reject executable and outside-root aliases.",
+        "api.reveal": "Legacy reveal is a registered opener. Native Show in folder selects the database in Explorer; distinguish Open folder and avoid selecting SQLite sidecars."
+      },
+      "sources": ["native/src/system.rs", "native/src/system/windows.rs", "native/src/system/work.rs", "native/tests/system.rs"],
+      "gates": ["native-check", "test-rust"],
+      "evidence": [41]
+    },
+    {
+      "checks": {
+        "updates.provisioning": "Keep unmanaged builds unprovisioned. The #42 signed slot replay is not installed evidence. Repeat a valid isolated update and restart, wrong-target and tamper refusals on each real adapter without replacing the working pair on failure."
+      },
+      "sources": ["native/src/updates.rs", "native/src/update/package.rs", "native/src/update/activation.rs", "native/tests/update.rs", "migration/native/update/replay.mjs"],
+      "gates": ["native-check", "test-rust"],
+      "evidence": [42]
+    },
+    {
+      "checks": {
+        "helper.status": "Use the matching launcher outside the checkout. Check release and protocol, visible online, tray online without activation and offline only after owner release.",
+        "helper.create": "Check exactly one public Prompt, initial revision and normalized receipt across visible, hidden and offline invocations.",
+        "helper.search": "Exclude private rows before paging and count. Check the limited metadata projection after editor changes and after full exit.",
+        "helper.get": "Read unexpanded public content without changing usage or history. Compare private and absent NOT_FOUND responses even after desktop unlock.",
+        "helper.tags.add": "Preserve ordered additions and receipt versions, including concurrent editor saves and a no-op without a revision.",
+        "helper.tags.set": "Verify stale expected-version conflict without mutation, current-version replacement and empty-list clear; track focus while hidden.",
+        "helper.admission": "Check same-user transport, frame and admission bounds, version mismatch before mutation and unknown outcome after a lost receipt. Never retry a write offline.",
+        "helper.offline": "After full exit verify committed WAL visibility. Reject missing, incompatible or uninitialized storage without creating, repairing or upgrading it."
+      },
+      "sources": ["skills/prompthub/scripts/invoke.py", "crates/helper/src/main.rs", "crates/core/src/helper/ipc/windows.rs", "crates/core/src/helper/protocol.rs", "crates/core/src/helper/offline.rs", "native/tests/desktop_pair.py", "crates/helper/tests/helper_online.rs", "crates/helper/tests/helper_offline.rs"],
+      "gates": ["test-skill", "test-rust", "native-check"],
+      "evidence": [22, 29, 31, 41]
+    },
+    {
+      "checks": {
+        "candidate.windows": "Repeat keyboard, UIA, real IME, Narrator and physical presentation checks on each installed build. Score each matched fixture and budget independently, including whole rows and idle frames."
+      },
+      "sources": ["migration/native/capture/compare.py", "migration/native/capture/PresentTrace.cs", "migration/native/capture/score.py", "native/src/prompt_list/layout.rs"],
+      "gates": ["capture", "native-check", "ci"],
+      "evidence": [19, 43]
+    },
+    {
+      "checks": {
+        "package.windows": "Compare NSIS current-user and MSI machine registration independently: identity, upgrade and same-version replacement, tray-owner refusal, path, adjacent helper discovery and clean uninstall. No developer override is installation proof."
+      },
+      "sources": ["migration/native/package/windows/build.py", "migration/native/package/windows/audit.py", "migration/native/package/windows/preflight.rs", "skills/prompthub/scripts/invoke.py", "migration/native/evidence/index.json"],
+      "gates": ["windows-package", "inventory", "test-skill", "ci", "native-check"],
+      "evidence": []
+    },
+    {
+      "checks": {
+        "package.macos": "Check both app architectures and disk images, bundle identity and Contents/MacOS helper discovery on the actual target.",
+        "package.linux": "Check DEB and AppImage identity, helper discovery after unmount and native Vulkan failure before data access on Linux."
+      },
+      "sources": ["src-tauri/tauri.conf.json", "scripts/stage-helper.mjs", "src-tauri/src/appimage_install.rs", "skills/prompthub/scripts/invoke.py", "migration/native/evidence/index.json"],
+      "gates": ["inventory", "test-skill", "ci"],
+      "evidence": []
+    },
+    {
+      "checks": {
+        "release.rollback": "Require offline retrieval IDs and verified matching archives. Fully exit and switch software only. Read new data and media with the old pair, unlock before private reads, edit on the old side and reopen natively with matching launcher checks each way.",
+        "release.retirement": "Keep Tauri and the fallback pairs until every target has independent installed, update and rollback proof. Source coverage and a rebuilt executable cannot authorize retirement."
+      },
+      "sources": ["migration/native/rollback.json", "migration/native/evidence/index.json", "skills/prompthub/scripts/invoke.py", "scripts/tests/test_skill_launcher.py"],
+      "gates": ["inventory", "ci", "native-check"],
+      "evidence": []
+    }
+  ]
+}
