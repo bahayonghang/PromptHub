@@ -51,7 +51,15 @@ pub fn snapshot_database(conn: &Connection, dest: &Path) -> Result<(), AppError>
     let mut dst = Connection::open(dest)
         .map_err(|e| AppError::io(format!("failed to open snapshot destination: {e}")))?;
     {
-        let backup = Backup::new(conn, &mut dst)
+        // Without a pinned read, each intervening WAL commit restarts the next
+        // backup step at page one. BEGIN DEFERRED alone does not acquire a read.
+        let source = conn
+            .unchecked_transaction()
+            .map_err(|e| AppError::io(format!("failed to start snapshot read: {e}")))?;
+        source
+            .query_row("SELECT count(*) FROM sqlite_schema", [], |_| Ok(()))
+            .map_err(|e| AppError::io(format!("failed to pin snapshot read: {e}")))?;
+        let backup = Backup::new(&source, &mut dst)
             .map_err(|e| AppError::io(format!("failed to start database snapshot: {e}")))?;
         backup
             .run_to_completion(100, Duration::from_millis(25), None)
