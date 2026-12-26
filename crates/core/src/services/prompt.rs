@@ -778,8 +778,28 @@ pub fn search_secure(
     Ok(page)
 }
 
+// A page and a sidebar refresh are independent. Within each, every query
+// must see the same committed rows even while the helper accepts writes.
+fn library_snapshot<T>(
+    conn: &Connection,
+    read: impl FnOnce(&Transaction<'_>) -> Result<T, AppError>,
+) -> Result<T, AppError> {
+    let snapshot = conn
+        .unchecked_transaction()
+        .map_err(|e| db_err("failed to open library snapshot", e))?;
+    let value = read(&snapshot)?;
+    snapshot
+        .commit()
+        .map_err(|e| db_err("failed to finish library snapshot", e))?;
+    Ok(value)
+}
+
 /// Folder, tag, and library totals for the sidebar. One round trip.
 pub fn counts(conn: &Connection) -> Result<PromptCounts, AppError> {
+    library_snapshot(conn, sidebar_counts)
+}
+
+fn sidebar_counts(conn: &Transaction<'_>) -> Result<PromptCounts, AppError> {
     let total: i64 = conn
         .query_row("SELECT COUNT(*) FROM prompts", [], |row| row.get(0))
         .map_err(|e| db_err("failed to count prompts", e))?;
@@ -1084,15 +1104,9 @@ fn sort_direction(order: SortOrder) -> &'static str {
 /// All values are bound as SQL parameters; only the `ORDER BY` column/direction
 /// (from a closed whitelist) are assembled into the statement text.
 pub fn search(conn: &Connection, query: SearchQuery) -> Result<PromptPage, AppError> {
-    // Keep the count and the projection on one WAL snapshot, as in helper reads.
-    let snapshot = conn
-        .unchecked_transaction()
-        .map_err(|e| db_err("failed to open search snapshot", e))?;
-    let page = search_scoped(&snapshot, query, SearchScope::Desktop)?;
-    snapshot
-        .commit()
-        .map_err(|e| db_err("failed to finish search snapshot", e))?;
-    Ok(page)
+    library_snapshot(conn, |snapshot| {
+        search_scoped(snapshot, query, SearchScope::Desktop)
+    })
 }
 
 pub(crate) enum SearchScope {
@@ -1101,7 +1115,7 @@ pub(crate) enum SearchScope {
 }
 
 pub(crate) fn search_scoped(
-    conn: &rusqlite::Transaction<'_>,
+    conn: &Transaction<'_>,
     query: SearchQuery,
     scope: SearchScope,
 ) -> Result<PromptPage, AppError> {

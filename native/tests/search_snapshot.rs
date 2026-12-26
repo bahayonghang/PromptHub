@@ -61,6 +61,46 @@ fn a_commit_between_count_and_page_is_visible_only_on_refresh() {
 }
 
 #[test]
+fn sidebar_tag_counts_cannot_lose_a_row_included_in_the_favorites_total() {
+    let root = tempfile::tempdir().unwrap();
+    let state = prompthub_native::startup::open(root.path()).unwrap();
+    let pool = state.pool.lock().unwrap().clone().unwrap();
+    let reader = pool.get().unwrap();
+    let writer = Connection::open(reader.path().unwrap()).unwrap();
+    let favorite = prompt::create(
+        &reader,
+        PromptCreate {
+            title: "Tagged".into(),
+            user_prompt: "Synthetic".into(),
+            tags: Some(vec!["shared".into()]),
+            is_favorite: Some(true),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let mut victim = Some(favorite.id);
+    reader.authorizer(Some(move |ctx: AuthContext<'_>| {
+        if matches!(
+            ctx.action,
+            AuthAction::Read {
+                table_name: "prompts",
+                column_name: "tags",
+            }
+        ) && let Some(id) = victim.take()
+        {
+            prompt::delete(&writer, &id).unwrap();
+        }
+        Authorization::Allow
+    }));
+    let counts = prompt::counts(&reader).unwrap();
+    assert_eq!((counts.total, counts.favorites), (1, 1));
+    assert_eq!(counts.tags.get("shared"), Some(&1));
+    let after = prompt::counts(&reader).unwrap();
+    assert_eq!((after.total, after.favorites), (0, 0));
+    assert!(after.tags.is_empty());
+}
+
+#[test]
 fn tied_titles_walk_five_complete_pages_in_id_order_in_both_directions() {
     let root = tempfile::tempdir().unwrap();
     let state = prompthub_native::startup::open(root.path()).unwrap();
