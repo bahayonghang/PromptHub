@@ -388,6 +388,24 @@ pub fn update_inner(
     patch: PromptUpdate,
     scan: crate::services::reference::ReferenceScan,
 ) -> Result<Prompt, AppError> {
+    update_checked(conn, id, patch, scan, EditorGuard::default())
+}
+
+/// Native-only edit context, separate from the legacy wire patch where an
+/// absent folder preserves the assignment and tags have no compare base.
+#[derive(Default)]
+pub struct EditorGuard {
+    pub previous_tags: Option<Vec<String>>,
+    pub clear_folder: bool,
+}
+
+fn update_checked(
+    conn: &Connection,
+    id: &str,
+    patch: PromptUpdate,
+    scan: crate::services::reference::ReferenceScan,
+    guard: EditorGuard,
+) -> Result<Prompt, AppError> {
     // Validate the optional promptType before touching the database so a rejected
     // request never mutates stored data (Req 2.3).
     let new_prompt_type = match patch.prompt_type.as_deref() {
@@ -428,8 +446,20 @@ pub fn update_inner(
     let variables = patch
         .variables
         .unwrap_or_else(|| existing.variables.clone());
+    if guard
+        .previous_tags
+        .zip(patch.tags.as_ref())
+        .is_some_and(|(before, after)| before != existing.tags && *after != existing.tags)
+    {
+        return Err(AppError::conflict("tags changed during editing")
+            .with_details(serde_json::json!({ "field": "tags" })));
+    }
     let tags = patch.tags.unwrap_or_else(|| existing.tags.clone());
-    let folder_id = patch.folder_id.or_else(|| existing.folder_id.clone());
+    let folder_id = if guard.clear_folder {
+        None
+    } else {
+        patch.folder_id.or_else(|| existing.folder_id.clone())
+    };
     let images = patch.images.unwrap_or_else(|| existing.images.clone());
     let videos = patch.videos.unwrap_or_else(|| existing.videos.clone());
     let is_favorite = patch.is_favorite.unwrap_or(existing.is_favorite);
@@ -669,7 +699,17 @@ pub(crate) fn update_with_key(
     conn: &Connection,
     key: Option<&[u8]>,
     id: &str,
+    patch: PromptUpdate,
+) -> Result<Prompt, AppError> {
+    update_guarded(conn, key, id, patch, EditorGuard::default())
+}
+
+pub(crate) fn update_guarded(
+    conn: &Connection,
+    key: Option<&[u8]>,
+    id: &str,
     mut patch: PromptUpdate,
+    guard: EditorGuard,
 ) -> Result<Prompt, AppError> {
     let existing = present_prompt(get(conn, id)?, key)?;
     let scan = crate::services::reference::ReferenceScan::from_update(&patch, &existing);
@@ -739,7 +779,7 @@ pub(crate) fn update_with_key(
         (false, false) => {}
     }
 
-    let stored = update_inner(conn, id, patch, scan)?;
+    let stored = update_checked(conn, id, patch, scan, guard)?;
     present_prompt(stored, key)
 }
 

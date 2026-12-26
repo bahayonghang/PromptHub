@@ -92,6 +92,23 @@ pub fn prompt_update_at(
     })
 }
 
+pub fn prompt_update_fields_at(
+    id: &str,
+    patch: PromptUpdate,
+    guard: prompt::EditorGuard,
+    submitted: AuthorizationSnapshot,
+    state: &AppState,
+) -> Result<Prompt, AppError> {
+    if guard.previous_tags.is_some() != patch.tags.is_some()
+        || (guard.clear_folder && patch.folder_id.is_some())
+    {
+        return Err(AppError::validation("inconsistent editor patch"));
+    }
+    editor_write(id, submitted, state, |conn, key| {
+        prompt::update_guarded(conn, key, id, patch, guard)
+    })
+}
+
 /// Use editor admission even for metadata-only changes. Return only the
 /// projection affected by the save, never the Prompt's content.
 pub fn prompt_favorite_at(
