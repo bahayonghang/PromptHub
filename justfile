@@ -274,9 +274,16 @@ native-lint:
 native-test:
     python -B -X utf8 -m unittest discover -s tests
     python -B -X utf8 -m unittest discover -s ../migration/native/window
+    python -B -X utf8 -m unittest discover -s ../migration/native -p "test_*.py"
+    python -B -X utf8 -m unittest discover -s ../migration/native/package/windows
     cargo test --locked
+    cargo test --locked --example package_replay
 
 native-check: native-lint native-test native-build
+
+# External build directory only; no install, signing or default-host switch.
+native-windows output: native-build
+    python -B -X utf8 migration/native/package/windows/build.py "{{output}}"
 
 [working-directory: "native"]
 native-run: native-build
