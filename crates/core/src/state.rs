@@ -401,8 +401,23 @@ impl AppState {
 
     /// Call from a blocking worker. Condvar waiting releases the admission mutex.
     pub fn begin_handoff(&self, timeout: Duration) -> Result<HandoffLease, AppError> {
+        self.quiesce(timeout, false)?;
+        Ok(HandoffLease {
+            gate: Arc::clone(&self.operations),
+            resume: true,
+        })
+    }
+
+    /// A successful exit is terminal. Keep admission closed through IPC and
+    /// window teardown, including when only reads were allowed before exit.
+    pub fn drain_for_exit(&self, timeout: Duration) -> Result<(), AppError> {
+        self.quiesce(timeout, true)
+    }
+
+    fn quiesce(&self, timeout: Duration, exiting: bool) -> Result<(), AppError> {
         let mut admission = logging::lock_mutex(&self.operations.admission, "operation admission")?;
-        if admission.phase != AccessPhase::Running {
+        let previous = admission.phase;
+        if previous == AccessPhase::Quiescing || (!exiting && previous != AccessPhase::Running) {
             return Err(AppError::conflict(
                 "a data-directory handoff is already pending",
             ));
@@ -413,7 +428,7 @@ impl AppState {
         while admission.active != 0 {
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
-                admission.phase = AccessPhase::Running;
+                admission.phase = previous;
                 self.operations.changed.notify_all();
                 return Err(AppError::conflict(
                     "content operations did not drain within the data-directory handoff deadline",
@@ -426,10 +441,7 @@ impl AppState {
                 .map_err(|_| AppError::internal("operation admission lock is poisoned"))?;
             admission = next;
         }
-        Ok(HandoffLease {
-            gate: Arc::clone(&self.operations),
-            resume: true,
-        })
+        Ok(())
     }
 
     /// Returns whether the backend has completed initialization and may serve
@@ -556,6 +568,45 @@ impl Default for AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shutdown_preserves_the_previous_admission_mode_on_timeout() {
+        for read_only in [false, true] {
+            let state = AppState::default();
+            if read_only {
+                state
+                    .begin_handoff(Duration::ZERO)
+                    .unwrap()
+                    .pending_restart();
+            }
+            let read = state.admit(false).unwrap();
+            let previous = state.access_phase();
+            assert_eq!(
+                state.drain_for_exit(Duration::ZERO).unwrap_err().code_str(),
+                "CONFLICT"
+            );
+            assert_eq!(state.access_phase(), previous);
+            drop(read);
+            state.drain_for_exit(Duration::ZERO).unwrap();
+            assert!(state.admit(true).is_err());
+            assert!(state.admit(false).is_err());
+        }
+    }
+
+    #[test]
+    fn shutdown_closes_admission_before_waiting_for_final_persistence() {
+        let state = AppState::default();
+        let last_write = state.admit(true).unwrap();
+        std::thread::scope(|scope| {
+            let waiter = scope.spawn(|| state.drain_for_exit(Duration::from_secs(5)));
+            state.wait_for_quiescing();
+            assert!(state.admit(true).is_err());
+            assert!(!waiter.is_finished());
+            drop(last_write);
+            waiter.join().unwrap().unwrap();
+        });
+        assert!(state.admit(false).is_err());
+    }
 
     #[test]
     fn new_state_is_not_ready() {

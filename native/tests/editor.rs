@@ -181,6 +181,61 @@ fn saving_only_edited_fields_preserves_concurrent_changes_and_duplicate_history(
 }
 
 #[test]
+fn quit_during_an_admitted_mutation_waits_for_its_actual_result() {
+    fixture(|editor, state| {
+        let id = create(state, "Retained", false);
+        perform(editor, state, Action::Go(Intent::Open(id)));
+        let Effect::Run(job) = editor.act(Action::Go(Intent::Duplicate), state) else {
+            panic!("expected duplication");
+        };
+        let ticket = job.ticket;
+        assert!(matches!(
+            editor.act(Action::Go(Intent::Quit), state),
+            Effect::None
+        ));
+        assert!(matches!(
+            editor.complete(ticket, job.run(state), state),
+            Effect::Quit
+        ));
+        assert!(matches!(editor.screen.get(), Screen::Closed));
+        assert_eq!(
+            prompthub_core::commands::dashboard::dashboard_stats(state)
+                .unwrap()
+                .totals
+                .prompts,
+            2
+        );
+    });
+}
+
+#[test]
+fn save_while_quitting_does_not_discard_typing_after_submission() {
+    fixture(|editor, state| {
+        editor.act(Action::Go(Intent::New(None)), state);
+        editor.title.set("Final".into());
+        editor.body.set("First".into());
+        editor.act(Action::Go(Intent::Quit), state);
+        let Effect::Run(job) = editor.act(Action::Save, state) else {
+            panic!("expected save")
+        };
+        let ticket = job.ticket;
+        editor.body.set("Still editing".into());
+        assert!(matches!(
+            editor.complete(ticket, job.run(state), state),
+            Effect::None
+        ));
+        assert!(editor.dirty());
+        assert_eq!(editor.body.get(), "Still editing");
+        assert_eq!(
+            prompt_get(editor.id().unwrap().to_owned(), state)
+                .unwrap()
+                .user_prompt,
+            "First"
+        );
+    });
+}
+
+#[test]
 fn failed_guarded_save_neither_exits_nor_erases_the_retryable_draft() {
     fixture(|editor, state| {
         let id = create(state, "Old title", false);

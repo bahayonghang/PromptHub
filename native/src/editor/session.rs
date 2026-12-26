@@ -228,12 +228,14 @@ impl Session {
     pub fn act(&mut self, action: Action, state: &AppState) -> Effect {
         self.revoke(state);
         if self.status.get_untracked().writing() {
-            if self.status.get_untracked() == Status::Saving && self.next.is_none() {
-                match action {
-                    Action::Escape => self.next = Some(Intent::Close),
-                    Action::Go(intent) => self.next = Some(intent),
-                    _ => {}
-                }
+            if self.next.is_none() {
+                let saving = self.status.get_untracked() == Status::Saving;
+                self.next = match action {
+                    Action::Go(Intent::Quit) => Some(Intent::Quit),
+                    Action::Escape if saving => Some(Intent::Close),
+                    Action::Go(intent) if saving => Some(intent),
+                    _ => None,
+                };
             }
             return Effect::None;
         }
@@ -434,7 +436,8 @@ impl Session {
             }
             Ok(None) => {
                 self.changed = true;
-                return self.proceed(Intent::Close, state);
+                let next = self.next.take().unwrap_or(Intent::Close);
+                return self.proceed(next, state);
             }
             Ok(Some(prompt)) => prompt,
         };
