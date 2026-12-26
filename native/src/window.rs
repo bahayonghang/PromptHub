@@ -104,7 +104,10 @@ impl Surface {
                 spawn(async move {
                     match blocking(move || state.drain_for_exit(Duration::from_secs(30))).await {
                         Ok(Ok(())) => desktop::quit(),
-                        _ => self.host.phase.set(Phase::Blocked),
+                        _ => {
+                            prompthub_native::update::arm_restart(false);
+                            self.host.phase.set(Phase::Blocked);
+                        }
                     }
                 })
             });
@@ -135,6 +138,19 @@ impl Surface {
             return;
         };
         self.host.phase.set(Phase::Active);
+        if std::env::var_os("PROMPTHUB_MANAGED_SLOT").is_some() {
+            if self.session.get_untracked().is_none() {
+                return self.quit();
+            }
+            spawn(async move {
+                if !matches!(
+                    blocking(prompthub_native::update::acknowledge).await,
+                    Ok(Ok(()))
+                ) {
+                    self.quit();
+                }
+            });
+        }
         match queued {
             Some(Intent::Quit) => self.quit(),
             Some(Intent::Close) => self.close(),

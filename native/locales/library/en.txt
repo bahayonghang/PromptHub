@@ -8,6 +8,7 @@ backup=Backups
 data_path=Data directory
 system=System
 shortcuts=Shortcuts
+updates=Updates
 folders=Folders
 clear_folder=Clear folder filter
 return_library=Back to library

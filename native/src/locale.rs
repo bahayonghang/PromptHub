@@ -112,6 +112,7 @@ catalog!(
     data_path,
     system,
     shortcuts,
+    updates,
     folders,
     clear_folder,
     return_library,

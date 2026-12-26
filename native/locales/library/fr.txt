@@ -8,6 +8,7 @@ backup=Sauvegardes
 data_path=Dossier des données
 system=Système
 shortcuts=Raccourcis
+updates=Mises à jour
 folders=Dossiers
 clear_folder=Effacer le filtre de dossier
 return_library=Retour à la bibliothèque

@@ -8,6 +8,7 @@ backup=備份
 data_path=資料目錄
 system=系統
 shortcuts=快速鍵
+updates=應用程式更新
 folders=資料夾
 clear_folder=清除資料夾篩選
 return_library=返回提示詞庫

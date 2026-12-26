@@ -14,6 +14,7 @@ mod shortcuts;
 mod system;
 mod transfer;
 mod tray;
+mod updates;
 mod window;
 mod workbench;
 
@@ -50,7 +51,23 @@ impl Component for Desktop {
     }
 }
 
+// The Windows updater inspects the signed image without executing it.
+#[cfg(windows)]
+#[unsafe(link_section = ".phid")]
+static RELEASE: [u8; env!("CARGO_PKG_VERSION").len() + 8] =
+    *concat!("desktop:", env!("CARGO_PKG_VERSION"))
+        .as_bytes()
+        .first_chunk()
+        .unwrap();
+
 fn main() -> ExitCode {
+    #[cfg(windows)]
+    std::hint::black_box(&RELEASE);
+    // A fixture executable must never fall through to the user's real library.
+    #[cfg(feature = "update-fixture")]
+    if prompthub_native::update::Updater::installed().is_err() {
+        return ExitCode::FAILURE;
+    }
     let claim = match startup::claim() {
         Ok(Some(claim)) => claim,
         Ok(None) => return ExitCode::SUCCESS,
@@ -89,5 +106,5 @@ fn main() -> ExitCode {
     let result = run_app(AppSource::Rust(root), options);
     // The renderer has exited; join any startup or in-flight helper worker here.
     context.get::<startup::Launch>().unwrap().shutdown();
-    result
+    prompthub_native::update::exit_code(result)
 }
