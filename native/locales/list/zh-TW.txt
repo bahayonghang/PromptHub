@@ -1,0 +1,15 @@
+details=詳細資料
+close=關閉
+kind=類型
+text_kind=文字
+image_kind=圖片
+video_kind=影片
+updated=更新時間
+uses=使用次數
+revision=版本
+tags=標籤
+pinned=已置頂
+favorite=已收藏
+private=私人
+locked=已鎖定
+row_help=按方向鍵選取提示詞，按 Enter 查看詳細資料。

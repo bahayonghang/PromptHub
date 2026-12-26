@@ -1,0 +1,15 @@
+details=Details
+close=Close
+kind=Type
+text_kind=Text
+image_kind=Image
+video_kind=Video
+updated=Updated
+uses=Uses
+revision=Revision
+tags=Tags
+pinned=Pinned
+favorite=Favorite
+private=Private
+locked=Locked
+row_help=Use the arrow keys to select a prompt. Press Enter for details.

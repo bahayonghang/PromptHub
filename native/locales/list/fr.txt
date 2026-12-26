@@ -1,0 +1,15 @@
+details=Détails
+close=Fermer
+kind=Type
+text_kind=Texte
+image_kind=Image
+video_kind=Vidéo
+updated=Mise à jour
+uses=Utilisations
+revision=Révision
+tags=Étiquettes
+pinned=Épinglé
+favorite=Favori
+private=Privé
+locked=Verrouillé
+row_help=Sélectionnez une invite avec les flèches. Appuyez sur Entrée pour afficher les détails.

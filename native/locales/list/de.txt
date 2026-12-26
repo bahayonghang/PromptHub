@@ -1,0 +1,15 @@
+details=Details
+close=Schließen
+kind=Typ
+text_kind=Text
+image_kind=Bild
+video_kind=Video
+updated=Aktualisiert
+uses=Verwendungen
+revision=Version
+tags=Tags
+pinned=Angeheftet
+favorite=Favorit
+private=Privat
+locked=Gesperrt
+row_help=Mit den Pfeiltasten einen Prompt auswählen. Eingabetaste für Details drücken.

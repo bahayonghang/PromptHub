@@ -1,0 +1,15 @@
+details=Detalles
+close=Cerrar
+kind=Tipo
+text_kind=Texto
+image_kind=Imagen
+video_kind=Vídeo
+updated=Actualización
+uses=Usos
+revision=Revisión
+tags=Etiquetas
+pinned=Fijado
+favorite=Favorito
+private=Privado
+locked=Bloqueado
+row_help=Selecciona una instrucción con las flechas. Pulsa Intro para ver los detalles.

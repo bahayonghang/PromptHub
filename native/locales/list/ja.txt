@@ -1,0 +1,15 @@
+details=詳細
+close=閉じる
+kind=種類
+text_kind=テキスト
+image_kind=画像
+video_kind=動画
+updated=更新日時
+uses=使用回数
+revision=バージョン
+tags=タグ
+pinned=ピン留め済み
+favorite=お気に入り
+private=非公開
+locked=ロック中
+row_help=矢印キーでプロンプトを選び、Enter キーで詳細を表示します。

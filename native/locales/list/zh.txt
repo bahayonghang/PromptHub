@@ -1,0 +1,15 @@
+details=详情
+close=关闭
+kind=类型
+text_kind=文本
+image_kind=图像
+video_kind=视频
+updated=更新时间
+uses=使用次数
+revision=版本
+tags=标签
+pinned=已置顶
+favorite=已收藏
+private=私密
+locked=已锁定
+row_help=按方向键选择提示词，按 Enter 查看详情。
