@@ -9,6 +9,14 @@
       "package": "release",
       "status": "built-not-qualified",
       "summary": "windows-x86_64-native-21.json"
+    },
+    {
+      "issue": 22,
+      "os": "windows",
+      "architecture": "x86_64",
+      "package": "release",
+      "status": "built-not-qualified",
+      "summary": "windows-x86_64-native-22.json"
     }
   ],
   "installed": [

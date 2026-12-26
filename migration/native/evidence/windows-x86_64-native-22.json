@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "issue": 22,
+  "id": "win-x64-22-cua-3e04d9f555",
+  "commit": "3e04d9f555ee6aa0c7a77b647435c0ede90dd50e",
+  "os": "windows",
+  "architecture": "x86_64",
+  "package": "release",
+  "status": "built-not-qualified",
+  "valid": false,
+  "installed": false,
+  "defaultHost": "tauri",
+  "signed": false,
+  "archived": false,
+  "build": {
+    "identity": "com.prompthub.desktop",
+    "version": "1.0.0",
+    "nativeRust": "1.100.1",
+    "helperRust": "1.90.0",
+    "exeSha256": "2fc504e0e4e3b0af8a5822df25feb272c65f7d24536763c00efcc6d584f02372",
+    "helperSha256": "a43514e3981e9edf7a4a5c1476bbabfc4dc96442f4c251cbf7ce9bd65b4f6312",
+    "launcherSha256": "26ed1dd9f9d44ed64962578efa5ffc0eba72a9ee037eb7a045dda6d617dcef55"
+  },
+  "checks": [
+    "just ci: 634 Rust checks passed. The live provider probe stayed disabled. The legacy desktop probe runs separately under desktop_pair.py.",
+    "just native-check: 18 Rust checks and two dependency checks passed. The native desktop probe runs separately under desktop_pair.py.",
+    "native/tests/desktop_pair.py: both host test executables resolved the same identities; no default database was opened. Both launch orders, simultaneous claims, non-default storage, crash takeover, ordered teardown, version mismatch, private exclusion, tag concurrency and pending restart passed. The test-only Tauri executable warned about its absent icon resource.",
+    "The staged skill ran from an unrelated directory using the matching helper, a temporary test install and a synthetic application root. All six protocol-v1 example replies matched in each of three runs: visible background, foreground and fully offline. No foreground change across any helper invocation."
+  ],
+  "interactive": {
+    "driver": "CUA Driver 0.73.3, current Windows desktop, isolated application and installation roots",
+    "observations": [
+      "The hash-checked Release window opened empty. After the first online replay, UIA Refresh library returned Library refreshed and 1 to 1 of 1.",
+      "An explicit second launch exited 0 with the first owner still held. Immediate foreground acquisition was not observed on that launch.",
+      "UIA Minimize removed the original window from view. A subsequent explicit launch exited 0 and restored the same PID and HWND, unminimized and foreground. No helper request was used for activation.",
+      "UIA Quit PromptHub exited 0. The named owner was absent, the database remained, and the offline replay did not open a window."
+    ],
+    "localFrameSha256": {
+      "afterRefresh": "b479d53aec75ec1a7da5340794269cd7b57107321745823abc06bbded851cd36",
+      "restored": "255044748c62036d2e4d2553b9ccb26a9b9545140510f7660f552cedbf1d3787"
+    }
+  },
+  "limits": "Current-session window checks and isolated process tests only. No installed discovery, tray, release qualification, sign-off or rollback claim."
+}
