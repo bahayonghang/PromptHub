@@ -109,6 +109,7 @@ catalog!(
     storage,
     backup,
     data_path,
+    system,
     folders,
     clear_folder,
     return_library,

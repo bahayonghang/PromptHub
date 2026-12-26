@@ -5,6 +5,7 @@ appearance=外観
 storage=ストレージとエクスポート
 backup=バックアップ
 data_path=データフォルダー
+system=システム
 folders=フォルダー
 clear_folder=フォルダーの絞り込みを解除
 return_library=ライブラリに戻る

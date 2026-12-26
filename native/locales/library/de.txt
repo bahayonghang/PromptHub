@@ -5,6 +5,7 @@ appearance=Darstellung
 storage=Speicher und Export
 backup=Sicherungen
 data_path=Datenordner
+system=System
 folders=Ordner
 clear_folder=Ordnerfilter entfernen
 return_library=Zurück zur Bibliothek

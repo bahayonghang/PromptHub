@@ -9,6 +9,7 @@ mod maintenance;
 mod preferences;
 mod prompt_list;
 mod return_point;
+mod system;
 mod transfer;
 mod workbench;
 

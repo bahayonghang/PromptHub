@@ -5,6 +5,7 @@ appearance=Appearance
 storage=Storage and export
 backup=Backups
 data_path=Data directory
+system=System
 folders=Folders
 clear_folder=Clear folder filter
 return_library=Back to library

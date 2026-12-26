@@ -5,6 +5,7 @@ appearance=外观
 storage=存储与导出
 backup=备份
 data_path=数据目录
+system=系统
 folders=文件夹
 clear_folder=清除文件夹筛选
 return_library=返回提示词库

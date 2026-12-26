@@ -1,3 +1,4 @@
+use crate::system;
 use std::rc::Rc;
 
 use nsh_core::{element::after_render, keymap::Keystroke, prelude::*};
@@ -96,6 +97,7 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                 Location::Storage => untracked(|| transfer::section(panel)),
                 Location::Backup => untracked(|| maintenance::backup(panel)),
                 Location::DataPath => untracked(|| maintenance::data_path(panel)),
+                Location::System => untracked(|| system::section(panel)),
             };
             let body = view()
                 .flex_row()
