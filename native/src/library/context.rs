@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::{cell::RefCell, sync::Arc};
 
 use nsh_core::prelude::*;
 use prompthub_core::{
@@ -18,7 +18,7 @@ pub(super) struct Context {
     // An older aggregate can still supply tags and folders. Its favorite
     // number must not overwrite a more recent committed change.
     pub favorite_count: Signal<Option<u64>>,
-    pub folders: Source<Vec<Folder>>,
+    pub folders: Source<Arc<Vec<Folder>>>,
     pub types: Source<Vec<PromptTypeDefinition>>,
 }
 
@@ -27,7 +27,7 @@ impl Context {
         Self {
             counts: Source::new(prompt_counts),
             favorite_count: signal(None),
-            folders: Source::new(folder_list),
+            folders: Source::new(|state| folder_list(state).map(Arc::new)),
             types: Source::new(prompt_type_list),
         }
     }
@@ -70,6 +70,11 @@ impl<T: Send + 'static> Source<T> {
             guard: RefCell::default(),
             read,
         }
+    }
+
+    pub fn replace(&self, value: T) {
+        self.guard.borrow_mut().invalidate();
+        self.value.set(Load::Ready(value));
     }
 
     fn begin(&self, state: &AppState) -> Result<Delivery<T>, AppError> {
@@ -159,7 +164,7 @@ mod tests {
         let folders = context.folders.begin(&state).unwrap();
         let types = context.types.begin(&state).unwrap();
         context.invalidate();
-        folders.finish(&state, folder_list(&state));
+        folders.finish(&state, folder_list(&state).map(Arc::new));
         types.finish(&state, prompt_type_list(&state));
         context
             .folders

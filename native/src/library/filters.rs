@@ -9,7 +9,7 @@ use crate::{
     design::Palette,
 };
 
-use super::{Change, Load, Session, Words};
+use super::{Change, Load, Session, Words, organize::Goal};
 
 #[derive(Clone)]
 enum Choice {
@@ -146,18 +146,52 @@ impl Session {
                     },
                 ))
             }
-            Load::Ready(list) if list.is_empty() => None,
             Load::Ready(list) => {
-                let mut items = section(copy.folders, colors);
-                for folder in list {
-                    items = items.child(self.choice(
+                let words = self.organization_words();
+                let live = self.clone();
+                let target = focus_ref();
+                let new = action(
+                    words.create_folder,
+                    words.create_folder,
+                    colors,
+                    move || {
+                        live.begin_organization(Goal::Folder(None), target);
+                    },
+                )
+                .test_id("folder-create")
+                .element_ref(&target)
+                .py_1()
+                .px_1()
+                .border(px(0.));
+                let mut rows = Vec::with_capacity(list.len());
+                super::organize::folders::hierarchy(list, None, |folder, depth, path| {
+                    let filter = self.named_choice(
                         Choice::Folder(folder.id.clone().into()),
                         &format!("filter-folder-{}", folder.id),
                         &folder.name,
+                        path,
                         colors,
-                    ));
-                }
-                Some(items)
+                    );
+                    let filter = self.folder_target(filter, Some(folder), colors);
+                    rows.push(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .pl(px(8. * depth.min(4) as f32))
+                            .child(filter.flex_1().min_w(px(0.)))
+                            .child(self.manage_button(
+                                Goal::Folder(Some(folder.id.clone())),
+                                &format!("folder-edit-{}", folder.id),
+                                format!("{}: {path}", words.edit_folder),
+                                colors,
+                            )),
+                    );
+                });
+                Some(
+                    section(copy.folders, colors)
+                        .child(self.folder_target(new, None, colors))
+                        .children(rows),
+                )
             }
         })
     }
@@ -171,19 +205,69 @@ impl Session {
             if c.tags.is_empty() {
                 items = items.child(text(words.no_tags).px_1().text_color(rgb(colors.muted)));
             }
-            for tag in c.tags.keys() {
-                items = items.child(self.choice(
+            const PREVIEW: usize = 8;
+            let w = self.organization_words();
+            let mut tags: Vec<_> = c.tags.iter().collect();
+            tags.sort_unstable_by_key(|&(name, count)| (std::cmp::Reverse(*count), name));
+            let expanded = self.organize.expanded;
+            let all = expanded.get();
+            if !all {
+                tags.truncate(PREVIEW);
+            }
+            for (tag, _) in tags {
+                let filter = self.choice(
                     Choice::Tag(tag.clone().into()),
                     &format!("filter-tag-{tag}"),
                     tag,
                     colors,
-                ));
+                );
+                items = items.child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .child(filter.flex_1().min_w(px(0.)))
+                        .child(self.manage_button(
+                            Goal::Tag(tag.clone()),
+                            &format!("tag-edit-{tag}"),
+                            format!("{}: {tag}", w.edit_tag),
+                            colors,
+                        )),
+                );
+            }
+            if c.tags.len() > PREVIEW {
+                let label = if all {
+                    w.less.to_owned()
+                } else {
+                    format!("{} (+{})", w.more, c.tags.len() - PREVIEW)
+                };
+                let target = self.organize.expand_button;
+                items = items.child(
+                    action(label.clone(), label, colors, move || {
+                        expanded.set(!all);
+                        after_render(move || target.focus());
+                    })
+                    .element_ref(&target)
+                    .test_id("tags-expand")
+                    .border(px(0.))
+                    .px_1(),
+                );
             }
             Some(items)
         })
     }
 
     fn choice(self: &Rc<Self>, choice: Choice, id: &str, label: &str, colors: Palette) -> View {
+        self.named_choice(choice, id, label, label, colors)
+    }
+
+    fn named_choice(
+        self: &Rc<Self>,
+        choice: Choice,
+        id: &str,
+        label: &str,
+        path: &str,
+        colors: Palette,
+    ) -> View {
         let current = self.clone();
         let selected = choice.clone();
         let selected = computed(move || {
@@ -207,7 +291,11 @@ impl Session {
             }))
         };
         let label: SharedString = label.to_owned().into();
-        let name = label.clone();
+        let name: SharedString = if path == label.as_str() {
+            label.clone()
+        } else {
+            path.to_owned().into()
+        };
         let target = focus_ref();
         view()
             .test_id(id)

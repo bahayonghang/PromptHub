@@ -266,7 +266,16 @@ impl ListView {
             dynamic(move || {
                 let index = at.index();
                 let chosen = computed(move || {
-                    selected.with(|s| state.rows.with(|rows| rows[index].selected(s.as_deref())))
+                    state.rows.with(|rows| {
+                        let row = &rows[index];
+                        state.session.with(|s| {
+                            if s.organize.batch.get() {
+                                s.organize.contains(&row.id)
+                            } else {
+                                selected.with(|s| row.selected(s.as_deref()))
+                            }
+                        })
+                    })
                 });
                 state
                     .rows
@@ -380,6 +389,18 @@ impl ListView {
         }
     }
 
+    fn activate(self, index: usize) {
+        self.select(index);
+        self.session.with(|s| {
+            if s.organize.batch.get_untracked() && !s.modal_active() {
+                self.rows.with(|rows| {
+                    let row = &rows[index];
+                    s.organize.toggle(&row.id, row.revision);
+                });
+            }
+        });
+    }
+
     fn open(self, index: usize) {
         if self
             .session
@@ -433,7 +454,12 @@ impl ListView {
                     .with(|s| s.copy.start(id, locked, self.target(index)));
                 return;
             }
-            "Enter" if !event.repeat => return self.edit(index),
+            "Enter" if !event.repeat => {
+                if self.session.with(|s| s.organize.batch.get_untracked()) {
+                    return self.activate(index);
+                }
+                return self.edit(index);
+            }
             key => match self.geometry.destination(key, index, end, (first, last)) {
                 Some(target) => target,
                 None => return,
@@ -481,6 +507,8 @@ impl ListView {
         let grid = self.geometry.grid();
         let prefix = if grid { "prompt-card" } else { "prompt-row" };
         let help = self.session.with(|s| s.grid_words().shortcut);
+        let batch = self.session.with(|s| s.organize.batch);
+        let batch_help = self.session.with(|s| s.organization_words().toggle_help);
         let main = view()
             .test_id(&format!("{prefix}-{}", row.id))
             .element_ref(&target)
@@ -495,7 +523,14 @@ impl ListView {
                 self.rows
                     .with(|rows| rows[index].name(words, selected, self.library.selected))
             })
-            .hint(format!("{} {help}", words.row_help))
+            .hint(move || {
+                let primary = if batch.get() {
+                    batch_help
+                } else {
+                    words.row_help
+                };
+                format!("{primary} {help}")
+            })
             .accessibility_state(move || AccessibilityState {
                 selected: chosen.get(),
                 ..Default::default()
@@ -503,7 +538,7 @@ impl ListView {
             .focusable(true)
             .capture_keys(ROW_KEYS.clone())
             .on_key_down(move |event: &KeyEvent| self.navigate(index, event))
-            .on_press(move || self.select(index))
+            .on_press(move || self.activate(index))
             .focus_visible(|s| {
                 s.outline(px(2.))
                     .outline_offset(px(-4.))
@@ -517,11 +552,32 @@ impl ListView {
             .flex_col()
             .justify_center()
             .child(
-                text(row.title.clone())
-                    .truncate()
-                    .text_base()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .style_when(chosen, |s| s.underline()),
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(dynamic(move || {
+                        batch.get().then(|| {
+                            view()
+                                .size(px(16.))
+                                .flex_none()
+                                .border_1()
+                                .rounded(px(4.))
+                                .border_color(rgb(colors.muted))
+                                .items_center()
+                                .justify_center()
+                                .child(text(move || if chosen.get() { "✓" } else { "" }).text_sm())
+                        })
+                    }))
+                    .child(
+                        text(row.title.clone())
+                            .flex_1()
+                            .min_w(px(0.))
+                            .truncate()
+                            .text_base()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .style_when(chosen, |s| s.underline()),
+                    ),
             )
             .child(
                 text(row.subtitle(words))

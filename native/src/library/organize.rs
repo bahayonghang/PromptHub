@@ -1,0 +1,780 @@
+pub(super) mod folders;
+
+use std::{collections::BTreeMap, rc::Rc, sync::Arc};
+
+use nsh_core::{
+    Checked, LiveRegion,
+    element::{Composition, after_render, modal, on_key_with},
+    prelude::*,
+};
+use prompthub_core::{
+    commands::{
+        folder::folder_change_at,
+        prompt::{prompt_batch_at, prompt_tag_at},
+    },
+    error::{AppError, ErrorCode},
+    models::Folder,
+    services::{
+        folder::{CreateFolderInput, FolderChange, UpdateFolderInput},
+        prompt::BatchChange,
+    },
+    state::{AppState, AuthorizationSnapshot},
+};
+use prompthub_native::routes::modal_keys;
+
+use super::{Load, Screen, Session};
+use crate::{
+    controls::{action, focus_ref, text_input},
+    design::Palette,
+};
+
+crate::catalog!(
+    Labels,
+    "organize",
+    start,
+    exit,
+    toggle_help,
+    selected,
+    hidden,
+    page,
+    clear,
+    delete,
+    delete_prompts,
+    cancel,
+    failed,
+    changed,
+    unlock,
+    saving,
+    move_to,
+    no_folder,
+    add,
+    tag_list,
+    invalid,
+    more,
+    less,
+    edit_tag,
+    rename,
+    tag_name,
+    delete_tag,
+    create_folder,
+    edit_folder,
+    folder_name,
+    parent,
+    root,
+    up,
+    down,
+    save,
+    delete_folder,
+);
+
+type Selection = Arc<BTreeMap<String, i64>>;
+
+// A page cursor can disappear on reflow or a new search. Neither event
+// changes a batch, whose members retain the revisions the user saw.
+pub(crate) struct Organization {
+    pub batch: Signal<bool>,
+    pub(super) expanded: Signal<bool>,
+    pub(super) expand_button: ElementRef,
+    selection: Signal<Selection>,
+    toggle: ElementRef,
+    dialog: Signal<Option<Rc<Request>>>,
+    busy: Signal<bool>,
+    error: Signal<Option<ErrorCode>>,
+}
+
+#[derive(Clone)]
+pub(super) enum Goal {
+    Move,
+    AddTags,
+    Delete,
+    Tag(String),
+    DeleteTag(String),
+    Folder(Option<String>),
+    DeleteFolder(String),
+}
+
+struct Request {
+    goal: Goal,
+    direct: bool,
+    target: ElementRef,
+    auth: Option<AuthorizationSnapshot>,
+    selected: Selection,
+    tree: Arc<Vec<Folder>>,
+}
+
+enum Write {
+    Move(Option<String>),
+    AddTags(Vec<String>),
+    Delete,
+    Tag(String, Option<String>),
+    Folder(Arc<Vec<Folder>>, FolderChange),
+}
+
+enum Committed {
+    Batch,
+    Tag(String, Option<String>),
+    Folders(Vec<Folder>),
+}
+
+impl Write {
+    fn run(
+        self,
+        ids: &Selection,
+        auth: AuthorizationSnapshot,
+        state: &AppState,
+    ) -> Result<Committed, AppError> {
+        let apply = |change| prompt_batch_at(ids, change, auth, state).map(|()| Committed::Batch);
+        match self {
+            Self::Move(folder) => apply(BatchChange::Move(folder.as_deref())),
+            Self::AddTags(tags) => apply(BatchChange::AddTags(&tags)),
+            Self::Delete => apply(BatchChange::Delete),
+            Self::Tag(old, new) => {
+                prompt_tag_at(&old, new.as_deref(), auth, state)?;
+                Ok(Committed::Tag(old, new))
+            }
+            Self::Folder(tree, change) => {
+                folder_change_at(&tree, change, auth, state).map(Committed::Folders)
+            }
+        }
+    }
+}
+
+impl Organization {
+    pub fn new() -> Self {
+        Self {
+            batch: signal(false),
+            expanded: signal(false),
+            expand_button: focus_ref(),
+            selection: signal(Arc::default()),
+            toggle: focus_ref(),
+            dialog: signal_with(None, SignalEquals::Never),
+            busy: signal(false),
+            error: signal(None),
+        }
+    }
+
+    pub fn open(&self) -> bool {
+        self.dialog.with(Option::is_some)
+    }
+
+    pub fn reset(&self) {
+        self.dialog.set(None);
+        self.batch.set(false);
+        self.clear();
+        self.busy.set(false);
+        self.error.set(None);
+    }
+
+    pub fn contains(&self, id: &str) -> bool {
+        self.selection.with(|ids| ids.contains_key(id))
+    }
+
+    pub fn toggle(&self, id: &str, revision: i64) {
+        self.selection.update(|ids| {
+            let ids = Arc::make_mut(ids);
+            if ids.remove(id).is_none() {
+                ids.insert(id.to_owned(), revision);
+            }
+        });
+    }
+
+    fn clear(&self) {
+        if self.selection.with_untracked(|ids| !ids.is_empty()) {
+            self.selection.set(Arc::default());
+        }
+    }
+}
+
+impl Session {
+    pub(crate) fn organization_words(&self) -> &'static Labels {
+        Labels::for_tag(self.panel.language.get())
+    }
+
+    pub(super) fn batch_toggle(self: &Rc<Self>, colors: Palette) -> View {
+        let w = self.organization_words();
+        let live = self.clone();
+        let mode = self.organize.batch;
+        let caption = move || if mode.get() { w.exit } else { w.start };
+        action(caption, w.start, colors, move || {
+            if !live.modal_active() {
+                batch(|| {
+                    live.organize.clear();
+                    mode.set(!mode.get_untracked());
+                });
+            }
+        })
+        .element_ref(&self.organize.toggle)
+        .test_id("batch-toggle")
+        .label(caption)
+        .accessibility_state(move || AccessibilityState {
+            pressed: Some(if mode.get() {
+                Checked::True
+            } else {
+                Checked::False
+            }),
+            ..Default::default()
+        })
+        .px_2()
+        .border(px(0.))
+        .style_when(mode, |s| s.bg(rgb(colors.rail)))
+    }
+
+    fn selected_count(&self, ids: &BTreeMap<String, i64>, w: &Labels) -> String {
+        let mut label = format!("{}: {}", w.selected, ids.len());
+        if !ids.is_empty() {
+            self.surface.display.with(|screen| {
+                if let Screen::Ready { page, .. } = screen {
+                    let shown = page
+                        .items
+                        .iter()
+                        .filter(|p| ids.contains_key(&p.id))
+                        .count();
+                    if shown < ids.len() {
+                        label.push_str(&format!(" · {}: {}", w.hidden, ids.len() - shown));
+                    }
+                }
+            });
+        }
+        label
+    }
+
+    pub(super) fn batch_toolbar(self: &Rc<Self>, colors: Palette) -> AnyElement {
+        let live = self.clone();
+        dynamic(move || {
+            live.organize
+                .batch
+                .get()
+                .then(|| live.batch_controls(colors))
+        })
+        .into_element()
+    }
+
+    fn batch_controls(self: &Rc<Self>, colors: Palette) -> View {
+        let w = self.organization_words();
+        let ids = self.organize.selection;
+        let display = self.surface.display;
+        let empty = computed(move || ids.with(|ids| ids.is_empty()));
+        let unavailable = computed(move || {
+            display.with(
+                |screen| !matches!(screen, Screen::Ready { page, .. } if !page.items.is_empty()),
+            )
+        });
+        let counter = self.clone();
+        let count = computed(move || ids.with(|ids| counter.selected_count(ids, w)));
+        let clear = self.clone();
+        let mut bar = view()
+            .flex_row()
+            .flex_wrap()
+            .flex_shrink_0()
+            .gap_1()
+            .px_3()
+            .py_1()
+            .items_center()
+            .bg(rgb(colors.rail))
+            .child(
+                view()
+                    .accessible(true)
+                    .test_id("batch-count")
+                    .label(move || count.get())
+                    .accessibility_live_region(|| LiveRegion::Polite)
+                    .child(text(move || count.get()).tabular_nums().px_2()),
+            )
+            .child(
+                action(w.page, w.page, colors, move || {
+                    display.with_untracked(|screen| {
+                        if let Screen::Ready { page, .. } = screen {
+                            ids.set(Arc::new(
+                                page.items
+                                    .iter()
+                                    .map(|row| (row.id.clone(), row.current_version))
+                                    .collect(),
+                            ));
+                        }
+                    });
+                })
+                .test_id("batch-page")
+                .disabled(unavailable)
+                .disabled_style(|s| s.opacity(0.5)),
+            )
+            .child(
+                action(w.clear, w.clear, colors, move || clear.organize.clear())
+                    .test_id("batch-clear")
+                    .disabled(empty)
+                    .disabled_style(|s| s.opacity(0.5)),
+            );
+        for (id, label, goal) in [
+            ("batch-move", w.move_to, Goal::Move),
+            ("batch-add", w.add, Goal::AddTags),
+            ("batch-delete", w.delete, Goal::Delete),
+        ] {
+            let target = focus_ref();
+            let live = self.clone();
+            let folders = self.context.folders.value;
+            let needs_folders = matches!(goal, Goal::Move);
+            let saving = self.saving_favorite();
+            let blocked = computed(move || {
+                empty.get()
+                    || saving.get()
+                    || (needs_folders && !folders.with(|f| matches!(f, Load::Ready(_))))
+            });
+            bar = bar.child(
+                action(label, label, colors, move || {
+                    live.begin_organization(goal.clone(), target)
+                })
+                .test_id(id)
+                .element_ref(&target)
+                .disabled(blocked)
+                .disabled_style(|s| s.opacity(0.5)),
+            );
+        }
+        bar
+    }
+
+    pub(super) fn manage_button(
+        self: &Rc<Self>,
+        goal: Goal,
+        id: &str,
+        label: String,
+        colors: Palette,
+    ) -> View {
+        let target = focus_ref();
+        let live = self.clone();
+        action("…", label, colors, move || {
+            live.begin_organization(goal.clone(), target)
+        })
+        .element_ref(&target)
+        .test_id(id)
+        .border(px(0.))
+        .py_1()
+        .px_2()
+        .flex_none()
+    }
+
+    fn confirm_removal(&self, request: &Request, goal: Goal) {
+        if !self.organize.busy.get_untracked() {
+            self.organize.error.set(None);
+            self.organize.dialog.set(Some(Rc::new(Request {
+                goal,
+                direct: false,
+                target: request.target,
+                auth: request.auth,
+                selected: request.selected.clone(),
+                tree: request.tree.clone(),
+            })));
+        }
+    }
+
+    pub(super) fn begin_organization(&self, goal: Goal, target: ElementRef) {
+        if let Some(request) = self.request_organization(goal, target) {
+            self.organize.dialog.set(Some(Rc::new(request)));
+        }
+    }
+
+    fn request_organization(&self, goal: Goal, target: ElementRef) -> Option<Request> {
+        if self.modal_active() || self.composing() || self.favorite_pending() || !self.visible.get()
+        {
+            return None;
+        }
+        let tree = self
+            .context
+            .folders
+            .value
+            .with_untracked(|folders| match folders {
+                Load::Ready(folders) => Some(folders.clone()),
+                _ if matches!(goal, Goal::Folder(_) | Goal::Move) => None,
+                _ => Some(Arc::default()),
+            })?;
+        let auth = self.panel.state.authorization_snapshot().ok();
+        self.organize
+            .error
+            .set(auth.is_none().then_some(ErrorCode::Unauthorized));
+        Some(Request {
+            goal,
+            direct: false,
+            target,
+            auth,
+            selected: self.organize.selection.get_untracked(),
+            tree,
+        })
+    }
+
+    fn cancel_organization(&self) {
+        if self.organize.busy.get_untracked() {
+            return;
+        }
+        if let Some(request) = self.organize.dialog.get_untracked() {
+            self.organize.dialog.set(None);
+            let fallback = self.search_field;
+            after_render(move || {
+                if request.target.node().is_some() {
+                    request.target.focus();
+                } else {
+                    fallback.focus();
+                }
+            });
+        }
+    }
+
+    fn submit_organization(self: &Rc<Self>, request: Rc<Request>, write: Write) {
+        let Some(auth) = request.auth else { return };
+        if self.organize.busy.get_untracked() {
+            return;
+        }
+        self.organize.busy.set(true);
+        self.organize.error.set(None);
+        let live = self.clone();
+        let state = self.panel.state.clone();
+        let selected = request.selected.clone();
+        self.panel.owner.run(|| {
+            spawn(async move {
+                let result = blocking(move || write.run(&selected, auth, &state))
+                    .await
+                    .unwrap_or_else(|_| Err(AppError::internal("Organization worker stopped")));
+                batch(|| {
+                    if !live
+                        .organize
+                        .dialog
+                        .with_untracked(|r| r.as_ref().is_some_and(|r| Rc::ptr_eq(r, &request)))
+                    {
+                        return;
+                    }
+                    live.organize.busy.set(false);
+                    let mut focus = None;
+                    let delivered = live.panel.state.publish_if_current(auth, || match result {
+                        Err(error) => live.organize.error.set(Some(error.code)),
+                        Ok(write) => {
+                            live.organize.dialog.set(None);
+                            focus = Some(match write {
+                                Committed::Batch => live.organize.toggle,
+                                _ => live.search_field,
+                            });
+                            live.reconcile_organization(write);
+                        }
+                    });
+                    if !matches!(delivered, Ok(true)) {
+                        live.organize.reset();
+                    } else if let Some(target) = focus {
+                        live.reload(false, None);
+                        live.context.counts.refresh(&live.panel);
+                        live.context.favorite_count.set(None);
+                        after_render(move || target.focus());
+                    }
+                });
+            });
+        });
+    }
+
+    fn reconcile_organization(&self, write: Committed) {
+        match write {
+            Committed::Folders(folders) => {
+                let mut search = self.search.borrow_mut();
+                if let Some(id) = search.view.active_folder()
+                    && !folders.iter().any(|f| f.id == id)
+                {
+                    search.view.folder(None);
+                    self.query_changed.set(());
+                    self.scope_changed.set(());
+                }
+                self.context.folders.replace(Arc::new(folders));
+            }
+            Committed::Tag(old, new) => {
+                let mut search = self.search.borrow_mut();
+                let query = search.view.edit_query();
+                if let Some(tags) = &mut query.tags
+                    && let Some(index) = tags.iter().position(|t| t == &old)
+                {
+                    tags.remove(index);
+                    if let Some(name) = new
+                        && !tags.contains(&name)
+                    {
+                        tags.insert(index, name);
+                    }
+                    if tags.is_empty() {
+                        query.tags = None;
+                    }
+                    self.query_changed.set(());
+                    self.scope_changed.set(());
+                }
+            }
+            Committed::Batch => self.organize.clear(),
+        }
+    }
+
+    pub(super) fn organization_dialog(self: &Rc<Self>, colors: Palette) -> AnyElement {
+        let live = self.clone();
+        dynamic(move || {
+            live.organize.dialog.get().map(|request| {
+                if request.direct && live.organize.busy.get() {
+                    text(live.organization_words().saving)
+                        .accessibility_live_region(|| LiveRegion::Polite)
+                        .into_element()
+                } else {
+                    live.form(request, colors).into_element()
+                }
+            })
+        })
+        .into_element()
+    }
+
+    fn destinations(
+        &self,
+        request: &Request,
+        value: Signal<Option<String>>,
+        root: &'static str,
+        colors: Palette,
+    ) -> View {
+        let busy = self.organize.busy;
+        let option = |id: Option<String>, label: &str| {
+            let test_id = format!("organize-destination-{}", id.as_deref().unwrap_or("none"));
+            let match_id = id.clone();
+            let active = computed(move || value.with(|v| *v == match_id));
+            view()
+                .test_id(&test_id)
+                .element_ref(&focus_ref())
+                .accessible(true)
+                .role(AccessibilityRole::Button)
+                .label(label.to_owned())
+                .accessibility_state(move || AccessibilityState {
+                    selected: active.get(),
+                    ..Default::default()
+                })
+                .focusable(true)
+                .disabled(busy)
+                .on_press(move || value.set(id.clone()))
+                .px_2()
+                .py_2()
+                .style_when(active, |s| s.bg(rgb(colors.rail)))
+                .focus_visible(|s| s.outline(px(2.)).outline_color(rgb(colors.accent)))
+                .child(text(label.to_owned()).style_when(active, |s| s.underline()))
+        };
+        let mut choices = vec![option(None, root)];
+        folders::hierarchy(
+            &request.tree,
+            request.folder().map(|f| f.id.as_str()),
+            |folder, _, path| {
+                choices.push(option(Some(folder.id.clone()), path));
+            },
+        );
+        view().flex_col().gap_1().children(choices)
+    }
+
+    fn form(self: &Rc<Self>, request: Rc<Request>, colors: Palette) -> Dialog {
+        let w = self.organization_words();
+        let busy = self.organize.busy;
+        let error = self.organize.error;
+        let close = self.clone();
+        let cancel = self.clone();
+        let escape = self.clone();
+        let save = self.clone();
+        let dismiss = focus_ref();
+        let input = element_ref();
+        let composing = signal(false);
+        let value = signal(match &request.goal {
+            Goal::Tag(name) => name.clone(),
+            _ => request.folder().map(|f| f.name.clone()).unwrap_or_default(),
+        });
+        let destination = signal(request.folder().and_then(|f| f.parent_id.clone()));
+        let (title, confirm) = match &request.goal {
+            Goal::Folder(None) => (w.create_folder, w.save),
+            Goal::Folder(Some(_)) => (w.edit_folder, w.save),
+            Goal::DeleteFolder(_) => (w.delete_folder, w.delete),
+            Goal::Tag(_) => (w.edit_tag, w.rename),
+            Goal::DeleteTag(_) => (w.delete_tag, w.delete),
+            Goal::Delete => (w.delete_prompts, w.delete),
+            Goal::Move => (w.move_to, w.move_to),
+            Goal::AddTags => (w.add, w.add),
+        };
+        let mut fields = view().flex_col().gap_2().p_1();
+        let mut remove = None;
+        let label = match &request.goal {
+            Goal::Folder(_) => Some(w.folder_name),
+            Goal::DeleteFolder(_) => {
+                if let Some(folder) = request.folder() {
+                    fields = fields.child(text(folder.name.clone()));
+                }
+                None
+            }
+            Goal::Tag(name) => {
+                remove = Some(Goal::DeleteTag(name.clone()));
+                Some(w.tag_name)
+            }
+            Goal::DeleteTag(name) => {
+                fields = fields.child(text(name.clone()));
+                None
+            }
+            goal => {
+                let counter = self.clone();
+                let selected = request.selected.clone();
+                fields =
+                    fields.child(text(move || counter.selected_count(&selected, w)).tabular_nums());
+                if matches!(goal, Goal::Move) {
+                    fields =
+                        fields.child(self.destinations(&request, destination, w.no_folder, colors));
+                }
+                matches!(goal, Goal::AddTags).then_some(w.tag_list)
+            }
+        };
+        let initial = if let Some(label) = label {
+            fields = fields.child(text(label)).child(
+                text_input(label, colors)
+                    .test_id("organize-input")
+                    .element_ref(&input)
+                    .value(value)
+                    .readonly(busy)
+                    .on_change(move |raw: &str| value.set(raw.to_owned()))
+                    .on_composition_change(move |event: &Composition| {
+                        composing.set(event.composing)
+                    })
+                    .on_blur(move || composing.set(false)),
+            );
+            input
+        } else {
+            dismiss
+        };
+        if matches!(request.goal, Goal::Folder(_)) {
+            if let Some(folder) = request.folder() {
+                remove = Some(Goal::DeleteFolder(folder.id.clone()));
+                fields = fields.child(self.reorder_controls(
+                    &request,
+                    folder,
+                    value,
+                    destination,
+                    colors,
+                ));
+            }
+            fields = fields
+                .child(text(w.parent).font_weight(FontWeight::SEMIBOLD))
+                .child(self.destinations(&request, destination, w.root, colors));
+        }
+        let remove = remove.map(|goal| {
+            let live = self.clone();
+            let request = request.clone();
+            action(w.delete, w.delete, colors, move || {
+                if !composing.get_untracked() {
+                    live.confirm_removal(&request, goal.clone());
+                }
+            })
+            .test_id("organize-delete")
+            .disabled(busy)
+        });
+        after_render(move || initial.focus());
+        effect(move || {
+            if !composing.get() {
+                let escape = escape.clone();
+                on_key_with("escape", modal_keys(), move |_| {
+                    escape.cancel_organization()
+                });
+            }
+        });
+        let submit = move || {
+            if composing.get_untracked() || busy.get_untracked() {
+                return;
+            }
+            let write = match &request.goal {
+                Goal::Folder(_) => {
+                    request.folder_change(value.get_untracked(), destination.get_untracked())
+                }
+                Goal::DeleteFolder(id) => {
+                    Write::Folder(request.tree.clone(), FolderChange::Delete(id.clone()))
+                }
+                Goal::Tag(name) => Write::Tag(
+                    name.clone(),
+                    Some(value.with_untracked(|s| s.trim().to_owned())),
+                ),
+                Goal::DeleteTag(name) => Write::Tag(name.clone(), None),
+                Goal::Move => Write::Move(destination.get_untracked()),
+                Goal::Delete => Write::Delete,
+                Goal::AddTags => {
+                    let tags: Vec<_> = value.with_untracked(|text| {
+                        text.split([',', '，'])
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_owned)
+                            .collect()
+                    });
+                    if tags.is_empty() {
+                        error.set(Some(ErrorCode::Validation));
+                        input.focus();
+                        return;
+                    }
+                    Write::AddTags(tags)
+                }
+            };
+            save.submit_organization(request.clone(), write);
+        };
+        let panel = view()
+            .test_id("organize-dialog")
+            .role(AccessibilityRole::Dialog)
+            .label(title)
+            .bg(rgb(colors.sheet))
+            .text_color(rgb(colors.ink))
+            .text_sm()
+            .flex_col()
+            .w_full()
+            .max_w(px(520.))
+            .max_h(px(520.))
+            .border_1()
+            .border_color(rgb(colors.muted))
+            .p_5()
+            .gap_3()
+            .child(text(title).font_weight(FontWeight::SEMIBOLD).text_base())
+            .child(
+                scroll()
+                    .test_id("organize-fields")
+                    .min_h(px(0.))
+                    .flex_shrink_1()
+                    .child(fields),
+            )
+            .child(dynamic(move || {
+                let message = if busy.get() {
+                    w.saving
+                } else {
+                    match error.get()? {
+                        ErrorCode::Unauthorized | ErrorCode::Locked => w.unlock,
+                        ErrorCode::Validation => w.invalid,
+                        ErrorCode::NotFound | ErrorCode::Conflict => w.changed,
+                        _ => w.failed,
+                    }
+                };
+                Some(
+                    text(message)
+                        .test_id("organize-status")
+                        .accessibility_live_region(|| LiveRegion::Polite),
+                )
+            }))
+            .child(
+                view()
+                    .flex_row()
+                    .flex_wrap()
+                    .justify_end()
+                    .gap_2()
+                    .child(remove)
+                    .child(
+                        action(w.cancel, w.cancel, colors, move || {
+                            cancel.cancel_organization()
+                        })
+                        .test_id("organize-cancel")
+                        .element_ref(&dismiss)
+                        .disabled(busy),
+                    )
+                    .child(
+                        action(confirm, confirm, colors, submit)
+                            .test_id("organize-confirm")
+                            .disabled(busy),
+                    ),
+            );
+        modal()
+            .animation(ModalAnimation::None)
+            .close_on_escape(false)
+            .close_on_backdrop_press(false)
+            .on_cancel(move || close.cancel_organization())
+            .child(
+                view()
+                    .size_full()
+                    .items_center()
+                    .justify_center()
+                    .p_5()
+                    .child(panel),
+            )
+    }
+}

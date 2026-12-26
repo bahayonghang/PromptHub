@@ -65,6 +65,9 @@ impl Component for Fixture {
         live.context.types.value.set(Load::Ready(
             prompthub_core::commands::prompt_type::prompt_type_list(&fixture.state).unwrap(),
         ));
+        live.context.folders.value.set(Load::Ready(Arc::new(
+            prompthub_core::commands::folder::folder_list(&fixture.state).unwrap(),
+        )));
         surface.session.set(Some(live.clone()));
         if let Some(delay) = engine_context::<tokio::sync::watch::Receiver<()>>() {
             let (read, query) = live.search.borrow_mut().request(&fixture.state).unwrap();
@@ -223,6 +226,29 @@ impl Window {
         self.render();
     }
 
+    fn enter(&mut self, value: &str) {
+        let id = self.id("organize-input");
+        self.core.input_changed(id, value, 1);
+        self.core.component_event(
+            id,
+            EventKind::ChangeText,
+            &EventPayload::Text {
+                text: value.into(),
+                count: 1,
+            },
+        );
+        self.render();
+    }
+
+    fn confirm(&mut self) {
+        self.press("organize-confirm");
+        self.until(|w| {
+            w.find("organize-dialog").is_none()
+                && w.find("filter-tag-alpha").is_some()
+                && w.find("prompt-list").is_some()
+        });
+    }
+
     fn key(&mut self, name: &str, key: &'static str) {
         let mut event = KeyEvent::default();
         event.key = key.into();
@@ -231,6 +257,45 @@ impl Window {
         self.core
             .component_event(self.id(name), EventKind::KeyDown, &payload);
         self.render();
+    }
+
+    fn drag(&mut self, from: &str, to: &str) {
+        use nsh_core::{PointerType, ROOT_ID, TouchEvent, TouchPhase, TouchPoint};
+        let source = self.id(from);
+        let mut path = Vec::new();
+        self.core.key_path(source, &mut path);
+        for (phase, name) in [
+            (TouchPhase::Start, from),
+            (TouchPhase::Move, to),
+            (TouchPhase::End, to),
+        ] {
+            let bounds = self.core.measure(self.id(name)).unwrap();
+            let page = point(px(bounds.page.x.0 + 8.), px(bounds.page.y.0 + 8.));
+            let payload = EventPayload::Touch(Box::new(TouchEvent {
+                phase,
+                timestamp: 0.,
+                points: vec![TouchPoint {
+                    id: 1,
+                    target: source,
+                    path: path.clone(),
+                    page,
+                    location: point(px(8.), px(8.)),
+                    changed: true,
+                    pointer_type: PointerType::Mouse,
+                    pressure: 0.5,
+                    tilt_x: 0.,
+                    tilt_y: 0.,
+                    coalesced: Vec::new(),
+                    eraser: false,
+                    barrel: false,
+                }],
+                modifiers: Default::default(),
+                activated: None,
+            }));
+            self.core
+                .component_event(ROOT_ID, EventKind::Touch, &payload);
+            self.render();
+        }
     }
 
     fn scroll_to(&mut self, name: &str, offset: f32) {
@@ -275,6 +340,470 @@ fn by_title() -> SearchQuery {
         sort_order: Some(SortOrder::Asc),
         ..Default::default()
     }
+}
+
+#[test]
+fn organize_batch_tracks_only_explicit_ids_across_pages_layouts_and_filters() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let ids = seed(&state, 5);
+    let mut window = Window::new(
+        state.state.clone(),
+        SearchQuery {
+            limit: Some(2),
+            ..by_title()
+        },
+    );
+    let row = |i: usize| format!("prompt-row-{}", ids[i]);
+    let card = |i: usize| format!("prompt-card-{}", ids[i]);
+    window.press("batch-toggle");
+    window.press(&row(1));
+    window.press("page-next");
+    window.until(|w| w.find(&row(2)).is_some());
+    window.press("layout-grid");
+    window.key(&card(2), "Enter");
+    window.key(&card(2), "ArrowRight");
+    assert!(window.label(&card(2)).contains("Selected"));
+    assert!(!window.label(&card(3)).contains("Selected"));
+    window.press("filter-favorites");
+    window.until(|w| w.find(&card(0)).is_some());
+    assert_eq!(window.label("batch-count"), "Selected: 2 · Hidden: 1");
+    assert!(window.label(&card(1)).contains("Selected"));
+    window.press("batch-delete");
+    window.press("organize-cancel");
+    assert_eq!(window.label("batch-count"), "Selected: 2 · Hidden: 1");
+    window.press("batch-delete");
+    window.press("organize-confirm");
+    window.until(|w| w.label("batch-count") == "Selected: 0" && w.find(&card(3)).is_some());
+    let page = fetch_page(by_title(), &state).unwrap();
+    let survivors: Vec<_> = page.items.iter().map(|p| p.id.as_str()).collect();
+    assert_eq!(survivors, [&ids[0], &ids[3], &ids[4]]);
+    window.press(&card(0));
+    window.press("page-next");
+    window.until(|w| w.find(&card(4)).is_some());
+    window.press("batch-page");
+    assert_eq!(window.label("batch-count"), "Selected: 1");
+    window.press("batch-delete");
+    window.press("organize-confirm");
+    window.until(|w| w.titles("prompt-card-") == [&ids[0], &ids[3]]);
+    assert_eq!(fetch_page(by_title(), &state).unwrap().total, 2);
+    window.press("batch-page");
+    window.press("batch-clear");
+    assert_eq!(window.label("batch-count"), "Selected: 0");
+    window.press(&card(0));
+    window.press("batch-toggle");
+    window.press("batch-toggle");
+    assert_eq!(window.label("batch-count"), "Selected: 0");
+}
+
+#[test]
+fn organize_batch_changes_only_selected_snapshots_and_rejects_stale_deletes() {
+    use prompthub_core::{
+        commands::{
+            folder::folder_create,
+            prompt::{prompt_get, prompt_update},
+            version::prompt_version_list,
+        },
+        services::{folder::CreateFolderInput, prompt::PromptUpdate},
+    };
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let ids = seed(&state, 3);
+    let folder = folder_create(
+        CreateFolderInput {
+            name: "Studio".into(),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap();
+    let mut window = Window::new(state.state.clone(), by_title());
+    let row = |i: usize| format!("prompt-row-{}", ids[i]);
+    window.press("batch-toggle");
+    for destination in [folder.id.as_str(), "none"] {
+        window.press(&row(1));
+        window.press("batch-move");
+        window.press(&format!("organize-destination-{destination}"));
+        window.confirm();
+    }
+    for _ in 0..2 {
+        window.press(&row(1));
+        window.press("batch-add");
+        window.enter("delta, beta, delta, 文本");
+        window.confirm();
+    }
+    let history = |index: usize| prompt_version_list(ids[index].clone(), &state).unwrap();
+    let versions = history(1);
+    assert_eq!(versions.len(), 4);
+    assert_eq!(versions[1].folder_id.as_ref(), Some(&folder.id));
+    assert_eq!(versions[2].folder_id, None);
+    assert_eq!(
+        versions[3].tags,
+        ["alpha", "beta", "gamma", "delta", "文本"]
+    );
+    assert_eq!(history(0).len(), 1);
+    assert_eq!(history(2).len(), 1);
+    window.press(&row(0));
+    window.press(&row(1));
+    window.press("batch-delete");
+    prompt_update(
+        ids[1].clone(),
+        PromptUpdate {
+            tags: Some(vec!["concurrent".into()]),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap();
+    window.press("organize-confirm");
+    window.until(|w| {
+        w.text
+            .values()
+            .any(|text| text.starts_with("Library changed."))
+    });
+    window.press("organize-cancel");
+    assert_eq!(window.label("batch-count"), "Selected: 2");
+    assert_eq!(
+        prompt_get(ids[1].clone(), &state).unwrap().tags,
+        ["concurrent"]
+    );
+    assert_eq!(fetch_page(by_title(), &state).unwrap().total, 3);
+}
+
+#[test]
+fn organize_tags_count_prompts_and_reconcile_only_the_edited_filter() {
+    use prompthub_core::{
+        commands::{folder::folder_create, prompt::prompt_get},
+        services::folder::CreateFolderInput,
+    };
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let folder = folder_create(
+        CreateFolderInput {
+            name: "Studio".into(),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap();
+    let add = |title: &str, favorite, tags: &[&str]| {
+        prompt_create(
+            PromptCreate {
+                title: title.into(),
+                folder_id: Some(folder.id.clone()),
+                user_prompt: "fixture".into(),
+                tags: Some(tags.iter().map(|t| t.to_string()).collect()),
+                is_favorite: Some(favorite),
+                ..Default::default()
+            },
+            &state,
+        )
+        .unwrap()
+        .id
+    };
+    let first = add(
+        "First",
+        true,
+        &[
+            "alpha", "alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel",
+            "india", "zulu",
+        ],
+    );
+    let second = add("Second", true, &["alpha", "delta"]);
+    let other = add("Other", false, &["alpha", "bravo"]);
+    let mut window = Window::new(state.state.clone(), by_title());
+    assert_eq!(window.label("filter-tag-alpha"), "alpha · 3");
+    assert_eq!(
+        window.titles("filter-tag-"),
+        [
+            "alpha", "bravo", "delta", "charlie", "echo", "foxtrot", "golf", "hotel"
+        ]
+    );
+    window.press("tags-expand");
+    assert_eq!(window.label("filter-tag-zulu"), "zulu · 1");
+    window.press("filter-favorites");
+    window.press(&format!("filter-folder-{}", folder.id));
+    window.press("filter-tag-alpha");
+    window.press("filter-tag-zulu");
+    window.until(|w| w.titles("prompt-row-") == [first.as_str()]);
+    window.press("tag-edit-zulu");
+    window.enter("  ");
+    window.press("organize-confirm");
+    window.until(|w| w.text.values().any(|s| s.starts_with("Check the name")));
+    assert!(window.find("remove-tag-zulu").is_some());
+    window.enter("bravo");
+    window.confirm();
+    assert!(window.find("remove-tag-zulu").is_none());
+    assert!(window.find("remove-tag-bravo").is_some());
+    assert_eq!(window.label("filter-tag-bravo"), "bravo · 2");
+    assert_eq!(window.titles("prompt-row-"), [first.as_str()]);
+    window.press("tag-edit-bravo");
+    window.press("organize-delete");
+    window.press("organize-cancel");
+    assert_eq!(
+        prompt_get(other.clone(), &state).unwrap().current_version,
+        1
+    );
+    window.press("tag-edit-bravo");
+    window.press("organize-delete");
+    window.confirm();
+    assert_eq!(
+        window.titles("prompt-row-"),
+        [first.as_str(), second.as_str()]
+    );
+    assert!(window.find("filter-tag-bravo").is_none());
+    for chip in ["remove-tag-alpha", "remove-folder", "remove-favorites"] {
+        assert!(window.find(chip).is_some(), "{chip}");
+    }
+    assert_eq!(prompt_get(other, &state).unwrap().tags, ["alpha"]);
+    assert_eq!(prompt_get(first, &state).unwrap().current_version, 3);
+    assert_eq!(prompt_get(second, &state).unwrap().current_version, 1);
+}
+
+#[test]
+fn organize_folders_reject_cycles_reorder_siblings_and_restore_nested_scope() {
+    use prompthub_core::commands::{
+        folder::folder_list, prompt::prompt_get, version::prompt_version_list,
+    };
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let ids = seed(&state, 1);
+    let mut window = Window::new(state.state.clone(), by_title());
+    let folders = || folder_list(&state).unwrap();
+    let create = |window: &mut Window, name: &str, parent: Option<&str>| {
+        window.press("folder-create");
+        window.enter(name);
+        if let Some(parent) = parent {
+            window.press(&format!("organize-destination-{parent}"));
+        }
+        window.confirm();
+        folders().into_iter().find(|f| f.name == name).unwrap().id
+    };
+    let a = create(&mut window, "A", None);
+    let b = create(&mut window, "B", None);
+    let c = create(&mut window, "Child", Some(&a));
+    let edit = |id: &str| format!("folder-edit-{id}");
+    let filter = |id: &str| format!("filter-folder-{id}");
+    window.press(&edit(&b));
+    window.press("folder-up");
+    window.until(|w| w.titles("filter-folder-") == [&b, &a, &c]);
+    window.press(&edit(&c));
+    window.enter("Nested");
+    window.press(&format!("organize-destination-{b}"));
+    window.confirm();
+    assert_eq!(window.titles("filter-folder-"), [&b, &c, &a]);
+    assert_eq!(window.label(&filter(&c)), "B / Nested · 0");
+    window.press(&edit(&b));
+    assert!(window.find(&format!("organize-destination-{c}")).is_none());
+    window.press("organize-cancel");
+    window.press("batch-toggle");
+    window.press("batch-page");
+    window.press("batch-move");
+    window.press(&format!("organize-destination-{c}"));
+    window.confirm();
+    window.press("batch-toggle");
+    window.press("filter-favorites");
+    window.press("filter-tag-alpha");
+    window.press("filter-tag-beta");
+    window.press(&filter(&c));
+    window.until(|w| w.titles("prompt-row-") == ids);
+    window.press("remove-folder");
+    assert!(window.find("remove-folder").is_none());
+    window.press(&filter(&c));
+    window.press(&edit(&b));
+    window.press("organize-delete");
+    window.press("organize-cancel");
+    assert!(window.find("remove-folder").is_some());
+    assert_eq!(folders().len(), 3);
+    window.press(&edit(&b));
+    window.press("organize-delete");
+    window.confirm();
+    assert_eq!(window.titles("filter-folder-"), [a]);
+    assert!(window.find("remove-folder").is_none());
+    for chip in ["remove-tag-alpha", "remove-tag-beta", "remove-favorites"] {
+        assert!(window.find(chip).is_some(), "{chip}");
+    }
+    assert_eq!(window.titles("prompt-row-"), ids);
+    assert_eq!(prompt_get(ids[0].clone(), &state).unwrap().folder_id, None);
+    let revisions = prompt_version_list(ids[0].clone(), &state).unwrap();
+    assert_eq!(revisions.len(), 3);
+    assert_eq!(revisions[1].folder_id.as_ref(), Some(&c));
+    assert_eq!(revisions[2].folder_id, None);
+}
+
+#[test]
+fn organize_drag_reparents_and_reorders_the_dropped_folder() {
+    use prompthub_core::{commands::folder::folder_create, services::folder::CreateFolderInput};
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let add = |name: &str, parent_id| {
+        folder_create(
+            CreateFolderInput {
+                name: name.into(),
+                parent_id,
+                ..Default::default()
+            },
+            &state,
+        )
+        .unwrap()
+        .id
+    };
+    let a = add("Archive", None);
+    let b = add("Notes", None);
+    let child = add("Draft", Some(a.clone()));
+    let filter = |id: &str| format!("filter-folder-{id}");
+    let mut window = Window::new(state.state.clone(), by_title());
+    window.core.set_viewport(size(px(800.), px(600.)));
+    window.render();
+    window.drag(&filter(&a), &filter(&child));
+    window.until(|w| {
+        w.text
+            .values()
+            .any(|text| text.starts_with("Check the name"))
+    });
+    window.press("organize-cancel");
+    assert_eq!(window.label(&filter(&child)), "Archive / Draft · 0");
+    window.drag(&filter(&child), &filter(&b));
+    window.until(|w| w.label(&filter(&child)) == "Notes / Draft · 0");
+    window.drag(&filter(&b), &filter(&a));
+    window.until(|w| w.titles("filter-folder-") == [&b, &child, &a]);
+    window.press(&format!("folder-edit-{b}"));
+    assert_eq!(window.focus, Some(window.id("organize-input")));
+    for id in [
+        "organize-fields",
+        "organize-input",
+        "organize-confirm",
+        "organize-destination-none",
+    ] {
+        let bounds = window.core.measure(window.id(id)).unwrap();
+        assert!(bounds.frame.size.height.0 >= 24., "{id}");
+        assert!(bounds.page.y.0 + bounds.frame.size.height.0 <= 600., "{id}");
+    }
+}
+
+#[test]
+fn organize_rolled_back_batch_keeps_the_exact_selection_and_editable_input() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let ids = seed(&state, 3);
+    let mut window = Window::new(state.state.clone(), by_title());
+    let pool = state.pool.lock().unwrap().clone().unwrap();
+    let mut held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
+    let db = held.pop().unwrap();
+    db.execute_batch(
+        "CREATE TEMP TRIGGER reject_second BEFORE UPDATE OF tags ON prompts
+         WHEN OLD.id = (SELECT max(id) FROM prompts)
+         BEGIN SELECT RAISE(ABORT, 'fixture'); END",
+    )
+    .unwrap();
+    drop(db);
+    let mut ordered = ids;
+    ordered.sort();
+    window.press("batch-toggle");
+    for i in [0, 2] {
+        window.press(&format!("prompt-row-{}", ordered[i]));
+    }
+    window.press("batch-add");
+    let input = window.id("organize-input");
+    window.enter("first");
+    window.press("organize-confirm");
+    window.until(|w| w.text.values().any(|s| s.starts_with("Could not save.")));
+    assert_eq!(window.id("organize-input"), input);
+    assert_eq!(window.label("batch-count"), "Selected: 2");
+    let page = fetch_page(by_title(), &state).unwrap();
+    assert!(
+        page.items
+            .iter()
+            .all(|p| p.current_version == 1 && !p.tags.iter().any(|t| t == "first"))
+    );
+    pool.get()
+        .unwrap()
+        .execute_batch("DROP TRIGGER reject_second")
+        .unwrap();
+    drop(held);
+    window.enter("retry");
+    window.confirm();
+    assert_eq!(window.label("batch-count"), "Selected: 0");
+    let page = fetch_page(by_title(), &state).unwrap();
+    let mut changed: Vec<_> = page
+        .items
+        .iter()
+        .filter(|p| p.tags.iter().any(|t| t == "retry"))
+        .map(|p| &p.id)
+        .collect();
+    changed.sort();
+    assert_eq!(changed, [&ordered[0], &ordered[2]]);
+}
+
+#[test]
+fn organize_locked_targets_reject_the_whole_batch_tag_edit_and_subtree_delete() {
+    use prompthub_core::{
+        commands::{
+            folder::{folder_change_at, folder_create, folder_list},
+            prompt::{prompt_batch_at, prompt_tag_at},
+        },
+        services::{
+            folder::{CreateFolderInput, FolderChange},
+            prompt::BatchChange,
+        },
+    };
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    security_set_master_password("synthetic fixture".into(), &state).unwrap();
+    let folder = folder_create(
+        CreateFolderInput {
+            name: "Studio".into(),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap();
+    let ids = seed(&state, 1);
+    let private = prompt_create(
+        PromptCreate {
+            title: "Locked".into(),
+            is_private: Some(true),
+            user_prompt: "private fixture".into(),
+            folder_id: Some(folder.id.clone()),
+            tags: Some(vec!["alpha".into()]),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap();
+    let auth = state.authorization_snapshot().unwrap();
+    security_lock(&state).unwrap();
+    let selected = [(ids[0].clone(), 1), (private.id.clone(), 1)].into();
+    let tree = folder_list(&state).unwrap();
+    for access in [auth, state.authorization_snapshot().unwrap()] {
+        let error = prompt_batch_at(&selected, BatchChange::Delete, access, &state).unwrap_err();
+        assert_eq!(error.code_str(), "UNAUTHORIZED");
+        let error = prompt_tag_at("alpha", Some("beta"), access, &state).unwrap_err();
+        assert_eq!(error.code_str(), "UNAUTHORIZED");
+        let error = folder_change_at(
+            &tree,
+            FolderChange::Delete(folder.id.clone()),
+            access,
+            &state,
+        )
+        .unwrap_err();
+        assert_eq!(error.code_str(), "UNAUTHORIZED");
+    }
+    let mut window = Window::new(state.state.clone(), by_title());
+    window.press("batch-toggle");
+    window.press("batch-page");
+    window.press("batch-delete");
+    window.press("organize-confirm");
+    window.until(|w| w.text.values().any(|s| s.starts_with("Cancel and unlock")));
+    window.press("organize-cancel");
+    assert_eq!(window.label("batch-count"), "Selected: 2");
+    assert_eq!(window.label("filter-tag-alpha"), "alpha · 2");
+    assert_eq!(folder_list(&state).unwrap(), tree);
+    let page = fetch_page(by_title(), &state).unwrap();
+    assert_eq!(page.total, 2);
+    assert!(page.items.iter().all(|p| p.current_version == 1));
+    assert_eq!(page.items[1].folder_id.as_ref(), Some(&folder.id));
+    assert!(page.items[1].is_locked);
 }
 
 #[test]

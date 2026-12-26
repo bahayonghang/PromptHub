@@ -3,6 +3,7 @@ mod favorite;
 mod filters;
 #[cfg(test)]
 mod grid_tests;
+mod organize;
 mod search;
 mod toolbar;
 mod words;
@@ -130,6 +131,7 @@ pub struct Session {
     pub(crate) layout: Signal<prompt_list::Layout>,
     pub(crate) pane_width: Signal<f32>,
     favorites: Favorites,
+    pub(crate) organize: organize::Organization,
     origin: RefCell<Option<Origin>>,
     context: Context,
     search: RefCell<Search>,
@@ -167,6 +169,7 @@ impl Session {
             layout: signal(prompt_list::Layout::List),
             pane_width: signal(0.),
             favorites: Favorites::new(),
+            organize: organize::Organization::new(),
             origin: RefCell::default(),
             panel,
             context: Context::new(),
@@ -211,6 +214,7 @@ impl Session {
         self.cancel_timer();
         self.resume.replace(None);
         self.context.invalidate();
+        self.organize.reset();
         self.favorites.leave_page();
         self.search.borrow_mut().view.invalidate();
         self.details.set(None);
@@ -285,7 +289,10 @@ impl Session {
     }
 
     pub fn modal_active(&self) -> bool {
-        self.details.get().is_some() || self.copy.active() || self.editor.active()
+        self.details.get().is_some()
+            || self.copy.active()
+            || self.editor.active()
+            || self.organize.open()
     }
 
     pub fn create(&self) {
