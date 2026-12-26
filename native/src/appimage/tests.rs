@@ -14,7 +14,13 @@ fn refresh_preserves_a_complete_generation_until_all_three_files_are_durable() -
     fs::write(&next, b"two")?;
     fs::write(&sidecar, b"first helper")?;
     let refresh = |image: &Path, launcher: &[u8]| {
-        publish(home, image, &image.metadata()?, File::open(&sidecar)?, launcher)
+        publish(
+            home,
+            image,
+            &image.metadata()?,
+            File::open(&sidecar)?,
+            launcher,
+        )
     };
     refresh(&first, b"first launcher")?;
     let original = install.metadata()?.ino();
@@ -67,7 +73,15 @@ fn refuses_to_replace_a_redirected_registration_or_discard_unrelated_files() -> 
     let install = home.join(INSTALL);
     let image = home.join("image");
     fs::write(&image, b"original")?;
-    let attempt = || publish(home, &image, &image.metadata()?, File::open(&image)?, b"launcher");
+    let attempt = || {
+        publish(
+            home,
+            &image,
+            &image.metadata()?,
+            File::open(&image)?,
+            b"launcher",
+        )
+    };
     symlink(home, &install)?;
     assert!(attempt().is_err());
     fs::remove_file(&install)?;

@@ -29,7 +29,10 @@ mod tests {
     #[test]
     fn an_embedded_string_or_second_assignment_does_not_identify_the_launcher() {
         let release = "HELPER_VERSION = \"1.0.0\"";
-        assert!(matching_script("import os\nHELPER_VERSION = \"1.0.0\"\n", release));
+        assert!(matching_script(
+            "import os\nHELPER_VERSION = \"1.0.0\"\n",
+            release
+        ));
         for script in [
             "HELPER_VERSION = \"1.0.1\"",
             "# HELPER_VERSION = \"1.0.0\"",
@@ -55,7 +58,13 @@ mod tests {
         ] {
             assert!(!eligible(image, mount, other, false, false));
         }
-        assert!(!eligible(&mount.join("image"), mount, &desktop, false, false));
+        assert!(!eligible(
+            &mount.join("image"),
+            mount,
+            &desktop,
+            false,
+            false
+        ));
         assert!(!eligible(Path::new("image"), mount, &desktop, false, false));
     }
 }

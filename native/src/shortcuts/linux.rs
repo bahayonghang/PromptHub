@@ -168,15 +168,22 @@ impl Keyboard {
 }
 
 fn grab(bus: &RustConnection, root: Window, (code, mask): Chord) -> Result<(), AppError> {
-    bus.grab_key(false, root, mask.into(), code, GrabMode::ASYNC, GrabMode::ASYNC)
-        .map_err(|_| unavailable())?
-        .check()
-        .map_err(|error| match error {
-            ReplyError::X11Error(e) if e.error_kind == ErrorKind::Access => {
-                AppError::conflict("The global shortcut is in use")
-            }
-            _ => unavailable(),
-        })
+    bus.grab_key(
+        false,
+        root,
+        mask.into(),
+        code,
+        GrabMode::ASYNC,
+        GrabMode::ASYNC,
+    )
+    .map_err(|_| unavailable())?
+    .check()
+    .map_err(|error| match error {
+        ReplyError::X11Error(e) if e.error_kind == ErrorKind::Access => {
+            AppError::conflict("The global shortcut is in use")
+        }
+        _ => unavailable(),
+    })
 }
 
 fn replace(
@@ -351,7 +358,16 @@ mod tests {
         let layout = Keyboard {
             first: 20,
             width: 2,
-            symbols: vec![key::a, key::A, key::p, key::P, key::Alt_L, 0, key::Num_Lock, 0],
+            symbols: vec![
+                key::a,
+                key::A,
+                key::p,
+                key::P,
+                key::Alt_L,
+                0,
+                key::Num_Lock,
+                0,
+            ],
             modifiers: vec![0, 0, 0, 22, 0, 23, 0, 0],
         };
         let keys = layout.resolve(&plan).unwrap();

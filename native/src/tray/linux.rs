@@ -41,9 +41,12 @@ impl Menu {
     }
 
     fn select(&self, id: i32) -> fdo::Result<()> {
-        let session = self.session.lock().unwrap().upgrade().ok_or_else(|| {
-            fdo::Error::Failed("The PromptHub tray is disconnected".into())
-        })?;
+        let session = self
+            .session
+            .lock()
+            .unwrap()
+            .upgrade()
+            .ok_or_else(|| fdo::Error::Failed("The PromptHub tray is disconnected".into()))?;
         session.select(id);
         Ok(())
     }
@@ -128,7 +131,9 @@ impl Menu {
     fn event_group(&self, events: Vec<(i32, &str, Value<'_>, u32)>) -> Vec<i32> {
         events
             .into_iter()
-            .filter_map(|(id, event, data, time)| self.event(id, event, data, time).err().map(|_| id))
+            .filter_map(|(id, event, data, time)| {
+                self.event(id, event, data, time).err().map(|_| id)
+            })
             .collect()
     }
 
@@ -141,13 +146,18 @@ impl Menu {
     }
 
     fn about_to_show_group(&self, ids: Vec<i32>) -> (Vec<i32>, Vec<i32>) {
-        let invalid = ids.into_iter().filter(|id| self.about_to_show(*id).is_err());
+        let invalid = ids
+            .into_iter()
+            .filter(|id| self.about_to_show(*id).is_err());
         (vec![], invalid.collect())
     }
 
     #[zbus(signal)]
-    async fn layout_updated(emitter: &SignalEmitter<'_>, revision: u32, parent: i32)
-    -> zbus::Result<()>;
+    async fn layout_updated(
+        emitter: &SignalEmitter<'_>,
+        revision: u32,
+        parent: i32,
+    ) -> zbus::Result<()>;
 }
 
 struct Item {
@@ -245,10 +255,7 @@ impl Registration {
         }))
     }
 
-    async fn register(
-        menu: Menu,
-        item: Item,
-    ) -> zbus::Result<(Self, OwnerChangedStream<'static>)> {
+    async fn register(menu: Menu, item: Item) -> zbus::Result<(Self, OwnerChangedStream<'static>)> {
         let service = format!("org.kde.StatusNotifierItem-{}-1", std::process::id());
         let bus = zbus::connection::Builder::session()?
             .method_timeout(Duration::from_secs(2))
@@ -370,7 +377,10 @@ mod tests {
         assert_eq!(root.2.len(), 2);
         assert_eq!(root.2[0].value_signature().to_string(), "(ia{sv}av)");
         *session.control.language.lock().unwrap() = "fr";
-        assert_eq!(menu.get_property(EXIT, "label").unwrap(), Value::from("Quitter"));
+        assert_eq!(
+            menu.get_property(EXIT, "label").unwrap(),
+            Value::from("Quitter")
+        );
         menu.event(EXIT, "hovered", Value::from(0), 0).unwrap();
         menu.event(EXIT, "clicked", Value::from(0), 0).unwrap();
         assert_eq!(receiver.try_recv().unwrap(), Event::Exit);

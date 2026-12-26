@@ -49,11 +49,7 @@ fn launcher() -> Result<PathBuf, AppError> {
             .ok_or_else(unavailable);
     }
     let info = current.symlink_metadata().map_err(login_error)?;
-    if !info.is_file()
-        || info.mode() & 0o111 == 0
-        || info.mode() & 0o6022 != 0
-        || info.uid() != 0
-    {
+    if !info.is_file() || info.mode() & 0o111 == 0 || info.mode() & 0o6022 != 0 || info.uid() != 0 {
         return Err(AppError::unauthorized("Untrusted PromptHub launcher"));
     }
     Ok(current)
@@ -91,7 +87,8 @@ impl Login {
             "[Desktop Entry]\nType=Application\nVersion=1.0\nName=PromptHub\n\
              Comment=PromptHub startup script\nExec=",
         );
-        let quoted = path.contains(|c: char| c.is_whitespace() || "\"'\\><~|&;$*?#()`%".contains(c));
+        let quoted =
+            path.contains(|c: char| c.is_whitespace() || "\"'\\><~|&;$*?#()`%".contains(c));
         if quoted {
             entry.push('"');
         }
@@ -328,7 +325,10 @@ mod tests {
         let error = zbus::fdo::Error::AccessDenied("private detail".into()).into();
         assert_eq!(notification_error(error).code, ErrorCode::Unauthorized);
         let error = zbus::fdo::Error::ServiceUnknown("missing".into()).into();
-        assert_eq!(notification_error(error).code, ErrorCode::CapabilityUnavailable);
+        assert_eq!(
+            notification_error(error).code,
+            ErrorCode::CapabilityUnavailable
+        );
         let error = io::Error::from(io::ErrorKind::PermissionDenied).into();
         assert_eq!(reveal_error(error).code, ErrorCode::Unauthorized);
     }
@@ -353,7 +353,10 @@ mod tests {
         let directory = root.path().join("autostart");
         let login = Login::new(directory.clone(), Path::new("/usr/bin/prompthub")).unwrap();
         let path = directory.join("PromptHub.desktop");
-        fs::DirBuilder::new().mode(0o700).create(&directory).unwrap();
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&directory)
+            .unwrap();
         let old = "[Desktop Entry]\nType=Application\nVersion=1.0\nName=PromptHub\n\
                    Comment=PromptHub startup script\nExec=/usr/bin/prompthub \n\
                    StartupNotify=false\nTerminal=false";
