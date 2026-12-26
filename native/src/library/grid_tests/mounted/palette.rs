@@ -474,8 +474,9 @@ fn a_failed_save_never_replays_an_old_view_change_after_an_unrelated_close() {
         desktop(nsh_core::platform::Os::Windows),
     );
     window.press("prompt-new");
+    window.until(|w| w.find("editor-title").is_some());
     window.type_text("editor-title", "Draft", 1);
-    window.type_text("editor-body", "Synthetic", 1);
+    window.type_text("editor-message-0", "Synthetic", 1);
     window.command("mod+k");
     window.press("palette-view");
     let pool = state.pool.lock().unwrap().clone().unwrap();
@@ -512,6 +513,7 @@ fn library_commands_only_leave_a_dirty_editor_after_approval() {
     seed(&state, 1);
     let mut window = workbench(state.state.clone());
     window.press("prompt-new");
+    window.until(|w| w.find("editor-title").is_some());
     window.type_text("editor-title", "Draft", 1);
     let draft = window.id("editor-title");
     window.command("mod+k");
