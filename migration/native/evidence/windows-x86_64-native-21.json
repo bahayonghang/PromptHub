@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "issue": 21,
+  "commit": "0bfe68dd050eec9afe89115094bc92218d3fac86",
+  "os": "windows",
+  "architecture": "x86_64",
+  "package": "release",
+  "status": "built-not-qualified",
+  "valid": false,
+  "installed": false,
+  "defaultHost": "tauri",
+  "signed": false,
+  "archived": false,
+  "localBuildOnly": {
+    "target": "x86_64-pc-windows-msvc",
+    "nativeRust": "1.100.1",
+    "helperRust": "1.90.0",
+    "nshPlatformGpui": "0.11.0",
+    "gpuiFast": "0.1.23",
+    "gpuiFastPlatform": "0.1.23",
+    "exeSha256": "a75111941a40ebdccc22329b84d6f062d430a369961ab0b470b5012768ecb088",
+    "helperSha256": "05354b8613dba3e117f9000476bb9f1a417fee9b25506cbe541a5c9822a585ff",
+    "commands": [
+      "just native-check",
+      "just ci",
+      "actionlint -color",
+      "python -B migration/native/test_inventory.py -v",
+      "dotnet run --project migration/native/window -c Release --artifacts-path <external-temp> -- self-test"
+    ],
+    "passed": {
+      "nativeRust": 17,
+      "releaseGraph": 2,
+      "legacyRust": 630,
+      "frontend": 538,
+      "timezoneRuns": 3,
+      "perTimezone": 26,
+      "inventory": 3,
+      "windowOfflineChecks": true
+    },
+    "excluded": {
+      "liveProvider": 1,
+      "defaultRunTimezoneCases": 14
+    },
+    "dependencies": "NSH adapter and direct GPUI dependencies disable default features. The upstream gpui-fast-windows backend also requests the GPUI default marker transitively (font-kit, wayland, x11). The allow-list checks resolved features of both normal dependency graphs.",
+    "advisoryScans": {
+      "date": "2026-12-26",
+      "native": {
+        "exit": 1,
+        "count": 7
+      },
+      "legacy": {
+        "exit": 1,
+        "count": 10
+      },
+      "sharedPackages": [
+        "libsqlite3-sys 0.35.0",
+        "zip 4.6.1"
+      ],
+      "legacyOnly": [
+        "serde_json 1.0.154"
+      ]
+    },
+    "hostedCI": null
+  },
+  "interactive": {
+    "reason": "No verified disposable interactive Windows session available. The existing console is not a test profile. No real window, OS input, accessibility observation, reader result or performance result is claimed.",
+    "command": "dotnet run --project migration/native/window -c Release --artifacts-path <external-temp> -- --disposable-release <absolute-exe> <approved-sha256>",
+    "uia": null,
+    "osInput": null,
+    "screenReader": null,
+    "operator": null,
+    "traceId": null,
+    "signOff": null
+  }
+}

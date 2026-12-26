@@ -1,6 +1,16 @@
 {
   "schemaVersion": 1,
   "commit": "4223c27d85e8c1bfb6db522704b8c10c7ef28c08",
+  "development": [
+    {
+      "issue": 21,
+      "os": "windows",
+      "architecture": "x86_64",
+      "package": "release",
+      "status": "built-not-qualified",
+      "summary": "windows-x86_64-native-21.json"
+    }
+  ],
   "installed": [
     {
       "os": "windows",
@@ -124,7 +134,7 @@
     "buildId": null,
     "manifestId": null,
     "manifestSha256": null,
-    "reason": "No authorized disposable 60 Hz reference session, trace or sign-off.",
+    "reason": "No verified disposable 60 Hz reference session, trace or sign-off.",
     "summary": "windows-x86_64-release.json",
     "signOff": null
   }
