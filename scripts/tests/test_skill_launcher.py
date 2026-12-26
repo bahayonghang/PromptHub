@@ -19,6 +19,36 @@ launcher = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(launcher)
 
 
+class ReleaseTests(unittest.TestCase):
+    def assert_matching_release(self, root):
+        workspace = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
+        shared_version = workspace["workspace"]["package"]["version"]
+        self.assertEqual(launcher.HELPER_VERSION, shared_version, "Cargo.toml")
+        for name in ("native/Cargo.toml", "crates/core/Cargo.toml", "crates/helper/Cargo.toml"):
+            package = tomllib.loads((root / name).read_text(encoding="utf-8"))["package"]
+            version = package["version"]
+            if name != "native/Cargo.toml" and version == {"workspace": True}:
+                version = shared_version
+            self.assertEqual(launcher.HELPER_VERSION, version, name)
+
+    def test_skill_release_matches_the_shipped_helper_and_bundle(self):
+        self.assert_matching_release(ROOT)
+
+    def test_rejects_incompatible_package_releases(self):
+        manifests = ("Cargo.toml", "native/Cargo.toml", "crates/core/Cargo.toml", "crates/helper/Cargo.toml")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in manifests:
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT / name, root / name)
+            for name in manifests:
+                table = "workspace.package" if name == "Cargo.toml" else "package"
+                (root / name).write_text(f'[{table}]\nversion = "999.0.0"\n', encoding="utf-8")
+                with self.subTest(manifest=name), self.assertRaisesRegex(AssertionError, name):
+                    self.assert_matching_release(root)
+                shutil.copyfile(ROOT / name, root / name)
+
+
 class InvocationTests(unittest.TestCase):
     status = {"protocolVersion": 1, "helperVersion": "1.0.0", "mode": "offline"}
     request = json.dumps({"protocolVersion": 1, "action": "create", "input": {
@@ -32,14 +62,6 @@ class InvocationTests(unittest.TestCase):
 
     def child(self, data):
         return subprocess.CompletedProcess([], 0, json.dumps({"ok": True, "data": data}).encode())
-
-    def test_skill_release_matches_the_shipped_helper_and_bundle(self):
-        manifest = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))
-        config = json.loads((ROOT / "src-tauri/tauri.conf.json").read_text(encoding="utf-8"))
-        self.assertEqual(launcher.HELPER_VERSION, manifest["workspace"]["package"]["version"])
-        self.assertEqual(launcher.HELPER_VERSION, config["version"])
-        native = tomllib.loads((ROOT / "native/Cargo.toml").read_text(encoding="utf-8"))
-        self.assertEqual(launcher.HELPER_VERSION, native["package"]["version"])
 
     def test_packaged_actions_reach_the_compatible_installed_helper(self):
         cases = json.loads((LAUNCHER.parents[1] / "references/protocol-v1.json").read_text(encoding="utf-8"))
