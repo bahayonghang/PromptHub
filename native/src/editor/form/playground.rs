@@ -119,8 +119,25 @@ fn saved_versions(id: String, state: &AppState) -> Result<Vec<Revision>, AppErro
     Ok(revisions)
 }
 
+// This owner survives navigation between editor pages, but not closing the
+// editor, replacing the prompt or changing the authorization generation.
+#[derive(Clone, Copy)]
+pub(super) struct Drafts {
+    owner: Owner,
+    sets: Signal<Option<sets::Draft>>,
+}
+
+impl Drafts {
+    pub(super) fn new() -> Self {
+        Self {
+            owner: Owner::current(),
+            sets: signal_with(None, SignalEquals::Never),
+        }
+    }
+}
+
 impl Form {
-    pub(super) fn playground(self, editor: Rc<Editor>) -> View {
+    pub(super) fn playground(self, editor: Rc<Editor>, drafts: Drafts) -> View {
         let w = Words::for_tag(editor.panel.language.get());
         let Some(access) = editor.authorization.get_untracked() else {
             return column().child(text(w.unlock));
@@ -169,15 +186,13 @@ impl Form {
         column().child(dynamic(move || match ready.get() {
             None => column().child(text(self.w.loading)),
             Some(false) => column().child(text(w.failed)),
-            Some(true) => play.view(),
+            Some(true) => play.view(drafts),
         }))
     }
 }
 
 impl Play {
-    fn view(self) -> View {
-        // The draft lives with this authorized Playground, not the active section's controls.
-        let sets = signal_with(None, SignalEquals::Never);
+    fn view(self, drafts: Drafts) -> View {
         let mut sections = row();
         for (id, name, section) in [
             ("play-setup", self.w.setup, Section::Setup),
@@ -225,7 +240,7 @@ impl Play {
                     Section::Setup => self.setup(),
                     Section::Profiles => self.profile_view(),
                     Section::History => self.history(),
-                    Section::Sets => self.sets(sets),
+                    Section::Sets => self.sets(drafts),
                     Section::Matrix => self.matrix(),
                     Section::Labels => self.labels(),
                 }

@@ -38,6 +38,11 @@ fn sets_keep_edits_and_broken_import_when_returning_from_another_playground_tab(
     window.press("play-setup");
     assert!(window.find("sets-name").is_none());
     window.press("play-sets");
+    window.until(|w| w.find("sets-name").is_some());
+    window.press("editor-definition");
+    window.press("editor-playground");
+    window.until(|w| w.find("play-sets").is_some());
+    window.press("play-sets");
     window.until(|w| w.find("sets-select-0").is_some());
     for (field, value) in [
         ("sets-name", "Renamed"),

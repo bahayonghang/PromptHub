@@ -254,16 +254,18 @@ impl Form {
             .child(tabs)
             .child(dynamic(move || {
                 editor.authorization.get();
-                match self.page.get() {
+                let drafts = playground::Drafts::new();
+                let editor = editor.clone();
+                dynamic(move || match self.page.get() {
                     Page::Definition => self.definition(editor.clone()),
                     Page::Variables => self.variables(),
                     Page::Metadata => self.metadata(editor.clone()),
-                    Page::Playground => self.playground(editor.clone()),
+                    Page::Playground => self.playground(editor.clone(), drafts),
                     Page::Media => self.media(editor.clone()),
                     Page::References => self.references(editor.clone()),
                     Page::Preview => self.preview(editor.clone()),
                     Page::History => self.history(editor.clone(), history, selected),
-                }
+                })
             }))
     }
 

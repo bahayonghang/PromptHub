@@ -113,8 +113,21 @@ enum Pending {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Sets {
+struct Sets {
     play: Play,
+    draft: Draft,
+}
+
+impl std::ops::Deref for Sets {
+    type Target = Draft;
+
+    fn deref(&self) -> &Draft {
+        &self.draft
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Draft {
     w: &'static CopyText,
     list: Signal<Vec<TestSet>>,
     selected: Signal<Option<usize>>,
@@ -129,21 +142,22 @@ pub(super) struct Sets {
 }
 
 impl Play {
-    pub(super) fn sets(self, draft: Signal<Option<Sets>>) -> View {
-        if let Some(sets) = draft.get() {
-            return sets.view();
+    pub(super) fn sets(self, drafts: Drafts) -> View {
+        if let Some(draft) = drafts.sets.get() {
+            return Sets { play: self, draft }.view();
         }
         self.task(api::test_set_list, move |items| {
-            self.owner.run(|| draft.set(Some(Sets::new(self, items))));
+            drafts
+                .owner
+                .run(|| drafts.sets.set(Some(Draft::new(self, items))));
         });
         column()
     }
 }
 
-impl Sets {
+impl Draft {
     fn new(play: Play, items: Vec<TestSet>) -> Self {
         Self {
-            play,
             w: play
                 .editor
                 .with(|editor| CopyText::for_tag(editor.panel.language.get())),
@@ -159,7 +173,9 @@ impl Sets {
             evaluator: stored(evaluator::Draft::new()),
         }
     }
+}
 
+impl Sets {
     fn view(self) -> View {
         let f = self.play.form;
         column()
