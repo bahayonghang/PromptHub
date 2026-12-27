@@ -9,7 +9,7 @@ use prompthub_native::{
 };
 
 use crate::{
-    controls::{focus_ref, quiet},
+    controls::{choice_feedback, focus_ref, quiet},
     dashboard,
     design::{self, Design, Palette},
     library::{Session, Surface},
@@ -398,12 +398,6 @@ fn destination_link(
             .element_ref(&focus_ref())
             .focusable(true)
             .on_press(move || navigation.open(destination))
-            .hover(|s| s.bg(rgb(colors.well())))
-            .active(|s| s.bg(rgb(colors.control())))
-            .focus_visible(|s| {
-                s.outline(px(2.))
-                    .outline_offset(px(2.))
-                    .outline_color(rgb(colors.accent))
-            })
+            .map(|entry| choice_feedback(entry, colors))
     }
 }

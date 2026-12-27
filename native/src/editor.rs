@@ -13,7 +13,7 @@ use nsh_core::{
 use prompthub_core::{error::AppError, state::AuthorizationSnapshot};
 
 use crate::{
-    controls::{Panel, action, focus_ref, primary, quiet},
+    controls::{Panel, action, focus_ref, primary, quiet, switch_track},
     copy::CopyFlow,
     design::{Design, overlay},
     privacy,
@@ -437,6 +437,9 @@ impl Editor {
                     move || editor.act(Action::TogglePrivate),
                 )
                 .test_id("editor-private")
+                .flex_row()
+                .gap_2()
+                .child(dynamic(move || switch_track(design, private.get())))
                 .role(AccessibilityRole::Switch)
                 .accessibility_state(move || AccessibilityState {
                     checked: Some(if private.get() {
@@ -448,7 +451,6 @@ impl Editor {
                     ..Default::default()
                 })
                 .disabled(move || !unlocked() || writing())
-                .checked(|s| s.bg(move || rgb(design.get().colors.rail)))
                 .disabled_style(|s| s.bg(move || rgb(design.get().colors.well()))),
             )
             .child(dynamic(move || {

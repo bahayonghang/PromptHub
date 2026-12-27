@@ -3,7 +3,7 @@ use std::{rc::Rc, sync::Arc};
 use nsh_core::{element::input, prelude::*};
 use prompthub_core::{commands::CommandRuntimeState, models::Settings, state::AppState};
 
-use crate::design::{Colors, Design, Reading};
+use crate::design::{Colors, Design, Palette, Reading};
 
 /// A single command runtime and masked settings snapshot outlive individual panes.
 #[derive(Clone)]
@@ -66,6 +66,47 @@ pub fn focus_ref() -> ElementRef {
     target.on_focus_in(move || target.set_accessibility_focus());
     remember_focus(target);
     target
+}
+
+/// Selection washes can coincide with paper in a system contrast palette.
+pub(crate) fn choice_feedback(item: View, colors: Palette) -> View {
+    item.hover(|s| s.bg(rgb(colors.well())))
+        .active(|s| {
+            s.bg(rgb(colors.control()))
+                .outline(px(1.))
+                .outline_offset(px(-1.))
+                .outline_color(rgb(colors.accent))
+        })
+        .focus_visible(|s| {
+            s.outline(px(2.))
+                .outline_offset(px(2.))
+                .outline_color(rgb(colors.accent))
+        })
+}
+
+pub(crate) fn switch_track(design: Memo<Design>, enabled: bool) -> View {
+    view()
+        .flex_none()
+        .flex_row()
+        .items_center()
+        .w(px(40.))
+        .h(px(24.))
+        .rounded(px(12.))
+        .border_1()
+        .border_color(move || {
+            let c = design.get().colors;
+            rgb(if enabled { c.accent } else { c.edge() })
+        })
+        .bg(move || {
+            let c = design.get().colors;
+            rgb(if enabled { c.accent } else { c.sheet })
+        })
+        .px_1()
+        .when(enabled, |track| track.justify_end())
+        .child(view().w(px(16.)).h(px(16.)).rounded(px(8.)).bg(move || {
+            let c = design.get().colors;
+            rgb(if enabled { c.on_accent() } else { c.muted })
+        }))
 }
 
 pub fn action(

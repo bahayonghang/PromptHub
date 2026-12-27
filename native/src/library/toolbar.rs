@@ -8,7 +8,7 @@ use nsh_core::{
 use prompthub_core::models::{PromptPage, SortField, SortOrder};
 
 use crate::{
-    controls::{action, focus_ref, quiet, text_input},
+    controls::{action, choice_feedback, focus_ref, quiet, text_input},
     design::Palette,
 };
 
@@ -181,13 +181,7 @@ impl Session {
                     .px_1()
                     .py_2()
                     .rounded_full()
-                    .hover(|s| s.bg(rgb(colors.well())))
-                    .active(|s| s.bg(rgb(colors.control())))
-                    .focus_visible(|s| {
-                        s.outline(px(2.))
-                            .outline_offset(px(2.))
-                            .outline_color(rgb(colors.accent))
-                    })
+                    .map(|item| choice_feedback(item, colors))
                     .style_when(selected, |s| s.bg(rgb(colors.rail)))
                     .child(
                         text(move || -> SharedString {

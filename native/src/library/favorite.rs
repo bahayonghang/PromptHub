@@ -11,7 +11,7 @@ use prompthub_core::{
 
 use super::{Origin, Resume, Screen, Session};
 use crate::{
-    controls::{action, focus_ref},
+    controls::{action, choice_feedback, focus_ref},
     design::Palette,
     prompt_list::Layout,
 };
@@ -282,13 +282,7 @@ impl Session {
             .items_center()
             .justify_center()
             .rounded_full()
-            .hover(|s| s.bg(rgb(colors.control())))
-            .active(|s| s.bg(rgb(colors.rail)))
-            .focus_visible(|s| {
-                s.outline(px(2.))
-                    .outline_offset(px(2.))
-                    .outline_color(rgb(colors.accent))
-            })
+            .map(|star| choice_feedback(star, colors))
             .child(canvas(star).size(px(20.)))
     }
 
@@ -323,13 +317,7 @@ impl Session {
                         .px_2()
                         .py_2()
                         .rounded_full()
-                        .hover(|s| s.bg(rgb(colors.well())))
-                        .active(|s| s.bg(rgb(colors.control())))
-                        .focus_visible(|s| {
-                            s.outline(px(2.))
-                                .outline_offset(px(2.))
-                                .outline_color(rgb(colors.accent))
-                        })
+                        .map(|item| choice_feedback(item, colors))
                         .style_when(current, |s| {
                             s.bg(rgb(colors.rail)).text_color(rgb(colors.accent))
                         })

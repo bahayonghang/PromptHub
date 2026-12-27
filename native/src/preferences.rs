@@ -10,7 +10,7 @@ use prompthub_core::{
 use serde_json::json;
 
 use crate::{
-    controls::{Panel, action, focus_ref, quiet},
+    controls::{Panel, action, focus_ref, quiet, switch_track},
     design::{ACCENTS, Appearance, Design},
 };
 
@@ -470,27 +470,6 @@ fn switch_button(
     disabled: impl Fn() -> bool + Copy + 'static,
     press: impl Fn() + 'static,
 ) -> View {
-    let track = view()
-        .flex_none()
-        .flex_row()
-        .items_center()
-        .w(px(40.))
-        .h(px(24.))
-        .rounded(px(12.))
-        .border_1()
-        .border_color(move || {
-            let c = design.get().colors;
-            rgb(if enabled { c.accent } else { c.edge() })
-        })
-        .bg(move || {
-            let c = design.get().colors;
-            rgb(if enabled { c.accent } else { c.sheet })
-        })
-        .px_1()
-        .child(view().w(px(16.)).h(px(16.)).rounded(px(8.)).bg(move || {
-            let c = design.get().colors;
-            rgb(if enabled { c.on_accent() } else { c.muted })
-        }));
     quiet(
         if enabled { words.on } else { words.off },
         title,
@@ -510,7 +489,7 @@ fn switch_button(
         disabled: disabled(),
         ..Default::default()
     })
-    .child(if enabled { track.justify_end() } else { track })
+    .child(switch_track(design, enabled))
 }
 
 pub fn general(panel: Panel) -> AnyElement {

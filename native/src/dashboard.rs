@@ -10,7 +10,7 @@ use prompthub_core::{
 use prompthub_native::{locale::LibraryText, publication::LibraryView};
 
 use crate::{
-    controls::{Panel, action, focus_ref, quiet},
+    controls::{Panel, action, choice_feedback, focus_ref, quiet},
     design::{Design, Palette},
 };
 
@@ -275,13 +275,7 @@ fn tables(
                         colors.sheet
                     })
                 })
-                .hover(|s| s.bg(rgb(colors.well())))
-                .active(|s| s.bg(rgb(colors.control())))
-                .focus_visible(|s| {
-                    s.outline(px(2.))
-                        .outline_offset(px(2.))
-                        .outline_color(rgb(colors.accent))
-                })
+                .map(|tab| choice_feedback(tab, colors))
                 .child(text(label).max_w_full().font_weight(FontWeight::SEMIBOLD)),
         );
     }

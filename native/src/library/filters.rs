@@ -5,7 +5,7 @@ use prompthub_core::models::{PromptCounts, SearchQuery};
 use prompthub_native::locale::LibraryText;
 
 use crate::{
-    controls::{action, focus_ref},
+    controls::{action, choice_feedback, focus_ref},
     design::Palette,
 };
 
@@ -332,13 +332,7 @@ impl Session {
             .py_1()
             .rounded(px(8.))
             .style_when(selected, |s| s.bg(rgb(colors.well())))
-            .hover(|s| s.bg(rgb(colors.well())))
-            .active(|s| s.bg(rgb(colors.control())))
-            .focus_visible(|s| {
-                s.outline(px(2.))
-                    .outline_offset(px(2.))
-                    .outline_color(rgb(colors.accent))
-            })
+            .map(|item| choice_feedback(item, colors))
             .child(
                 text(label)
                     .flex_1()
