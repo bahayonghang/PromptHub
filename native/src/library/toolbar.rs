@@ -8,7 +8,7 @@ use nsh_core::{
 use prompthub_core::models::{PromptPage, SortField, SortOrder};
 
 use crate::{
-    controls::{action, choice_feedback, focus_ref, quiet, text_input},
+    controls::{action, choice_feedback, focus_ref, quiet, text_input, track_focus},
     design::Palette,
 };
 
@@ -99,6 +99,8 @@ impl Session {
             previous.set(visible);
             visible || batch.get()
         });
+        let headings = element_ref();
+        let headings_focused = track_focus(headings);
         let live = self.clone();
         let footer = self.clone();
         let width = self.pane_width;
@@ -109,7 +111,20 @@ impl Session {
             .on_layout(move |bounds: &Bounds<Points>| width.set(bounds.size.width.0))
             .flex_col()
             .child(dynamic(move || {
-                controls.get().then(|| live.headings(words, colors))
+                if controls.get() {
+                    return Some(live.headings(words, colors).element_ref(&headings));
+                }
+                // A retry through a retained sort can publish zero matches.
+                // Do not pull focus back from a user who has already moved on.
+                if headings_focused.get() && !untracked(|| live.modal_active()) {
+                    let target = if live.filtered() {
+                        live.search_field
+                    } else {
+                        live.new_button
+                    };
+                    live.restore_target(target);
+                }
+                None
             }))
             .child(self.batch_toolbar(colors))
             .child(self.surface.rows())

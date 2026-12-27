@@ -350,6 +350,62 @@ fn resetting_an_empty_batch_does_not_hijack_search_focus() {
     assert_eq!(window.focus, Some(window.id("search-input")));
 }
 
+fn deny_prompt_reads(state: &AppState, read: impl FnOnce()) {
+    let pool = state.pool.lock().unwrap().clone().unwrap();
+    // Keep all but one connection checked out so the read and the cleanup
+    // use the same connection regardless of pool ordering.
+    let mut held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
+    let db = held.pop().unwrap();
+    db.authorizer(Some(|ctx: AuthContext<'_>| match ctx.action {
+        AuthAction::Read {
+            table_name: "prompts",
+            ..
+        } => Authorization::Deny,
+        _ => Authorization::Allow,
+    }));
+    drop(db);
+    read();
+    pool.get()
+        .unwrap()
+        .authorizer(None::<fn(AuthContext<'_>) -> Authorization>);
+}
+
+#[test]
+fn recovered_empty_sort_returns_focus_only_if_the_toolbar_still_owns_it() {
+    use nsh_core::tailwind::state::FOCUSED;
+
+    for move_away in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let state = startup::open(root.path()).unwrap();
+        add(&state, "First");
+        let clock = Clock::manual(std::time::SystemTime::now());
+        let _clock = clock.enter();
+        let mut window = Window::with_context(
+            state.state.clone(),
+            SearchQuery::default(),
+            desktop(nsh_core::platform::Os::Windows),
+        );
+        deny_prompt_reads(&state, || {
+            window.type_text("search-input", "absent", 1);
+            window.dispatch_search(&clock);
+            window.until(|w| w.find("search-retry").is_some());
+        });
+        let sort = window.id("sort-title");
+        window.core.set_states(sort, FOCUSED);
+        window.render();
+        if move_away {
+            // An accessibility invocation need not own keyboard focus.
+            window.core.set_states(sort, 0);
+            window.core.set_states(window.id("nav-palette"), FOCUSED);
+            window.render();
+        }
+        window.press("sort-title");
+        window.until(|w| w.find("search-reset").is_some());
+        assert!(window.find("sort-title").is_none());
+        assert_eq!(window.focus == Some(window.id("search-input")), !move_away);
+    }
+}
+
 #[test]
 fn failed_paging_keeps_a_keyboard_target_and_retries_the_requested_offset() {
     let root = tempfile::tempdir().unwrap();
@@ -363,23 +419,11 @@ fn failed_paging_keeps_a_keyboard_target_and_retries_the_requested_offset() {
         },
         desktop(nsh_core::platform::Os::Windows),
     );
-    let pool = state.pool.lock().unwrap().clone().unwrap();
-    let mut held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
-    let db = held.pop().unwrap();
-    db.authorizer(Some(|ctx: AuthContext<'_>| match ctx.action {
-        AuthAction::Read {
-            table_name: "prompts",
-            ..
-        } => Authorization::Deny,
-        _ => Authorization::Allow,
-    }));
-    drop(db);
-    window.press("page-next");
-    window.until(|w| w.find("search-retry").is_some());
-    assert_eq!(window.focus, Some(window.id("search-input")));
-    pool.get()
-        .unwrap()
-        .authorizer(None::<fn(AuthContext<'_>) -> Authorization>);
+    deny_prompt_reads(&state, || {
+        window.press("page-next");
+        window.until(|w| w.find("search-retry").is_some());
+        assert_eq!(window.focus, Some(window.id("search-input")));
+    });
     window.press("search-retry");
     window.until(|w| w.find(&format!("prompt-row-{}", ids[1])).is_some());
     assert!(window.find(&format!("prompt-row-{}", ids[0])).is_none());
@@ -415,30 +459,18 @@ fn retry_reads_the_same_search_without_exposing_a_database_error() {
         desktop(nsh_core::platform::Os::Windows),
     );
     let sort = window.id("sort-title");
-    let pool = state.pool.lock().unwrap().clone().unwrap();
-    let mut held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
-    let db = held.pop().unwrap();
-    db.authorizer(Some(|ctx: AuthContext<'_>| match ctx.action {
-        AuthAction::Read {
-            table_name: "prompts",
-            ..
-        } => Authorization::Deny,
-        _ => Authorization::Allow,
-    }));
-    drop(db);
-    window.type_text("search-input", "First", 1);
-    assert_eq!(
-        window.text[&window.id("search-results")],
-        "Loading prompts…"
-    );
-    window.dispatch_search(&clock);
-    window.until(|w| w.find("search-retry").is_some());
-    assert!(window.text[&window.id("search-results")].starts_with("Could not load prompts"));
-    assert_eq!(window.id("sort-title"), sort);
+    deny_prompt_reads(&state, || {
+        window.type_text("search-input", "First", 1);
+        assert_eq!(
+            window.text[&window.id("search-results")],
+            "Loading prompts…"
+        );
+        window.dispatch_search(&clock);
+        window.until(|w| w.find("search-retry").is_some());
+        assert!(window.text[&window.id("search-results")].starts_with("Could not load prompts"));
+        assert_eq!(window.id("sort-title"), sort);
+    });
     let input = window.id("search-input");
-    pool.get()
-        .unwrap()
-        .authorizer(None::<fn(AuthContext<'_>) -> Authorization>);
     window.press("search-retry");
     window.until(|w| w.find(&format!("prompt-row-{id}")).is_some());
     assert_eq!(window.id("search-input"), input);
