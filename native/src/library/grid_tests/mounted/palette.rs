@@ -127,6 +127,49 @@ fn changing_theme_keeps_the_active_variable_input() {
 }
 
 #[test]
+fn compact_appearance_keeps_the_zoom_reset_in_view_at_double_size() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let mut window = workbench(state.state.clone());
+    window.core.set_viewport(size(px(800.), px(600.)));
+    window.render();
+    window.press("nav-settings");
+    let by_label = |window: &Window, label: &str| {
+        window
+            .nodes
+            .iter()
+            .find_map(|(id, props)| {
+                (props.accessibility.label.as_deref() == Some(label)).then_some(*id)
+            })
+            .unwrap_or_else(|| panic!("missing {label}"))
+    };
+    for name in ["Appearance", "Zoom for this window: 200%"] {
+        let id = by_label(&window, name);
+        window
+            .core
+            .component_event(id, EventKind::Press, &EventPayload::None);
+        window.render();
+    }
+    let reset = by_label(&window, "Zoom for this window: 100%");
+    let bounds = window.core.measure(reset).unwrap();
+    assert!(bounds.frame.size.height.0 >= 24.);
+    assert!(
+        bounds.page.y.0 + bounds.frame.size.height.0 <= 600.,
+        "{bounds:?}"
+    );
+    window
+        .core
+        .component_event(reset, EventKind::Press, &EventPayload::None);
+    window.render();
+    assert!(
+        window.nodes[&by_label(&window, "Zoom for this window: 100%")]
+            .accessibility
+            .state
+            .selected
+    );
+}
+
+#[test]
 fn repaint_during_palette_search_preserves_the_keyboard_command() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
@@ -242,6 +285,64 @@ fn deleting_the_last_prompt_leaves_batch_only_after_unfiltered_confirmation() {
     assert!(window.find("batch-toggle").is_none());
     assert!(window.find("sort-updated").is_none());
     assert_eq!(window.focus, Some(window.id("prompt-new")));
+}
+
+#[test]
+fn resetting_an_empty_batch_does_not_hijack_search_focus() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let id = add(&state, "Only");
+    let mut window = Window::with_context(
+        state.state.clone(),
+        SearchQuery::default(),
+        desktop(nsh_core::platform::Os::Windows),
+    );
+    window.press("batch-toggle");
+    window.press(&format!("prompt-row-{id}"));
+    window.press("filter-favorites");
+    window.until(|w| w.find("search-reset").is_some());
+    window.press("batch-delete");
+    window.press("organize-confirm");
+    window.until(|w| w.label("batch-count") == "Selected: 0" && w.find("search-reset").is_some());
+    window.press("search-reset");
+    window.until(|w| w.text.values().any(|t| t.contains("saved locally")));
+    assert!(window.find("batch-toggle").is_none());
+    assert_eq!(window.focus, Some(window.id("search-input")));
+}
+
+#[test]
+fn failed_paging_keeps_a_keyboard_target_and_retries_the_requested_offset() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let ids = seed(&state, 2);
+    let mut window = Window::with_context(
+        state.state.clone(),
+        SearchQuery {
+            limit: Some(1),
+            ..by_title()
+        },
+        desktop(nsh_core::platform::Os::Windows),
+    );
+    let pool = state.pool.lock().unwrap().clone().unwrap();
+    let mut held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
+    let db = held.pop().unwrap();
+    db.authorizer(Some(|ctx: AuthContext<'_>| match ctx.action {
+        AuthAction::Read {
+            table_name: "prompts",
+            ..
+        } => Authorization::Deny,
+        _ => Authorization::Allow,
+    }));
+    drop(db);
+    window.press("page-next");
+    window.until(|w| w.find("search-retry").is_some());
+    assert_eq!(window.focus, Some(window.id("search-input")));
+    pool.get()
+        .unwrap()
+        .authorizer(None::<fn(AuthContext<'_>) -> Authorization>);
+    window.press("search-retry");
+    window.until(|w| w.find(&format!("prompt-row-{}", ids[1])).is_some());
+    assert!(window.find(&format!("prompt-row-{}", ids[0])).is_none());
 }
 
 #[test]

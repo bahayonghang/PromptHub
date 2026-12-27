@@ -30,7 +30,7 @@ use prompthub_native::{
 };
 
 use crate::{
-    controls::{Panel, focus_ref, primary},
+    controls::{Panel, focus_ref, primary, track_focus},
     copy::CopyFlow,
     design::{Design, Palette, Reading, system_design},
     editor::Editor,
@@ -181,13 +181,7 @@ impl Session {
             }),
         );
         let new_button = focus_ref();
-        let new_focused = stored(false);
-        new_button.on_focus_in(move || {
-            new_focused.replace(true);
-        });
-        new_button.on_focus_out(move || {
-            new_focused.replace(false);
-        });
+        let new_focused = track_focus(new_button);
         Rc::new(Self {
             copy: editor.copy.clone(),
             editor,
@@ -260,6 +254,7 @@ impl Session {
             return;
         }
         self.cancel_timer();
+        self.organize.return_to_toggle.replace(false);
         self.favorites.leave_page();
         batch(|| {
             if let Change::Composition(active) = change {
@@ -348,20 +343,23 @@ impl Session {
         self.editor.open(id);
     }
 
+    fn restore_target(&self, target: ElementRef) {
+        let fallback = self.search_field;
+        after_render(move || {
+            if target.node().is_some() {
+                target.focus();
+            } else {
+                fallback.focus();
+            }
+        });
+    }
+
     fn finish_edit(&self, changed: bool) {
         let Some(origin) = self.origin.take() else {
             return;
         };
         if !changed && let Some(target) = origin.target {
-            let fallback = self.search_field;
-            after_render(move || {
-                if target.node().is_some() {
-                    target.focus();
-                } else {
-                    fallback.focus();
-                }
-            });
-            return;
+            return self.restore_target(target);
         }
         self.reload(false, Some(origin));
         if changed {
@@ -407,12 +405,15 @@ impl Session {
                             && !live.filtered()
                             && live.organize.batch.get_untracked()
                         {
+                            let restore = live.organize.return_to_toggle.get();
                             live.organize.leave_batch();
-                            after_render(move || {
-                                if live.visible.get() && !live.modal_active() {
-                                    new_button.focus();
-                                }
-                            });
+                            if restore {
+                                after_render(move || {
+                                    if live.visible.get() && !live.modal_active() {
+                                        new_button.focus();
+                                    }
+                                });
+                            }
                         }
                     }
                     if let Some(origin) = origin {

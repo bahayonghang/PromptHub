@@ -271,6 +271,10 @@ impl Session {
                 quiet(arrow, label, colors, move || {
                     if let Some(offset) = target {
                         live.change(Change::Page(offset));
+                        // The pager leaves the tree during the read. A successful
+                        // page resumes its first row; failures keep search usable.
+                        let search = live.search_field;
+                        after_render(move || search.focus());
                     }
                 })
                 .test_id(id)

@@ -3,7 +3,7 @@ use std::{rc::Rc, sync::Arc};
 use nsh_core::{element::input, prelude::*};
 use prompthub_core::{commands::CommandRuntimeState, models::Settings, state::AppState};
 
-use crate::design::{Colors, Design, Palette, Reading};
+use crate::design::{Colors, Design, Reading};
 
 /// A single command runtime and masked settings snapshot outlive individual panes.
 #[derive(Clone)]
@@ -68,19 +68,31 @@ pub fn focus_ref() -> ElementRef {
     target
 }
 
+/// Track actual keyboard ownership, not just the last requested focus.
+pub(crate) fn track_focus(target: ElementRef) -> Stored<bool> {
+    let focused = stored(false);
+    target.on_focus_in(move || {
+        focused.replace(true);
+    });
+    target.on_focus_out(move || {
+        focused.replace(false);
+    });
+    focused
+}
+
 /// Selection washes can coincide with paper in a system contrast palette.
-pub(crate) fn choice_feedback(item: View, colors: Palette) -> View {
-    item.hover(|s| s.bg(rgb(colors.well())))
+pub(crate) fn choice_feedback(item: View, theme: impl Colors) -> View {
+    item.hover(|s| s.bg(move || rgb(theme.colors().well())))
         .active(|s| {
-            s.bg(rgb(colors.control()))
+            s.bg(move || rgb(theme.colors().control()))
                 .outline(px(1.))
                 .outline_offset(px(-1.))
-                .outline_color(rgb(colors.accent))
+                .outline_color(move || rgb(theme.colors().accent))
         })
         .focus_visible(|s| {
             s.outline(px(2.))
                 .outline_offset(px(2.))
-                .outline_color(rgb(colors.accent))
+                .outline_color(move || rgb(theme.colors().accent))
         })
 }
 

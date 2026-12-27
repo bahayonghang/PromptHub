@@ -236,30 +236,31 @@ fn header(surface: Surface, navigation: Navigation) -> View {
     let route = navigation.current.get();
     let copy = surface.copy();
     let session = surface.session.get();
-    let heading = match &session {
-        Some(live) if route.location == Location::Library => live.search_box(),
-        _ => view()
-            .flex_1()
-            .min_w(px(0.))
-            .style_when(
-                move || surface.design.get().scale >= 1.5,
-                |s| s.flex_none().w_full(),
-            )
-            .child(
-                text((route.title)(copy))
-                    .role(AccessibilityRole::Header)
-                    .text_size(px(18.))
-                    .font_weight(FontWeight::SEMIBOLD),
-            ),
-    };
     let mut bar = view()
         .flex_1()
         .min_w(px(0.))
         .flex_row()
         .flex_wrap()
         .items_center()
-        .gap_2()
-        .child(heading);
+        .gap_2();
+    if let Some(live) = &session
+        && route.location == Location::Library
+    {
+        bar = bar.child(live.search_box());
+    } else {
+        // Let the title wrap as a unit. A percentage-width flex child can
+        // measure at one glyph per line before the header width is resolved.
+        bar = bar
+            .child(
+                text((route.title)(copy))
+                    .role(AccessibilityRole::Header)
+                    .flex_none()
+                    .max_w_full()
+                    .text_size(px(18.))
+                    .font_weight(FontWeight::SEMIBOLD),
+            )
+            .child(view().flex_1());
+    }
     match (route.first_action(session.is_some()), session) {
         (FocusTarget::Refresh, Some(session)) => {
             bar = bar.child(quiet(

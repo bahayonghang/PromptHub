@@ -24,7 +24,7 @@ use prompthub_native::routes::modal_keys;
 
 use super::{Load, Screen, Session};
 use crate::{
-    controls::{action, focus_ref, text_input},
+    controls::{action, focus_ref, text_input, track_focus},
     design::Palette,
 };
 
@@ -77,6 +77,7 @@ pub(crate) struct Organization {
     pub(super) expand_button: ElementRef,
     selection: Signal<Selection>,
     toggle: ElementRef,
+    pub(super) return_to_toggle: Stored<bool>,
     dialog: Signal<Option<Rc<Request>>>,
     busy: Signal<bool>,
     error: Signal<Option<ErrorCode>>,
@@ -141,12 +142,14 @@ impl Write {
 
 impl Organization {
     pub fn new() -> Self {
+        let toggle = focus_ref();
         Self {
             batch: signal(false),
             expanded: signal(false),
             expand_button: focus_ref(),
             selection: signal(Arc::default()),
-            toggle: focus_ref(),
+            toggle,
+            return_to_toggle: track_focus(toggle),
             dialog: signal_with(None, SignalEquals::Never),
             busy: signal(false),
             error: signal(None),
@@ -158,6 +161,7 @@ impl Organization {
     }
 
     pub(super) fn leave_batch(&self) {
+        self.return_to_toggle.replace(false);
         self.batch.set(false);
         self.clear();
     }
@@ -418,14 +422,7 @@ impl Session {
         }
         if let Some(request) = self.organize.dialog.get_untracked() {
             self.organize.dialog.set(None);
-            let fallback = self.search_field;
-            after_render(move || {
-                if request.target.node().is_some() {
-                    request.target.focus();
-                } else {
-                    fallback.focus();
-                }
-            });
+            self.restore_target(request.target);
         }
     }
 
@@ -458,7 +455,12 @@ impl Session {
                     Ok(write) => {
                         live.organize.dialog.set(None);
                         focus = Some(match write {
-                            Committed::Batch => live.organize.toggle,
+                            Committed::Batch => {
+                                // The read can finish before the platform reports
+                                // focus. A blur or a new query cancels this handoff.
+                                live.organize.return_to_toggle.replace(true);
+                                live.organize.toggle
+                            }
                             _ => live.search_field,
                         });
                         live.reconcile_organization(write);
