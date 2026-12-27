@@ -39,7 +39,7 @@
         "bridge.denied": "Keep the three prefix gates and grants on Tauri. Exercise native capability refusals separately from legacy pre-IPC denials."
       },
       "sources": ["native/src/main.rs", "native/src/startup.rs", "crates/core/src/error.rs", "crates/core/src/commands/system.rs"],
-      "gates": ["frontend-test", "test-rust", "native-check"],
+      "gates": ["frontend-test", "legacy-test-rust", "native-check"],
       "evidence": []
     },
     {
@@ -47,7 +47,7 @@
         "network.policy": "Retain shared SSRF and cross-origin credential rules for evaluation, probes and media; use controlled transports only. Stream events do not add an AI destination."
       },
       "sources": ["crates/core/src/services/network_safety.rs", "crates/core/src/services/evaluation.rs", "native/src/transfer/provider.rs"],
-      "gates": ["test-rust", "native-check"],
+      "gates": ["legacy-test-rust", "native-check"],
       "evidence": [36, 39]
     },
     {
@@ -59,7 +59,7 @@
         "startup.failure": "Inspect the native failure surface and original storage error for an invalid pointer. No repair, fallback root or second writer."
       },
       "sources": ["native/src/startup.rs", "native/src/library.rs", "crates/core/src/identity.rs", "crates/core/src/commands/startup.rs", "crates/core/src/storage/mod.rs", "native/tests/startup.rs"],
-      "gates": ["test-rust", "native-check"],
+      "gates": ["legacy-test-rust", "native-check"],
       "evidence": [21]
     },
     {
@@ -68,7 +68,7 @@
         "storage.admission": "Hold operation leases through finalization. Check failed readiness, handoff read-only writes and owner drain before replacement."
       },
       "sources": ["crates/core/src/ownership/windows.rs", "crates/core/src/state.rs", "native/src/startup.rs", "native/tests/desktop_pair.py", "crates/helper/tests/root_ownership.rs"],
-      "gates": ["test-rust", "native-check", "test-skill"],
+      "gates": ["legacy-test-rust", "native-check", "legacy-test-skill"],
       "evidence": [22, 40, 41]
     },
     {
@@ -88,7 +88,7 @@
         "library.pages": "Compare all ordered IDs, total and last-page recovery. Native text edits reset the offset; a vanished page needs a fresh page and count."
       },
       "sources": ["native/src/library/context.rs", "native/src/library/search.rs", "native/src/publication.rs", "native/tests/search_snapshot.rs", "migration/native/window/search_pages.py"],
-      "gates": ["native-check", "test-rust"],
+      "gates": ["native-check", "legacy-test-rust"],
       "evidence": [24]
     },
     {
@@ -97,7 +97,7 @@
         "library.favorite": "Check committed membership and counts in both views, removal of the last favorite and recovery after a failed write without a copy event."
       },
       "sources": ["native/src/library/favorite.rs", "native/src/return_point.rs", "native/src/library/grid_tests.rs", "migration/native/window/search_pages.py"],
-      "gates": ["native-check", "test-rust"],
+      "gates": ["native-check", "legacy-test-rust"],
       "evidence": [25]
     },
     {
@@ -105,7 +105,7 @@
         "api.all": "Keep the full-record list and locked redaction as adapter tests. The mounted library uses paged search, not a full-record load."
       },
       "sources": ["native/tests/search_snapshot.rs", "crates/core/src/commands/prompt.rs", "native/src/library/search.rs"],
-      "gates": ["test-rust", "frontend-test"],
+      "gates": ["legacy-test-rust", "frontend-test"],
       "evidence": []
     },
     {
@@ -115,7 +115,7 @@
         "copy.usage": "A successful persisted copy adds one event and counter together without changing the update time or history. Cross-check Dashboard after restart."
       },
       "sources": ["native/src/copy.rs", "native/src/copy/windows.rs", "native/src/copy/feedback.rs", "crates/core/src/commands/prompt_copy.rs", "native/tests/copy.rs"],
-      "gates": ["native-check", "test-rust"],
+      "gates": ["native-check", "legacy-test-rust"],
       "evidence": [26, 28, 32]
     },
     {
@@ -124,7 +124,7 @@
         "editor.dirty": "Guard selection, incoming palette results, close, Quit and tray Exit. Escape dismisses the upper dialog, failed Save keeps the draft, and a stale transition must not replay after dismissal."
       },
       "sources": ["native/src/editor.rs", "native/src/editor/session.rs", "native/src/window.rs", "native/src/workbench/palette.rs", "native/tests/editor.rs"],
-      "gates": ["native-check", "test-rust"],
+      "gates": ["native-check", "legacy-test-rust"],
       "evidence": [27, 34, 41]
     },
     {
@@ -136,7 +136,7 @@
         "editor.media": "The editor handles media references and missing names; this does not turn the image and video adapters into a file browser."
       },
       "sources": ["native/src/editor/draft.rs", "native/src/editor/mode.rs", "native/src/editor/form/metadata.rs", "native/src/editor/form/variables.rs", "native/src/editor/form/references.rs", "crates/core/src/services/reference.rs"],
-      "gates": ["native-check", "test-rust"],
+      "gates": ["native-check", "legacy-test-rust"],
       "evidence": [28]
     },
     {
@@ -146,7 +146,7 @@
         "settings.secrets": "Only presence flags may return from settings. Verify authorized replacement, redacted nested updates and preserved ciphertext across unrelated edits."
       },
       "sources": ["native/src/privacy.rs", "native/src/privacy/tests.rs", "crates/core/src/services/security.rs", "crates/core/src/services/settings.rs", "native/tests/desktop_pair.py"],
-      "gates": ["native-check", "test-rust"],
+      "gates": ["native-check", "legacy-test-rust"],
       "evidence": [29, 39]
     },
     {
@@ -154,7 +154,7 @@
         "history.restore": "Check note length, comparisons to current content, cancellation and restore as a new revision with earlier history preserved."
       },
       "sources": ["native/src/editor/form/history.rs", "native/src/editor/form/history/diff.rs", "crates/core/src/commands/version.rs"],
-      "gates": ["native-check", "test-rust"],
+      "gates": ["native-check", "legacy-test-rust"],
       "evidence": [30]
     },
     {
@@ -164,7 +164,7 @@
         "organize.batch": "Verify selected and off-page IDs through move, normalized tag additions, delete, cancellation and persisted revisions."
       },
       "sources": ["native/src/library/organize.rs", "native/src/library/organize/folders.rs", "crates/core/src/services/prompt.rs", "native/tests/desktop_pair.py"],
-      "gates": ["native-check", "test-rust", "test-skill"],
+      "gates": ["native-check", "legacy-test-rust", "legacy-test-skill"],
       "evidence": [31]
     },
     {
@@ -172,7 +172,7 @@
         "dashboard.activity": "Compare totals, distributions, latest edits and seven- and thirty-day local buckets before copy, after copy and after deletion. Do not invent events from lifetime totals."
       },
       "sources": ["native/src/dashboard.rs", "crates/core/src/services/dashboard.rs", "native/tests/dashboard.rs"],
-      "gates": ["test-timezones", "test-rust", "native-check"],
+      "gates": ["frontend-test-timezones", "legacy-test-rust", "native-check"],
       "evidence": [32]
     },
     {
@@ -182,7 +182,7 @@
         "settings.document": "Patch shared app settings in both hosts without dropping unrelated fields. Check authorization, language and launch preferences independently of session shortcuts."
       },
       "sources": ["native/src/workbench.rs", "native/src/preferences.rs", "native/src/preferences/fonts.rs", "native/src/locale.rs", "crates/core/src/commands/settings.rs", "native/src/tray.rs"],
-      "gates": ["native-check", "test-rust", "frontend-test"],
+      "gates": ["native-check", "legacy-test-rust", "frontend-test"],
       "evidence": [33, 39, 40, 41, 42]
     },
     {
@@ -199,7 +199,7 @@
         "bundle.reject": "Reject unsafe paths, incompatible types or keys and ordinary installation failures. Inspect originals and staged cleanup; do not infer crash atomicity."
       },
       "sources": ["native/src/transfer/bundle.rs", "crates/core/src/services/portable.rs", "crates/core/src/services/portable/media_paths.rs", "native/src/library/grid_tests/mounted/bundle.rs"],
-      "gates": ["native-check", "test-rust"],
+      "gates": ["native-check", "legacy-test-rust"],
       "evidence": [35]
     },
     {
@@ -210,7 +210,7 @@
         "api.run": "Legacy runGet is registered-only. Native history selects a run by ID to load details; retain authorization, locked redaction and missing-ID checks."
       },
       "sources": ["native/src/editor/form/playground/profiles.rs", "native/src/editor/form/playground/stream.rs", "native/src/editor/form/playground/history.rs", "crates/core/src/commands/evaluation.rs"],
-      "gates": ["native-check", "test-rust"],
+      "gates": ["native-check", "legacy-test-rust"],
       "evidence": [36]
     },
     {
@@ -219,7 +219,7 @@
         "matrix.execute": "Check revision, profile and case order, render failure without a child, progress, cancellation, cache reuse and new retry identity without rewriting original evidence."
       },
       "sources": ["native/src/editor/form/playground/sets.rs", "native/src/editor/form/playground/sets/evaluator.rs", "native/src/editor/form/playground/matrix/execution.rs", "crates/core/src/services/evaluation.rs"],
-      "gates": ["native-check", "test-rust"],
+      "gates": ["native-check", "legacy-test-rust"],
       "evidence": [37]
     },
     {
@@ -228,7 +228,7 @@
         "matrix.labels": "Move baseline and candidate independently, then roll back by appending a movement. Read from the last commit on failure and preserve revision and run history."
       },
       "sources": ["native/src/editor/form/playground/matrix/cells/review.rs", "native/src/editor/form/playground/matrix/cells/manual.rs", "native/src/editor/form/playground/labels.rs"],
-      "gates": ["native-check", "test-rust"],
+      "gates": ["native-check", "legacy-test-rust"],
       "evidence": [38]
     },
     {
@@ -238,7 +238,7 @@
         "api.export-cancel": "The reference has only a registered setter. Native Storage and export mounts cancellation for the running export. Distinguish acknowledged cancellation from an already completed write."
       },
       "sources": ["native/src/transfer.rs", "native/src/transfer/provider.rs", "crates/core/src/commands/sync.rs", "native/tests/transfer.rs"],
-      "gates": ["native-check", "test-rust"],
+      "gates": ["native-check", "legacy-test-rust"],
       "evidence": [39]
     },
     {
@@ -250,7 +250,7 @@
         "data.drain": "Check admission timeout, WAL retention, read-only success, reopened writes on reversal and closed admission if reversal fails."
       },
       "sources": ["native/src/maintenance/work.rs", "crates/core/src/commands/data_path.rs", "crates/core/src/commands/data_path/maintenance.rs", "crates/core/src/state.rs", "crates/core/tests/maintenance.rs"],
-      "gates": ["native-check", "test-rust"],
+      "gates": ["native-check", "legacy-test-rust"],
       "evidence": [40]
     },
     {
@@ -260,7 +260,7 @@
         "api.rules-versions": "Adapter only: retain the newest twenty and delete one without changing other versions."
       },
       "sources": ["crates/core/src/commands/rules.rs", "crates/core/tests/rules_properties.rs"],
-      "gates": ["test-rust", "frontend-test"],
+      "gates": ["legacy-test-rust", "frontend-test"],
       "evidence": []
     },
     {
@@ -273,7 +273,7 @@
         "api.image-download": "Test denied destinations, redirects and disguised SVG without writing files. There is no video download operation."
       },
       "sources": ["native/src/editor/form/references.rs", "crates/core/src/commands/media.rs", "crates/core/src/services/media.rs", "crates/core/tests/media_properties.rs"],
-      "gates": ["test-rust", "frontend-test"],
+      "gates": ["legacy-test-rust", "frontend-test"],
       "evidence": []
     },
     {
@@ -285,7 +285,7 @@
         "desktop.degrade": "Test tray setup failure and loss while hidden. Check taskbar fallback, restoration and nonfatal capability refusal instead of inferring availability from a probe."
       },
       "sources": ["native/src/window.rs", "native/src/tray.rs", "native/src/tray/win32.rs", "native/tests/tray.rs", "native/src/system.rs"],
-      "gates": ["native-check", "test-rust", "test-skill"],
+      "gates": ["native-check", "legacy-test-rust", "legacy-test-skill"],
       "evidence": [22, 27, 41]
     },
     {
@@ -293,7 +293,7 @@
         "desktop.shortcuts": "Check session-only local Dashboard, global Show and New Prompt, reserved editor bindings, conflicts and the 50-row limit. Local shortcuts must not fire while hidden; verify native dispatch rather than a bridge event."
       },
       "sources": ["native/src/shortcuts.rs", "native/src/shortcuts/plan.rs", "native/src/shortcuts/panel.rs", "native/src/shortcuts/windows.rs", "native/tests/shortcuts.rs"],
-      "gates": ["native-check", "test-rust"],
+      "gates": ["native-check", "legacy-test-rust"],
       "evidence": [41]
     },
     {
@@ -304,7 +304,7 @@
         "api.reveal": "Legacy reveal is a registered opener. Native Show in folder selects the database in Explorer; distinguish Open folder and avoid selecting SQLite sidecars."
       },
       "sources": ["native/src/system.rs", "native/src/system/windows.rs", "native/src/system/work.rs", "native/tests/system.rs"],
-      "gates": ["native-check", "test-rust"],
+      "gates": ["native-check", "legacy-test-rust"],
       "evidence": [41]
     },
     {
@@ -312,7 +312,7 @@
         "updates.provisioning": "Keep unmanaged builds unprovisioned. The #42 signed slot replay is not installed evidence. Repeat a valid isolated update and restart, wrong-target and tamper refusals on each real adapter without replacing the working pair on failure."
       },
       "sources": ["native/src/updates.rs", "native/src/update/package.rs", "native/src/update/activation.rs", "native/tests/update.rs", "migration/native/update/replay.mjs"],
-      "gates": ["native-check", "test-rust"],
+      "gates": ["native-check", "legacy-test-rust"],
       "evidence": [42]
     },
     {
@@ -327,7 +327,7 @@
         "helper.offline": "After full exit verify committed WAL visibility. Reject missing, incompatible or uninitialized storage without creating, repairing or upgrading it."
       },
       "sources": ["skills/prompthub/scripts/invoke.py", "crates/helper/src/main.rs", "crates/core/src/helper/ipc/windows.rs", "crates/core/src/helper/protocol.rs", "crates/core/src/helper/offline.rs", "native/tests/desktop_pair.py", "crates/helper/tests/helper_online.rs", "crates/helper/tests/helper_offline.rs"],
-      "gates": ["test-skill", "test-rust", "native-check"],
+      "gates": ["legacy-test-skill", "legacy-test-rust", "native-check"],
       "evidence": [22, 29, 31, 41]
     },
     {
@@ -343,7 +343,7 @@
         "package.windows": "Compare NSIS current-user and MSI machine registration independently: identity, upgrade and same-version replacement, tray-owner refusal, path, adjacent helper discovery and clean uninstall. No developer override is installation proof."
       },
       "sources": ["migration/native/package/windows/build.py", "migration/native/package/windows/audit.py", "migration/native/package/windows/preflight.rs", "skills/prompthub/scripts/invoke.py", "migration/native/evidence/index.json"],
-      "gates": ["windows-package", "inventory", "test-skill", "legacy-ci", "native-check"],
+      "gates": ["windows-package", "inventory", "legacy-test-skill", "legacy-ci", "native-check"],
       "evidence": []
     },
     {
@@ -352,7 +352,7 @@
         "package.linux": "Check DEB and AppImage identity, helper discovery after unmount and native Vulkan failure before data access on Linux."
       },
       "sources": ["migration/native/package/macos/build.py", "migration/native/package/linux/build.py", "native/src/appimage.rs", "skills/prompthub/scripts/invoke.py", "migration/native/evidence/index.json"],
-      "gates": ["inventory", "test-skill", "legacy-ci"],
+      "gates": ["inventory", "legacy-test-skill", "legacy-ci"],
       "evidence": []
     },
     {

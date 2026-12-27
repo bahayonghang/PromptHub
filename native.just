@@ -1,14 +1,26 @@
 # --- GPUI Fast desktop (native/rust-toolchain.toml) ---
 
+alias deps := native-deps
 alias dev := native-run
 alias gpui-dev := native-run
 alias gdev := native-run
 alias build := native-build
 alias gpui-build := native-build
+alias fmt := native-fmt
+alias fmt-check := native-fmt-check
+alias clippy := native-clippy
+alias test-rust := native-test-rust
+alias test-timezones := native-timezones
+alias check-shared := native-shared
 alias test := native-test
 alias ci := native-ci
 alias install := gpui-install
 alias ginstall := gpui-install
+
+# Fetch the locked GPUI dependencies and resolve the matching helper graph.
+[working-directory: "native"]
+native-deps: native-graph
+    cargo fetch --locked
 
 [working-directory: "native"]
 native-graph:
@@ -48,22 +60,38 @@ gpui-install output="": native-graph
                    cwd="native", check=True)
     print("GPUI desktop and helper installed in:", prefix / "bin")
 
+# Format only the GPUI workspace.
 [working-directory: "native"]
-native-lint:
-    cargo fmt --all --check
+native-fmt:
+    cargo fmt -p prompthub-native
+
+[working-directory: "native"]
+native-fmt-check:
+    cargo fmt -p prompthub-native --check
+
+[working-directory: "native"]
+native-clippy:
     cargo clippy --locked --all-targets -- -D warnings
 
-# Run GPUI desktop, migration and packaging tests without the legacy frontend.
+native-lint: native-fmt-check native-clippy
+
 [working-directory: "native"]
-native-test:
+_native-python-tests:
     python -B -X utf8 -m unittest discover -s tests
     python -B -X utf8 -m unittest discover -s ../migration/native/window
     python -B -X utf8 -m unittest discover -s ../migration/native -p "test_*.py"
     python -B -X utf8 -m unittest discover -s ../migration/native/package/windows
     python -B -X utf8 -m unittest discover -s ../migration/native/package/macos
     python -B -X utf8 -m unittest discover -s ../migration/native/package/linux
+
+# Run only the GPUI Rust tests, including package replay.
+[working-directory: "native"]
+native-test-rust:
     cargo test --locked
     cargo test --locked --example package_replay
+
+# Run GPUI desktop, migration and packaging tests without the legacy frontend.
+native-test: _native-python-tests native-test-rust
 
 native-check: native-lint native-test native-build
 
@@ -83,10 +111,20 @@ native-linux output runtime: native-build
 native-timezones:
     python -B -X utf8 scripts/test-native-timezones.py
 
-native-shared:
+# Check instruction imports and links required by the native source tree.
+check-harness:
     python -B -X utf8 scripts/check-harness-contracts.py --native-only
+
+# Deterministic Trellis adapter, phase, and instruction regression tests.
+test-harness:
     python -B -X utf8 -m unittest discover -s .trellis/scripts/tests
+
+# Exercise the standalone launcher without the fallback's packaging inputs.
+test-skill:
     python -B -X utf8 -m unittest discover -s scripts/tests -p "test_skill_launcher.py"
+
+# Check the native guidance, launcher, shared Rust core and matching helper.
+native-shared: check-harness test-harness test-skill
     rustup run 1.90.0 cargo fmt -p prompthub-core -p prompthub-helper --check
     rustup run 1.90.0 cargo clippy --locked -p prompthub-core -p prompthub-helper --all-targets -- -D warnings
     rustup run 1.90.0 cargo test --locked -p prompthub-core -p prompthub-helper

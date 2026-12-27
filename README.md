@@ -131,11 +131,13 @@ npm run tauri build
 | `npm run tauri build` | 构建桌面端安装包 |
 | `npm run preview` | 预览前端生产构建 |
 | `npm run test` | 运行前端 Vitest 测试 |
-| `just test-rust` | Build the standalone core and helper, then test all three Rust packages |
+| `just frontend-deps` | Install React dependencies. |
+| `just legacy-fmt` / `just legacy-fmt-check` / `just legacy-clippy` | Format or lint the workspace that includes Tauri. |
+| `just legacy-test-rust` | Build the standalone core and helper, then test the Tauri workspace. |
 | `just skills-install` | 按 `skills-lock.json` 将项目技能安装到 `.agents/skills/` 与 `.claude/skills/`（可传参指定其他 agents） |
 | `just test-harness` | Python adapter, phase-renderer and structural-checker regression tests |
-| `just check-harness` | Verify shared instructions, sibling imports and documented rule paths |
-| `just test-timezones` | Dashboard date regressions in UTC, America/Chicago and Asia/Shanghai |
+| `just legacy-check-harness` / `just legacy-test-skill` | Check the full checkout and legacy sidecar pairing. |
+| `just frontend-test-timezones` | Run React Dashboard date regressions in UTC, America/Chicago and Asia/Shanghai. |
 | `just frontend-test` | Run the legacy React Vitest suite. |
 | `just legacy-ci` | Run the React and Tauri gate, including harness and three-timezone checks. |
 
@@ -149,9 +151,14 @@ Run these developer commands from the repository root with rustup (native Rust 1
 
 | Command | Purpose |
 | --- | --- |
+| `just deps` | Fetch locked GPUI dependencies and check the helper graph. |
+| `just fmt` / `just fmt-check` / `just clippy` | Format, check formatting or lint only the GPUI workspace. |
+| `just test-rust` | Run GPUI Rust tests and package replay. |
+| `just check-shared` | Check native instructions, the launcher, the shared core and helper. |
+| `just check-harness` / `just test-skill` | Check native guidance or test the standalone launcher. |
 | `just test` / `just native-test` | Run the GPUI desktop, migration and packaging tests. |
 | `just ci` / `just native-ci` | Run the native and shared Rust checks, Dashboard timezones, tests and Release build without React or Tauri. |
-| `just native-timezones` | Check Dashboard dates in UTC, America/Chicago and Asia/Shanghai. |
+| `just test-timezones` / `just native-timezones` | Check Rust Dashboard dates in UTC, America/Chicago and Asia/Shanghai. |
 | `just native-check` | Check locked dependencies, lint, test and build the release desktop and helper. |
 | `just native-standalone OUTPUT` | Export committed sources without the legacy build inputs. Run `just native-ci` in the new directory to test and build. |
 | `just native-debug` | Build for debugging. |

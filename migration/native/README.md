@@ -204,7 +204,7 @@ old details, and Clear filters restores the first page.
 Use only controlled transports for provider tests. A profile pointing at
 `http://127.0.0.1/chat` with no key must be blocked before connecting.
 Check the returned message and that the profile can be corrected. Never
-enter or record a real key. Run `just test-rust` for redirects (including
+enter or record a real key. Run `just check-shared` for redirects (including
 return to the original origin), split events, cancellation ID reuse, private
 commit during lock and key rotation. `just native-check` also drives the
 mounted controls. A saved key is shown as presence only and is not silently
@@ -342,8 +342,9 @@ total, the seven daily counts for the Prompt and the local date in Daily
 usage. A pre-existing total without events must not populate the chart.
 Verify Distribution and Recent edits at minimum width. Delete a synthetic
 Prompt and reopen Dashboard to check that its events have disappeared.
-Run `just test-timezones` and the Rust Dashboard tests for local midnight,
-daylight saving transitions and concurrent copies.
+Run `just test-timezones` and `just test-rust` for local midnight, daylight
+saving transitions and concurrent copies. Use `just frontend-test-timezones`
+for the React comparator in the full checkout.
 
 In Appearance, window zoom and increased contrast do not change Windows or
 the saved font size. Change the language, theme and font order, quit and

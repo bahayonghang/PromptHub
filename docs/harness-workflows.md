@@ -202,13 +202,14 @@ local checks and task archival do not close them.
 
 ## Deterministic and scheduled gates
 
-`just test-harness` runs the Python regressions. `just check-harness` checks all
-five required scopes, additional tracked and nonignored instructions, and
-documented repository paths. It does not require ignored adapters. Missing
-React or Tauri instructions fail the check even when both directories are gone.
+`just test-harness` runs the Python regressions. `just check-harness` checks
+the native source tree, including the shared crates. `just legacy-check-harness`
+checks all five required scopes, additional tracked and nonignored instructions,
+and documented repository paths. It does not require ignored adapters. Missing
+React or Tauri instructions fail the full check even when both directories are gone.
 
 Run `just legacy-ci` for Tauri, including the React Dashboard check
-(`just test-timezones`). Run `just ci` for the GPUI host. It
+(`just frontend-test-timezones`). Run `just ci` for the GPUI host. It
 combines `just native-check`, `just native-timezones` and shared checks without
 building the web frontend. Both Dashboard checks cover UTC, America/Chicago and
 Asia/Shanghai. Run both gates for shared changes. Workflow syntax has a separate

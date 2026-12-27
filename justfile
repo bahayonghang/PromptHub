@@ -14,8 +14,8 @@ help:
 
 # --- Setup ---
 
-# Install frontend dependencies.
-deps:
+# Install legacy frontend dependencies.
+frontend-deps:
     npm install
 
 # Restore locked project skills into .agents/skills/ and .claude/skills/ by default.
@@ -125,7 +125,7 @@ frontend-test:
 
 # Independent, locked builds: the helper must not pull a desktop build script.
 [script("node")]
-check-shared:
+legacy-check-shared:
     const { execFileSync } = require("node:child_process");
     for (const name of ["prompthub-core", "prompthub-helper"]) {
       const args = ["--locked", "-p", name];
@@ -136,11 +136,11 @@ check-shared:
     }
 
 # Include standalone helper processes, core properties and legacy wire tests.
-test-rust: check-shared
+legacy-test-rust: legacy-check-shared
     cargo test --locked --workspace
 
-# Standalone skill discovery, compatibility and write receipt handling.
-test-skill:
+# Check the launcher, legacy sidecar and fallback release pairing.
+legacy-test-skill:
     python -B -X utf8 -m unittest discover -s scripts/tests
     python -B -X utf8 scripts/check-fallback-release.py
 
@@ -148,34 +148,27 @@ test-skill:
 test-skills-install:
     node --test scripts/skills-install.test.mjs
 
-# Deterministic Trellis adapter, phase, and instruction regression tests.
-test-harness:
-    python -B -X utf8 -m unittest discover -s .trellis/scripts/tests -p "test_*.py"
-
-# Check instruction imports and documented repository paths.
-check-harness:
+# Check the full checkout, including React and Tauri instructions.
+legacy-check-harness:
     python -B -X utf8 scripts/check-harness-contracts.py
 
-# Run dashboard date regressions in three separate timezone processes.
-test-timezones:
+# Run React Dashboard date regressions in three separate timezone processes.
+frontend-test-timezones:
     node scripts/test-dashboard-timezones.mjs
 
 # Static GitHub Actions validation; CI provisions actionlint 1.7.12.
 check-workflows:
     actionlint
 
-# --- Lint / Format (backend) ---
+# --- Legacy Rust workspace (including Tauri) ---
 
-# Format Rust code in place.
-fmt:
+legacy-fmt:
     cargo fmt --all
 
-# Verify Rust formatting without writing (CI-friendly).
-fmt-check:
+legacy-fmt-check:
     cargo fmt --all --check
 
-# Lint Rust code; warnings fail the build.
-clippy:
+legacy-clippy:
     cargo clippy --locked --workspace --all-targets -- -D warnings
 
 # Project a clean, committed source snapshot into a new external directory.
@@ -185,4 +178,4 @@ native-standalone output:
 # --- CI ---
 
 # Keep the React and Tauri fallback checks independent of the GPUI gate.
-legacy-ci: test-harness check-harness test-skill test-skills-install test-timezones frontend-build frontend-test fmt-check clippy test-rust
+legacy-ci: test-harness legacy-check-harness legacy-test-skill test-skills-install frontend-test-timezones frontend-build frontend-test legacy-fmt-check legacy-clippy legacy-test-rust
