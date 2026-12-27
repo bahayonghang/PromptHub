@@ -434,15 +434,11 @@ impl Component for Library {
                 let saved = settings_get(&desktop)?;
                 let language = locale::normalize(&saved.language);
                 Words::for_tag(language);
-                #[cfg(not(target_os = "macos"))]
-                let tray = window::tray(language);
-                #[cfg(target_os = "macos")]
-                let tray = language;
-                Ok::<_, AppError>((desktop, changes, saved, tray))
+                Ok::<_, AppError>((desktop, changes, saved, language))
             })
             .await
             .unwrap_or_else(|_| Err(AppError::internal("Startup worker stopped")));
-            let (desktop, mut changes, saved, tray) = match opened {
+            let (desktop, mut changes, saved, tray_language) = match opened {
                 Ok(opened) => opened,
                 Err(error) => {
                     display.set(Screen::Failed(error));
@@ -450,12 +446,6 @@ impl Component for Library {
                     return;
                 }
             };
-            // AppKit status items must be created and dropped on the UI thread.
-            #[cfg(target_os = "macos")]
-            let tray = nsh_core::element::run_on_main_thread(move || window::tray(tray))
-                .await
-                .ok()
-                .flatten();
             let mut activations = desktop.activations();
             spawn(async move {
                 while activations.changed().await.is_ok() {
@@ -481,7 +471,7 @@ impl Component for Library {
                 session.set(Some(live.clone()));
                 live.refresh(false);
             });
-            surface.ready(tray);
+            surface.ready(Some(tray_language));
             while changes.changed().await.is_ok() {
                 // Remove visual and accessibility nodes together, even if lock and
                 // unlock were coalesced by the watcher into one notification.

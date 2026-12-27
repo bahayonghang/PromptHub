@@ -159,30 +159,52 @@ impl Surface {
         });
     }
 
-    pub fn ready(self, tray: Option<(Tray, mpsc::UnboundedReceiver<Event>)>) {
-        if let Some((tray, mut events)) = tray {
+    // The shell can take time to acknowledge a status item. Until it does,
+    // close-to-tray must take the same safe path as an unavailable tray.
+    fn attach_tray(self, language: &'static str) {
+        spawn(async move {
+            #[cfg(not(target_os = "macos"))]
+            let started = blocking(move || tray(language)).await;
+            // AppKit status items must be created and dropped on the UI thread.
+            #[cfg(target_os = "macos")]
+            let started = nsh_core::element::run_on_main_thread(move || tray(language)).await;
+            let Ok(Some((tray, mut events))) = started else {
+                return;
+            };
+            if matches!(
+                self.host.phase.get_untracked(),
+                Phase::Waiting(_) | Phase::Draining
+            ) {
+                return;
+            }
             self.host.tray.set(true);
             effect(move || tray.language(self.language.get()));
-            spawn(async move {
-                while let Some(event) = events.recv().await {
-                    match event {
-                        Event::Show => self.activate(),
-                        Event::Exit => self.quit(),
-                        Event::Unavailable => {
-                            self.host.tray.set(false);
-                            if self.host.phase.get_untracked() == Phase::Hidden {
-                                self.activate();
-                            }
-                            break;
+            while let Some(event) = events.recv().await {
+                match event {
+                    Event::Show => self.activate(),
+                    Event::Exit => self.quit(),
+                    Event::Unavailable => {
+                        self.host.tray.set(false);
+                        if self.host.phase.get_untracked() == Phase::Hidden {
+                            self.activate();
                         }
+                        break;
                     }
                 }
-            });
-        }
+            }
+        });
+    }
+
+    pub fn ready(self, tray_language: Option<&'static str>) {
         let Phase::Opening(queued) = self.host.phase.get_untracked() else {
             return;
         };
         self.host.phase.set(Phase::Active);
+        if let Some(language) = tray_language
+            && queued != Some(Intent::Quit)
+        {
+            self.attach_tray(language);
+        }
         if std::env::var_os("PROMPTHUB_MANAGED_SLOT").is_some() {
             if self.session.get_untracked().is_none() {
                 return self.quit();
@@ -461,7 +483,7 @@ fn toggle_maximize() {
     });
 }
 
-pub fn tray(language: &'static str) -> Option<(Tray, mpsc::UnboundedReceiver<Event>)> {
+fn tray(language: &'static str) -> Option<(Tray, mpsc::UnboundedReceiver<Event>)> {
     let (sender, receiver) = mpsc::unbounded_channel();
     Tray::start(language, sender)
         .ok()

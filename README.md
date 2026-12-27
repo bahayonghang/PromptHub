@@ -145,6 +145,23 @@ npm run tauri build
 
 Use a disposable account, synthetic data and Local echo. Copy changes the clipboard and System can change login registration. Quit fully, including the tray, before switching hosts. Both hosts share the Rust core and library ownership.
 
+`just dev` always overrides `PROMPTHUB_TEST_APP_DATA_ROOT` with a new isolated directory. It waits for the window to quit; an empty library on the next run does not mean your prompts were deleted. Search with no matches keeps your filters. Reset them to see the library again.
+
+To reopen a synthetic Windows library after **Quit**, use the same Release build and paired helper. From the repository root run `python -` with the following input, replacing the example with the exact absolute test directory printed by `just dev`. Never use an installed profile or a directory with a data-path redirect.
+
+```python
+import os, pathlib, subprocess, tempfile
+root = pathlib.Path(r"C:\Temp\prompthub-native-example")
+data = root / "data"
+db = data / "prompthub.db"
+if (not root.is_absolute() or root.parent != pathlib.Path(tempfile.gettempdir())
+        or not root.name.startswith("prompthub-native-") or not db.is_file()
+        or db.resolve(strict=True) != db or os.path.lexists(data / "data-path.json")):
+    raise SystemExit("Expected a retained, unredirected test library")
+subprocess.run(["native/target/release/prompthub-native.exe"], check=True,
+               env=dict(os.environ, PROMPTHUB_TEST_APP_DATA_ROOT=str(root)))
+```
+
 The candidate supports paged search, list and grid views, favorites, batch editing, the command palette, text and Chat prompts, private revisions and Playground evaluations. Dashboard shows local-day usage. Settings includes seven languages, appearance, storage, backups and platform-dependent system controls. There is no Rules workspace or separate media browser.
 
 Run these developer commands from the repository root with rustup (native Rust 1.100.1, helper 1.90.0), `just` and Python. Leave `RUSTUP_TOOLCHAIN` and `CARGO_TARGET_DIR` unset so each workspace uses its own toolchain and build outputs. Use a new absolute `OUTPUT` directory outside the checkout for each build. `RUNTIME` is the pinned Linux Type 2 AppImage runtime.
