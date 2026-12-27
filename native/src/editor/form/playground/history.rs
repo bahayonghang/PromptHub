@@ -145,7 +145,7 @@ impl History {
             choices
         });
         let target = element_ref();
-        let date = text_input(w.date, play.form.design.colors)
+        let date = text_input(w.date, play.form.design)
             .test_id("play-filter-date")
             .element_ref(&target)
             .value(self.date)
@@ -181,7 +181,10 @@ impl History {
             .child(
                 row()
                     .child(label(w.date))
-                    .child(date.w(px(152. * play.form.design.scale)))
+                    .child(
+                        date.w(move || px(152. * play.form.design.get().scale))
+                            .max_w_full(),
+                    )
                     .child(clear)
                     .child(refresh),
             )
@@ -445,12 +448,12 @@ impl Play {
                 })
             })))
             .child(
-                text_input(self.w.output, self.form.design.colors)
+                text_input(self.w.output, self.form.design)
                     .test_id("play-output")
                     .readonly(true)
                     .multiline(true)
                     .value(value)
-                    .h(px(144. * self.form.design.scale)),
+                    .h(move || px(144. * self.form.design.get().scale)),
             )
     }
 }

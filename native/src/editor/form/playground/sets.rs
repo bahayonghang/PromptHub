@@ -201,7 +201,7 @@ impl Sets {
         let f = self.play.form;
         f.button("sets-save", self.w.save, move || self.save())
             .disabled(self.play.busy)
-            .bg(rgb(f.design.colors.rail))
+            .bg(move || rgb(f.design.get().colors.rail))
     }
 
     fn changed(self) {

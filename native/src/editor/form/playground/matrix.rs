@@ -276,7 +276,7 @@ impl Matrix {
                                 }
                             })
                             .disabled(move || play.busy.get() || count.get() == 0)
-                            .bg(rgb(play.form.design.colors.rail)),
+                            .bg(move || rgb(play.form.design.get().colors.rail)),
                     )
                     .child(text(move || {
                         if count.get() == 0 {

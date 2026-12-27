@@ -449,7 +449,7 @@ impl Play {
                 self.form
                     .button("play-run", self.w.run, move || self.submit(true))
                     .disabled(self.busy)
-                    .bg(rgb(self.form.design.colors.rail)),
+                    .bg(move || rgb(self.form.design.get().colors.rail)),
             );
         } else {
             controls = controls.child(

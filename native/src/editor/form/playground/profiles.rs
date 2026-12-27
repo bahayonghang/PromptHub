@@ -108,7 +108,7 @@ impl Play {
                     if self.access.is_unlocked() {
                         group = group.child(
                             view().flex_col().gap_1().child(label(w.key)).child(
-                                text_input(w.key, f.design.colors)
+                                text_input(w.key, f.design)
                                     .test_id("play-key")
                                     .masked(true)
                                     .auto_correct(false)

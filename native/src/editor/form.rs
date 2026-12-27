@@ -6,7 +6,7 @@ mod variables;
 
 use super::{Editor, Layer, Screen, Session, Status, Words, session::Draft, words::Labels};
 use crate::{
-    controls::{action, text_input},
+    controls::{action, focus_ref, text_input},
     design::Design,
 };
 use nsh_core::{
@@ -42,7 +42,7 @@ pub(super) struct Form {
     page: Signal<Page>,
     pub(super) scroll: ElementRef,
     pub(super) offset: Stored<f32>,
-    design: Design,
+    design: Memo<Design>,
     w: &'static Words,
     l: &'static Labels,
 }
@@ -60,7 +60,7 @@ fn label(caption: impl Into<SharedString>) -> Text {
 impl Form {
     pub(super) fn new(
         session: &Session,
-        design: Design,
+        design: Memo<Design>,
         composing: Signal<bool>,
         serial: u64,
         w: &'static Words,
@@ -96,7 +96,7 @@ impl Form {
         press: impl Fn() + 'static,
     ) -> View {
         let caption = caption.into();
-        action(caption.clone(), caption, self.design.colors, move || {
+        action(caption.clone(), caption, self.design, move || {
             if self.live() && !self.composing.get_untracked() {
                 press();
             }
@@ -109,37 +109,81 @@ impl Form {
         self,
         id: &str,
         caption: impl Into<SharedString>,
-        selected: impl Fn() -> bool + Copy + 'static,
+        selected: impl Fn() -> bool + 'static,
+        press: impl Fn() + 'static,
+    ) -> View {
+        self.option(id, caption, AccessibilityRole::Button, selected, press)
+    }
+
+    fn option(
+        self,
+        id: &str,
+        caption: impl Into<SharedString>,
+        role: AccessibilityRole,
+        selected: impl Fn() -> bool + 'static,
         press: impl Fn() + 'static,
     ) -> View {
         let caption = caption.into();
-        let name = caption.clone();
-        action(
-            move || {
-                if selected() {
-                    SharedString::from(format!("● {caption}"))
-                } else {
-                    caption.clone()
+        let selected = computed(selected);
+        let tab = role == AccessibilityRole::Tab;
+        let design = self.design;
+        view()
+            .test_id(id)
+            .element_ref(&focus_ref())
+            .accessible(true)
+            .focusable(true)
+            .role(role)
+            .label(caption.clone())
+            .accessibility_state(move || {
+                let current = selected.get();
+                AccessibilityState {
+                    selected: tab && current,
+                    pressed: (!tab).then_some(if current {
+                        Checked::True
+                    } else {
+                        Checked::False
+                    }),
+                    ..Default::default()
                 }
-            },
-            name,
-            self.design.colors,
-            move || {
+            })
+            .disabled(move || self.status.get().frozen())
+            .on_press(move || {
                 if self.live() && !self.composing.get_untracked() {
                     press();
                 }
-            },
-        )
-        .test_id(id)
-        .accessibility_state(move || AccessibilityState {
-            pressed: Some(if selected() {
-                Checked::True
-            } else {
-                Checked::False
-            }),
-            ..Default::default()
-        })
-        .disabled(move || self.status.get().frozen())
+            })
+            .items_center()
+            .justify_center()
+            .max_w_full()
+            .px_2()
+            .py_2()
+            .rounded(px(12.))
+            .bg(move || {
+                let c = design.get().colors;
+                rgb(if selected.get() {
+                    c.rail
+                } else if tab {
+                    c.well()
+                } else {
+                    c.control()
+                })
+            })
+            .hover(|s| s.bg(move || rgb(design.get().colors.rail)))
+            .active(|s| s.bg(move || rgb(design.get().colors.sheet)).underline())
+            .focus_visible(|s| {
+                s.outline(px(2.))
+                    .outline_color(move || rgb(design.get().colors.accent))
+            })
+            .child(
+                text(caption)
+                    .max_w_full()
+                    .text_center()
+                    .text_color(move || rgb(design.get().colors.ink))
+                    .style_when(selected, |s| {
+                        s.text_color(move || rgb(design.get().colors.accent))
+                            .underline()
+                    }),
+            )
     }
 
     fn input(
@@ -153,7 +197,7 @@ impl Form {
         let name = caption.into();
         let target = element_ref();
         let active = signal(false);
-        let mut input = text_input(name.clone(), self.design.colors)
+        let mut input = text_input(name.clone(), self.design)
             .value(value)
             .test_id(id)
             .element_ref(&target)
@@ -171,7 +215,9 @@ impl Form {
                 self.composing.set(false);
             });
         if height > 0. {
-            input = input.multiline(true).h(px(height * self.design.scale));
+            input = input
+                .multiline(true)
+                .h(move || px(height * self.design.get().scale));
             effect(move || {
                 if active.get() && self.layer.get() == Layer::None && !self.composing.get() {
                     on_key_with("tab", modal_keys(), move |_| target.focus_past(None, true));
@@ -219,30 +265,49 @@ impl Form {
         let l = self.l;
         let history = history::HistoryWords::for_tag(editor.panel.language.get());
         let selected = signal(None);
-        let mut tabs = row();
-        for (id, name, page) in [
-            ("definition", l.definition, Page::Definition),
-            ("variables", l.variables, Page::Variables),
-            ("metadata", l.metadata, Page::Metadata),
+        let pages = [
+            ("editor-definition", l.definition, Page::Definition),
+            ("editor-variables", l.variables, Page::Variables),
+            ("editor-metadata", l.metadata, Page::Metadata),
             (
-                "playground",
+                "editor-playground",
                 playground::Words::for_tag(editor.panel.language.get()).title,
                 Page::Playground,
             ),
-            ("media", l.media, Page::Media),
-            ("references", l.references, Page::References),
-            ("preview", l.preview, Page::Preview),
-            ("history", history.history, Page::History),
-        ] {
-            tabs = tabs.child(
-                self.choice(
-                    &format!("editor-{id}"),
-                    name,
-                    move || self.page.get() == page,
-                    move || self.page.set(page),
-                )
-                .border(px(0.)),
-            );
+            ("editor-media", l.media, Page::Media),
+            ("editor-references", l.references, Page::References),
+            ("editor-preview", l.preview, Page::Preview),
+            ("editor-history", history.history, Page::History),
+        ];
+        // Wrap by halves, then by pairs at larger text sizes. Intrinsic widths
+        // follow the translated labels without replacing the focused tab.
+        let content = element_ref();
+        let group = || view().flex_row().flex_wrap().gap_1().max_w_full();
+        let mut tabs = group()
+            .role(AccessibilityRole::Tablist)
+            .bg(move || rgb(self.design.get().colors.well()))
+            .rounded(px(16.))
+            .p_1();
+        for half in pages.chunks(4) {
+            let mut strip = group().flex_auto();
+            for pair in half.chunks(2) {
+                let mut items = group().flex_auto();
+                for &(id, name, page) in pair {
+                    items = items.child(
+                        self.option(
+                            id,
+                            name,
+                            AccessibilityRole::Tab,
+                            move || self.page.get() == page,
+                            move || self.page.set(page),
+                        )
+                        .accessibility_controls(content)
+                        .flex_auto(),
+                    );
+                }
+                strip = strip.child(items);
+            }
+            tabs = tabs.child(strip);
         }
         effect(move || match self.status.get() {
             Status::RequiredBody => self.page.set(Page::Definition),
@@ -256,15 +321,18 @@ impl Form {
                 editor.authorization.get();
                 let drafts = playground::Drafts::new();
                 let editor = editor.clone();
-                dynamic(move || match self.page.get() {
-                    Page::Definition => self.definition(editor.clone()),
-                    Page::Variables => self.variables(),
-                    Page::Metadata => self.metadata(editor.clone()),
-                    Page::Playground => self.playground(editor.clone(), drafts),
-                    Page::Media => self.media(editor.clone()),
-                    Page::References => self.references(editor.clone()),
-                    Page::Preview => self.preview(editor.clone()),
-                    Page::History => self.history(editor.clone(), history, selected),
+                dynamic(move || {
+                    let pane = match self.page.get() {
+                        Page::Definition => self.definition(editor.clone()),
+                        Page::Variables => self.variables(),
+                        Page::Metadata => self.metadata(editor.clone()),
+                        Page::Playground => self.playground(editor.clone(), drafts),
+                        Page::Media => self.media(editor.clone()),
+                        Page::References => self.references(editor.clone()),
+                        Page::Preview => self.preview(editor.clone()),
+                        Page::History => self.history(editor.clone(), history, selected),
+                    };
+                    pane.role(AccessibilityRole::TabPanel).element_ref(&content)
                 })
             }))
     }

@@ -216,7 +216,7 @@ impl Cells {
                             .focus_visible(|s| {
                                 s.outline(px(2.))
                                     .outline_offset(px(2.))
-                                    .outline_color(rgb(form.design.colors.accent))
+                                    .outline_color(move || rgb(form.design.get().colors.accent))
                             })
                             .capture_keys(KeyCapture::keys(keys.into_iter().map(|key| Keystroke {
                                 key,

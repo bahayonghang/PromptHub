@@ -13,9 +13,9 @@ use nsh_core::{
 use prompthub_core::{error::AppError, state::AuthorizationSnapshot};
 
 use crate::{
-    controls::{Panel, action, focus_ref},
+    controls::{Panel, action, focus_ref, primary, quiet},
     copy::CopyFlow,
-    design::{Design, Palette},
+    design::{Design, overlay},
     privacy,
     window::Exit,
 };
@@ -213,16 +213,16 @@ impl Editor {
                 return None;
             }
             let words = editor.words();
-            let design = editor.panel.design.get();
             let composing = signal(false);
             let panel = match current {
                 Screen::Form(_) if !editor.mode.ready.get() => {
-                    editor.notice(words, design.colors, Screen::Loading)
+                    editor.notice(words, Screen::Loading)
                 }
-                Screen::Form(serial) => editor
-                    .form(words, design, composing, serial)
+                // Appearance belongs to style bindings, not the owner of the
+                // active tab, local drafts, IME session and keyboard bindings.
+                Screen::Form(serial) => untracked(|| editor.form(words, composing, serial))
                     .key(format!("form-{serial}")),
-                _ => editor.notice(words, design.colors, current),
+                _ => editor.notice(words, current),
             };
             let confirm = editor.clone();
             let bindings = editor.clone();
@@ -247,7 +247,7 @@ impl Editor {
             });
             Some(view().child(editor.dialog(panel)).child(dynamic(move || {
                 let layer = layer.get();
-                (layer != Layer::None).then(|| confirm.confirmation(words, design.colors, layer))
+                (layer != Layer::None).then(|| confirm.confirmation(words, layer))
             })))
         })
         .into_element()
@@ -258,9 +258,22 @@ impl Editor {
         on_key_with(key, modal_keys(), move |_| editor.act(action.clone()));
     }
 
-    fn button(self: &Rc<Self>, caption: &'static str, c: Palette, intent: Action) -> View {
+    fn button(self: &Rc<Self>, caption: &'static str, intent: Action) -> View {
         let editor = self.clone();
-        action(caption, caption, c, move || editor.act(intent.clone()))
+        let design = self.panel.design;
+        let commit = matches!(
+            intent,
+            Action::Save | Action::Retry | Action::ConfirmRestore
+        );
+        let dismiss = matches!(intent, Action::Escape | Action::Go(Intent::Close));
+        let press = move || editor.act(intent.clone());
+        if commit {
+            primary(caption, caption, design, press)
+        } else if dismiss {
+            quiet(caption, caption, design, press)
+        } else {
+            action(caption, caption, design, press)
+        }
     }
 
     fn dialog(self: &Rc<Self>, panel: View) -> Dialog {
@@ -271,16 +284,13 @@ impl Editor {
             .close_on_backdrop_press(false)
             .on_cancel(move || editor.act(Action::Escape))
             .child(
-                view()
-                    .size_full()
-                    .items_center()
-                    .justify_center()
-                    .p_5()
+                crate::design::backdrop(self.panel.design)
+                    .p_4()
                     .child(panel),
             )
     }
 
-    fn notice(self: &Rc<Self>, w: &'static Words, c: Palette, screen: Screen) -> View {
+    fn notice(self: &Rc<Self>, w: &'static Words, screen: Screen) -> View {
         let message = match screen {
             Screen::Loading => w.loading,
             Screen::Failed => w.failed,
@@ -289,32 +299,32 @@ impl Editor {
         };
         let mut buttons = actions();
         if screen == Screen::Failed {
-            buttons = buttons.child(self.button(w.retry, c, Action::Retry));
+            buttons = buttons.child(self.button(w.retry, Action::Retry));
         }
         if screen == Screen::Loading && self.authorization.get().is_some_and(|a| a.is_unlocked()) {
             let words = privacy::Words::for_tag(self.panel.language.get());
             buttons = buttons.child(
-                self.button(words.lock, c, Action::Go(Intent::Lock))
+                self.button(words.lock, Action::Go(Intent::Lock))
                     .test_id("editor-lock"),
             );
         }
         let close = focus_ref();
         after_render(move || close.focus());
-        sheet(c)
+        sheet(self.panel.design)
             .test_id("editor-notice")
             .max_w(px(480.))
             .label(message)
             .child(announce(message))
             .child(
                 buttons.child(
-                    self.button(w.close, c, Action::Go(Intent::Close))
+                    self.button(w.close, Action::Go(Intent::Close))
                         .element_ref(&close)
                         .test_id("editor-notice-close"),
                 ),
             )
     }
 
-    fn confirmation(self: &Rc<Self>, w: &'static Words, c: Palette, layer: Layer) -> Dialog {
+    fn confirmation(self: &Rc<Self>, w: &'static Words, layer: Layer) -> Dialog {
         let changes = layer == Layer::Changes;
         let history = form::history::HistoryWords::for_tag(self.panel.language.get());
         let heading = if matches!(layer, Layer::Restore(..)) {
@@ -329,57 +339,61 @@ impl Editor {
         let safe = focus_ref();
         after_render(move || safe.focus());
         let mut buttons = actions().child(
-            self.button(if changes { w.keep } else { w.cancel }, c, Action::Escape)
+            self.button(if changes { w.keep } else { w.cancel }, Action::Escape)
                 .element_ref(&safe)
                 .test_id("editor-cancel"),
         );
-        let mut panel = sheet(c)
-            .label(heading)
-            .test_id("editor-confirm")
-            .max_w(px(560.))
+        let design = self.panel.design;
+        let mut details = view()
+            .flex_col()
+            .flex_none()
+            .gap_3()
             .child(heading_text(heading));
         if changes {
             buttons = buttons
                 .child(
-                    self.button(w.discard, c, Action::Discard)
+                    self.button(w.discard, Action::Discard)
                         .test_id("editor-discard"),
                 )
                 .child(
-                    self.button(w.save, c, Action::Save)
-                        .bg(rgb(c.rail))
+                    self.button(w.save, Action::Save)
+                        .hint(key_label("mod+s"))
                         .test_id("editor-confirm-save"),
                 );
         } else if let Layer::Restore(version, private, _) = layer {
             let privacy = privacy::Words::for_tag(self.panel.language.get());
             let visibility = if private { w.private } else { privacy.public };
-            panel = panel
-                .child(text(format!("v{version} · {visibility}")))
+            details = details
+                .child(text(format!("v{version} · {visibility}")).font_weight(FontWeight::SEMIBOLD))
                 .child(text(history.notice));
             if self.session.borrow().private.get_untracked() && !private {
-                panel = panel.child(text(privacy.public_warning));
+                details =
+                    details.child(text(privacy.public_warning).font_weight(FontWeight::SEMIBOLD));
             }
             buttons = buttons.child(
-                self.button(history.restore, c, Action::ConfirmRestore)
+                self.button(history.restore, Action::ConfirmRestore)
                     .test_id("history-confirm"),
             );
         } else {
-            panel = panel.child(text(w.delete_note));
+            details = details.child(text(w.delete_note));
             buttons = buttons.child(
-                self.button(w.delete, c, Action::ConfirmDelete)
+                self.button(w.delete, Action::ConfirmDelete)
                     .test_id("editor-confirm-delete"),
             );
         }
-        self.dialog(panel.child(buttons))
+        let panel = sheet(design)
+            .role(AccessibilityRole::AlertDialog)
+            .label(heading)
+            .test_id("editor-confirm")
+            .max_w(move || px(560. * design.get().scale.max(1.)))
+            .max_h_full()
+            .child(scroll().min_h(px(0.)).flex_shrink_1().child(details))
+            .child(buttons.flex_none());
+        self.dialog(panel)
     }
 
-    fn form(
-        self: &Rc<Self>,
-        w: &'static Words,
-        design: Design,
-        composing: Signal<bool>,
-        serial: u64,
-    ) -> View {
-        let c = design.colors;
+    fn form(self: &Rc<Self>, w: &'static Words, composing: Signal<bool>, serial: u64) -> View {
+        let design = self.panel.design;
         let words = privacy::Words::for_tag(self.panel.language.get());
         let authorization = self.authorization;
         let unlocked = move || authorization.get().is_some_and(|a| a.is_unlocked());
@@ -403,12 +417,14 @@ impl Editor {
         let header = view()
             .flex_row()
             .flex_wrap()
+            .flex_none()
             .items_center()
             .gap_2()
+            .px_1()
             .child(dynamic(move || heading_text(name())))
             .child(view().flex_1())
             .child(
-                action(
+                quiet(
                     move || {
                         SharedString::from(if private.get() {
                             w.private
@@ -417,7 +433,7 @@ impl Editor {
                         })
                     },
                     w.private,
-                    c,
+                    design,
                     move || editor.act(Action::TogglePrivate),
                 )
                 .test_id("editor-private")
@@ -432,19 +448,21 @@ impl Editor {
                     ..Default::default()
                 })
                 .disabled(move || !unlocked() || writing())
-                .disabled_style(|s| s.bg(rgb(c.rail))),
+                .checked(|s| s.bg(move || rgb(design.get().colors.rail)))
+                .disabled_style(|s| s.bg(move || rgb(design.get().colors.well()))),
             )
             .child(dynamic(move || {
                 unlocked().then(|| {
-                    lock.button(words.lock, c, Action::Go(Intent::Lock))
+                    lock.button(words.lock, Action::Go(Intent::Lock))
                         .test_id("editor-lock")
                         .disabled(frozen)
                 })
             }));
         let fields = view()
             .flex_col()
+            .flex_none()
             .p_1()
-            .gap(px(if design.compact { 8. } else { 12. }))
+            .gap(move || px(if design.get().compact { 8. } else { 12. }))
             .child(dynamic(move || {
                 let note = if !unlocked() {
                     words.unlock_hint
@@ -453,11 +471,12 @@ impl Editor {
                 } else {
                     return None;
                 };
-                Some(text(note).text_color(rgb(c.muted)))
+                Some(text(note).text_color(move || rgb(design.get().colors.muted)))
             }))
             .child(form.fields(self.clone()));
         let editor = self.clone();
-        let message = dynamic(move || {
+        // Keep the live region stable while typing more into a dirty draft.
+        let save_feedback = computed(move || {
             let status = status.get();
             let message = match status {
                 Status::RequiredTitle if title.with(|s| s.trim().is_empty()) => w.title_required,
@@ -479,38 +498,46 @@ impl Editor {
                 Status::Deleting => w.deleting,
                 Status::DeleteFailed => w.delete_failed,
                 _ if editor.session.borrow().publishing() => words.public_warning,
-                _ if editor.session.borrow().dirty() => w.unsaved,
-                Status::Saved => w.saved,
+                _ if editor.session.borrow().dirty() => return Some((w.unsaved, Tone::Muted)),
+                Status::Saved => return Some((w.saved, Tone::Saved)),
                 _ => return None,
             };
-            Some(announce(message))
+            Some((
+                message,
+                if status.writing() {
+                    Tone::Working
+                } else {
+                    Tone::Important
+                },
+            ))
+        });
+        let message = dynamic(move || {
+            save_feedback.get().map(|(message, tone)| {
+                announce(message)
+                    .max_w_full()
+                    .font_weight(if tone == Tone::Muted {
+                        FontWeight::NORMAL
+                    } else {
+                        FontWeight::SEMIBOLD
+                    })
+                    .text_color(move || {
+                        let c = design.get().colors;
+                        rgb(match tone {
+                            Tone::Muted => c.muted,
+                            Tone::Saved => c.output(),
+                            Tone::Working => c.accent,
+                            Tone::Important => c.ink,
+                        })
+                    })
+            })
         });
         let editor = self.clone();
         let copy = self.clone();
         let start = self.clone();
         let feedback = self.clone();
-        let footer = actions()
-            .child(dynamic(move || {
-                existing.get().then(|| {
-                    actions()
-                        .child(
-                            editor
-                                .button(w.duplicate, c, Action::Go(Intent::Duplicate))
-                                .test_id("editor-duplicate")
-                                .disabled(writing)
-                                .element_ref(&duplicate),
-                        )
-                        .child(
-                            editor
-                                .button(w.delete, c, Action::Go(Intent::Delete))
-                                .test_id("editor-delete")
-                                .disabled(writing),
-                        )
-                })
-            }))
-            .child(view().flex_1())
+        let commands = actions()
             .child(
-                action(
+                quiet(
                     move || {
                         let _ = existing.get();
                         SharedString::from(
@@ -519,7 +546,7 @@ impl Editor {
                         )
                     },
                     crate::copy::copy_label(self.panel.language.get()),
-                    c,
+                    design,
                     move || start.act(Action::Copy),
                 )
                 .test_id("editor-copy")
@@ -528,22 +555,44 @@ impl Editor {
                 .disabled(writing),
             )
             .child(
-                self.button(w.close, c, Action::Go(Intent::Close))
+                self.button(w.close, Action::Go(Intent::Close))
                     .element_ref(&close)
                     .test_id("editor-close")
                     .disabled(frozen),
             )
             .child(
-                self.button(w.save, c, Action::Save)
+                self.button(w.save, Action::Save)
                     .hint(key_label("mod+s"))
                     .test_id("editor-save")
-                    .disabled(writing)
-                    .bg(rgb(c.rail)),
+                    .disabled(writing),
             );
-        sheet(c)
+        let footer = actions()
+            .flex_none()
+            .px_1()
+            .child(dynamic(move || {
+                existing.get().then(|| {
+                    actions()
+                        .child(
+                            editor
+                                .button(w.duplicate, Action::Go(Intent::Duplicate))
+                                .test_id("editor-duplicate")
+                                .disabled(writing)
+                                .element_ref(&duplicate),
+                        )
+                        .child(
+                            editor
+                                .button(w.delete, Action::Go(Intent::Delete))
+                                .test_id("editor-delete")
+                                .disabled(writing),
+                        )
+                })
+            }))
+            .child(view().flex_auto().min_w(px(0.)).max_w_full().child(message))
+            .child(commands);
+        sheet(design)
             .test_id("prompt-editor")
             .label(move || SharedString::from(name()))
-            .max_w(px(800.))
+            .max_w(px(864.))
             .h_full()
             .max_h(px(800.))
             .child(header)
@@ -558,7 +607,6 @@ impl Editor {
                     .flex_1()
                     .child(fields),
             )
-            .child(message)
             .child(dynamic(move || {
                 existing.get();
                 let session = feedback.session.borrow();
@@ -571,22 +619,28 @@ impl Editor {
     }
 }
 
-fn sheet(c: Palette) -> View {
-    view()
+#[derive(Clone, Copy, PartialEq)]
+enum Tone {
+    Muted,
+    Working,
+    Saved,
+    Important,
+}
+
+fn sheet(design: Memo<Design>) -> View {
+    overlay(design)
         .role(AccessibilityRole::Dialog)
         .w_full()
-        .p_5()
+        .p_4()
         .gap_3()
         .flex_col()
-        .bg(rgb(c.sheet))
-        .text_color(rgb(c.ink))
+        .text_color(move || rgb(design.get().colors.ink))
         .text_size(px(14.))
-        .border_1()
-        .border_color(rgb(c.muted))
 }
 
 fn actions() -> View {
     view()
+        .max_w_full()
         .flex_row()
         .items_center()
         .flex_wrap()
@@ -602,5 +656,7 @@ fn heading_text(label: &'static str) -> Text {
 }
 
 fn announce(message: &'static str) -> Text {
-    text(message).accessibility_live_region(|| LiveRegion::Polite)
+    text(message)
+        .role(AccessibilityRole::Status)
+        .accessibility_live_region(|| LiveRegion::Polite)
 }
