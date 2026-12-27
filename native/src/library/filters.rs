@@ -330,7 +330,7 @@ impl Session {
             .gap_2()
             .px_1()
             .py_1()
-            .rounded(px(8.))
+            .rounded_full()
             .style_when(selected, |s| s.bg(rgb(colors.well())))
             .map(|item| choice_feedback(item, colors))
             .child(
@@ -442,11 +442,7 @@ fn chip(
         .gap_2()
         .bg(rgb(colors.control()))
         .rounded_full()
-        .focus_visible(|s| {
-            s.outline(px(2.))
-                .outline_offset(px(2.))
-                .outline_color(rgb(colors.accent))
-        })
+        .map(|chip| choice_feedback(chip, colors))
         .child(text(label.to_owned()).flex_1().min_w(px(0.)).truncate())
         .child(text("×").text_color(rgb(colors.accent)))
 }

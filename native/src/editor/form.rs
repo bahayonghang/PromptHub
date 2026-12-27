@@ -6,7 +6,7 @@ mod variables;
 
 use super::{Editor, Layer, Screen, Session, Status, Words, session::Draft, words::Labels};
 use crate::{
-    controls::{action, focus_ref, text_input},
+    controls::{action, choice_feedback, focus_ref, text_input},
     design::Design,
 };
 use nsh_core::{
@@ -162,13 +162,7 @@ impl Form {
                 let c = design.get().colors;
                 rgb(if selected.get() { c.rail } else { c.control() })
             })
-            .hover(|s| s.bg(move || rgb(design.get().colors.rail)))
-            .active(|s| s.bg(move || rgb(design.get().colors.sheet)).underline())
-            .focus_visible(|s| {
-                s.outline(px(2.))
-                    .outline_offset(px(2.))
-                    .outline_color(move || rgb(design.get().colors.accent))
-            })
+            .map(|tab| choice_feedback(tab, design))
             .child(
                 text(caption)
                     .max_w_full()

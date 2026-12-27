@@ -526,8 +526,7 @@ impl Editor {
                         let c = design.get().colors;
                         rgb(match tone {
                             Tone::Muted => c.muted,
-                            Tone::Saved => c.output(),
-                            Tone::Working => c.accent,
+                            Tone::Saved | Tone::Working => c.accent,
                             Tone::Important => c.ink,
                         })
                     })
