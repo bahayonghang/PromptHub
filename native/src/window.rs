@@ -337,14 +337,18 @@ impl Surface {
                         .element_ref(&safe),
                 );
                 if phase == Phase::Ask {
-                    let label = if self.host.tray.get() {
-                        words.hide
-                    } else {
-                        words.minimize
+                    let label = move || {
+                        if self.host.tray.get() {
+                            words.hide
+                        } else {
+                            words.minimize
+                        }
                     };
                     body = body.child(text(words.explain));
                     buttons = buttons.child(
-                        action(label, label, colors, move || self.park()).test_id("window-park"),
+                        action(label, untracked(label), colors, move || self.park())
+                            .label(label)
+                            .test_id("window-park"),
                     );
                 }
                 let quit = self.copy().quit;
