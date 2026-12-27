@@ -79,8 +79,15 @@ impl Screen {
         });
     }
 
-    fn message(&self, copy: &LibraryText, no_results: Option<&str>) -> String {
+    fn results(&self) -> Option<&PromptPage> {
         match self {
+            Self::Ready { page, .. } if !page.items.is_empty() => Some(page),
+            _ => None,
+        }
+    }
+
+    fn message(&self, copy: &LibraryText, no_results: Option<&str>) -> String {
+        let mut message = match self {
             Self::Loading => copy.loading.to_owned(),
             Self::Failed(error) => copy.failure_message(error),
             Self::Ready { page, .. } if page.items.is_empty() => {
@@ -91,7 +98,18 @@ impl Screen {
                 u64::from(page.offset) + page.items.len() as u64,
                 page.total,
             ),
+        };
+        if matches!(
+            self,
+            Self::Ready {
+                refreshed: true,
+                ..
+            }
+        ) {
+            message.push_str(" · ");
+            message.push_str(copy.refreshed);
         }
+        message
     }
 }
 
@@ -325,7 +343,14 @@ impl Session {
             return;
         };
         if !changed && let Some(target) = origin.target {
-            after_render(move || target.focus());
+            let fallback = self.search_field;
+            after_render(move || {
+                if target.node().is_some() {
+                    target.focus();
+                } else {
+                    fallback.focus();
+                }
+            });
             return;
         }
         self.reload(false, Some(origin));
@@ -362,8 +387,23 @@ impl Session {
                     .unwrap_or_else(|_| Err(AppError::internal("Library worker stopped")));
                 Screen::deliver(request, &state, display, page, user_action, |page| {
                     let corrected = page.offset != requested_offset;
-                    if corrected && let Some(live) = session.get_untracked() {
-                        live.search.borrow_mut().view.edit_query().offset = Some(page.offset);
+                    if let Some(live) = session.get_untracked() {
+                        if corrected {
+                            live.search.borrow_mut().view.edit_query().offset = Some(page.offset);
+                        }
+                        // Filtered pages can hide selections. Only a published empty
+                        // library proves that there is nothing left to operate on.
+                        if page.total == 0
+                            && !live.filtered()
+                            && live.organize.batch.get_untracked()
+                        {
+                            live.organize.leave_batch();
+                            after_render(move || {
+                                if live.visible.get() && !live.modal_active() {
+                                    new_button.focus();
+                                }
+                            });
+                        }
                     }
                     if let Some(origin) = origin {
                         let index = origin.row.and_then(|(index, ids)| {
@@ -499,8 +539,8 @@ impl Surface {
 
     pub fn rows(self) -> AnyElement {
         dynamic(move || {
-            self.display.with(|screen| match screen {
-                Screen::Ready { page, .. } if !page.items.is_empty() => prompt_list::content(
+            self.display.with(|screen| match screen.results() {
+                Some(page) => prompt_list::content(
                     page,
                     self.design.get(),
                     self.language.get(),
@@ -509,7 +549,7 @@ impl Surface {
                         .get()
                         .expect("a loaded page belongs to a session"),
                 ),
-                _ => self.notice(screen).into_element(),
+                None => self.notice(screen).into_element(),
             })
         })
         .into_element()
@@ -585,10 +625,8 @@ impl Session {
         let live = self.clone();
         let display = self.surface.display;
         let show = computed(move || {
-            display.with(|screen| match screen {
-                Screen::Ready { page, .. } => !page.items.is_empty() || live.filtered(),
-                Screen::Failed(_) => true,
-                Screen::Loading => false,
+            display.with(|screen| {
+                !matches!(screen, Screen::Ready { page, .. } if page.items.is_empty() && !live.filtered())
             })
         });
         let live = self.clone();

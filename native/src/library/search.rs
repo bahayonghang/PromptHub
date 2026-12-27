@@ -280,7 +280,7 @@ mod tests {
             false,
             |_| {},
         );
-        assert_eq!(message(), "No prompts yet · 0");
+        assert_eq!(message(), copy.empty);
         let (disposed, _) = search.request(&state).unwrap();
         drop(search);
         Screen::deliver(
@@ -291,7 +291,7 @@ mod tests {
             false,
             |_| {},
         );
-        assert_eq!(message(), "No prompts yet · 0");
+        assert_eq!(message(), copy.empty);
         owner.dispose();
     }
 

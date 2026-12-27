@@ -157,10 +157,14 @@ impl Organization {
         self.dialog.with(Option::is_some)
     }
 
-    pub fn reset(&self) {
-        self.dialog.set(None);
+    pub(super) fn leave_batch(&self) {
         self.batch.set(false);
         self.clear();
+    }
+
+    pub fn reset(&self) {
+        self.dialog.set(None);
+        self.leave_batch();
         self.busy.set(false);
         self.error.set(None);
     }

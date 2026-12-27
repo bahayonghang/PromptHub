@@ -127,13 +127,62 @@ fn changing_theme_keeps_the_active_variable_input() {
 }
 
 #[test]
+fn deleting_the_last_prompt_leaves_batch_only_after_unfiltered_confirmation() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let id = add(&state, "Only");
+    let mut window = Window::with_context(
+        state.state.clone(),
+        SearchQuery::default(),
+        desktop(nsh_core::platform::Os::Windows),
+    );
+    let row = format!("prompt-row-{id}");
+    window.press("batch-toggle");
+    window.press(&row);
+    window.press("filter-favorites");
+    window.until(|w| w.find("search-reset").is_some());
+    assert_eq!(window.label("batch-count"), "Selected: 1 · Hidden: 1");
+    window.press("search-reset");
+    window.until(|w| w.find(&row).is_some());
+    assert!(window.label(&row).contains("Selected"));
+    window.press("batch-delete");
+    window.press("organize-confirm");
+    window.until(|w| w.text.values().any(|t| t.contains("saved locally")));
+    assert!(window.find("batch-toggle").is_none());
+    assert!(window.find("sort-updated").is_none());
+    assert_eq!(window.focus, Some(window.id("prompt-new")));
+}
+
+#[test]
+fn cancelling_creation_during_debounce_returns_to_a_mounted_target() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let clock = Clock::manual(std::time::SystemTime::now());
+    let _clock = clock.enter();
+    let mut window = workbench(state.state.clone());
+    window.type_text("search-input", "pending", 1);
+    window.command("mod+n");
+    window.until(|w| w.find("editor-title").is_some());
+    window.command("escape");
+    assert_eq!(window.focus, Some(window.id("prompt-new")));
+    window.dispatch_search(&clock);
+    window.until(|w| w.find("search-reset").is_some());
+    assert_eq!(window.focus, Some(window.id("prompt-new")));
+}
+
+#[test]
 fn retry_reads_the_same_search_without_exposing_a_database_error() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
     let id = add(&state, "First");
     let clock = Clock::manual(std::time::SystemTime::now());
     let _clock = clock.enter();
-    let mut window = workbench(state.state.clone());
+    let mut window = Window::with_context(
+        state.state.clone(),
+        SearchQuery::default(),
+        desktop(nsh_core::platform::Os::Windows),
+    );
+    let sort = window.id("sort-title");
     let pool = state.pool.lock().unwrap().clone().unwrap();
     let mut held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
     let db = held.pop().unwrap();
@@ -153,6 +202,7 @@ fn retry_reads_the_same_search_without_exposing_a_database_error() {
     window.dispatch_search(&clock);
     window.until(|w| w.find("search-retry").is_some());
     assert!(window.text[&window.id("search-results")].starts_with("Could not load prompts"));
+    assert_eq!(window.id("sort-title"), sort);
     let input = window.id("search-input");
     pool.get()
         .unwrap()

@@ -5,8 +5,7 @@ use nsh_core::{
     element::{Composition, after_render},
     prelude::*,
 };
-use prompthub_core::models::{SortField, SortOrder};
-use prompthub_native::locale::LibraryText;
+use prompthub_core::models::{PromptPage, SortField, SortOrder};
 
 use crate::{
     controls::{action, focus_ref, quiet, text_input},
@@ -35,7 +34,7 @@ impl Session {
             .flex_1()
             .flex_row()
             .items_center()
-            .gap_1()
+            .gap_2()
             .child(
                 text_input(words.search, theme)
                     .test_id("search-input")
@@ -95,8 +94,7 @@ impl Session {
         let controls = computed(move || {
             let visible = display.with(|screen| match screen {
                 Screen::Ready { page, .. } => !page.items.is_empty(),
-                Screen::Loading => previous.get(),
-                Screen::Failed(_) => false,
+                Screen::Loading | Screen::Failed(_) => previous.get(),
             });
             previous.set(visible);
             visible || batch.get()
@@ -117,11 +115,10 @@ impl Session {
             .child(self.surface.rows())
             .child(self.favorite_status(colors))
             .child(dynamic(move || {
-                display.with(|screen| match screen {
-                    Screen::Ready { page, .. } if !page.items.is_empty() => {
-                        Some(footer.pager(copy, words, colors, screen))
-                    }
-                    _ => None,
+                display.with(|screen| {
+                    screen
+                        .results()
+                        .map(|page| footer.pager(words, colors, screen.message(copy, None), page))
                 })
             }))
             .child(self.organization_dialog(colors))
@@ -144,7 +141,7 @@ impl Session {
             .flex_wrap()
             .items_center()
             .flex_shrink_0()
-            .gap_1()
+            .gap_2()
             .px_3()
             .py_1()
             .border_b(px(1.))
@@ -181,12 +178,16 @@ impl Session {
                         ..Default::default()
                     })
                     .on_press(move || live.change(Change::Sort(field)))
-                    .px_2()
+                    .px_1()
                     .py_2()
-                    .rounded(px(12.))
+                    .rounded_full()
                     .hover(|s| s.bg(rgb(colors.well())))
                     .active(|s| s.bg(rgb(colors.control())))
-                    .focus_visible(|s| s.outline(px(2.)).outline_color(rgb(colors.accent)))
+                    .focus_visible(|s| {
+                        s.outline(px(2.))
+                            .outline_offset(px(2.))
+                            .outline_color(rgb(colors.accent))
+                    })
                     .style_when(selected, |s| s.bg(rgb(colors.rail)))
                     .child(
                         text(move || -> SharedString {
@@ -222,12 +223,11 @@ impl Session {
 
     fn pager(
         self: &Rc<Self>,
-        copy: &'static LibraryText,
         words: &'static Words,
         colors: Palette,
-        screen: &Screen,
+        message: String,
+        page: &PromptPage,
     ) -> View {
-        let display = self.surface.display;
         let enlarged = self.panel.design.get().enlarged;
         let footer = view()
             .flex_shrink_0()
@@ -236,17 +236,6 @@ impl Session {
             .py_2()
             .border_t(px(1.))
             .border_color(rgb(colors.line));
-        let mut message = screen.message(copy, None);
-        if matches!(
-            screen,
-            Screen::Ready {
-                refreshed: true,
-                ..
-            }
-        ) {
-            message.push_str(" · ");
-            message.push_str(copy.refreshed);
-        }
         let summary = text(message)
             .test_id("search-results")
             .accessibility_live_region(|| LiveRegion::Polite)
@@ -274,30 +263,26 @@ impl Session {
         if self.can_reset() {
             buttons = buttons.child(self.reset_button(words, colors));
         }
-        for (forward, id, arrow, label) in [
-            (false, "page-previous", "←", words.previous),
-            (true, "page-next", "→", words.next),
+        let previous = page.offset.checked_sub(page.limit);
+        let next = page
+            .offset
+            .checked_add(page.limit)
+            .filter(|_| page.has_more);
+        for (target, id, arrow, label) in [
+            (previous, "page-previous", "←", words.previous),
+            (next, "page-next", "→", words.next),
         ] {
             let live = self.clone();
-            let target = computed(move || {
-                display.with(|screen| match screen {
-                    Screen::Ready { page, .. } if forward && page.has_more => {
-                        page.offset.checked_add(page.limit)
-                    }
-                    Screen::Ready { page, .. } if !forward => page.offset.checked_sub(page.limit),
-                    _ => None,
-                })
-            });
             buttons = buttons.child(
                 quiet(arrow, label, colors, move || {
-                    if let Some(offset) = target.get_untracked() {
+                    if let Some(offset) = target {
                         live.change(Change::Page(offset));
                     }
                 })
                 .test_id(id)
-                .disabled(move || target.get().is_none())
+                .disabled(target.is_none())
                 .disabled_style(|s| s.opacity(0.5))
-                .focusable(move || target.get().is_some()),
+                .focusable(target.is_some()),
             );
         }
         footer.child(buttons)
