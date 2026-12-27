@@ -99,7 +99,7 @@ content window, not the invisible app host.
 - Property round-trip includes optional `closeAction`.
 
 Live tray / OS chrome / second-instance restore are not covered by unit tests;
-verify Tauri with `just dev` and the opt-in Windows pair with the
+verify Tauri with `npm run tauri dev` and GPUI with `just dev` and the
 [native workbench checks](../../../migration/native/README.md#native-workbench-checks-23-26-27-32-33-39-40-41).
 
 ### 7. Wrong vs Correct

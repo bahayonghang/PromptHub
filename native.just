@@ -1,4 +1,11 @@
-# --- Opt-in Rust desktop (native/rust-toolchain.toml) ---
+# --- GPUI Fast desktop (native/rust-toolchain.toml) ---
+
+alias dev := native-run
+alias gpui-dev := native-run
+alias gdev := native-run
+alias gpui-build := native-build
+alias install := gpui-install
+alias ginstall := gpui-install
 
 [working-directory: "native"]
 native-graph:
@@ -8,9 +15,35 @@ native-graph:
 native-helper:
     rustup run 1.90.0 cargo build --locked --release -p prompthub-helper
 
+# Build the GPUI Release desktop and its matching helper.
 [working-directory: "native"]
 native-build: native-graph native-helper
     cargo build --locked --release
+
+# Install the GPUI pair in a new private prefix, without replacing a system installation.
+[positional-arguments]
+[script("python")]
+gpui-install output="": native-graph
+    from pathlib import Path
+    import subprocess, sys, tempfile
+
+    if sys.argv[1]:
+        prefix = Path(sys.argv[1]).resolve()
+        if prefix.is_relative_to(Path.cwd()):
+            sys.exit("Choose a new installation directory outside the checkout.")
+        try:
+            prefix.mkdir()
+        except FileExistsError:
+            sys.exit(f"Installation path already exists: {prefix}")
+    else:
+        prefix = Path(tempfile.mkdtemp(prefix="prompthub-gpui-"))
+    # A shared CARGO_TARGET_DIR may still contain a different patch's same-named helper.
+    args = ["install", "--locked", "--no-track", "--target-dir", "target", "--root", str(prefix)]
+    subprocess.run(["rustup", "run", "1.90.0", "cargo", *args, "--path", "crates/helper",
+                    "--bin", "prompthub-helper"], check=True)
+    subprocess.run(["cargo", *args, "--path", ".", "--bin", "prompthub-native"],
+                   cwd="native", check=True)
+    print("GPUI desktop and helper installed in:", prefix / "bin")
 
 [working-directory: "native"]
 native-lint:
@@ -62,7 +95,7 @@ native-debug: native-graph
     rustup run 1.90.0 cargo build --locked --manifest-path ../Cargo.toml -p prompthub-helper
     cargo build --locked
 
-# Never let a developer launch implicitly attach to the real library.
+# Start GPUI Release with a fresh isolated library, retained after Quit.
 [working-directory: "native"]
 [script("python")]
 native-run: native-build

@@ -144,7 +144,7 @@ Use a disposable account, synthetic data and Local echo. Copy changes the clipbo
 
 The candidate supports paged search, list and grid views, favorites, batch editing, the command palette, text and Chat prompts, private revisions and Playground evaluations. Dashboard shows local-day usage. Settings includes seven languages, appearance, storage, backups and platform-dependent system controls. There is no Rules workspace or separate media browser.
 
-Run these developer commands from the repository root with rustup (native Rust 1.100.1, helper 1.90.0), `just` and Python. Keep `RUSTUP_TOOLCHAIN` unset. Use a new absolute `OUTPUT` directory outside the checkout for each build. `RUNTIME` is the pinned Linux Type 2 AppImage runtime.
+Run these developer commands from the repository root with rustup (native Rust 1.100.1, helper 1.90.0), `just` and Python. Leave `RUSTUP_TOOLCHAIN` and `CARGO_TARGET_DIR` unset so each workspace uses its own toolchain and build outputs. Use a new absolute `OUTPUT` directory outside the checkout for each build. `RUNTIME` is the pinned Linux Type 2 AppImage runtime.
 
 | Command | Purpose |
 | --- | --- |
@@ -153,7 +153,9 @@ Run these developer commands from the repository root with rustup (native Rust 1
 | `just native-check` | Check locked dependencies, lint, test and build the release desktop and helper. |
 | `just native-standalone OUTPUT` | Export committed sources without the legacy build inputs. Run `just native-ci` in the new directory to test and build. |
 | `just native-debug` | Build for debugging. |
-| `just native-run` | Open a new isolated library; the printed directory is retained after Quit. |
+| `just dev` / `just gpui-dev` / `just gdev` | Same as `just native-run`: launch GPUI Release with a fresh isolated library. The printed directory is retained after Quit. |
+| `just gpui-build` | Same as `just native-build`: build the Release desktop and helper. `just build` remains the frontend gate. |
+| `just install [OUTPUT]` / `just gpui-install [OUTPUT]` / `just ginstall [OUTPUT]` | Install both binaries under `OUTPUT/bin` or a new temporary prefix. No system registration or replacement. Set `PROMPTHUB_TEST_APP_DATA_ROOT` to a fresh absolute directory before running either binary manually. |
 | `just native-windows OUTPUT` | Package Windows x64 NSIS and MSI candidates. |
 | `just native-macos OUTPUT` | Package the universal macOS app and DMG. |
 | `just native-linux OUTPUT RUNTIME` | Package Linux x86_64 deb and AppImage candidates. |

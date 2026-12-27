@@ -414,7 +414,7 @@ export async function prepareViteRun(
     const check = await probe(preferredPort, { host });
     const warning = check.ok
       ? null
-      : `[prompthub-dev] Port ${preferredPort} is unavailable (${check.code}). Run "just dev" or "npm run tauri dev" for automatic port fallback.`;
+      : `[prompthub-dev] Port ${preferredPort} is unavailable (${check.code}). Run "npm run tauri dev" for automatic port fallback.`;
     return { envPatch: {}, notice: null, warning };
   }
 

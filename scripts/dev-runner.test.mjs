@@ -211,5 +211,5 @@ test("prepareViteRun falls back standalone, honors PROMPTHUB_DEV_PORT, and warns
     probe: async () => ({ ok: false, code: "EACCES", message: "denied" }),
   });
   assert.deepEqual(rawTauri.envPatch, {});
-  assert.match(rawTauri.warning, /Run "just dev" or "npm run tauri dev"/);
+  assert.match(rawTauri.warning, /Run "npm run tauri dev" for automatic port fallback/);
 });
