@@ -202,8 +202,18 @@ impl Session {
         action(caption, w.start, colors, move || {
             if !live.modal_active() {
                 batch(|| {
+                    let exiting = mode.get_untracked();
                     live.organize.clear();
-                    mode.set(!mode.get_untracked());
+                    mode.set(!exiting);
+                    if exiting
+                        && live
+                            .surface
+                            .display
+                            .with_untracked(|s| s.results().is_none())
+                    {
+                        let search = live.search_field;
+                        after_render(move || search.focus());
+                    }
                 });
             }
         })

@@ -144,6 +144,7 @@ pub struct Session {
     pub copy: Rc<CopyFlow>,
     pub editor: Rc<Editor>,
     pub new_button: ElementRef,
+    new_focused: Stored<bool>,
     pub details: Signal<Option<usize>>,
     pub viewport: Stored<Viewport>,
     pub resume: Stored<Option<Resume>>,
@@ -179,10 +180,19 @@ impl Session {
                 }
             }),
         );
+        let new_button = focus_ref();
+        let new_focused = stored(false);
+        new_button.on_focus_in(move || {
+            new_focused.replace(true);
+        });
+        new_button.on_focus_out(move || {
+            new_focused.replace(false);
+        });
         Rc::new(Self {
             copy: editor.copy.clone(),
             editor,
-            new_button: focus_ref(),
+            new_button,
+            new_focused,
             details: signal(None),
             viewport: stored(Viewport::default()),
             resume: stored(None),
@@ -615,6 +625,12 @@ impl Surface {
 impl Session {
     fn create_button(self: &Rc<Self>, colors: Palette) -> View {
         let title = self.editor.new_label();
+        // The rail and the empty page share one action, but not a mounted node.
+        // Only follow it if the user hasn't moved on during the read.
+        if self.new_focused.get() {
+            let target = self.new_button;
+            after_render(move || target.focus());
+        }
         let live = self.clone();
         primary(title, title, colors, move || live.create())
             .test_id("prompt-new")

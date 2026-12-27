@@ -127,6 +127,97 @@ fn changing_theme_keeps_the_active_variable_input() {
 }
 
 #[test]
+fn repaint_during_palette_search_preserves_the_keyboard_command() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let clock = Clock::manual(std::time::SystemTime::now());
+    let _clock = clock.enter();
+    let (sender, updates) = tokio::sync::watch::channel(Reading::default());
+    let mut window = Window::with_context(
+        state.state.clone(),
+        SearchQuery::default(),
+        desktop(nsh_core::platform::Os::Windows).with(updates),
+    );
+    window.command("mod+k");
+    window.type_text("palette-input", "absent", 1);
+    window.command("down");
+    window.command("down");
+    let list = window.id("palette-list");
+    let height = window.core.scroll_listener(list).unwrap().1.height;
+    sender.send_replace(Reading {
+        percent: 150,
+        contrast: true,
+    });
+    window.until(|w| w.core.scroll_listener(list).unwrap().1.height > height);
+    assert!(
+        window.nodes[&window.id("palette-favorites")]
+            .accessibility
+            .state
+            .selected
+    );
+    window.command("enter");
+    assert!(window.find("remove-favorites").is_some());
+}
+
+#[test]
+fn exiting_batch_with_no_matches_restores_keyboard_search() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    add(&state, "Only");
+    let mut window = Window::with_context(
+        state.state.clone(),
+        SearchQuery::default(),
+        desktop(nsh_core::platform::Os::Windows),
+    );
+    window.press("batch-toggle");
+    window.press("filter-favorites");
+    window.until(|w| w.find("search-reset").is_some());
+    window.press("batch-toggle");
+    assert!(window.find("batch-toggle").is_none());
+    assert_eq!(window.focus, Some(window.id("search-input")));
+}
+
+#[test]
+fn clearing_a_search_relocates_only_a_still_focused_creation_target() {
+    for move_away in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let state = startup::open(root.path()).unwrap();
+        let clock = Clock::manual(std::time::SystemTime::now());
+        let _clock = clock.enter();
+        let mut window = workbench(state.state.clone());
+        window.type_text("search-input", "", 1);
+        window.command("mod+n");
+        window.until(|w| w.find("editor-title").is_some());
+        window.command("escape");
+        let rail = window.id("prompt-new");
+        assert_eq!(window.focus, Some(rail));
+        window
+            .core
+            .set_states(rail, nsh_core::tailwind::state::FOCUSED);
+        window.render();
+        if move_away {
+            window.command("mod+f");
+            let search = window.id("search-input");
+            assert_eq!(window.focus, Some(search));
+            // GPUI reports the pair together. A lone blur is held for a frame.
+            window.core.set_states(rail, 0);
+            window
+                .core
+                .set_states(search, nsh_core::tailwind::state::FOCUSED);
+            window.render();
+        }
+        window.dispatch_search(&clock);
+        window.until(|w| w.text.values().any(|t| t.contains("saved locally")));
+        let expected = if move_away {
+            "search-input"
+        } else {
+            "prompt-new"
+        };
+        assert_eq!(window.focus, Some(window.id(expected)));
+    }
+}
+
+#[test]
 fn deleting_the_last_prompt_leaves_batch_only_after_unfiltered_confirmation() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();

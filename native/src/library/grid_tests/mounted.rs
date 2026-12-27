@@ -31,6 +31,14 @@ impl Component for Fixture {
         let page = fetch_page(fixture.query.clone(), &fixture.state).unwrap();
         let settings = signal(Rc::new(Settings::default()));
         let reading = signal(Reading::default());
+        if let Some(updates) = engine_context::<tokio::sync::watch::Receiver<Reading>>() {
+            let mut updates = (*updates).clone();
+            spawn(async move {
+                while updates.changed().await.is_ok() {
+                    reading.set(*updates.borrow_and_update());
+                }
+            });
+        }
         let surface = Surface {
             host: window::Host::new(),
             session: signal_with(None, SignalEquals::Never),

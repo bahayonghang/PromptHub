@@ -493,7 +493,9 @@ impl Picker {
     fn reveal(self, index: usize) {
         let mut viewport = self.viewport.get();
         if viewport.height > 0. {
-            let offset = viewport.reveal(index, self.height());
+            // The search effect also calls reveal. A scale change can resize
+            // the rows but must never restart a query or reset its command.
+            let offset = viewport.reveal(index, untracked(|| self.height()));
             if offset != viewport.offset {
                 viewport.offset = offset;
                 self.viewport.replace(viewport);
@@ -637,7 +639,12 @@ impl Picker {
             .flex_none()
             .rounded(px(12.))
             .hover(|s| s.bg(move || rgb(design.get().colors.well())))
-            .active(|s| s.bg(move || rgb(design.get().colors.control())))
+            .active(|s| {
+                s.bg(move || rgb(design.get().colors.control()))
+                    .outline(px(1.))
+                    .outline_offset(px(-1.))
+                    .outline_color(move || rgb(design.get().colors.accent))
+            })
             .style_when(selected, |s| {
                 s.bg(move || rgb(design.get().colors.rail))
                     .outline(px(2.))
