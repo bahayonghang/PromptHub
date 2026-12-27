@@ -80,11 +80,12 @@ pub(crate) fn track_focus(target: ElementRef) -> Stored<bool> {
     focused
 }
 
-/// Selection washes can coincide with paper in a system contrast palette.
+/// Accent captions stay on their wash. The inset ring signals a press
+/// even when a system contrast palette makes the wash identical to paper.
 pub(crate) fn choice_feedback(item: View, theme: impl Colors) -> View {
-    item.hover(|s| s.bg(move || rgb(theme.colors().well())))
+    item.hover(|s| s.bg(move || rgb(theme.colors().rail)))
         .active(|s| {
-            s.bg(move || rgb(theme.colors().control()))
+            s.bg(move || rgb(theme.colors().rail))
                 .outline(px(1.))
                 .outline_offset(px(-1.))
                 .outline_color(move || rgb(theme.colors().accent))

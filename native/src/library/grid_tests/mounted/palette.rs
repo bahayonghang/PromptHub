@@ -102,6 +102,46 @@ fn workbench(state: Arc<AppState>) -> Window {
 }
 
 #[test]
+fn the_active_editor_tab_keeps_its_selection_wash_under_the_pointer() {
+    use nsh_core::tailwind::state::{HOVERED, PRESSED};
+
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let mut window = workbench(state.state.clone());
+    window.command("mod+n");
+    window.until(|w| w.find("editor-title").is_some());
+    let tab = window.id("editor-definition");
+    assert!(window.nodes[&tab].accessibility.state.selected);
+
+    // NSH emits a style only when paint changes. A pressed outline must
+    // change the paint, but not the wash beneath the accent caption.
+    let mut fill = None;
+    for state in [HOVERED, HOVERED | PRESSED, 0] {
+        window.core.set_states(tab, state);
+        let mut changed = false;
+        for item in window
+            .core
+            .commit()
+            .into_iter()
+            .flat_map(|batch| batch.items)
+        {
+            if let MountItem::ViewStyle { id, style } = item
+                && id == tab
+            {
+                changed = true;
+                assert_eq!(
+                    *fill.get_or_insert(style.background_color),
+                    style.background_color
+                );
+            }
+        }
+        if state & PRESSED != 0 {
+            assert!(changed, "press must remain visible on a selected tab");
+        }
+    }
+}
+
+#[test]
 fn changing_theme_keeps_the_active_variable_input() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
