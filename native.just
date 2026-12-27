@@ -3,6 +3,7 @@
 alias dev := native-run
 alias gpui-dev := native-run
 alias gdev := native-run
+alias build := native-build
 alias gpui-build := native-build
 alias install := gpui-install
 alias ginstall := gpui-install

@@ -69,7 +69,7 @@ list.
 
 | Change                   | Run before you report the work as done            |
 | ------------------------ | ------------------------------------------------- |
-| Frontend (`src/**`)      | `just build` and `just test`                      |
+| Frontend (`src/**`)      | `just frontend-build` and `just test`             |
 | Tauri host (`src-tauri/**`) | `just fmt-check`, `just clippy`, `just test-rust` |
 | Native desktop (`native/**`) | `just native-ci` |
 | Shared Rust (`crates/**`) or both desktops | `just native-ci` and `just ci` |

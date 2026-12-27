@@ -106,8 +106,8 @@ Run `src/features/dashboard/dates.test.ts` in separate processes with `TZ=UTC`,
 `TZ=America/Chicago`, and `TZ=Asia/Shanghai`. Assert unchanged calendar labels,
 fixed expected dates around midnight and ISO offsets, Chicago DST transitions
 and subsequent midnight, and malformed-input fallback including a newline
-suffix. Set timezone only in the child process. Run `just build` and `just test`
-after the focused matrix.
+suffix. Set timezone only in the child process. Run `just frontend-build` and
+`just test` after the focused matrix.
 
 ### 7. Wrong vs Correct
 

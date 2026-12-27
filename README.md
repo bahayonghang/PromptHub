@@ -154,7 +154,7 @@ Run these developer commands from the repository root with rustup (native Rust 1
 | `just native-standalone OUTPUT` | Export committed sources without the legacy build inputs. Run `just native-ci` in the new directory to test and build. |
 | `just native-debug` | Build for debugging. |
 | `just dev` / `just gpui-dev` / `just gdev` | Same as `just native-run`: launch GPUI Release with a fresh isolated library. The printed directory is retained after Quit. |
-| `just gpui-build` | Same as `just native-build`: build the Release desktop and helper. `just build` remains the frontend gate. |
+| `just build` / `just gpui-build` | Same as `just native-build`: build the GPUI Release desktop and helper without Node or Vite. The legacy frontend gate is `just frontend-build`. |
 | `just install [OUTPUT]` / `just gpui-install [OUTPUT]` / `just ginstall [OUTPUT]` | Install both binaries under `OUTPUT/bin` or a new temporary prefix. No system registration or replacement. Set `PROMPTHUB_TEST_APP_DATA_ROOT` to a fresh absolute directory before running either binary manually. |
 | `just native-windows OUTPUT` | Package Windows x64 NSIS and MSI candidates. |
 | `just native-macos OUTPUT` | Package the universal macOS app and DMG. |

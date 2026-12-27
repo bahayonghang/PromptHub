@@ -113,8 +113,8 @@ frontend:
 
 # --- Build ---
 
-# Frontend gate: tsc typecheck + Vite production build.
-build:
+# Legacy frontend only: TypeScript checks and Vite production build.
+frontend-build:
     npm run build
 
 # --- Test ---
@@ -185,4 +185,4 @@ native-standalone output:
 # --- CI ---
 
 # Full deterministic gate; online audits run in separate security jobs.
-ci: test-harness check-harness test-skill test-skills-install test-timezones build test fmt-check clippy test-rust
+ci: test-harness check-harness test-skill test-skills-install test-timezones frontend-build test fmt-check clippy test-rust
