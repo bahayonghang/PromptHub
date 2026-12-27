@@ -30,7 +30,7 @@ use prompthub_native::{
 };
 
 use crate::{
-    controls::{Panel, focus_ref},
+    controls::{Panel, focus_ref, primary},
     copy::CopyFlow,
     design::{Design, Palette, Reading, system_design},
     editor::Editor,
@@ -84,7 +84,7 @@ impl Screen {
             Self::Loading => copy.loading.to_owned(),
             Self::Failed(error) => copy.failure_message(error),
             Self::Ready { page, .. } if page.items.is_empty() => {
-                format!("{} · 0", no_results.unwrap_or(copy.empty))
+                no_results.unwrap_or(copy.empty).to_owned()
             }
             Self::Ready { page, .. } => copy.page_range(
                 u64::from(page.offset) + 1,
@@ -497,13 +497,6 @@ impl Surface {
         LibraryText::for_tag(self.language.get())
     }
 
-    pub fn summary(self, copy: &'static LibraryText, colors: Palette) -> impl IntoElement {
-        dynamic(move || {
-            self.display
-                .with(|screen| status(screen, copy, colors, self))
-        })
-    }
-
     pub fn rows(self) -> AnyElement {
         dynamic(move || {
             self.display.with(|screen| match screen {
@@ -516,42 +509,91 @@ impl Surface {
                         .get()
                         .expect("a loaded page belongs to a session"),
                 ),
-                _ => view().flex_1().min_h(px(0.)).into_element(),
+                _ => self.notice(screen).into_element(),
             })
         })
         .into_element()
     }
+
+    fn notice(self, screen: &Screen) -> View {
+        let copy = self.copy();
+        let words = Words::for_tag(self.language.get());
+        let colors = self.design.get().colors;
+        let live = self.session.get();
+        let filtered = live.as_ref().is_some_and(|session| session.filtered());
+        let message = match screen {
+            Screen::Failed(error) if live.is_some() => {
+                format!("{} · {}", words.read_failed, error.code_str())
+            }
+            _ => screen.message(copy, filtered.then_some(words.empty)),
+        };
+        let body = view()
+            .flex_1()
+            .min_h(px(0.))
+            .min_w(px(0.))
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap_3()
+            .p_5()
+            .child(
+                text(message)
+                    .test_id("search-results")
+                    .accessibility_live_region(|| LiveRegion::Polite)
+                    .max_w_full()
+                    .text_center()
+                    .text_size(px(20.))
+                    .font_weight(FontWeight::SEMIBOLD),
+            );
+        let Some(live) = live else {
+            // A failed claim has no session, and must never offer a read or create.
+            return body;
+        };
+        match screen {
+            Screen::Loading => body,
+            Screen::Failed(_) => body.child(
+                primary(copy.retry, copy.retry, colors, move || {
+                    let target = live.search_field;
+                    live.reload(false, None);
+                    after_render(move || target.focus());
+                })
+                .test_id("search-retry"),
+            ),
+            Screen::Ready { .. } if filtered => body.child(live.reset_button(words, colors)),
+            Screen::Ready { .. } => body
+                .child(
+                    text(words.local)
+                        .max_w_full()
+                        .text_center()
+                        .text_color(rgb(colors.muted)),
+                )
+                .child(live.create_button(colors)),
+        }
+    }
 }
 
-fn status(screen: &Screen, copy: &LibraryText, colors: Palette, surface: Surface) -> AnyElement {
-    let no_results = surface
-        .session
-        .get()
-        .filter(|s| s.filtered())
-        .map(|_| Words::for_tag(surface.language.get()).empty);
-    let message = screen.message(copy, no_results);
-    let mut summary = view()
-        .flex_row()
-        .flex_wrap()
-        .gap_2()
-        .tabular_nums()
-        .text_color(rgb(colors.muted))
-        .child(
-            text(message)
-                .test_id("search-results")
-                .accessibility_live_region(|| LiveRegion::Polite),
-        );
-    if matches!(
-        screen,
-        Screen::Ready {
-            refreshed: true,
-            ..
-        }
-    ) {
-        summary =
-            summary.child(text(copy.refreshed).accessibility_live_region(|| LiveRegion::Polite));
+impl Session {
+    fn create_button(self: &Rc<Self>, colors: Palette) -> View {
+        let title = self.editor.new_label();
+        let live = self.clone();
+        primary(title, title, colors, move || live.create())
+            .test_id("prompt-new")
+            .element_ref(&self.new_button)
     }
-    summary.into_element()
+
+    pub fn rail_create(self: &Rc<Self>, colors: Palette) -> AnyElement {
+        let live = self.clone();
+        let display = self.surface.display;
+        let show = computed(move || {
+            display.with(|screen| match screen {
+                Screen::Ready { page, .. } => !page.items.is_empty() || live.filtered(),
+                Screen::Failed(_) => true,
+                Screen::Loading => false,
+            })
+        });
+        let live = self.clone();
+        dynamic(move || show.get().then(|| live.create_button(colors))).into_element()
+    }
 }
 
 #[cfg(test)]

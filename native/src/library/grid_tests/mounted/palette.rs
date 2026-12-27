@@ -102,6 +102,115 @@ fn workbench(state: Arc<AppState>) -> Window {
 }
 
 #[test]
+fn changing_theme_keeps_the_active_variable_input() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let mut window = workbench(state.state.clone());
+    window.command("mod+n");
+    window.until(|w| w.find("editor-title").is_some());
+    window.type_text("editor-title", "Travel", 1);
+    window.type_text("editor-message-0", "{{who}}", 1);
+    window.press("editor-variables");
+    window.press("editor-discover");
+    window.type_text("editor-default-0", "旅人", 1);
+    let input = window.id("editor-default-0");
+    let previous = settings_get(&state).unwrap().theme;
+    window.command("mod+k");
+    window.press("palette-theme");
+    window.until(|_| settings_get(&state).unwrap().theme != previous);
+    assert_eq!(window.id("editor-default-0"), input);
+    window.press("editor-save");
+    window.until(|w| w.text.values().any(|s| s == "Saved"));
+    let hit = prompt_suggestions("Travel", &state).unwrap().remove(0);
+    let saved = prompt_get(hit.id, &state).unwrap();
+    assert_eq!(saved.variables[0].default_value.as_deref(), Some("旅人"));
+}
+
+#[test]
+fn retry_reads_the_same_search_without_exposing_a_database_error() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let id = add(&state, "First");
+    let clock = Clock::manual(std::time::SystemTime::now());
+    let _clock = clock.enter();
+    let mut window = workbench(state.state.clone());
+    let pool = state.pool.lock().unwrap().clone().unwrap();
+    let mut held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
+    let db = held.pop().unwrap();
+    db.authorizer(Some(|ctx: AuthContext<'_>| match ctx.action {
+        AuthAction::Read {
+            table_name: "prompts",
+            ..
+        } => Authorization::Deny,
+        _ => Authorization::Allow,
+    }));
+    drop(db);
+    window.type_text("search-input", "First", 1);
+    assert_eq!(
+        window.text[&window.id("search-results")],
+        "Loading prompts…"
+    );
+    window.dispatch_search(&clock);
+    window.until(|w| w.find("search-retry").is_some());
+    assert!(window.text[&window.id("search-results")].starts_with("Could not load prompts"));
+    let input = window.id("search-input");
+    pool.get()
+        .unwrap()
+        .authorizer(None::<fn(AuthContext<'_>) -> Authorization>);
+    window.press("search-retry");
+    window.until(|w| w.find(&format!("prompt-row-{id}")).is_some());
+    assert_eq!(window.id("search-input"), input);
+    assert_eq!(window.focus, Some(input));
+}
+
+#[test]
+fn no_matches_keep_the_search_until_reset_and_do_not_invite_first_use() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let id = add(&state, "First");
+    let mut window = workbench(state.state.clone());
+    assert_eq!(window.text[&window.id("search-input")], "absent");
+    assert!(window.text.values().any(|t| t.contains("No prompts found")));
+    assert!(!window.text.values().any(|t| t.contains("saved locally")));
+    assert!(window.find("page-next").is_none());
+    window.press("search-reset");
+    window.until(|w| w.find(&format!("prompt-row-{id}")).is_some());
+    assert_eq!(window.focus, Some(window.id("search-input")));
+    assert!(window.find("search-reset").is_none());
+}
+
+#[test]
+fn first_prompt_replaces_the_invitation_and_returns_focus_on_cancel() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let mut window = Window::with_context(
+        state.state.clone(),
+        SearchQuery::default(),
+        desktop(nsh_core::platform::Os::Windows),
+    );
+    assert!(window.text.values().any(|t| t.contains("saved locally")));
+    for id in ["sort-updated", "batch-toggle", "page-next", "search-reset"] {
+        assert!(window.find(id).is_none(), "{id}");
+    }
+    window.press("prompt-new");
+    window.until(|w| w.find("editor-title").is_some());
+    window.command("escape");
+    assert_eq!(window.focus, Some(window.id("prompt-new")));
+    window.press("prompt-new");
+    window.until(|w| w.find("editor-title").is_some());
+    window.type_text("editor-title", "First", 1);
+    window.type_text("editor-message-0", "Example", 1);
+    window.press("editor-save");
+    window.until(|w| w.text.values().any(|t| t == "Saved"));
+    window.press("editor-close");
+    window.until(|w| w.find("prompt-list").is_some());
+    assert!(window.find("sort-updated").is_some());
+    assert!(window.find("batch-toggle").is_some());
+    assert!(!window.text.values().any(|t| t.contains("saved locally")));
+    assert_eq!(window.focus, Some(window.id("prompt-new")));
+}
+
+#[test]
 fn empty_library_shortcuts_work_without_a_focused_row_and_inside_search() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();

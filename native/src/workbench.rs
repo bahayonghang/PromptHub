@@ -9,7 +9,7 @@ use prompthub_native::{
 };
 
 use crate::{
-    controls::{action, focus_ref},
+    controls::{focus_ref, quiet},
     dashboard,
     design::{self, Design, Palette},
     library::{Session, Surface},
@@ -119,68 +119,102 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                 .settings
                 .with(|saved| design::font_family(saved, surface.language.get()))
         })
-        .child(dynamic(move || header(surface, navigation)))
-        .child(dynamic(move || {
-            let Some(session) = surface.session.get() else {
-                return view().into_element();
-            };
-            let route = navigation.current.get();
-            let panel = session.panel.clone();
-            let content = match route.location {
-                Location::Library => session.results(),
-                Location::Dashboard => untracked(|| dashboard::section(panel)),
-                // Each section owns its drafts. A palette change must not recreate
-                // the owner or dispose a pending confirmation or save.
-                Location::General => untracked(|| preferences::general(panel)),
-                Location::Appearance => untracked(|| preferences::appearance(panel)),
-                Location::Security => untracked(|| {
-                    privacy::section(
-                        panel,
-                        session.editor.authorization,
-                        navigation.password_composing,
-                    )
-                }),
-                Location::Storage => untracked(|| {
-                    let live = session.clone();
-                    transfer::section(panel, move || live.refresh(false))
-                }),
-                Location::Backup => untracked(|| maintenance::backup(panel)),
-                Location::DataPath => untracked(|| maintenance::data_path(panel)),
-                Location::System => untracked(|| {
-                    view()
-                        .flex_col()
-                        .gap_4()
-                        .child(surface.window_controls())
-                        .child(system::section(panel))
-                        .into_element()
-                }),
-                Location::Shortcuts => untracked(|| shortcuts::section(panel, bindings.clone())),
-                Location::Updates => untracked(|| updates::section(panel, session.editor.clone())),
-            };
-            let body = view()
+        .child(dynamic(move || design::field(surface.design.get().colors)))
+        .child(
+            view()
+                .size_full()
                 .flex_row()
-                .flex_1()
-                .min_h(px(0.))
+                .p_4()
+                .gap_4()
                 .child(dynamic(move || {
-                    rail(
-                        &session,
-                        navigation,
-                        route,
-                        surface.copy(),
-                        surface.design.get(),
-                    )
-                }));
-            if route.location == Location::Library {
-                return body.child(content).into_element();
-            }
-            body.child(
-                scroll()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .child(view().flex_col().p_5().gap_4().child(content)),
-            )
-            .into_element()
-        }))
+                    surface.session.get().map(|live| {
+                        rail(
+                            &live,
+                            navigation,
+                            navigation.current.get(),
+                            surface.copy(),
+                            surface.design.get(),
+                        )
+                    })
+                }))
+                .child(
+                    design::sheet(surface.design)
+                        .flex_1()
+                        .min_w(px(0.))
+                        .flex_col()
+                        .child(
+                            view()
+                                .flex_row()
+                                .flex_shrink_0()
+                                .items_center()
+                                .gap_2()
+                                .px_4()
+                                .py_3()
+                                .child(dynamic(move || header(surface, navigation)))
+                                // Keep Quit mounted across the transition from opening to ready.
+                                .child(dynamic(move || {
+                                    let copy = surface.copy();
+                                    quiet(copy.quit, copy.quit_label, surface.design, move || {
+                                        surface.quit()
+                                    })
+                                })),
+                        )
+                        .child(dynamic(move || {
+                            let Some(session) = surface.session.get() else {
+                                return surface.rows();
+                            };
+                            let route = navigation.current.get();
+                            let panel = session.panel.clone();
+                            let content = match route.location {
+                                Location::Library => session.results(),
+                                Location::Dashboard => untracked(|| dashboard::section(panel)),
+                                // Each section owns its drafts. A palette change must not recreate
+                                // the owner or dispose a pending confirmation or save.
+                                Location::General => untracked(|| preferences::general(panel)),
+                                Location::Appearance => {
+                                    untracked(|| preferences::appearance(panel))
+                                }
+                                Location::Security => untracked(|| {
+                                    privacy::section(
+                                        panel,
+                                        session.editor.authorization,
+                                        navigation.password_composing,
+                                    )
+                                }),
+                                Location::Storage => untracked(|| {
+                                    let live = session.clone();
+                                    transfer::section(panel, move || live.refresh(false))
+                                }),
+                                Location::Backup => untracked(|| maintenance::backup(panel)),
+                                Location::DataPath => untracked(|| maintenance::data_path(panel)),
+                                Location::System => untracked(|| {
+                                    view()
+                                        .flex_col()
+                                        .gap_4()
+                                        .child(surface.window_controls())
+                                        .child(system::section(panel))
+                                        .into_element()
+                                }),
+                                Location::Shortcuts => {
+                                    untracked(|| shortcuts::section(panel, bindings.clone()))
+                                }
+                                Location::Updates => {
+                                    untracked(|| updates::section(panel, session.editor.clone()))
+                                }
+                            };
+                            if route.location == Location::Library {
+                                return content;
+                            }
+                            scroll()
+                                .flex_1()
+                                .min_h(px(0.))
+                                .min_w(px(0.))
+                                .mb_4()
+                                .child(view().flex_col().px_5().py_2().gap_4().child(content))
+                                .into_element()
+                        })),
+                ),
+        )
         .child(dynamic(move || {
             surface.session.get().map(|live| live.copy.overlay())
         }))
@@ -201,60 +235,46 @@ fn rail_width(theme: Design) -> f32 {
 fn header(surface: Surface, navigation: Navigation) -> View {
     let route = navigation.current.get();
     let copy = surface.copy();
-    let theme = surface.design.get();
-    let colors = theme.colors;
-    let mut heading = view().flex_1().min_w(px(0.)).gap_1().child(
-        text((route.title)(copy))
-            .role(AccessibilityRole::Header)
-            .text_size(px(18.))
-            .font_weight(FontWeight::SEMIBOLD),
-    );
     let session = surface.session.get();
-    if route.location == Location::Library {
-        heading = if let Some(live) = &session {
-            live.search_box(colors)
-        } else {
-            heading.child(surface.summary(copy, colors))
-        };
-    }
+    let heading = match &session {
+        Some(live) if route.location == Location::Library => live.search_box(),
+        _ => view()
+            .flex_1()
+            .min_w(px(0.))
+            .style_when(
+                move || surface.design.get().scale >= 1.5,
+                |s| s.flex_none().w_full(),
+            )
+            .child(
+                text((route.title)(copy))
+                    .role(AccessibilityRole::Header)
+                    .text_size(px(18.))
+                    .font_weight(FontWeight::SEMIBOLD),
+            ),
+    };
     let mut bar = view()
+        .flex_1()
+        .min_w(px(0.))
         .flex_row()
-        .flex_shrink_0()
+        .flex_wrap()
         .items_center()
-        .gap_3()
-        .pr_5()
-        .border_b(px(1.))
-        .border_color(rgb(colors.line))
-        .child(
-            view()
-                .w(px(rail_width(theme)))
-                .flex_shrink_0()
-                .h_full()
-                .justify_center()
-                .px_5()
-                .bg(rgb(colors.rail))
-                .child(
-                    text("PromptHub")
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_size(px(16.)),
-                ),
-        )
-        .child(heading.pl_2().py_3());
+        .gap_2()
+        .child(heading);
     match (route.first_action(session.is_some()), session) {
         (FocusTarget::Refresh, Some(session)) => {
-            bar = bar.child(action(
+            bar = bar.child(quiet(
                 copy.refresh,
                 copy.refresh_label,
-                colors,
+                surface.design,
                 move || session.refresh(true),
             ));
         }
         (FocusTarget::Back, _) => {
             bar = bar.child(
-                action(
+                quiet(
                     copy.return_library,
                     copy.return_library,
-                    colors,
+                    surface.design,
                     move || navigation.return_to_library(),
                 )
                 .element_ref(&navigation.back),
@@ -262,9 +282,7 @@ fn header(surface: Surface, navigation: Navigation) -> View {
         }
         _ => {}
     }
-    bar.child(action(copy.quit, copy.quit_label, colors, move || {
-        surface.quit()
-    }))
+    bar
 }
 
 fn rail(
@@ -275,15 +293,21 @@ fn rail(
     theme: Design,
 ) -> View {
     let colors = theme.colors;
-    let mut rail = view()
+    let mut rail = design::sheet(colors)
         .role(AccessibilityRole::Navigation)
         .w(px(rail_width(theme)))
         .flex_shrink_0()
         .flex_col()
-        .gap_3()
-        .bg(rgb(colors.rail))
-        .py_3()
+        .gap_2()
+        .py_4()
         .px_3()
+        .child(
+            text("PromptHub")
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_size(px(18.))
+                .px_2()
+                .pb_2(),
+        )
         .child(navigation.palette_button(session, colors));
     if current.settings_section.is_some() {
         let mut items = view().gap_1().p_1();
@@ -302,7 +326,7 @@ fn rail(
     }
     let general =
         routes::resolve("settings", Some("general")).expect("General settings are mounted");
-    let settings = action(copy.settings, copy.settings_label, colors, move || {
+    let settings = quiet(copy.settings, copy.settings_label, colors, move || {
         navigation.open(general)
     })
     .element_ref(&navigation.settings)
@@ -324,13 +348,7 @@ fn rail(
     if current.location == Location::Dashboard {
         return rail.child(view().flex_1()).child(settings);
     }
-    let title = session.editor.new_label();
-    let live = session.clone();
-    rail = rail.child(
-        action(title, title, colors, move || live.create())
-            .test_id("prompt-new")
-            .element_ref(&session.new_button),
-    );
+    rail = rail.child(session.rail_create(colors));
     rail.child(session.filters(copy, colors)).child(settings)
 }
 
@@ -351,7 +369,8 @@ fn destination_link(
             selected,
             ..Default::default()
         })
-        .px_2()
+        .rounded(px(12.))
+        .px_3()
         .py_2()
         .child(
             text(title)
@@ -370,16 +389,17 @@ fn destination_link(
     };
     if selected {
         entry
-            .bg(rgb(colors.sheet))
-            .border_l(px(4.))
-            .border_color(rgb(colors.accent))
+            .bg(rgb(colors.rail))
+            .text_color(rgb(colors.accent))
+            .underline()
     } else {
         entry
             .pl_3()
             .element_ref(&focus_ref())
             .focusable(true)
             .on_press(move || navigation.open(destination))
-            .hover(|s| s.bg(rgb(colors.sheet)))
+            .hover(|s| s.bg(rgb(colors.well())))
+            .active(|s| s.bg(rgb(colors.control())))
             .focus_visible(|s| s.outline(px(2.)).outline_color(rgb(colors.accent)))
     }
 }

@@ -1,8 +1,30 @@
 use prompthub_core::models::{SortField, SortOrder};
 
 crate::catalog!(
-    Words, "search", search, clear, reset, empty, no_tags, previous, next, favorites, recent, tags,
-    types, filters, remove, sort, updated, created, title, usage, ascending, descending,
+    Words,
+    "search",
+    search,
+    clear,
+    reset,
+    empty,
+    no_tags,
+    previous,
+    next,
+    favorites,
+    recent,
+    tags,
+    types,
+    filters,
+    remove,
+    sort,
+    updated,
+    created,
+    title,
+    usage,
+    ascending,
+    descending,
+    local,
+    read_failed,
 );
 
 impl Words {
