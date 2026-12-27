@@ -221,14 +221,14 @@ fn paper(theme: impl Colors, raised: bool) -> View {
     })
 }
 
-// The old desktop uses some of these as fills. Here they are also text
-// colors, so keep the hues but raise contrast on both sheet and rail.
+// These accents also label selected controls. Keep the hues readable on
+// the darkest light inset and the lightest dark inset, not just on paper.
 pub const ACCENTS: [(&str, u32, u32); 15] = [
     ("Rosewater", 0xa6412b, 0xf5dfdb),
     ("Flamingo", 0xb82e2e, 0xf2cece),
     ("Pink", 0xb01c89, 0xf5c2e7),
     ("Mauve", 0x7f2bee, 0xcaa6f7),
-    ("Red", 0xc40e35, 0xf38ca9),
+    ("Red", 0xc40e35, 0xf593b0),
     ("Maroon", 0xc11a28, 0xea9eab),
     ("Peach", 0xa73e01, 0xfab285),
     ("Yellow", 0x875612, 0xf9e1ae),
@@ -238,7 +238,7 @@ pub const ACCENTS: [(&str, u32, u32); 15] = [
     ("Sapphire", 0x156a79, 0x74c6ec),
     ("Blue", 0x0b55ea, 0x89b5fa),
     ("Lavender", 0x2747fc, 0xb4befe),
-    ("Violet", 0x5948db, 0x9e90f9),
+    ("Violet", 0x5948db, 0xada4fa),
 ];
 
 #[derive(Clone, Copy)]
@@ -774,17 +774,17 @@ mod tests {
             palette.control(),
             palette.rail,
         ] {
-            assert!(ratio(palette.ink, fill) >= 4.5);
+            // Selected captions keep their accent during hover and press.
+            for ink in [palette.ink, palette.muted, palette.accent] {
+                let contrast = ratio(ink, fill);
+                assert!(
+                    contrast >= 4.5,
+                    "#{ink:06x} on #{fill:06x}: {contrast:.3}:1"
+                );
+            }
             assert!(ratio(palette.edge(), fill) >= 3.);
-            assert!(ratio(palette.accent, fill) >= 3.);
         }
-        assert!(ratio(palette.muted, palette.well()) >= 4.5);
         assert!(ratio(palette.on_accent(), palette.accent) >= 4.5);
         assert!(ratio(palette.output(), palette.sheet) >= 4.5);
-        for ink in [palette.ink, palette.muted, palette.accent] {
-            for paper in [palette.sheet, palette.rail] {
-                assert!(ratio(ink, paper) >= 4.5);
-            }
-        }
     }
 }
