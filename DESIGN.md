@@ -129,13 +129,20 @@ output roles in Airy Glass.
 
 ### Native workbench
 
-The CSS examples, translucent surfaces and contrast tables below describe the
-default Tauri desktop. The opt-in NSH/GPUI Fast candidate uses
-[opaque Rust palettes](native/src/design.rs) for the rail and reading surface.
-It preserves theme, density and font preferences without requiring WebView
-styles or blur. System high contrast takes precedence over the window's
-monochrome option. Window zoom and contrast leave saved font size and OS
-settings unchanged.
+Both desktops use the Sky field and two independent sheets for Airy Glass.
+The [native tokens](native/src/design.rs) keep at least 16 logical pixels of
+field around and between navigation and work. The GPUI embed paints static
+gradients, rounded paper, an inner highlight and one soft shadow. It has no
+local backdrop blur: use the solid fallback for paper and overlays, with
+opaque reading surfaces, flat list rows and recessed wells. Do not composite
+text by reducing a subtree's opacity. Paper edges are decorative, never a
+control boundary. Test the actual native fills, not the CSS examples below.
+
+Keep the other three theme families, density and font preferences. System
+high contrast takes precedence over the window's monochrome option and
+removes decorative depth. Window zoom and contrast leave saved font size
+and OS settings unchanged. Use immediate focus, pressed and selection cues
+without continuous motion.
 
 Keep selection and keyboard focus visible across list/grid changes. At narrow
 widths or larger text sizes, move actions below the title rather than shrinking

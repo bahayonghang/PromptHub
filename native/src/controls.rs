@@ -3,7 +3,7 @@ use std::{rc::Rc, sync::Arc};
 use nsh_core::{element::input, prelude::*};
 use prompthub_core::{commands::CommandRuntimeState, models::Settings, state::AppState};
 
-use crate::design::{Design, Palette, Reading};
+use crate::design::{Colors, Design, Reading};
 
 /// A single command runtime and masked settings snapshot outlive individual panes.
 #[derive(Clone)]
@@ -71,8 +71,36 @@ pub fn focus_ref() -> ElementRef {
 pub fn action(
     caption: impl IntoReactive<SharedString>,
     label: impl Into<SharedString>,
-    colors: Palette,
+    colors: impl Colors,
     press: impl Fn() + 'static,
+) -> View {
+    quiet(caption, label, colors, press).bg(move || rgb(colors.colors().well()))
+}
+
+pub fn primary(
+    caption: impl IntoReactive<SharedString>,
+    label: impl Into<SharedString>,
+    colors: impl Colors,
+    press: impl Fn() + 'static,
+) -> View {
+    button(caption, label, colors, press, true)
+}
+
+pub fn quiet(
+    caption: impl IntoReactive<SharedString>,
+    label: impl Into<SharedString>,
+    colors: impl Colors,
+    press: impl Fn() + 'static,
+) -> View {
+    button(caption, label, colors, press, false)
+}
+
+fn button(
+    caption: impl IntoReactive<SharedString>,
+    label: impl Into<SharedString>,
+    colors: impl Colors,
+    press: impl Fn() + 'static,
+    primary: bool,
 ) -> View {
     view()
         .element_ref(&focus_ref())
@@ -85,45 +113,61 @@ pub fn action(
         .justify_center()
         .px_3()
         .py_2()
-        .rounded(px(6.))
-        .border_1()
-        .border_color(rgb(colors.muted))
-        .hover(|s| s.bg(rgb(colors.rail)))
+        .rounded(px(12.))
         .focus_visible(|s| {
             s.outline(px(2.))
                 .outline_offset(px(2.))
-                .outline_color(rgb(colors.accent))
+                .outline_color(move || rgb(colors.colors().accent))
         })
-        .active(|s| s.bg(rgb(colors.rail)))
+        .style_when(primary, |s| s.bg(move || rgb(colors.colors().accent)))
+        .hover(|s| {
+            if primary {
+                s.underline()
+            } else {
+                s.bg(move || rgb(colors.colors().control()))
+            }
+        })
+        .active(|s| {
+            if primary {
+                s.outline(px(2.))
+                    .outline_offset(px(2.))
+                    .outline_color(move || rgb(colors.colors().accent))
+            } else {
+                s.bg(move || rgb(colors.colors().rail)).underline()
+            }
+        })
         .child(
             text(caption)
                 .max_w_full()
-                .text_color(rgb(colors.accent))
+                .text_color(move || {
+                    let c = colors.colors();
+                    rgb(if primary { c.on_accent() } else { c.ink })
+                })
                 .font_weight(FontWeight::SEMIBOLD),
         )
 }
 
-pub fn field(label: impl Into<SharedString>, value: Signal<String>, colors: Palette) -> Input {
+pub fn field(label: impl Into<SharedString>, value: Signal<String>, colors: impl Colors) -> Input {
     text_input(label, colors)
         .value(value)
         .on_change(move |new: &str| value.set(new.to_owned()))
 }
 
-pub fn text_input(label: impl Into<SharedString>, colors: Palette) -> Input {
+pub fn text_input(label: impl Into<SharedString>, colors: impl Colors) -> Input {
     input()
         .accessible(true)
         .label(label.into())
         .min_w(px(0.))
         .px_3()
         .py_2()
-        .rounded(px(4.))
-        .text_color(rgb(colors.ink))
-        .bg(rgb(colors.sheet))
+        .rounded(px(12.))
+        .text_color(move || rgb(colors.colors().ink))
+        .bg(move || rgb(colors.colors().well()))
         .border_1()
-        .border_color(rgb(colors.muted))
+        .border_color(move || rgb(colors.colors().edge()))
         .focus(|s| {
             s.outline(px(2.))
                 .outline_offset(px(2.))
-                .outline_color(rgb(colors.accent))
+                .outline_color(move || rgb(colors.colors().accent))
         })
 }

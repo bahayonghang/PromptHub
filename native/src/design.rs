@@ -12,7 +12,7 @@ use std::rc::Rc;
 use nsh_core::prelude::*;
 use prompthub_core::models::Settings;
 
-/// Opaque semantic equivalents of the desktop's reading surfaces.
+/// Reading surfaces stay opaque even when the surrounding field is visible.
 #[derive(Clone, Copy, PartialEq)]
 pub struct Palette {
     pub sheet: u32,
@@ -24,6 +24,48 @@ pub struct Palette {
 }
 
 impl Palette {
+    fn high_contrast(self) -> bool {
+        self.sheet == self.rail && self.ink == self.accent
+    }
+
+    fn tint(self, percent: u32) -> u32 {
+        if self.high_contrast() {
+            return self.sheet;
+        }
+        let channel = |shift: u32| -> u32 {
+            let paper = (self.sheet >> shift) & 255u32;
+            let ink = (self.ink >> shift) & 255u32;
+            ((paper * (100 - percent) + ink * percent + 50) / 100) << shift
+        };
+        channel(16) | channel(8) | channel(0)
+    }
+
+    pub fn well(self) -> u32 {
+        self.tint(4)
+    }
+
+    pub fn control(self) -> u32 {
+        self.tint(8)
+    }
+
+    pub fn edge(self) -> u32 {
+        self.muted
+    }
+
+    pub fn output(self) -> u32 {
+        if self == LIGHT {
+            0x317a45
+        } else if self == DARK {
+            0x7cd18f
+        } else {
+            self.accent
+        }
+    }
+
+    pub fn on_accent(self) -> u32 {
+        self.sheet
+    }
+
     fn monochrome(dark: bool) -> Self {
         let (sheet, ink) = if dark { (0, 0xffffff) } else { (0xffffff, 0) };
         Self {
@@ -53,6 +95,118 @@ const DARK: Palette = Palette {
     accent: 0x82c0ff,
     line: 0x354554,
 };
+
+/// Bind paint to a live design without remounting the controls that own focus.
+pub trait Colors: Copy + 'static {
+    fn colors(self) -> Palette;
+}
+
+impl Colors for Palette {
+    fn colors(self) -> Palette {
+        self
+    }
+}
+
+impl Colors for Memo<Design> {
+    fn colors(self) -> Palette {
+        self.get().colors
+    }
+}
+
+/// Separate paint node: a system appearance change must not recreate a form.
+/// NSH caches these static gradients by geometry and stops, not by list row.
+pub fn field(colors: Palette) -> View {
+    use nsh_core::geometry::{deg, percentage, relative};
+    let base = view().absolute().size_full().overflow_hidden();
+    let (from, to, sky, sage, mist) = if colors == LIGHT {
+        (0xe8f3ff, 0xe5f3e7, 0xd2e7fe, 0xcae5ce, 0xd6edee)
+    } else if colors == DARK {
+        (0x121a22, 0x0b1f10, 0x1b2b3c, 0x053616, 0x06292b)
+    } else {
+        return base.bg(rgb(colors.rail));
+    };
+    let blob = |x, y, tint: u32| {
+        view()
+            .absolute()
+            .left(relative(x))
+            .top(relative(y))
+            .w(relative(0.92))
+            .h(relative(1.24))
+            .bg_radial()
+            .gradient_from(rgba((tint << 8) | 0xb3))
+            .gradient_to(rgba(tint << 8))
+            .gradient_to_position(percentage(0.7))
+    };
+    base.bg_linear(deg(160.))
+        .gradient_from(rgb(from))
+        .gradient_to(rgb(to))
+        .child(blob(-0.34, -0.55, sky))
+        .child(blob(0.42, 0.30, sage))
+        .child(blob(0.26, -0.39, mist))
+}
+
+pub fn sheet(theme: impl Colors) -> View {
+    paper(theme, false)
+}
+
+pub fn overlay(theme: impl Colors) -> View {
+    paper(theme, true)
+}
+
+pub fn backdrop(theme: impl Colors) -> View {
+    view()
+        .size_full()
+        .items_center()
+        .justify_center()
+        .bg(move || {
+            rgba(if theme.colors().high_contrast() {
+                0
+            } else {
+                0x10263c38
+            })
+        })
+}
+
+fn paper(theme: impl Colors, raised: bool) -> View {
+    view().style_with(move |style| {
+        let c = theme.colors();
+        let style = style.bg(rgb(c.sheet)).border_1();
+        if c.high_contrast() {
+            return style.border_color(rgb(c.ink));
+        }
+        let style = style.rounded(px(if raised { 16. } else { 20. }));
+        if c != LIGHT && c != DARK {
+            return style.border_color(rgb(c.line));
+        }
+        let dark = c == DARK;
+        let (edge, top, shade) = match (dark, raised) {
+            (false, false) => (0xffffffb3, 0xffffff8c, 0x1e3c5a24),
+            (false, true) => (0xffffffb3, 0xffffffa6, 0x1e3c5a38),
+            (true, false) => (0xffffff14, 0xffffff0f, 0x00000073),
+            (true, true) => (0xffffff14, 0xffffff14, 0x00000099),
+        };
+        let (y, blur, spread) = if raised {
+            (24., 64., -24.)
+        } else {
+            (12., 40., -16.)
+        };
+        style.border_color(rgba(edge)).shadow([
+            nsh_core::BoxShadow {
+                offset_y: px(y),
+                blur: px(blur),
+                spread: px(spread),
+                color: nsh_core::Color(shade),
+                ..Default::default()
+            },
+            nsh_core::BoxShadow {
+                offset_y: px(1.),
+                inset: true,
+                color: nsh_core::Color(top),
+                ..Default::default()
+            },
+        ])
+    })
+}
 
 // The old desktop uses some of these as fills. Here they are also text
 // colors, so keep the hues but raise contrast on both sheet and rail.
@@ -596,11 +750,27 @@ mod tests {
     }
 
     fn check_contrast(palette: Palette) {
+        let ratio = |ink, paper| {
+            let a = luminance(ink);
+            let b = luminance(paper);
+            (a.max(b) + 0.05) / (a.min(b) + 0.05)
+        };
+        for fill in [
+            palette.sheet,
+            palette.well(),
+            palette.control(),
+            palette.rail,
+        ] {
+            assert!(ratio(palette.ink, fill) >= 4.5);
+            assert!(ratio(palette.edge(), fill) >= 3.);
+            assert!(ratio(palette.accent, fill) >= 3.);
+        }
+        assert!(ratio(palette.muted, palette.well()) >= 4.5);
+        assert!(ratio(palette.on_accent(), palette.accent) >= 4.5);
+        assert!(ratio(palette.output(), palette.sheet) >= 4.5);
         for ink in [palette.ink, palette.muted, palette.accent] {
             for paper in [palette.sheet, palette.rail] {
-                let a = luminance(ink);
-                let b = luminance(paper);
-                assert!((a.max(b) + 0.05) / (a.min(b) + 0.05) >= 4.5);
+                assert!(ratio(ink, paper) >= 4.5);
             }
         }
     }
