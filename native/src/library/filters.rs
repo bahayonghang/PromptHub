@@ -79,7 +79,7 @@ impl Session {
         let content = view()
             .flex_col()
             .p_1()
-            .gap_1()
+            .gap_2()
             .child(dynamic(move || active.chips(words, colors)))
             .child(dynamic(move || {
                 retry_counts
@@ -334,7 +334,11 @@ impl Session {
             .style_when(selected, |s| s.bg(rgb(colors.well())))
             .hover(|s| s.bg(rgb(colors.well())))
             .active(|s| s.bg(rgb(colors.control())))
-            .focus_visible(|s| s.outline(px(2.)).outline_color(rgb(colors.accent)))
+            .focus_visible(|s| {
+                s.outline(px(2.))
+                    .outline_offset(px(2.))
+                    .outline_color(rgb(colors.accent))
+            })
             .child(
                 text(label)
                     .flex_1()
@@ -400,7 +404,7 @@ impl Session {
 }
 
 fn section(label: &str, colors: Palette) -> View {
-    view().flex_col().gap_1().pt_1().child(
+    view().flex_col().gap_2().pt_1().child(
         text(label.to_owned())
             .px_1()
             .font_weight(FontWeight::SEMIBOLD)
@@ -442,9 +446,13 @@ fn chip(
         .px_2()
         .py_1()
         .gap_2()
-        .bg(rgb(colors.sheet))
-        .rounded(px(4.))
-        .focus_visible(|s| s.outline(px(2.)).outline_color(rgb(colors.accent)))
+        .bg(rgb(colors.control()))
+        .rounded_full()
+        .focus_visible(|s| {
+            s.outline(px(2.))
+                .outline_offset(px(2.))
+                .outline_color(rgb(colors.accent))
+        })
         .child(text(label.to_owned()).flex_1().min_w(px(0.)).truncate())
         .child(text("×").text_color(rgb(colors.accent)))
 }

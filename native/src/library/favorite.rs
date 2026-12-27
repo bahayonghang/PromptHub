@@ -281,16 +281,20 @@ impl Session {
             .size(px(36.))
             .items_center()
             .justify_center()
-            .rounded(px(12.))
+            .rounded_full()
             .hover(|s| s.bg(rgb(colors.control())))
             .active(|s| s.bg(rgb(colors.rail)))
-            .focus_visible(|s| s.outline(px(2.)).outline_color(rgb(colors.accent)))
+            .focus_visible(|s| {
+                s.outline(px(2.))
+                    .outline_offset(px(2.))
+                    .outline_color(rgb(colors.accent))
+            })
             .child(canvas(star).size(px(20.)))
     }
 
     pub(super) fn layouts(&self, colors: Palette) -> View {
         let words = self.grid_words();
-        let mut group = view().flex_row().flex_none().gap_1();
+        let mut group = view().flex_row().flex_none().gap_2();
         for (layout, id, label) in [
             (Layout::List, "layout-list", words.list),
             (Layout::Grid, "layout-grid", words.grid),
@@ -318,10 +322,17 @@ impl Session {
                         .on_press(move || mode.set(layout))
                         .px_2()
                         .py_2()
-                        .rounded(px(4.))
-                        .hover(|s| s.bg(rgb(colors.rail)))
-                        .focus_visible(|s| s.outline(px(2.)).outline_color(rgb(colors.accent)))
-                        .style_when(current, |s| s.bg(rgb(colors.rail)))
+                        .rounded_full()
+                        .hover(|s| s.bg(rgb(colors.well())))
+                        .active(|s| s.bg(rgb(colors.control())))
+                        .focus_visible(|s| {
+                            s.outline(px(2.))
+                                .outline_offset(px(2.))
+                                .outline_color(rgb(colors.accent))
+                        })
+                        .style_when(current, |s| {
+                            s.bg(rgb(colors.rail)).text_color(rgb(colors.accent))
+                        })
                         .child(text(label).style_when(current, |s| {
                             s.underline().font_weight(FontWeight::SEMIBOLD)
                         })),

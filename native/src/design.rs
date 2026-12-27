@@ -28,16 +28,21 @@ impl Palette {
         self.sheet == self.rail && self.ink == self.accent
     }
 
-    fn tint(self, percent: u32) -> u32 {
-        if self.high_contrast() {
-            return self.sheet;
-        }
+    fn composite(paper: u32, ink: u32, percent: u32) -> u32 {
         let channel = |shift: u32| -> u32 {
-            let paper = (self.sheet >> shift) & 255u32;
-            let ink = (self.ink >> shift) & 255u32;
+            let paper = (paper >> shift) & 255;
+            let ink = (ink >> shift) & 255;
             ((paper * (100 - percent) + ink * percent + 50) / 100) << shift
         };
         channel(16) | channel(8) | channel(0)
+    }
+
+    fn tint(self, percent: u32) -> u32 {
+        if self.high_contrast() {
+            self.sheet
+        } else {
+            Self::composite(self.sheet, self.ink, percent)
+        }
     }
 
     pub fn well(self) -> u32 {
@@ -49,7 +54,15 @@ impl Palette {
     }
 
     pub fn edge(self) -> u32 {
-        self.muted
+        // Resolve against the strongest inset so the same opaque boundary
+        // also clears 3:1 when a control moves between paper, wells and rows.
+        if self == LIGHT {
+            Self::composite(self.control(), self.ink, 54)
+        } else if self == DARK {
+            Self::composite(self.control(), 0xffffff, 36)
+        } else {
+            self.muted
+        }
     }
 
     pub fn output(self) -> u32 {
@@ -83,7 +96,7 @@ const LIGHT: Palette = Palette {
     sheet: 0xffffff,
     rail: 0xebf5ff,
     ink: 0x24303a,
-    muted: 0x52616d,
+    muted: 0x5c6b76,
     accent: 0x1f6cb0,
     line: 0xdce4ea,
 };
@@ -174,7 +187,7 @@ fn paper(theme: impl Colors, raised: bool) -> View {
         if c.high_contrast() {
             return style.border_color(rgb(c.ink));
         }
-        let style = style.rounded(px(if raised { 16. } else { 20. }));
+        let style = style.rounded(px(20.));
         if c != LIGHT && c != DARK {
             return style.border_color(rgb(c.line));
         }

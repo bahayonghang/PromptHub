@@ -558,7 +558,7 @@ impl ListView {
             })
             .focus_visible(|s| {
                 s.outline(px(2.))
-                    .outline_offset(px(-2.))
+                    .outline_offset(px(2.))
                     .outline_color(rgb(colors.accent))
             })
             .flex_1()
@@ -656,7 +656,7 @@ impl ListView {
                     .flex_row()
                     .flex_none()
                     .items_center()
-                    .gap_1()
+                    .gap_2()
                     .px_2()
                     .pb_1()
                     .child(favorite)
@@ -681,7 +681,7 @@ impl ListView {
         } else {
             cell.flex_row()
                 .items_center()
-                .gap_1()
+                .gap_2()
                 .pr(px(16.))
                 .child(main.h_full())
                 .child(favorite)

@@ -74,7 +74,7 @@ pub fn action(
     colors: impl Colors,
     press: impl Fn() + 'static,
 ) -> View {
-    quiet(caption, label, colors, press).bg(move || rgb(colors.colors().well()))
+    quiet(caption, label, colors, press).bg(move || rgb(colors.colors().control()))
 }
 
 pub fn primary(
@@ -113,7 +113,7 @@ fn button(
         .justify_center()
         .px_3()
         .py_2()
-        .rounded(px(12.))
+        .rounded_full()
         .focus_visible(|s| {
             s.outline(px(2.))
                 .outline_offset(px(2.))
@@ -124,7 +124,7 @@ fn button(
             if primary {
                 s.underline()
             } else {
-                s.bg(move || rgb(colors.colors().control()))
+                s.bg(move || rgb(colors.colors().rail)).underline()
             }
         })
         .active(|s| {
@@ -133,7 +133,9 @@ fn button(
                     .outline_offset(px(2.))
                     .outline_color(move || rgb(colors.colors().accent))
             } else {
-                s.bg(move || rgb(colors.colors().rail)).underline()
+                s.bg(move || rgb(colors.colors().rail))
+                    .outline(px(1.))
+                    .outline_color(move || rgb(colors.colors().accent))
             }
         })
         .child(
@@ -162,7 +164,7 @@ pub fn text_input(label: impl Into<SharedString>, colors: impl Colors) -> Input 
         .py_2()
         .rounded(px(12.))
         .text_color(move || rgb(colors.colors().ink))
-        .bg(move || rgb(colors.colors().well()))
+        .bg(move || rgb(colors.colors().sheet))
         .border_1()
         .border_color(move || rgb(colors.colors().edge()))
         .focus(|s| {

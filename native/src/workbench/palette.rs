@@ -11,7 +11,7 @@ use prompthub_native::{
     routes::{Location, modal_keys},
 };
 
-use super::{Navigation, Palette, Session, Surface, preferences};
+use super::{Design, Navigation, Palette, Session, Surface, preferences};
 use crate::{
     controls::{FocusMemory, FocusStop, focus_ref, quiet, text_input},
     return_point::Viewport,
@@ -176,7 +176,7 @@ impl Navigation {
         let shortcut = key_label("mod+k");
         let launcher = self.palette;
         let composing = self.password_composing;
-        let button = quiet(words.commands, words.title, colors, move || {
+        let button = quiet(words.commands, words.commands, colors, move || {
             if composing.get_untracked() {
                 return;
             }
@@ -185,11 +185,11 @@ impl Navigation {
         })
         .test_id("nav-palette")
         .element_ref(&launcher.rail)
-        .hint(shortcut.clone())
+        .hint(format!("{} · {shortcut}", words.title))
         .flex_row()
         .justify_between()
         .px_2()
-        .gap_1();
+        .gap_2();
         let button = if session.panel.design.get().enlarged {
             button
         } else {
@@ -284,13 +284,12 @@ struct Picker {
     options: [ElementRef; MAX_HITS + COMMANDS.len()],
     list: ElementRef,
     viewport: Stored<Viewport>,
-    height: f32,
+    design: Memo<Design>,
 }
 
 impl Picker {
     fn mount(navigation: Navigation, live: &Session) -> Dialog {
-        let design = live.panel.design.get();
-        let colors = design.colors;
+        let design = live.panel.design;
         let words = Words::for_tag(live.panel.language.get());
         let picker = Self {
             navigation,
@@ -300,7 +299,7 @@ impl Picker {
             options: std::array::from_fn(|_| element_ref()),
             list: element_ref(),
             viewport: stored(Viewport::default()),
-            height: (40. * design.scale).ceil(),
+            design,
         };
         let input = element_ref();
         let query = signal(String::new());
@@ -312,7 +311,7 @@ impl Picker {
                 navigation.palette.dismiss(true);
             }
         };
-        let field = text_input(words.search, colors)
+        let field = text_input(words.search, design)
             .test_id("palette-input")
             .element_ref(&input)
             .role(AccessibilityRole::Combobox)
@@ -326,23 +325,23 @@ impl Picker {
                 picker.active_slot().map(|slot| picker.options[slot])
             })
             .placeholder(words.search)
-            .placeholder_color(rgb(colors.muted))
+            .placeholder_color(move || rgb(design.get().colors.muted))
             .value(query)
             .on_change(move |value: &str| query.set(value.to_owned()))
             .on_composition_change(move |event: &Composition| picker.composing.set(event.composing))
             .on_blur(move || picker.composing.set(false));
-        let sheet = crate::design::overlay(colors)
+        let sheet = crate::design::overlay(design)
             .role(AccessibilityRole::Dialog)
             .label(words.title)
             .test_id("command-palette")
             .flex_col()
             .w_full()
-            .max_w(px(560. * design.scale))
+            .max_w(move || px(560. * design.get().scale))
             .h_full()
-            .max_h(px(480. * design.scale))
+            .max_h(move || px(480. * design.get().scale))
             .p_4()
             .gap_3()
-            .text_color(rgb(colors.ink))
+            .text_color(move || rgb(design.get().colors.ink))
             .child(
                 view()
                     .flex_row()
@@ -356,7 +355,7 @@ impl Picker {
                             .font_weight(FontWeight::SEMIBOLD),
                     )
                     .child(
-                        quiet("×", words.close, colors, close)
+                        quiet("×", words.close, design, close)
                             .test_id("palette-close")
                             .hint(key_label("escape")),
                     ),
@@ -374,10 +373,10 @@ impl Picker {
                         .test_id("palette-status")
                         .role(AccessibilityRole::Status)
                         .accessibility_live_region(|| LiveRegion::Polite)
-                        .text_color(rgb(colors.muted))
+                        .text_color(move || rgb(design.get().colors.muted))
                 })
             }))
-            .child(picker.listbox(words, colors));
+            .child(picker.listbox(words));
         modal()
             .animation(ModalAnimation::None)
             .close_on_escape(false)
@@ -487,10 +486,14 @@ impl Picker {
         });
     }
 
+    fn height(self) -> f32 {
+        (40. * self.design.get().scale).ceil()
+    }
+
     fn reveal(self, index: usize) {
         let mut viewport = self.viewport.get();
         if viewport.height > 0. {
-            let offset = viewport.reveal(index, self.height);
+            let offset = viewport.reveal(index, self.height());
             if offset != viewport.offset {
                 viewport.offset = offset;
                 self.viewport.replace(viewport);
@@ -562,7 +565,7 @@ impl Picker {
         });
     }
 
-    fn listbox(self, words: &'static Words, colors: Palette) -> impl IntoElement {
+    fn listbox(self, words: &'static Words) -> impl IntoElement {
         let mut rows = view().flex_col().child(dynamic(move || {
             self.matches.with(|matches| {
                 let mut hits = view().flex_col();
@@ -572,7 +575,6 @@ impl Picker {
                         &format!("palette-prompt-{}", prompt.id),
                         &prompt.title,
                         None,
-                        colors,
                     ));
                 }
                 hits
@@ -587,7 +589,7 @@ impl Picker {
                 Command::Library(LibraryCommand::View) => ("palette-view", words.view, None),
                 Command::Theme => ("palette-theme", words.theme, Some("mod+shift+l")),
             };
-            rows = rows.child(self.row(MAX_HITS + offset, id, title, key, colors));
+            rows = rows.child(self.row(MAX_HITS + offset, id, title, key));
         }
         scroll()
             .element_ref(&self.list)
@@ -612,7 +614,8 @@ impl Picker {
             .child(rows)
     }
 
-    fn row(self, slot: usize, id: &str, title: &str, key: Option<&str>, colors: Palette) -> View {
+    fn row(self, slot: usize, id: &str, title: &str, key: Option<&str>) -> View {
+        let design = self.design;
         let selected = computed(move || self.active_slot() == Some(slot));
         let label = SharedString::from(title.to_owned());
         let mut row = view()
@@ -630,16 +633,16 @@ impl Picker {
             .items_center()
             .gap_2()
             .px_3()
-            .h(px(self.height))
+            .h(move || px(self.height()))
             .flex_none()
             .rounded(px(12.))
-            .hover(|s| s.bg(rgb(colors.well())))
-            .active(|s| s.bg(rgb(colors.control())))
+            .hover(|s| s.bg(move || rgb(design.get().colors.well())))
+            .active(|s| s.bg(move || rgb(design.get().colors.control())))
             .style_when(selected, |s| {
-                s.bg(rgb(colors.rail))
+                s.bg(move || rgb(design.get().colors.rail))
                     .outline(px(2.))
                     .outline_offset(px(-2.))
-                    .outline_color(rgb(colors.accent))
+                    .outline_color(move || rgb(design.get().colors.accent))
             })
             .child(
                 text(label)
@@ -652,7 +655,7 @@ impl Picker {
             let hint = key_label(key);
             row = row
                 .hint(hint.clone())
-                .child(text(hint).text_color(rgb(colors.muted)));
+                .child(text(hint).text_color(move || rgb(design.get().colors.muted)));
         }
         row
     }

@@ -310,7 +310,7 @@ fn rail(
         )
         .child(navigation.palette_button(session, colors));
     if current.settings_section.is_some() {
-        let mut items = view().gap_1().p_1();
+        let mut items = view().gap_2().p_1();
         for destination in DESTINATIONS.iter().filter(|d| d.settings_section.is_some()) {
             items = items.child(destination_link(
                 destination,
@@ -337,7 +337,7 @@ fn rail(
             .flex_row()
             .items_center()
             .justify_between()
-            .gap_1()
+            .gap_2()
             .child(session.collection_count());
     }
     rail = rail.child(library).child(
@@ -369,7 +369,7 @@ fn destination_link(
             selected,
             ..Default::default()
         })
-        .rounded(px(12.))
+        .rounded_full()
         .px_3()
         .py_2()
         .child(
@@ -400,6 +400,10 @@ fn destination_link(
             .on_press(move || navigation.open(destination))
             .hover(|s| s.bg(rgb(colors.well())))
             .active(|s| s.bg(rgb(colors.control())))
-            .focus_visible(|s| s.outline(px(2.)).outline_color(rgb(colors.accent)))
+            .focus_visible(|s| {
+                s.outline(px(2.))
+                    .outline_offset(px(2.))
+                    .outline_color(rgb(colors.accent))
+            })
     }
 }

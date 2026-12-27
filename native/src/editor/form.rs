@@ -157,21 +157,16 @@ impl Form {
             .max_w_full()
             .px_2()
             .py_2()
-            .rounded(px(12.))
+            .rounded_full()
             .bg(move || {
                 let c = design.get().colors;
-                rgb(if selected.get() {
-                    c.rail
-                } else if tab {
-                    c.well()
-                } else {
-                    c.control()
-                })
+                rgb(if selected.get() { c.rail } else { c.control() })
             })
             .hover(|s| s.bg(move || rgb(design.get().colors.rail)))
             .active(|s| s.bg(move || rgb(design.get().colors.sheet)).underline())
             .focus_visible(|s| {
                 s.outline(px(2.))
+                    .outline_offset(px(2.))
                     .outline_color(move || rgb(design.get().colors.accent))
             })
             .child(
@@ -251,7 +246,7 @@ impl Form {
         }
         view()
             .flex_col()
-            .gap_1()
+            .gap_2()
             .min_w(px(0.))
             .child(label(name))
             .child(input)
@@ -282,10 +277,10 @@ impl Form {
         // Wrap by halves, then by pairs at larger text sizes. Intrinsic widths
         // follow the translated labels without replacing the focused tab.
         let content = element_ref();
-        let group = || view().flex_row().flex_wrap().gap_1().max_w_full();
+        let group = || view().flex_row().flex_wrap().gap_2().max_w_full();
         let mut tabs = group()
             .role(AccessibilityRole::Tablist)
-            .bg(move || rgb(self.design.get().colors.well()))
+            .bg(move || rgb(self.design.get().colors.control()))
             .rounded(px(16.))
             .p_1();
         for half in pages.chunks(4) {
@@ -438,7 +433,7 @@ impl Form {
                         })
                     },
                 );
-                body = body.child(view().flex_col().gap_1().child(controls).child(content));
+                body = body.child(view().flex_col().gap_2().child(controls).child(content));
             }
             body
         });

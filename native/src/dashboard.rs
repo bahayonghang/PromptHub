@@ -187,7 +187,7 @@ fn summary(stats: &DashboardStats, w: &'static Words, design: Design, refresh: V
                     .test_id(&format!("dashboard-{key}"))
                     .flex_col()
                     .justify_between()
-                    .gap_1()
+                    .gap_2()
                     .w(px(width))
                     .max_w_full()
                     .flex_auto()
@@ -197,7 +197,7 @@ fn summary(stats: &DashboardStats, w: &'static Words, design: Design, refresh: V
                             .tabular_nums()
                             .text_size(px(32.))
                             .text_color(rgb(colors.output()))
-                            .font_weight(FontWeight::NORMAL),
+                            .font_weight(FontWeight::BOLD),
                     ),
             );
         }
@@ -259,7 +259,7 @@ fn tables(
                 .max_w_full()
                 .px_3()
                 .py_2()
-                .rounded(px(12.))
+                .rounded_full()
                 .bg(move || {
                     rgb(if selected.get() == section {
                         colors.rail
@@ -454,7 +454,7 @@ fn row(title: &str, value: String, detail: Option<String>, colors: Palette) -> V
     let mut label = format!("{title}: {value}");
     let mut left = view()
         .flex_col()
-        .gap_1()
+        .gap_2()
         .min_w(px(0.))
         .flex_1()
         .child(text(title.to_owned()));
