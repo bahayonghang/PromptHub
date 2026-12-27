@@ -203,7 +203,7 @@ Admission states are `Running`, `Quiescing`, `PendingRestart`, and `FailedClosed
   snapshot, promotion, and pointer faults; exact target/pointer restoration and
   retained recovery paths after rollback failure.
 - Frontend: existing settings-store restart and error behavior stays compatible.
-- Required aggregate gate: `just ci` on supported Node/Rust versions. Fixture
+- Run `just ci` and `just legacy-ci` for shared startup changes. Fixture
   tests do not establish native restart, crash/power-loss durability,
   or fresh authenticated harness acceptance. Check OS ownership with two
   independent processes, including a contender after abnormal owner exit.

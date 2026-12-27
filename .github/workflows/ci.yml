@@ -54,8 +54,8 @@ jobs:
 
       - run: npm ci
 
-      # All deterministic harness, timezone, frontend, and backend gates.
-      - run: just ci
+      # Preserve the React and Tauri fallback gate.
+      - run: just legacy-ci
 
   native:
     runs-on: windows-latest
@@ -86,7 +86,7 @@ jobs:
           just native-standalone "$dest"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Set-Location $dest
-          just native-ci
+          just ci
 
   workflows:
     runs-on: ubuntu-latest

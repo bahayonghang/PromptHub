@@ -23,7 +23,7 @@ GATES = {
     "capture": "python -B -m unittest discover -s migration/native/capture",
     "windows-package": "python -B -m unittest discover -s migration/native/package/windows",
     **{name: f"just {name}" for name in (
-        "ci", "test", "test-rust", "test-timezones", "test-skill", "native-check",
+        "legacy-ci", "frontend-test", "test-rust", "test-timezones", "test-skill", "native-check",
     )},
 }
 

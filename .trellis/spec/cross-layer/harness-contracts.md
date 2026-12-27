@@ -73,7 +73,7 @@ heading-only negative baselines, and explicit missing-workflow behavior under
 invalid guidance, broken links, unindexed scopes and a Git-free export. Keep
 the `mini-trellis` slash-command and scoped-doc cases.
 
-Run `just ci` for the default desktop and `just native-ci` for the Rust host.
+Run `just legacy-ci` for Tauri and `just ci` for the GPUI host.
 Each retains shared checks and its own three-timezone regression. Rehearse the
 export with `just native-standalone OUTPUT` after changing its inputs.
 Dependency audits run independently and retain failures. Hosted CI, installed

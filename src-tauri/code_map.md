@@ -37,5 +37,5 @@ Paths below are relative to the repository root.
 ## Verification
 
 Run `just check-shared` for the isolated builds, `just test-rust` for all
-Rust packages including property tests, and `just ci` for the integrated gate.
+Rust packages including property tests, and `just legacy-ci` for the Tauri gate.
 Never edit `target/`, staged sidecars, generated schemas or regression seeds.

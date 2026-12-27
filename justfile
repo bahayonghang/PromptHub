@@ -119,8 +119,8 @@ frontend-build:
 
 # --- Test ---
 
-# Frontend Vitest suite.
-test:
+# Legacy frontend Vitest suite.
+frontend-test:
     npm run test
 
 # Independent, locked builds: the helper must not pull a desktop build script.
@@ -184,5 +184,5 @@ native-standalone output:
 
 # --- CI ---
 
-# Full deterministic gate; online audits run in separate security jobs.
-ci: test-harness check-harness test-skill test-skills-install test-timezones frontend-build test fmt-check clippy test-rust
+# Keep the React and Tauri fallback checks independent of the GPUI gate.
+legacy-ci: test-harness check-harness test-skill test-skills-install test-timezones frontend-build frontend-test fmt-check clippy test-rust

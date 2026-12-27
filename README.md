@@ -136,7 +136,8 @@ npm run tauri build
 | `just test-harness` | Python adapter, phase-renderer and structural-checker regression tests |
 | `just check-harness` | Verify shared instructions, sibling imports and documented rule paths |
 | `just test-timezones` | Dashboard date regressions in UTC, America/Chicago and Asia/Shanghai |
-| `just ci` | Full gate: product build/tests, Rust fmt/Clippy, Python harness tests, instruction structure, three-timezone regressions |
+| `just frontend-test` | Run the legacy React Vitest suite. |
+| `just legacy-ci` | Run the React and Tauri gate, including harness and three-timezone checks. |
 
 ## Native candidate
 
@@ -148,7 +149,8 @@ Run these developer commands from the repository root with rustup (native Rust 1
 
 | Command | Purpose |
 | --- | --- |
-| `just native-ci` | Run the native and shared checks alongside the default desktop's `just ci`. |
+| `just test` / `just native-test` | Run the GPUI desktop, migration and packaging tests. |
+| `just ci` / `just native-ci` | Run the native and shared Rust checks, Dashboard timezones, tests and Release build without React or Tauri. |
 | `just native-timezones` | Check Dashboard dates in UTC, America/Chicago and Asia/Shanghai. |
 | `just native-check` | Check locked dependencies, lint, test and build the release desktop and helper. |
 | `just native-standalone OUTPUT` | Export committed sources without the legacy build inputs. Run `just native-ci` in the new directory to test and build. |
@@ -166,7 +168,7 @@ See [build requirements and retirement gates](migration/native/README.md#reversi
 
 `.github/workflows/ci.yml` 仅在指向 `main` 或 `dev` 的 pull request 上运行。直接 push 不触发该工作流。
 
-该作业安装 Node.js 24 与 Rust 1.90，然后执行 `npm ci` 与 `just ci`。
+旧版作业安装 Node.js 24 与 Rust 1.90，然后执行 `npm ci` 与 `just legacy-ci`。
 The separate [native Windows job](README.en.md#continuous-integration) uses
 Rust 1.100.1 and an independent lockfile. Tauri remains the default.
 

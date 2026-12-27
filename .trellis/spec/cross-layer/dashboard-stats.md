@@ -107,7 +107,7 @@ Run `src/features/dashboard/dates.test.ts` in separate processes with `TZ=UTC`,
 fixed expected dates around midnight and ISO offsets, Chicago DST transitions
 and subsequent midnight, and malformed-input fallback including a newline
 suffix. Set timezone only in the child process. Run `just frontend-build` and
-`just test` after the focused matrix.
+`just frontend-test` after the focused matrix.
 
 ### 7. Wrong vs Correct
 

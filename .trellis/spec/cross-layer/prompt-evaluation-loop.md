@@ -158,7 +158,7 @@ evaluation tables `execution_profile_revisions`, `prompt_runs`, `test_sets`,
   aggregate visibility, evaluated-target enforcement, history and rollback.
 - Frontend: bridge command arguments/events, injected store state, i18n namespace,
   keyboard-accessible controls, non-color status, narrow/default desktop layouts.
-- Finish with `just ci` and an isolated native Tauri deterministic-mock smoke.
+- Finish with `just ci`, `just legacy-ci` and an isolated Tauri deterministic-mock smoke.
 
 ## 7. Wrong vs Correct
 

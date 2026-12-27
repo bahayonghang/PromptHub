@@ -136,7 +136,8 @@ Artifacts are written to `target/release/bundle/`, producing installers for the 
 | `just test-harness` | Python adapter, phase-renderer and structural-checker regression tests |
 | `just check-harness` | Verify shared instructions, sibling imports and documented rule paths |
 | `just test-timezones` | Dashboard date regressions in UTC, America/Chicago and Asia/Shanghai |
-| `just ci` | Full gate: product build/tests, Rust fmt/Clippy, Python harness tests, instruction structure, three-timezone regressions |
+| `just frontend-test` | Run the legacy React Vitest suite. |
+| `just legacy-ci` | Run the React and Tauri gate, including harness and three-timezone checks. |
 
 ## Native candidate
 
@@ -148,7 +149,8 @@ Run these developer commands from the repository root with rustup (native Rust 1
 
 | Command | Purpose |
 | --- | --- |
-| `just native-ci` | Run the native and shared checks alongside the default desktop's `just ci`. |
+| `just test` / `just native-test` | Run the GPUI desktop, migration and packaging tests. |
+| `just ci` / `just native-ci` | Run the native and shared Rust checks, Dashboard timezones, tests and Release build without React or Tauri. |
 | `just native-timezones` | Check Dashboard dates in UTC, America/Chicago and Asia/Shanghai. |
 | `just native-check` | Check locked dependencies, lint, test and build the release desktop and helper. |
 | `just native-standalone OUTPUT` | Export committed sources without the legacy build inputs. Run `just native-ci` in the new directory to test and build. |
@@ -166,7 +168,7 @@ See [build requirements and retirement gates](migration/native/README.md#reversi
 
 The workflow in `.github/workflows/ci.yml` runs on pull requests into `main` or `dev`. Direct pushes do not start that job.
 
-The default Tauri job installs Node.js 24 and Rust 1.90, then runs `npm ci` and `just ci`.
+The Tauri job installs Node.js 24 and Rust 1.90, then runs `npm ci` and `just legacy-ci`.
 The independent Windows job uses the native toolchain selected by
 `native/rust-toolchain.toml`. GPUI Fast 0.1.23 requires stable `std::mem::DropGuard`;
 the NSH 0.11.0 compiler floor alone is insufficient. Use rustup's Cargo proxy

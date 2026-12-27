@@ -39,7 +39,7 @@
         "bridge.denied": "Keep the three prefix gates and grants on Tauri. Exercise native capability refusals separately from legacy pre-IPC denials."
       },
       "sources": ["native/src/main.rs", "native/src/startup.rs", "crates/core/src/error.rs", "crates/core/src/commands/system.rs"],
-      "gates": ["test", "test-rust", "native-check"],
+      "gates": ["frontend-test", "test-rust", "native-check"],
       "evidence": []
     },
     {
@@ -105,7 +105,7 @@
         "api.all": "Keep the full-record list and locked redaction as adapter tests. The mounted library uses paged search, not a full-record load."
       },
       "sources": ["native/tests/search_snapshot.rs", "crates/core/src/commands/prompt.rs", "native/src/library/search.rs"],
-      "gates": ["test-rust", "test"],
+      "gates": ["test-rust", "frontend-test"],
       "evidence": []
     },
     {
@@ -182,7 +182,7 @@
         "settings.document": "Patch shared app settings in both hosts without dropping unrelated fields. Check authorization, language and launch preferences independently of session shortcuts."
       },
       "sources": ["native/src/workbench.rs", "native/src/preferences.rs", "native/src/preferences/fonts.rs", "native/src/locale.rs", "crates/core/src/commands/settings.rs", "native/src/tray.rs"],
-      "gates": ["native-check", "test-rust", "test"],
+      "gates": ["native-check", "test-rust", "frontend-test"],
       "evidence": [33, 39, 40, 41, 42]
     },
     {
@@ -260,7 +260,7 @@
         "api.rules-versions": "Adapter only: retain the newest twenty and delete one without changing other versions."
       },
       "sources": ["crates/core/src/commands/rules.rs", "crates/core/tests/rules_properties.rs"],
-      "gates": ["test-rust", "test"],
+      "gates": ["test-rust", "frontend-test"],
       "evidence": []
     },
     {
@@ -273,7 +273,7 @@
         "api.image-download": "Test denied destinations, redirects and disguised SVG without writing files. There is no video download operation."
       },
       "sources": ["native/src/editor/form/references.rs", "crates/core/src/commands/media.rs", "crates/core/src/services/media.rs", "crates/core/tests/media_properties.rs"],
-      "gates": ["test-rust", "test"],
+      "gates": ["test-rust", "frontend-test"],
       "evidence": []
     },
     {
@@ -335,7 +335,7 @@
         "candidate.windows": "Repeat keyboard, UIA, real IME, Narrator and physical presentation checks on each installed build. Score each matched fixture and budget independently, including whole rows and idle frames."
       },
       "sources": ["migration/native/capture/compare.py", "migration/native/capture/PresentTrace.cs", "migration/native/capture/score.py", "native/src/prompt_list/layout.rs"],
-      "gates": ["capture", "native-check", "ci"],
+      "gates": ["capture", "native-check", "legacy-ci"],
       "evidence": [19, 43]
     },
     {
@@ -343,7 +343,7 @@
         "package.windows": "Compare NSIS current-user and MSI machine registration independently: identity, upgrade and same-version replacement, tray-owner refusal, path, adjacent helper discovery and clean uninstall. No developer override is installation proof."
       },
       "sources": ["migration/native/package/windows/build.py", "migration/native/package/windows/audit.py", "migration/native/package/windows/preflight.rs", "skills/prompthub/scripts/invoke.py", "migration/native/evidence/index.json"],
-      "gates": ["windows-package", "inventory", "test-skill", "ci", "native-check"],
+      "gates": ["windows-package", "inventory", "test-skill", "legacy-ci", "native-check"],
       "evidence": []
     },
     {
@@ -352,7 +352,7 @@
         "package.linux": "Check DEB and AppImage identity, helper discovery after unmount and native Vulkan failure before data access on Linux."
       },
       "sources": ["migration/native/package/macos/build.py", "migration/native/package/linux/build.py", "native/src/appimage.rs", "skills/prompthub/scripts/invoke.py", "migration/native/evidence/index.json"],
-      "gates": ["inventory", "test-skill", "ci"],
+      "gates": ["inventory", "test-skill", "legacy-ci"],
       "evidence": []
     },
     {
@@ -361,7 +361,7 @@
         "release.retirement": "Keep Tauri and the fallback pairs until every target has independent installed, update and rollback proof. Source coverage and a rebuilt executable cannot authorize retirement."
       },
       "sources": ["migration/native/rollback.json", "migration/native/evidence/index.json", "skills/prompthub/scripts/invoke.py", "scripts/tests/test_skill_launcher.py"],
-      "gates": ["inventory", "ci", "native-check"],
+      "gates": ["inventory", "legacy-ci", "native-check"],
       "evidence": []
     }
   ]

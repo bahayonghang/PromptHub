@@ -69,14 +69,14 @@ list.
 
 | Change                   | Run before you report the work as done            |
 | ------------------------ | ------------------------------------------------- |
-| Frontend (`src/**`)      | `just frontend-build` and `just test`             |
+| Frontend (`src/**`)      | `just frontend-build` and `just frontend-test`    |
 | Tauri host (`src-tauri/**`) | `just fmt-check`, `just clippy`, `just test-rust` |
-| Native desktop (`native/**`) | `just native-ci` |
-| Shared Rust (`crates/**`) or both desktops | `just native-ci` and `just ci` |
+| Native desktop (`native/**`) | `just ci` |
+| Shared Rust (`crates/**`) or both desktops | `just ci` and `just legacy-ci` |
 | Harness / instructions | `just test-harness` and `just check-harness` |
 | Dashboard date handling | `just native-timezones` for native, `just test-timezones` for React, plus the affected desktop gates |
 | Workflow YAML | `actionlint` plus the affected recipe checks |
-| Broad or cross-boundary | `just ci`, plus `just native-ci` when native or shared code changes |
+| Broad or cross-boundary | `just legacy-ci`, plus `just ci` when native or shared code changes |
 | Standalone build inputs or guidance | `just native-standalone OUTPUT` with a fresh external output directory |
 
 While you iterate, use a narrower command: `npx vitest run <path>` for one

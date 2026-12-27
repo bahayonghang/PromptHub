@@ -5,6 +5,8 @@ alias gpui-dev := native-run
 alias gdev := native-run
 alias build := native-build
 alias gpui-build := native-build
+alias test := native-test
+alias ci := native-ci
 alias install := gpui-install
 alias ginstall := gpui-install
 
@@ -51,6 +53,7 @@ native-lint:
     cargo fmt --all --check
     cargo clippy --locked --all-targets -- -D warnings
 
+# Run GPUI desktop, migration and packaging tests without the legacy frontend.
 [working-directory: "native"]
 native-test:
     python -B -X utf8 -m unittest discover -s tests
@@ -88,6 +91,7 @@ native-shared:
     rustup run 1.90.0 cargo clippy --locked -p prompthub-core -p prompthub-helper --all-targets -- -D warnings
     rustup run 1.90.0 cargo test --locked -p prompthub-core -p prompthub-helper
 
+# Check the GPUI desktop, shared core and helper, then build the Release pair.
 native-ci: native-shared native-timezones native-check
 
 # Build for a debugger; this recipe never opens a library.

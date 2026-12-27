@@ -542,7 +542,7 @@ tree or installed PromptHub is required for the native build.
    launcher compatibility, core and helper, three Dashboard zones, graphs,
    lint, Rust and Python tests, and builds the locked Release pair. The
    [coverage map](reconciliation.json) also lists comparator gates that still
-   run via `just ci` in the full checkout. Node 24 is only required there and
+   run via `just legacy-ci` in the full checkout. Node 24 is only required there and
    for the optional skill tooling (`just test-skills-install`, `just skills-install`).
    The standalone snapshot is not a new Git checkout: the archived-launcher
    test needs local reference history; always run the actual external archive

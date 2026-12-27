@@ -9,7 +9,7 @@
 Frontend quality is enforced by TypeScript, Vitest, Testing Library, property
 tests, i18n-key coverage, and architectural tests that protect the Runtime Bridge
 boundary. The default local gates for frontend work are `just frontend-build` and
-`just test` from the repository root.
+`just frontend-test` from the repository root.
 
 ---
 
@@ -69,7 +69,7 @@ Common frontend commands:
 npx vitest run src/features/prompts/folderTree.test.ts
 npx vitest run src/features/settings/components/AppearancePanel.test.tsx
 just frontend-build
-just test
+just frontend-test
 ```
 
 Test styles in this repo:
@@ -121,8 +121,8 @@ Review frontend changes for:
 - Styling: token classes and Lucide icons match existing UI.
 - Accessibility: icon buttons, grouped controls, selections, and inputs are
   labeled.
-- Tests: targeted tests cover new logic, and `just frontend-build` / `just test`
-  pass for frontend work.
+- Tests: targeted tests cover new logic, and `just frontend-build` /
+  `just frontend-test` pass for frontend work.
 
 ---
 

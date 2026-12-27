@@ -177,7 +177,7 @@ references, version 7 adds evaluation test sets, and version 8 adds
   create/update writing nothing.
 - Bridge: command names, camelCase argument names, DTO nullability, Rust command
   registration, and frontend API/store tests.
-- Finish with `just ci` and an isolated native Tauri export/preview/import smoke.
+- Finish with `just ci`, `just legacy-ci` and an isolated Tauri export/preview/import smoke.
 
 ### 7. Wrong vs Correct
 

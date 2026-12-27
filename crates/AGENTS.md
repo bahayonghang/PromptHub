@@ -2,8 +2,8 @@
 
 Apply the root rules. Keep both crates independent of desktop runtimes and UI
 libraries. Use locked builds with the shared Rust 1.90 toolchain. A change here
-can affect both hosts and the installed helper. Run `just native-ci` and
-`just ci` from the repository root.
+can affect both hosts and the installed helper. Run `just ci` and
+`just legacy-ci` from the repository root.
 
 - Put readiness, admission and authorization in `crates/core/src/commands/`.
   Keep domain rules in `crates/core/src/services/` behind injected I/O. Preserve
