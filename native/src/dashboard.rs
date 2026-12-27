@@ -10,8 +10,8 @@ use prompthub_core::{
 use prompthub_native::{locale::LibraryText, publication::LibraryView};
 
 use crate::{
-    controls::{Panel, action, focus_ref},
-    design::Palette,
+    controls::{Panel, action, focus_ref, quiet},
+    design::{Design, Palette},
 };
 
 crate::catalog!(
@@ -92,67 +92,41 @@ pub fn section(panel: Panel) -> AnyElement {
         let tag = report.panel.language.get();
         let words = Words::for_tag(tag);
         let library = LibraryText::for_tag(tag);
-        let colors = report.panel.design.get().colors;
-        let this = report.clone();
-        let reload = report.clone();
-        view()
-            .gap_3()
-            .flex_col()
-            .min_w(px(0.))
-            .child(dynamic(move || {
-                this.page.with(|page| match page {
-                    Page::Loading => text(words.loading)
-                        .accessibility_live_region(|| LiveRegion::Polite)
-                        .into_element(),
-                    Page::Failed(error) => view()
-                        .flex_col()
-                        .gap_2()
-                        .child(
-                            text(format!("{} · {}", words.failure, error.code_str()))
-                                .accessibility_live_region(|| LiveRegion::Assertive),
-                        )
-                        .child(
-                            action(library.retry, library.retry, colors, {
-                                let this = this.clone();
-                                move || this.load()
-                            })
+        let design = report.panel.design.get();
+        let colors = design.colors;
+        let body = view().flex_col().flex_none().min_w(px(0.)).gap_4();
+        report.page.with(|page| match page {
+            Page::Loading => body.child(
+                text(words.loading)
+                    .text_color(rgb(colors.muted))
+                    .accessibility_live_region(|| LiveRegion::Polite),
+            ),
+            Page::Failed(error) => {
+                let retry = report.clone();
+                body.child(
+                    text(format!("{} · {}", words.failure, error.code_str()))
+                        .accessibility_live_region(|| LiveRegion::Assertive),
+                )
+                .child(
+                    view().flex_row().child(
+                        action(library.retry, library.retry, colors, move || retry.load())
                             .test_id("dashboard-retry"),
-                        )
-                        .into_element(),
-                    Page::Ready(stats) if stats.totals.prompts == 0 => text(library.empty)
-                        .accessibility_live_region(|| LiveRegion::Polite)
-                        .into_element(),
-                    Page::Ready(stats) => summary(stats, words, colors).into_element(),
-                })
-            }))
-            .child(dynamic({
-                let this = report.clone();
-                move || {
-                    this.page.with(|page| {
-                        if !matches!(page, Page::Ready(_)) {
-                            return None;
-                        }
-                        let reload = reload.clone();
-                        Some(
-                            view().flex_row().flex_wrap().gap_2().child(
-                                action(words.reload, words.reload, colors, move || reload.load())
-                                    .test_id("dashboard-refresh"),
-                            ),
-                        )
-                    })
+                    ),
+                )
+            }
+            Page::Ready(stats) => {
+                let reload = report.clone();
+                let refresh = quiet(words.reload, words.reload, colors, move || reload.load())
+                    .test_id("dashboard-refresh");
+                if stats.totals.prompts == 0 {
+                    return body
+                        .child(text(library.empty).accessibility_live_region(|| LiveRegion::Polite))
+                        .child(view().flex_row().child(refresh));
                 }
-            }))
-            .child(dynamic({
-                let this = report.clone();
-                move || {
-                    this.page.with(|page| match page {
-                        Page::Ready(stats) if stats.totals.prompts > 0 => {
-                            Some(tables(this.page, this.selected, words, colors))
-                        }
-                        _ => None,
-                    })
-                }
-            }))
+                body.child(summary(stats, words, design, refresh))
+                    .child(tables(report.page, report.selected, words, colors))
+            }
+        })
     })
     .into_element()
 }
@@ -184,36 +158,50 @@ impl Report {
     }
 }
 
-fn summary(stats: &DashboardStats, w: &'static Words, colors: Palette) -> View {
+fn summary(stats: &DashboardStats, w: &'static Words, design: Design, refresh: View) -> View {
+    let colors = design.colors;
     let totals = &stats.totals;
-    let mut strip = view()
-        .flex_row()
-        .flex_wrap()
-        .gap_4()
-        .pb_3()
-        .border_b(px(1.))
-        .border_color(rgb(colors.line));
-    for (key, label, value) in [
-        ("prompts", w.prompts, totals.prompts),
-        ("favorites", w.favorites, totals.favorites),
-        ("versions", w.versions, totals.versions),
-        ("uses", w.lifetime, totals.total_usage),
+    // Wrap in pairs so the fourth figure never sits alone at intermediate widths.
+    let width = 144. * design.scale;
+    let mut strip = view().flex_row().flex_wrap().gap_4();
+    for pair in [
+        [
+            ("prompts", w.prompts, totals.prompts),
+            ("favorites", w.favorites, totals.favorites),
+        ],
+        [
+            ("versions", w.versions, totals.versions),
+            ("uses", w.lifetime, totals.total_usage),
+        ],
     ] {
-        strip = strip.child(
-            readout(format!("{label}: {value}"), colors)
-                .test_id(&format!("dashboard-{key}"))
-                .flex_col()
-                .gap_1()
-                .min_w(px(88.))
-                .flex_1()
-                .child(text(label).text_color(rgb(colors.muted)))
-                .child(
-                    text(value.to_string())
-                        .tabular_nums()
-                        .text_size(px(24.))
-                        .font_weight(FontWeight::SEMIBOLD),
-                ),
-        );
+        let mut group = view()
+            .flex_row()
+            .flex_wrap()
+            .gap_4()
+            .w(px(2. * width + 16.))
+            .max_w_full()
+            .flex_auto();
+        for (key, label, value) in pair {
+            group = group.child(
+                readout(format!("{label}: {value}"), colors)
+                    .test_id(&format!("dashboard-{key}"))
+                    .flex_col()
+                    .justify_between()
+                    .gap_1()
+                    .w(px(width))
+                    .max_w_full()
+                    .flex_auto()
+                    .child(text(label).text_color(rgb(colors.muted)))
+                    .child(
+                        text(value.to_string())
+                            .tabular_nums()
+                            .text_size(px(32.))
+                            .text_color(rgb(colors.output()))
+                            .font_weight(FontWeight::NORMAL),
+                    ),
+            );
+        }
+        strip = strip.child(group);
     }
     let measured = stats.usage_trend.iter().map(|day| day.count).sum::<u64>();
     let notice = if measured == 0 {
@@ -222,9 +210,19 @@ fn summary(stats: &DashboardStats, w: &'static Words, colors: Palette) -> View {
         format!("{}: {measured}", w.measured)
     };
     view().flex_col().gap_3().child(strip).child(
-        text(notice)
-            .tabular_nums()
-            .accessibility_live_region(|| LiveRegion::Polite),
+        view()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(
+                text(notice)
+                    .max_w_full()
+                    .tabular_nums()
+                    .accessibility_live_region(|| LiveRegion::Polite),
+            )
+            .child(refresh),
     )
 }
 
@@ -258,24 +256,38 @@ fn tables(
                     ..Default::default()
                 })
                 .on_press(move || selected.set(section))
-                .px_2()
+                .max_w_full()
+                .px_3()
                 .py_2()
+                .rounded(px(12.))
+                .bg(move || {
+                    rgb(if selected.get() == section {
+                        colors.rail
+                    } else {
+                        colors.sheet
+                    })
+                })
                 .border_b(px(2.))
                 .border_color(move || {
                     rgb(if selected.get() == section {
                         colors.accent
                     } else {
-                        colors.line
+                        colors.sheet
                     })
                 })
-                .hover(|s| s.bg(rgb(colors.rail)))
-                .focus_visible(|s| s.outline(px(2.)).outline_color(rgb(colors.accent)))
-                .child(text(label).font_weight(FontWeight::SEMIBOLD)),
+                .hover(|s| s.bg(rgb(colors.well())))
+                .active(|s| s.bg(rgb(colors.control())))
+                .focus_visible(|s| {
+                    s.outline(px(2.))
+                        .outline_offset(px(2.))
+                        .outline_color(rgb(colors.accent))
+                })
+                .child(text(label).max_w_full().font_weight(FontWeight::SEMIBOLD)),
         );
     }
     view()
         .flex_col()
-        .gap_3()
+        .gap_4()
         .child(tabs)
         .child(dynamic(move || {
             page.with(|page| {
@@ -300,8 +312,9 @@ fn table(stats: &DashboardStats, section: Section, w: &Words, colors: Palette) -
     let heading = |name: &'static str| {
         text(name)
             .role(AccessibilityRole::Header)
+            .text_size(px(16.))
             .font_weight(FontWeight::SEMIBOLD)
-            .mt_2()
+            .mt_3()
     };
     match section {
         Section::Leaders => {
@@ -337,18 +350,29 @@ fn table(stats: &DashboardStats, section: Section, w: &Words, colors: Palette) -
                 list = list.child(
                     readout(format!("{} · {}: {}", day.day, w.trend, day.count), colors)
                         .flex_row()
-                        .gap_3()
+                        .gap_4()
+                        .py_1()
                         .items_center()
                         .child(text(day.day.clone()).tabular_nums())
                         .child(
-                            view().flex_1().min_w(px(0.)).child(
-                                view()
-                                    .h(px(6.))
-                                    .w(relative(day.count as f32 / peak as f32))
-                                    .bg(rgb(colors.accent)),
-                            ),
+                            view()
+                                .flex_1()
+                                .min_w(px(0.))
+                                .rounded(px(4.))
+                                .bg(rgb(colors.control()))
+                                .child(
+                                    view()
+                                        .h(px(8.))
+                                        .rounded(px(4.))
+                                        .w(relative(day.count as f32 / peak as f32))
+                                        .bg(rgb(colors.output())),
+                                ),
                         )
-                        .child(text(day.count.to_string()).tabular_nums()),
+                        .child(
+                            text(day.count.to_string())
+                                .tabular_nums()
+                                .text_color(rgb(colors.output())),
+                        ),
                 );
             }
         }
@@ -441,10 +465,15 @@ fn row(title: &str, value: String, detail: Option<String>, colors: Palette) -> V
     }
     readout(label, colors)
         .flex_row()
-        .gap_3()
-        .pb_2()
-        .border_b(px(1.))
-        .border_color(rgb(colors.line))
+        .gap_4()
+        .py_2()
+        .items_center()
         .child(left)
-        .child(text(value).tabular_nums().font_weight(FontWeight::SEMIBOLD))
+        .child(
+            text(value)
+                .tabular_nums()
+                .text_right()
+                .text_color(rgb(colors.output()))
+                .font_weight(FontWeight::SEMIBOLD),
+        )
 }

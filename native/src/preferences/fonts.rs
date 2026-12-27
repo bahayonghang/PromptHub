@@ -1,12 +1,12 @@
 use std::{rc::Rc, sync::Arc};
 
 use nsh_core::{LiveRegion, prelude::*};
-use prompthub_core::{commands::settings::settings_list_system_fonts, models::Settings};
+use prompthub_core::commands::settings::settings_list_system_fonts;
 
-use super::{Change, Editor, Words, flow};
+use super::{Change, Editor, Stage, Words, flow};
 use crate::{
-    controls::{action, field},
-    design::{DEFAULT_FONTS, MAX_FONTS, Palette, interface_fonts},
+    controls::{action, field, quiet},
+    design::{DEFAULT_FONTS, MAX_FONTS, interface_fonts},
 };
 
 const PAGE: usize = 6;
@@ -57,51 +57,94 @@ impl Picker {
         });
     }
 
-    pub(super) fn section(
-        self,
-        editor: Rc<Editor>,
-        words: &'static Words,
-        colors: Palette,
-        saved: Rc<Settings>,
-    ) -> View {
-        let stack = interface_fonts(&saved);
-        let saving = editor.panel.saving;
-        let mut rows = view()
-            .flex_col()
-            .gap_3()
-            .child(text(words.font_hint).text_color(rgb(colors.muted)))
-            .child(text(words.font_sample).text_size(px(16.)));
-        for (index, &name) in stack.iter().enumerate() {
-            let label = display_name(name, words);
-            let saved = saved.clone();
-            let name_line = dynamic(move || {
-                let fonts = interface_fonts(&saved);
-                let name = fonts[index];
-                let missing = self.installed.with(|installed| {
-                    name != "System"
-                        && installed.as_ref().is_some_and(|list| {
-                            !list.is_empty()
-                                && !list.iter().any(|font| name.eq_ignore_ascii_case(font))
-                        })
-                });
-                let title = format!("{}. {}", index + 1, display_name(name, words));
-                if missing {
-                    text(format!("{title} · {}", words.missing)).text_color(rgb(colors.muted))
-                } else {
-                    text(title)
+    pub(super) fn section(self, editor: Rc<Editor>, words: &'static Words) -> View {
+        let design = editor.panel.design;
+        let status = editor.status;
+        // Only a font edit (including Retry) invalidates the index being edited.
+        effect(move || {
+            status.with(|status| {
+                if let Some((change, Stage::Saving)) = status
+                    && matches!(change.as_ref(), Change::Fonts(_))
+                {
+                    self.target.set(None);
                 }
             });
+        });
+        let stack = editor.clone();
+        let picker = editor.clone();
+        let controls = view()
+            .flex_col()
+            .gap_4()
+            .child(text(words.font_hint).text_color(move || rgb(design.get().colors.muted)))
+            .child(
+                view()
+                    .bg(move || rgb(design.get().colors.well()))
+                    .rounded(px(16.))
+                    .p_3()
+                    .child(text(words.font_sample).text_size(px(16.))),
+            )
+            .child(dynamic(move || self.stack(&stack, words)))
+            .child(dynamic(move || {
+                match self.installed.with(|fonts| fonts.as_ref().map(Vec::len)) {
+                    None => Some(
+                        view().child(
+                            text(words.font_loading)
+                                .text_color(move || rgb(design.get().colors.muted))
+                                .accessibility_live_region(|| LiveRegion::Polite),
+                        ),
+                    ),
+                    Some(0) => Some(
+                        flow()
+                            .child(text(words.font_error).role(AccessibilityRole::Alert))
+                            .child(action(
+                                words.retry_fonts,
+                                words.retry_fonts,
+                                design,
+                                move || self.load(),
+                            )),
+                    ),
+                    Some(_) => self
+                        .target
+                        .get()
+                        .map(|index| self.results(index, picker.clone(), words)),
+                }
+            }));
+        editor.section(words.fonts, words, controls)
+    }
+
+    fn stack(self, editor: &Rc<Editor>, words: &'static Words) -> View {
+        let saved = editor.panel.settings.get();
+        let stack = interface_fonts(&saved);
+        let saving = editor.panel.saving;
+        let design = editor.panel.design;
+        let mut rows = view().flex_col().gap_4();
+        for (index, &name) in stack.iter().enumerate() {
+            let label = display_name(name, words);
+            let missing = self.installed.with(|installed| {
+                name != "System"
+                    && installed.as_ref().is_some_and(|list| {
+                        !list.is_empty() && !list.iter().any(|font| name.eq_ignore_ascii_case(font))
+                    })
+            });
+            let title = format!("{}. {label}", index + 1);
+            let name_line = if missing {
+                text(format!("{title} · {}", words.missing))
+                    .text_color(move || rgb(design.get().colors.muted))
+            } else {
+                text(title)
+            };
             let replace = action(
                 words.replace,
                 format!("{}: {label}", words.replace),
-                colors,
+                design,
                 move || self.open(index),
             )
+            .max_w_full()
             .disabled(move || saving.get());
             let mut actions = flow().child(replace);
             let edit = |caption: &'static str, target: Option<usize>| {
                 let editor = editor.clone();
-                action(caption, format!("{caption}: {label}"), colors, move || {
+                quiet(caption, format!("{caption}: {label}"), design, move || {
                     let saved = editor.panel.settings.get_untracked();
                     let mut names = interface_fonts(&saved);
                     if let Some(target) = target {
@@ -109,11 +152,11 @@ impl Picker {
                     } else {
                         names.remove(index);
                     }
-                    self.target.set(None);
                     editor.save(Arc::new(Change::Fonts(
                         names.into_iter().map(str::to_owned).collect(),
                     )));
                 })
+                .max_w_full()
                 .disabled(move || saving.get())
             };
             if index > 0 {
@@ -125,68 +168,37 @@ impl Picker {
             if stack.len() > 1 {
                 actions = actions.child(edit(words.remove, None));
             }
-            rows = rows.child(view().flex_col().gap_1().child(name_line).child(actions));
+            rows = rows.child(
+                view()
+                    .flex_col()
+                    .gap_2()
+                    .child(name_line.font_weight(FontWeight::SEMIBOLD))
+                    .child(actions),
+            );
         }
         let mut controls = flow();
         let count = stack.len();
         if count < MAX_FONTS {
             controls = controls.child(
-                action(words.add, words.add, colors, move || self.open(count))
+                action(words.add, words.add, design, move || self.open(count))
+                    .max_w_full()
                     .disabled(move || saving.get()),
             );
         }
         let reset_editor = editor.clone();
-        let reset = action(words.reset, words.reset, colors, move || {
-            self.target.set(None);
+        let reset = quiet(words.reset, words.reset, design, move || {
             reset_editor.save(Arc::new(Change::Fonts(
                 DEFAULT_FONTS.map(String::from).into(),
             )));
         })
         .disabled(move || saving.get())
         .max_w_full();
-        rows = rows.child(controls.child(editor.focus_current(words, words.fonts, reset)));
-        let picker = editor.clone();
-        effect(move || {
-            if saving.get() {
-                self.target.set(None);
-            }
-        });
-        rows = rows.child(dynamic(move || {
-            let status = self.installed.with(|fonts| fonts.as_ref().map(Vec::len));
-            match status {
-                None => {
-                    return view().child(
-                        text(words.font_loading).accessibility_live_region(|| LiveRegion::Polite),
-                    );
-                }
-                Some(0) => {
-                    return flow()
-                        .child(text(words.font_error).role(AccessibilityRole::Alert))
-                        .child(action(
-                            words.retry_fonts,
-                            words.retry_fonts,
-                            colors,
-                            move || self.load(),
-                        ));
-                }
-                Some(_) => {}
-            }
-            let Some(index) = self.target.get() else {
-                return view();
-            };
-            self.results(index, picker.clone(), words, colors, saved.clone())
-        }));
-        editor.section(words.fonts, words, colors, rows)
+        rows.child(controls.child(editor.focus_current(words, words.fonts, reset)))
     }
 
-    fn results(
-        self,
-        index: usize,
-        editor: Rc<Editor>,
-        words: &'static Words,
-        colors: Palette,
-        saved: Rc<Settings>,
-    ) -> View {
+    fn results(self, index: usize, editor: Rc<Editor>, words: &'static Words) -> View {
+        let design = editor.panel.design;
+        let saved = editor.panel.settings.get_untracked();
         let stack = interface_fonts(&saved);
         let title = match stack.get(index) {
             Some(name) => format!("{}: {}", words.replace, display_name(name, words)),
@@ -199,13 +211,14 @@ impl Picker {
             .gap_2()
             .child(
                 flow()
-                    .child(text(title).font_weight(FontWeight::SEMIBOLD))
-                    .child(action(words.cancel, words.cancel, colors, move || {
+                    .justify_between()
+                    .child(text(title).max_w_full().font_weight(FontWeight::SEMIBOLD))
+                    .child(quiet(words.cancel, words.cancel, design, move || {
                         self.target.set(None)
                     })),
             )
             .child(
-                field(words.search_label, self.query, colors)
+                field(words.search_label, self.query, design)
                     .placeholder(words.search.to_owned())
                     .element_ref(&search),
             )
@@ -245,7 +258,7 @@ impl Picker {
                             action(
                                 label.to_owned(),
                                 format!("{caption}: {label}"),
-                                colors,
+                                design,
                                 move || {
                                     let saved = editor.panel.settings.get_untracked();
                                     let mut stack = interface_fonts(&saved);
@@ -254,7 +267,6 @@ impl Picker {
                                     } else {
                                         stack[index] = &name;
                                     }
-                                    self.target.set(None);
                                     editor.save(Arc::new(Change::Fonts(
                                         stack.into_iter().map(str::to_owned).collect(),
                                     )));
@@ -272,12 +284,12 @@ impl Picker {
                     );
                 }
                 if offset > 0 {
-                    row = row.child(action(words.previous, words.previous, colors, move || {
+                    row = row.child(quiet(words.previous, words.previous, design, move || {
                         self.offset.set(offset - PAGE)
                     }));
                 }
                 if more {
-                    row = row.child(action(words.next, words.next, colors, move || {
+                    row = row.child(quiet(words.next, words.next, design, move || {
                         self.offset.set(offset + PAGE)
                     }));
                 }

@@ -10,8 +10,8 @@ use prompthub_core::{
 use serde_json::json;
 
 use crate::{
-    controls::{Panel, action, focus_ref},
-    design::{ACCENTS, Appearance, Palette},
+    controls::{Panel, action, focus_ref, quiet},
+    design::{ACCENTS, Appearance, Design},
 };
 
 #[cfg(all(test, windows))]
@@ -267,65 +267,56 @@ impl Editor {
         });
     }
 
-    fn button(
-        self: &Rc<Self>,
-        caption: impl IntoReactive<SharedString>,
-        label: impl Into<SharedString>,
-        colors: Palette,
-        change: Change,
-    ) -> View {
-        let editor = self.clone();
-        let saving = self.panel.saving;
-        let change = Arc::new(change);
-        action(caption, label, colors, move || editor.save(change.clone()))
-            .max_w_full()
-            .disabled(move || saving.get())
-    }
-
     fn section(
         self: &Rc<Self>,
         title: &'static str,
         words: &'static Words,
-        colors: Palette,
         controls: View,
     ) -> View {
-        let editor = self.clone();
         view()
             .flex_col()
             .flex_none()
             .gap_2()
-            .child(
-                text(title)
-                    .role(AccessibilityRole::Header)
-                    .font_weight(FontWeight::SEMIBOLD),
-            )
+            .child(heading(title))
             .child(controls)
-            .child(dynamic(move || {
-                let Some((change, stage)) = editor.status.get() else {
-                    return view();
-                };
-                if change.title(words) != title {
-                    return view();
-                }
-                let feedback = match stage {
-                    Stage::Saving => words.saving,
-                    Stage::Saved => words.saved,
-                    Stage::Failed => words.failed,
-                };
-                let row = flow().child(
-                    text(feedback)
-                        .role(AccessibilityRole::Status)
-                        .text_color(rgb(colors.muted))
-                        .accessibility_live_region(|| LiveRegion::Polite),
-                );
-                if stage != Stage::Failed {
-                    return row;
-                }
+            .child(self.feedback(title, words))
+    }
+
+    fn feedback(self: &Rc<Self>, title: &'static str, words: &'static Words) -> AnyElement {
+        let editor = self.clone();
+        let design = self.panel.design;
+        dynamic(move || {
+            let (change, stage) = editor.status.get()?;
+            if change.title(words) != title {
+                return None;
+            }
+            let feedback = match stage {
+                Stage::Saving => words.saving,
+                Stage::Saved => words.saved,
+                Stage::Failed => words.failed,
+            };
+            let mut row = flow().child(
+                text(feedback)
+                    .role(AccessibilityRole::Status)
+                    .text_color(move || {
+                        let c = design.get().colors;
+                        rgb(match stage {
+                            Stage::Saving => c.muted,
+                            Stage::Saved => c.accent,
+                            Stage::Failed => c.ink,
+                        })
+                    })
+                    .accessibility_live_region(|| LiveRegion::Polite),
+            );
+            if stage == Stage::Failed {
                 let retry = editor.clone();
-                row.child(action(words.retry, words.retry_label, colors, move || {
+                row = row.child(action(words.retry, words.retry_label, design, move || {
                     retry.save(change.clone())
-                }))
-            }))
+                }));
+            }
+            Some(row)
+        })
+        .into_element()
     }
 
     fn focus_current(&self, words: &Words, title: &str, control: View) -> View {
@@ -344,7 +335,6 @@ impl Editor {
         self: &Rc<Self>,
         title: &'static str,
         words: &'static Words,
-        colors: Palette,
         current: &str,
         options: impl IntoIterator<Item = (&'static str, &'static str)>,
         change: fn(&'static str) -> Change,
@@ -352,46 +342,18 @@ impl Editor {
         let saving = self.panel.saving;
         let row = flow().children(options.into_iter().map(|(value, label)| {
             let chosen = current == value;
-            let caption = if chosen {
-                format!("● {label}")
-            } else {
-                label.to_owned()
-            };
-            let control = self
-                .button(caption, format!("{title}: {label}"), colors, change(value))
-                .accessibility_state(move || AccessibilityState {
-                    pressed: Some(if chosen {
-                        Checked::True
-                    } else {
-                        Checked::False
-                    }),
-                    disabled: saving.get(),
-                    ..Default::default()
-                });
-            if chosen {
-                self.focus_current(words, title, control.bg(rgb(colors.rail)))
-            } else {
-                control
-            }
-        }));
-        self.section(title, words, colors, row)
-    }
-
-    fn switch(
-        self: &Rc<Self>,
-        title: &'static str,
-        words: &'static Words,
-        colors: Palette,
-        enabled: bool,
-        change: Change,
-    ) -> View {
-        let saving = self.panel.saving;
-        let caption = if enabled { words.on } else { words.off };
-        let toggle = self
-            .button(caption, title, colors, change)
-            .role(AccessibilityRole::Switch)
+            let editor = self.clone();
+            let change = Arc::new(change(value));
+            let control = choice(
+                label,
+                format!("{title}: {label}"),
+                self.panel.design,
+                chosen,
+                move || editor.save(change.clone()),
+            )
+            .disabled(move || saving.get())
             .accessibility_state(move || AccessibilityState {
-                checked: Some(if enabled {
+                pressed: Some(if chosen {
                     Checked::True
                 } else {
                     Checked::False
@@ -399,29 +361,156 @@ impl Editor {
                 disabled: saving.get(),
                 ..Default::default()
             });
-        self.section(
+            if chosen {
+                self.focus_current(words, title, control)
+            } else {
+                control
+            }
+        }));
+        self.section(title, words, row)
+    }
+
+    fn switch(
+        self: &Rc<Self>,
+        title: &'static str,
+        words: &'static Words,
+        enabled: bool,
+        change: Change,
+    ) -> View {
+        let saving = self.panel.saving;
+        let editor = self.clone();
+        let change = Arc::new(change);
+        let toggle = switch_button(
             title,
             words,
-            colors,
-            flow().child(self.focus_current(words, title, toggle)),
-        )
+            self.panel.design,
+            enabled,
+            move || saving.get(),
+            move || editor.save(change.clone()),
+        );
+        view()
+            .flex_col()
+            .flex_none()
+            .gap_2()
+            .child(
+                flow()
+                    .justify_between()
+                    .child(heading(title))
+                    .child(self.focus_current(words, title, toggle)),
+            )
+            .child(self.feedback(title, words))
     }
 
     fn body(&self) -> View {
-        let design = self.panel.design.get();
-        let gap = if design.compact {
-            12.
-        } else if design.comfortable {
-            24.
-        } else {
-            20.
-        };
-        view().flex_col().flex_none().gap(px(gap)).p_1()
+        let design = self.panel.design;
+        view()
+            .flex_col()
+            .flex_none()
+            .min_w(px(0.))
+            .max_w(px(980.))
+            .gap(move || {
+                let theme = design.get();
+                px(if theme.compact {
+                    16.
+                } else if theme.comfortable {
+                    32.
+                } else {
+                    24.
+                })
+            })
     }
 }
 
+fn heading(title: &'static str) -> Text {
+    text(title)
+        .role(AccessibilityRole::Header)
+        .max_w_full()
+        .text_size(px(16.))
+        .font_weight(FontWeight::SEMIBOLD)
+}
+
 fn flow() -> View {
-    view().flex_row().flex_wrap().items_center().gap_2()
+    view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .min_w(px(0.))
+        .gap_2()
+}
+
+fn choice(
+    caption: impl IntoReactive<SharedString>,
+    label: String,
+    design: Memo<Design>,
+    chosen: bool,
+    press: impl Fn() + 'static,
+) -> View {
+    let item = action(caption, label, design, press).max_w_full();
+    if !chosen {
+        return item;
+    }
+    item.flex_row()
+        .gap_2()
+        .bg(move || rgb(design.get().colors.rail))
+        .child(
+            view()
+                .flex_none()
+                .w(px(8.))
+                .h(px(8.))
+                .rounded(px(4.))
+                .bg(move || rgb(design.get().colors.accent)),
+        )
+}
+
+fn switch_button(
+    title: &'static str,
+    words: &'static Words,
+    design: Memo<Design>,
+    enabled: bool,
+    disabled: impl Fn() -> bool + Copy + 'static,
+    press: impl Fn() + 'static,
+) -> View {
+    let track = view()
+        .flex_none()
+        .flex_row()
+        .items_center()
+        .w(px(40.))
+        .h(px(24.))
+        .rounded(px(12.))
+        .border_1()
+        .border_color(move || {
+            let c = design.get().colors;
+            rgb(if enabled { c.accent } else { c.edge() })
+        })
+        .bg(move || {
+            let c = design.get().colors;
+            rgb(if enabled { c.accent } else { c.sheet })
+        })
+        .px_1()
+        .child(view().w(px(16.)).h(px(16.)).rounded(px(8.)).bg(move || {
+            let c = design.get().colors;
+            rgb(if enabled { c.on_accent() } else { c.muted })
+        }));
+    quiet(
+        if enabled { words.on } else { words.off },
+        title,
+        design,
+        press,
+    )
+    .flex_row()
+    .gap_2()
+    .role(AccessibilityRole::Switch)
+    .disabled(disabled)
+    .accessibility_state(move || AccessibilityState {
+        checked: Some(if enabled {
+            Checked::True
+        } else {
+            Checked::False
+        }),
+        disabled: disabled(),
+        ..Default::default()
+    })
+    .child(if enabled { track.justify_end() } else { track })
 }
 
 pub fn general(panel: Panel) -> AnyElement {
@@ -430,13 +519,12 @@ pub fn general(panel: Panel) -> AnyElement {
         let language = editor.panel.language.get();
         let words = Words::for_tag(language);
         let saved = editor.panel.settings.get();
-        let colors = editor.panel.design.get().colors;
+        let design = editor.panel.design;
         editor
             .body()
             .child(editor.choices(
                 words.language,
                 words,
-                colors,
                 language,
                 [
                     ("en", words.en),
@@ -452,7 +540,6 @@ pub fn general(panel: Panel) -> AnyElement {
             .child(editor.switch(
                 words.auto_save,
                 words,
-                colors,
                 saved.auto_save,
                 Change::AutoSave(!saved.auto_save),
             ))
@@ -463,16 +550,16 @@ pub fn general(panel: Panel) -> AnyElement {
                     .child(editor.switch(
                         words.launch,
                         words,
-                        colors,
                         saved.launch_at_startup.unwrap_or(false),
                         Change::Launch(!saved.launch_at_startup.unwrap_or(false)),
                     ))
-                    .child(text(words.launch_hint).text_color(rgb(colors.muted))),
+                    .child(
+                        text(words.launch_hint).text_color(move || rgb(design.get().colors.muted)),
+                    ),
             )
             .child(editor.switch(
                 words.minimized,
                 words,
-                colors,
                 saved.minimize_on_launch.unwrap_or(false),
                 Change::Minimized(!saved.minimize_on_launch.unwrap_or(false)),
             ))
@@ -483,25 +570,21 @@ pub fn general(panel: Panel) -> AnyElement {
 fn reading_controls(
     panel: &Panel,
     words: &'static Words,
-    colors: Palette,
-    target: ElementRef,
+    zoom_target: ElementRef,
+    contrast_target: ElementRef,
 ) -> View {
     let reading = panel.reading;
     let selected = reading.get();
     let zoom = [100, 125, 150, 200].into_iter().map(|percent| {
         let chosen = selected.percent == percent;
-        let caption = if chosen {
-            format!("● {percent}%")
-        } else {
-            format!("{percent}%")
-        };
-        let item = action(
-            caption,
+        let item = choice(
+            format!("{percent}%"),
             format!("{}: {percent}%", words.window_zoom),
-            colors,
+            panel.design,
+            chosen,
             move || {
                 reading.update(|options| options.percent = percent);
-                nsh_core::element::after_render(move || target.focus());
+                nsh_core::element::after_render(move || zoom_target.focus());
             },
         )
         .accessibility_state(AccessibilityState {
@@ -509,138 +592,150 @@ fn reading_controls(
             ..Default::default()
         });
         if chosen {
-            item.element_ref(&target)
+            item.element_ref(&zoom_target)
         } else {
             item
         }
     });
-    let high = selected.contrast;
-    let switch = action(
-        if high { words.on } else { words.off },
+    let switch = switch_button(
         words.window_contrast,
-        colors,
-        move || reading.update(|options| options.contrast = !options.contrast),
+        words,
+        panel.design,
+        selected.contrast,
+        || false,
+        move || {
+            reading.update(|options| options.contrast = !options.contrast);
+            nsh_core::element::after_render(move || contrast_target.focus());
+        },
     )
-    .role(AccessibilityRole::Switch)
-    .accessibility_state(AccessibilityState {
-        checked: Some(if high { Checked::True } else { Checked::False }),
-        ..Default::default()
-    });
+    .element_ref(&contrast_target);
     view()
-        .gap_2()
-        .child(text(words.window_zoom).font_weight(FontWeight::SEMIBOLD))
+        .flex_col()
+        .gap_3()
+        .child(heading(words.window_zoom))
         .child(flow().children(zoom))
-        .child(flow().child(text(words.window_contrast)).child(switch))
+        .child(
+            flow()
+                .justify_between()
+                .child(heading(words.window_contrast))
+                .child(switch),
+        )
 }
 
 pub fn appearance(panel: Panel) -> AnyElement {
     let editor = Editor::new(panel);
     let fonts = fonts::Picker::new();
     let zoom_target = focus_ref();
+    let contrast_target = focus_ref();
     dynamic(move || {
         let words = Words::for_tag(editor.panel.language.get());
-        let saved = editor.panel.settings.get();
-        let colors = editor.panel.design.get().colors;
-        let selected = Appearance::from_settings(&saved);
-        let mut body = editor
+        let reading = editor.clone();
+        let choices = editor.clone();
+        // Keep the picker and its native text session outside both changing groups.
+        editor
             .body()
-            .child(reading_controls(&editor.panel, words, colors, zoom_target))
-            .child(editor.choices(
-                words.family,
-                words,
-                colors,
-                selected.family,
-                [
-                    ("airy-glass", words.airy),
-                    ("prompthub", words.prompt_hub),
-                    ("catppuccin", words.catppuccin),
-                    ("claude", words.claude),
-                ],
-                Change::Family,
-            ))
-            .child(editor.choices(
-                words.mode,
-                words,
-                colors,
-                selected.mode,
-                [
-                    ("system", words.system),
-                    ("light", words.light),
-                    ("dark", words.dark),
-                ],
-                Change::Mode,
-            ));
-        if selected.family == "catppuccin" {
-            body = body.child(editor.choices(
-                words.variant,
-                words,
-                colors,
-                selected.variant,
-                [
-                    ("frappe", words.frappe),
-                    ("macchiato", words.macchiato),
-                    ("mocha", words.mocha),
-                ],
-                Change::Variant,
-            ));
-        }
-        if selected.family == "airy-glass" {
-            body = body.child(text(words.sky_hint).text_color(rgb(colors.muted)));
-        } else {
-            let labels = [
-                words.rosewater,
-                words.flamingo,
-                words.pink,
-                words.mauve,
-                words.red,
-                words.maroon,
-                words.peach,
-                words.yellow,
-                words.green,
-                words.teal,
-                words.sky,
-                words.sapphire,
-                words.blue,
-                words.lavender,
-                words.violet,
-            ];
-            body = body.child(editor.choices(
-                words.accent,
-                words,
-                colors,
-                selected.accent,
-                ACCENTS.into_iter().map(|c| c.0).zip(labels),
-                Change::Accent,
-            ));
-        }
-        body.child(editor.choices(
-            words.size,
-            words,
-            colors,
-            selected.size,
-            [
-                ("Small", words.small),
-                ("Default", words.normal),
-                ("Large", words.large),
-                ("Extra Large", words.extra_large),
-            ],
-            Change::Size,
-        ))
-        .child(editor.choices(
-            words.density,
-            words,
-            colors,
-            selected.density,
-            [
-                ("Compact", words.compact),
-                ("Default", words.standard),
-                ("Comfortable", words.comfortable),
-            ],
-            Change::Density,
-        ))
-        .child(fonts.section(editor.clone(), words, colors, saved))
+            .child(dynamic(move || {
+                reading_controls(&reading.panel, words, zoom_target, contrast_target)
+            }))
+            .child(dynamic(move || appearance_choices(&choices, words)))
+            .child(fonts.section(editor.clone(), words))
     })
     .into_element()
+}
+
+fn appearance_choices(editor: &Rc<Editor>, words: &'static Words) -> View {
+    let saved = editor.panel.settings.get();
+    let design = editor.panel.design;
+    let selected = Appearance::from_settings(&saved);
+    let mut body = editor
+        .body()
+        .child(editor.choices(
+            words.family,
+            words,
+            selected.family,
+            [
+                ("airy-glass", words.airy),
+                ("prompthub", words.prompt_hub),
+                ("catppuccin", words.catppuccin),
+                ("claude", words.claude),
+            ],
+            Change::Family,
+        ))
+        .child(editor.choices(
+            words.mode,
+            words,
+            selected.mode,
+            [
+                ("system", words.system),
+                ("light", words.light),
+                ("dark", words.dark),
+            ],
+            Change::Mode,
+        ));
+    if selected.family == "catppuccin" {
+        body = body.child(editor.choices(
+            words.variant,
+            words,
+            selected.variant,
+            [
+                ("frappe", words.frappe),
+                ("macchiato", words.macchiato),
+                ("mocha", words.mocha),
+            ],
+            Change::Variant,
+        ));
+    }
+    if selected.family == "airy-glass" {
+        body = body.child(text(words.sky_hint).text_color(move || rgb(design.get().colors.muted)));
+    } else {
+        let labels = [
+            words.rosewater,
+            words.flamingo,
+            words.pink,
+            words.mauve,
+            words.red,
+            words.maroon,
+            words.peach,
+            words.yellow,
+            words.green,
+            words.teal,
+            words.sky,
+            words.sapphire,
+            words.blue,
+            words.lavender,
+            words.violet,
+        ];
+        body = body.child(editor.choices(
+            words.accent,
+            words,
+            selected.accent,
+            ACCENTS.into_iter().map(|c| c.0).zip(labels),
+            Change::Accent,
+        ));
+    }
+    body.child(editor.choices(
+        words.size,
+        words,
+        selected.size,
+        [
+            ("Small", words.small),
+            ("Default", words.normal),
+            ("Large", words.large),
+            ("Extra Large", words.extra_large),
+        ],
+        Change::Size,
+    ))
+    .child(editor.choices(
+        words.density,
+        words,
+        selected.density,
+        [
+            ("Compact", words.compact),
+            ("Default", words.standard),
+            ("Comfortable", words.comfortable),
+        ],
+        Change::Density,
+    ))
 }
 
 #[cfg(test)]
