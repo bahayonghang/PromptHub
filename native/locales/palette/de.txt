@@ -1,4 +1,5 @@
 title=Befehlspalette
+commands=Befehle
 search=Alle Prompts durchsuchen
 new=Neuer Prompt
 favorites=Favoriten

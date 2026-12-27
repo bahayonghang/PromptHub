@@ -312,7 +312,7 @@ impl Surface {
                     self.host.phase.set(Phase::Active);
                 }
             };
-            let mut body = view()
+            let mut body = crate::design::overlay(colors)
                 .role(AccessibilityRole::Dialog)
                 .label(title)
                 .test_id("window-dialog")
@@ -321,10 +321,7 @@ impl Surface {
                 .p_5()
                 .w_full()
                 .max_w(px(496.))
-                .bg(rgb(colors.sheet))
                 .text_color(rgb(colors.ink))
-                .border_1()
-                .border_color(rgb(colors.muted))
                 .child(
                     text(title)
                         .font_weight(FontWeight::SEMIBOLD)
@@ -362,14 +359,7 @@ impl Surface {
                     .close_on_escape(false)
                     .close_on_backdrop_press(false)
                     .on_cancel(cancel)
-                    .child(
-                        view()
-                            .size_full()
-                            .items_center()
-                            .justify_center()
-                            .p_5()
-                            .child(body),
-                    ),
+                    .child(crate::design::backdrop(colors).p_5().child(body)),
             )
         })
         .into_element()

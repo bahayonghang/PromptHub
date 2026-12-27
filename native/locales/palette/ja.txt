@@ -1,4 +1,5 @@
 title=コマンドパレット
+commands=コマンド
 search=すべてのプロンプトを検索
 new=新規プロンプト
 favorites=お気に入り

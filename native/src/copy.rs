@@ -450,7 +450,7 @@ impl CopyFlow {
             after_render(move || origin.focus());
             flow.run(form.attempt.clone(), values, permit);
         };
-        let panel = view()
+        let panel = crate::design::overlay(colors)
             .test_id("prompt-copy-fill")
             .role(AccessibilityRole::Dialog)
             .label(words.fill)
@@ -461,10 +461,7 @@ impl CopyFlow {
             .flex_col()
             .p_5()
             .gap_4()
-            .bg(rgb(colors.sheet))
             .text_color(rgb(colors.ink))
-            .border_1()
-            .border_color(rgb(colors.muted))
             .child(
                 text(words.fill)
                     .role(AccessibilityRole::Header)
@@ -492,14 +489,7 @@ impl CopyFlow {
             .animation(ModalAnimation::None)
             .close_on_escape(false)
             .on_cancel(cancel)
-            .child(
-                view()
-                    .size_full()
-                    .items_center()
-                    .justify_center()
-                    .p_6()
-                    .child(panel),
-            )
+            .child(crate::design::backdrop(colors).p_6().child(panel))
     }
 
     fn showing(&self, form: &Rc<Form>) -> bool {

@@ -1,4 +1,5 @@
 title=Palette de commandes
+commands=Commandes
 search=Rechercher parmi tous les prompts
 new=Nouveau prompt
 favorites=Favoris

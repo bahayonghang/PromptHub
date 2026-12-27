@@ -13,7 +13,7 @@ use prompthub_native::{
 
 use super::{Navigation, Palette, Session, Surface, preferences};
 use crate::{
-    controls::{FocusMemory, FocusStop, action, focus_ref, text_input},
+    controls::{FocusMemory, FocusStop, focus_ref, quiet, text_input},
     return_point::Viewport,
 };
 
@@ -21,6 +21,7 @@ crate::catalog!(
     Words,
     "palette",
     title,
+    commands,
     search,
     new,
     favorites,
@@ -175,7 +176,7 @@ impl Navigation {
         let shortcut = key_label("mod+k");
         let launcher = self.palette;
         let composing = self.password_composing;
-        let button = action(words.title, words.title, colors, move || {
+        let button = quiet(words.commands, words.title, colors, move || {
             if composing.get_untracked() {
                 return;
             }
@@ -185,12 +186,23 @@ impl Navigation {
         .test_id("nav-palette")
         .element_ref(&launcher.rail)
         .hint(shortcut.clone())
-        .gap_2()
-        .child(text(shortcut).text_color(rgb(colors.muted)));
+        .flex_row()
+        .justify_between()
+        .px_2()
+        .gap_1();
         let button = if session.panel.design.get().enlarged {
-            button.flex_col()
+            button
         } else {
-            button.flex_row().flex_wrap()
+            button.child(
+                text(shortcut)
+                    .flex_none()
+                    .text_size(px(12.))
+                    .text_color(rgb(colors.muted))
+                    .bg(rgb(colors.well()))
+                    .rounded(px(4.))
+                    .px_1()
+                    .py_1(),
+            )
         };
         view()
             .flex_col()
@@ -319,7 +331,7 @@ impl Picker {
             .on_change(move |value: &str| query.set(value.to_owned()))
             .on_composition_change(move |event: &Composition| picker.composing.set(event.composing))
             .on_blur(move || picker.composing.set(false));
-        let sheet = view()
+        let sheet = crate::design::overlay(colors)
             .role(AccessibilityRole::Dialog)
             .label(words.title)
             .test_id("command-palette")
@@ -330,10 +342,7 @@ impl Picker {
             .max_h(px(480. * design.scale))
             .p_4()
             .gap_3()
-            .bg(rgb(colors.sheet))
             .text_color(rgb(colors.ink))
-            .border_1()
-            .border_color(rgb(colors.muted))
             .child(
                 view()
                     .flex_row()
@@ -347,7 +356,7 @@ impl Picker {
                             .font_weight(FontWeight::SEMIBOLD),
                     )
                     .child(
-                        action("×", words.close, colors, close)
+                        quiet("×", words.close, colors, close)
                             .test_id("palette-close")
                             .hint(key_label("escape")),
                     ),
@@ -375,10 +384,7 @@ impl Picker {
             .close_on_backdrop_press(false)
             .on_cancel(close)
             .child(
-                view()
-                    .size_full()
-                    .items_center()
-                    .justify_center()
+                crate::design::backdrop(live.panel.design)
                     .p_5()
                     .child(sheet),
             )
@@ -626,7 +632,9 @@ impl Picker {
             .px_3()
             .h(px(self.height))
             .flex_none()
-            .hover(|s| s.bg(rgb(colors.rail)))
+            .rounded(px(12.))
+            .hover(|s| s.bg(rgb(colors.well())))
+            .active(|s| s.bg(rgb(colors.control())))
             .style_when(selected, |s| {
                 s.bg(rgb(colors.rail))
                     .outline(px(2.))

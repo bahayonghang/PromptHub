@@ -1,4 +1,5 @@
 title=命令面板
+commands=命令
 search=搜尋所有提示詞
 new=新增提示詞
 favorites=我的最愛

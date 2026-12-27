@@ -12,7 +12,11 @@ use nsh_core::{
 use prompthub_core::models::{PromptListItem, PromptPage, PromptType};
 use prompthub_native::locale::LibraryText;
 
-use crate::{controls::action, design::Design, library::Session};
+use crate::{
+    controls::{primary, quiet},
+    design::{Design, overlay},
+    library::Session,
+};
 
 crate::catalog!(
     ListText, "list", details, close, kind, text_kind, image_kind, video_kind, updated, uses,
@@ -320,6 +324,8 @@ impl ListView {
         view()
             .flex_1()
             .min_h(px(0.))
+            .bg(rgb(state.design.colors.sheet))
+            .text_color(rgb(state.design.colors.ink))
             .on_layout(move |bounds: &Bounds<Points>| {
                 viewport.replace(crate::return_point::Viewport {
                     height: bounds.size.height.0,
@@ -544,54 +550,67 @@ impl ListView {
             .capture_keys(ROW_KEYS.clone())
             .on_key_down(move |event: &KeyEvent| self.navigate(index, event))
             .on_press(move || self.activate(index))
+            .active(|s| {
+                s.bg(rgb(colors.rail))
+                    .outline(px(1.))
+                    .outline_offset(px(-1.))
+                    .outline_color(rgb(colors.edge()))
+            })
             .focus_visible(|s| {
                 s.outline(px(2.))
-                    .outline_offset(px(-4.))
+                    .outline_offset(px(-2.))
                     .outline_color(rgb(colors.accent))
             })
             .flex_1()
             .min_w(px(0.))
             .overflow_hidden()
-            .pl(px(if grid { 12. } else { 20. }))
+            .style_when(grid, |s| s.rounded_t(px(16.)))
+            .pl(px(if grid { 12. } else { 16. }))
             .pr_2()
-            .flex_col()
-            .justify_center()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .child(dynamic(move || {
+                batch.get().then(|| {
+                    view()
+                        .size(px(24. * self.design.scale))
+                        .flex_none()
+                        .border_1()
+                        .rounded(px(4.))
+                        .border_color(rgb(colors.edge()))
+                        .style_when(chosen, |s| {
+                            s.bg(rgb(colors.accent)).border_color(rgb(colors.accent))
+                        })
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            text(move || if chosen.get() { "✓" } else { "" })
+                                .text_sm()
+                                .text_color(rgb(colors.on_accent())),
+                        )
+                })
+            }))
             .child(
                 view()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .child(dynamic(move || {
-                        batch.get().then(|| {
-                            view()
-                                .size(px(16.))
-                                .flex_none()
-                                .border_1()
-                                .rounded(px(4.))
-                                .border_color(rgb(colors.muted))
-                                .items_center()
-                                .justify_center()
-                                .child(text(move || if chosen.get() { "✓" } else { "" }).text_sm())
-                        })
-                    }))
+                    .flex_1()
+                    .min_w(px(0.))
+                    .flex_col()
                     .child(
                         text(row.title.clone())
-                            .flex_1()
-                            .min_w(px(0.))
                             .truncate()
                             .text_base()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .style_when(chosen, |s| s.underline()),
+                            .style_when(chosen, |s| s.text_color(rgb(colors.accent)).underline()),
+                    )
+                    .child(
+                        text(row.subtitle(words))
+                            .truncate()
+                            .text_sm()
+                            .tabular_nums()
+                            .text_color(rgb(colors.muted)),
                     ),
-            )
-            .child(
-                text(row.subtitle(words))
-                    .truncate()
-                    .text_sm()
-                    .tabular_nums()
-                    .text_color(rgb(colors.muted)),
             );
-        let details = action(
+        let details = quiet(
             words.details,
             format!("{}: {}", words.details, row.title),
             colors,
@@ -599,7 +618,7 @@ impl ListView {
         )
         .test_id(&format!("prompt-details-{}", row.id))
         .flex_none()
-        .border(px(0.));
+        .px_2();
         let favorite = self.session.with(|s| {
             s.favorite_button(&row.id, &row.title, row.favorite, row.locked, move || {
                 self.favorite(index)
@@ -610,20 +629,34 @@ impl ListView {
             let locked = row.locked;
             s.copy
                 .button(row.id.clone(), row.title.clone(), locked, colors)
+                .px_2()
                 .disabled(move || locked || busy.get())
         });
-        let cell = view()
-            .key(row.id.clone())
-            .h(px(height))
-            .border_b(px(1.))
-            .border_color(rgb(colors.line))
-            .style_when(chosen, |s| s.bg(rgb(colors.rail)))
-            .hover(|s| s.bg(rgb(colors.rail)));
-        if self.geometry.stacked {
-            cell.flex_col().border_r(px(1.)).child(main).child(
+        // Keep the gutter inside the virtual band. The list and the first
+        // card share a 16-point title inset without moving the scroll anchor.
+        let cell = if grid {
+            view()
+                .flex_1()
+                .min_h(px(0.))
+                .rounded(px(16.))
+                .bg(rgb(colors.well()))
+        } else {
+            view().border_b(px(1.)).border_color(rgb(colors.line))
+        }
+        .hover(|s| {
+            s.style_when(
+                move || !chosen.get(),
+                |s| s.bg(rgb(if grid { colors.sheet } else { colors.well() })),
+            )
+        })
+        .style_when(chosen, |s| s.bg(rgb(colors.rail)));
+        let cell = if self.geometry.stacked {
+            cell.flex_col().child(main).child(
                 view()
                     .flex_row()
+                    .flex_none()
                     .items_center()
+                    .gap_1()
                     .px_2()
                     .pb_1()
                     .child(favorite)
@@ -642,18 +675,21 @@ impl ListView {
                                 .text_color(rgb(colors.muted))
                             })),
                     )
-                    .child(details.px_2())
+                    .child(details)
                     .child(copy),
             )
         } else {
             cell.flex_row()
                 .items_center()
-                .pr_5()
+                .gap_1()
+                .pr(px(16.))
                 .child(main.h_full())
                 .child(favorite)
                 .child(details)
                 .child(copy)
-        }
+        };
+        let slot = if grid { view().p_1().child(cell) } else { cell };
+        slot.key(row.id.clone()).h(px(height))
     }
 
     fn dialog(self, index: usize, row: &Row) -> Dialog {
@@ -668,6 +704,21 @@ impl ListView {
             .session
             .with(|s| s.copy.count(row.id.as_str(), row.usage));
         let body = element_ref();
+        let mut metadata = view()
+            .flex_col()
+            .flex_none()
+            .rounded(px(16.))
+            .bg(rgb(colors.well()))
+            .p_3()
+            .mt_4()
+            .child(text(row.metadata(words, usage)).tabular_nums());
+        if let Some(id) = row.definition.clone() {
+            metadata = metadata.child(dynamic(move || {
+                self.session
+                    .with(|s| s.type_name(id.as_str()))
+                    .map(|name| text(format!("{}: {name}", words.kind)))
+            }));
+        }
         let mut fields = scroll()
             .element_ref(&body)
             .flex_1()
@@ -675,26 +726,25 @@ impl ListView {
             .child(
                 text(row.title.clone())
                     .role(AccessibilityRole::Header)
-                    .text_base()
+                    .flex_none()
+                    .text_lg()
                     .font_weight(FontWeight::SEMIBOLD),
             )
-            .child(text(row.metadata(words, usage)).tabular_nums().mt_3());
-        if let Some(id) = row.definition.clone() {
-            fields = fields.child(dynamic(move || {
-                self.session
-                    .with(|s| s.type_name(id.as_str()))
-                    .map(|name| text(format!("{}: {name}", words.kind)))
-            }));
-        }
+            .child(metadata);
         if let Some(description) = &row.description {
-            fields = fields.child(text(description.clone()).mt_3());
+            fields = fields.child(text(description.clone()).flex_none().text_base().mt_4());
         }
-        let mut commands = view().flex_row().flex_wrap().justify_end().gap_2();
+        let mut commands = view()
+            .flex_row()
+            .flex_none()
+            .flex_wrap()
+            .justify_end()
+            .gap_2();
         if row.editable() {
             let edit = self.session.with(|s| s.editor.edit_label());
-            commands = commands.child(action(edit, edit, colors, move || self.edit(index)));
+            commands = commands.child(primary(edit, edit, colors, move || self.edit(index)));
         }
-        let panel = view()
+        let panel = overlay(colors)
             .test_id(&format!("prompt-info-{}", row.id))
             .role(AccessibilityRole::Dialog)
             .label(format!("{}: {}", words.details, row.title))
@@ -714,7 +764,6 @@ impl ListView {
                 };
                 body.scroll_by(point(px(0.), px(delta)));
             })
-            .bg(rgb(colors.sheet))
             .text_color(rgb(colors.ink))
             .text_sm()
             .flex_col()
@@ -722,23 +771,14 @@ impl ListView {
             .max_w(px(640.))
             .h_full()
             .max_h(px(480.))
-            .border_1()
-            .border_color(rgb(colors.muted))
-            .p_5()
+            .p_6()
             .gap_4()
             .child(fields)
-            .child(commands.child(action(words.close, words.close, colors, close)));
+            .child(commands.child(quiet(words.close, words.close, colors, close)));
         modal()
             .animation(ModalAnimation::None)
             .on_cancel(close)
-            .child(
-                view()
-                    .size_full()
-                    .items_center()
-                    .justify_center()
-                    .p_6()
-                    .child(panel),
-            )
+            .child(crate::design::backdrop(colors).p_6().child(panel))
     }
 }
 

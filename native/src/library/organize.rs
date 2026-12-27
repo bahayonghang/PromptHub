@@ -700,19 +700,16 @@ impl Session {
             };
             save.submit_organization(request.clone(), write);
         };
-        let panel = view()
+        let panel = crate::design::overlay(colors)
             .test_id("organize-dialog")
             .role(AccessibilityRole::Dialog)
             .label(title)
-            .bg(rgb(colors.sheet))
             .text_color(rgb(colors.ink))
             .text_sm()
             .flex_col()
             .w_full()
             .max_w(px(520.))
             .max_h(px(520.))
-            .border_1()
-            .border_color(rgb(colors.muted))
             .p_5()
             .gap_3()
             .child(text(title).font_weight(FontWeight::SEMIBOLD).text_base())
@@ -766,13 +763,6 @@ impl Session {
             .close_on_escape(false)
             .close_on_backdrop_press(false)
             .on_cancel(move || close.cancel_organization())
-            .child(
-                view()
-                    .size_full()
-                    .items_center()
-                    .justify_center()
-                    .p_5()
-                    .child(panel),
-            )
+            .child(crate::design::backdrop(colors).p_5().child(panel))
     }
 }

@@ -1,4 +1,5 @@
 title=Command palette
+commands=Commands
 search=Search all prompts
 new=New prompt
 favorites=Favorites
