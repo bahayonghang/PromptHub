@@ -24,15 +24,18 @@ pub mod proptest_roundtrip;
 #[cfg(test)]
 pub mod proptest_atomicity;
 
-use r2d2::{CustomizeConnection, Pool};
+use r2d2::{CustomizeConnection, ManageConnection, Pool};
 use r2d2_sqlite::SqliteConnectionManager;
 use rusqlite::Connection;
 
 use crate::error::AppError;
 
+mod existing;
 mod snapshot;
 
+pub(crate) use existing::{validate_library_tables, ExistingDatabase};
 pub mod fts;
+pub(crate) use snapshot::snapshot_checked;
 pub use snapshot::snapshot_database;
 
 /// The connection pool type used throughout the Storage_Engine.
@@ -478,11 +481,12 @@ pub fn create_pool(db_path: impl AsRef<std::path::Path>) -> Result<DbPool, AppEr
     build_pool(manager)
 }
 
-fn existing_manager(path: &std::path::Path) -> SqliteConnectionManager {
+fn existing_manager(path: &std::path::Path, selected: ExistingDatabase) -> SqliteConnectionManager {
     // r2d2 uses this same manager for replacements and later pool expansion.
+    let expected_path = path.to_owned();
     SqliteConnectionManager::file(path)
         .with_flags(rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)
-        .with_init(|conn| {
+        .with_init(move |conn| {
             // SQLite can silently downgrade READ_WRITE when permissions change.
             if conn.is_readonly(rusqlite::MAIN_DB)? {
                 return Err(rusqlite::Error::SqliteFailure(
@@ -490,21 +494,39 @@ fn existing_manager(path: &std::path::Path) -> SqliteConnectionManager {
                     None,
                 ));
             }
-            // Never allow a newly substituted empty file into fresh-schema setup.
-            conn.prepare("SELECT id FROM prompts LIMIT 0")?;
-            Ok(())
+            selected.check(&expected_path, conn).map_err(|error| {
+                rusqlite::Error::SqliteFailure(
+                    rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CANTOPEN),
+                    Some(error.message),
+                )
+            })
         })
 }
 
-pub(crate) fn open_existing_pool(path: &std::path::Path) -> Result<DbPool, AppError> {
-    // Fail promptly on withdrawal instead of waiting through r2d2's retry timeout.
-    // Only the manager's flags enforce non-creation across the remaining race.
-    std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(path)
+/// Only called after a verified backup. Never run fresh-schema initialization
+/// on a live connection or allow the old version into a replacement pool.
+pub(crate) fn upgrade_existing(
+    path: &std::path::Path,
+    selected: &ExistingDatabase,
+) -> Result<(), AppError> {
+    let conn = existing_manager(path, selected.clone())
+        .connect()
+        .map_err(|e| AppError::io(format!("cannot open database for migration: {e}")))?;
+    apply_pragmas(&conn)
+        .map_err(|e| AppError::io(format!("cannot configure database for migration: {e}")))?;
+    migrate_from(&conn, MIGRATIONS, selected.version, Some((path, selected)))
+}
+
+pub(crate) fn open_existing_pool(
+    path: &std::path::Path,
+    selected: &ExistingDatabase,
+) -> Result<DbPool, AppError> {
+    let manager = existing_manager(path, selected.current());
+    // Surface a stale selection immediately, not after r2d2's retry timeout.
+    manager
+        .connect()
         .map_err(|e| AppError::io(format!("cannot reopen selected database: {e}")))?;
-    build_pool(existing_manager(path))
+    build_pool(manager)
 }
 
 /// Creates an in-memory pool for tests and ephemeral use.
@@ -575,7 +597,15 @@ pub fn needs_migration(conn: &Connection) -> Result<bool, AppError> {
 }
 
 fn run_migrations(conn: &Connection, migrations: &[Migration]) -> Result<(), AppError> {
-    let mut current = schema_version(conn)?;
+    migrate_from(conn, migrations, schema_version(conn)?, None)
+}
+
+fn migrate_from(
+    conn: &Connection,
+    migrations: &[Migration],
+    mut current: u32,
+    selected: Option<(&std::path::Path, &ExistingDatabase)>,
+) -> Result<(), AppError> {
     if current > CURRENT_SCHEMA_VERSION {
         return Err(AppError::validation(format!(
             "database schema version {current} is newer than supported version {CURRENT_SCHEMA_VERSION}"
@@ -596,6 +626,9 @@ fn run_migrations(conn: &Connection, migrations: &[Migration]) -> Result<(), App
         let tx = conn
             .unchecked_transaction()
             .map_err(|e| AppError::internal(format!("failed to start schema migration: {e}")))?;
+        if let Some((path, db)) = selected {
+            db.at_version(current).check(path, &tx)?;
+        }
         tx.execute_batch(migration.sql).map_err(|e| {
             AppError::internal(format!(
                 "failed to apply schema migration {}: {e}",
@@ -1242,23 +1275,37 @@ mod tests {
     }
 
     #[test]
-    fn live_launch_reconnect_cannot_replace_a_removed_database() {
-        use r2d2::ManageConnection;
-
+    fn live_launch_reconnect_rejects_withdrawal_replacement_and_schema_drift() {
         let root = tempfile::tempdir().unwrap();
         let db = root.path().join("prompthub.db");
-        let manager = existing_manager(&db);
         let conn = Connection::open(&db).unwrap();
         init_schema(&conn).unwrap();
         drop(conn);
+        let selected = crate::services::data_path::validate_existing_database(root.path()).unwrap();
+        let manager = existing_manager(&db, selected);
         let writer = manager.connect().unwrap();
         writer
             .execute_batch("CREATE TABLE writable (id INTEGER);")
             .unwrap();
         drop(writer);
-        std::fs::remove_file(&db).unwrap();
+        let original = root.path().join("original.db");
+        std::fs::rename(&db, &original).unwrap();
         assert!(manager.connect().is_err());
         assert!(!db.exists());
+        std::fs::copy(&original, &db).unwrap();
+        assert!(manager.connect().is_err(), "accepted a same-version copy");
+        std::fs::remove_file(&db).unwrap();
+        std::fs::rename(&original, &db).unwrap();
+        let writer = manager.connect().unwrap();
+        writer.execute_batch("PRAGMA user_version = 7").unwrap();
+        drop(writer);
+        assert!(manager.connect().is_err(), "accepted an older schema");
+        let foreign = Connection::open(&db).unwrap();
+        foreign
+            .execute_batch("DROP TABLE prompt_versions; PRAGMA user_version = 8;")
+            .unwrap();
+        drop(foreign);
+        assert!(manager.connect().is_err(), "accepted a foreign schema");
     }
 
     #[test]

@@ -106,14 +106,14 @@ fn owned_state(
 ) -> AppState {
     let config = data_path::bootstrap_config_path(base);
     let selection = if existing_only {
-        data_path::resolve_existing_startup_paths(base)
+        data_path::resolve_existing_startup_paths(base).map(|(paths, db)| (paths, Some(db)))
     } else {
-        data_path::resolve_startup_paths(base)
+        data_path::resolve_startup_paths(base).map(|paths| (paths, None))
     };
     match selection {
-        Ok(paths) => {
+        Ok((paths, selected)) => {
             let mut state = AppState::with_root_owner(paths, config, Some(owner));
-            state.existing_only = existing_only;
+            state.selected_database = selected;
             state
         }
         Err(error) => {
@@ -133,7 +133,7 @@ fn owned_state(
 /// the schema statements are `CREATE ... IF NOT EXISTS`, any existing database is
 /// left unchanged (Requirement 4.7).
 pub fn initialize_storage(paths: &crate::state::RuntimePaths) -> Result<DbPool, AppError> {
-    initialize_storage_with(paths, false, |_| {})
+    initialize_storage_with(paths, None, |_| {})
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -145,11 +145,12 @@ enum Opening {
 
 fn initialize_storage_with(
     paths: &crate::state::RuntimePaths,
-    existing_only: bool,
+    selected: Option<&storage::ExistingDatabase>,
     mut before_open: impl FnMut(Opening),
 ) -> Result<DbPool, AppError> {
     let db_path = data_path::database_path(paths);
-    if existing_only
+    let access = |error: AppError| error.with_library_failure(LibraryFailure::DatabaseAccess);
+    if selected.is_some()
         || (db_path.is_file()
             && std::fs::metadata(&db_path)
                 .map_err(|e| AppError::io(format!("failed to inspect database: {e}")))?
@@ -166,31 +167,45 @@ fn initialize_storage_with(
                 AppError::io(format!("failed to inspect database version: {e}"))
                     .with_library_failure(LibraryFailure::DatabaseAccess)
             })?;
-            storage::needs_migration(&conn)?
+            if let Some(db) = selected {
+                db.check(&db_path, &conn).map_err(access)?;
+                db.version < storage::CURRENT_SCHEMA_VERSION
+            } else {
+                storage::needs_migration(&conn)?
+            }
         };
         if needs_migration {
             before_open(Opening::Backup);
-            sync::backup_before_migration(&paths.data, &paths.backup).map_err(|error| {
-                AppError::io(format!(
-                    "schema migration requires a safety backup: {error}"
-                ))
-                .with_library_failure(LibraryFailure::Backup)
-            })?;
+            sync::backup_before_migration(&paths.data, &paths.backup, selected).map_err(
+                |error| {
+                    AppError::io(format!(
+                        "schema migration requires a safety backup: {error}"
+                    ))
+                    .with_library_failure(LibraryFailure::Backup)
+                },
+            )?;
         }
     }
 
     before_open(Opening::Pool);
-    let pool = if existing_only {
-        storage::open_existing_pool(&db_path)
+    let pool = if let Some(db) = selected {
+        if db.version < storage::CURRENT_SCHEMA_VERSION {
+            storage::upgrade_existing(&db_path, db).map_err(access)?;
+        }
+        storage::open_existing_pool(&db_path, db)
     } else {
         storage::create_pool(&db_path)
     }
-    .map_err(|error| error.with_library_failure(LibraryFailure::DatabaseAccess))?;
+    .map_err(access)?;
     {
         let conn = pool
             .get()
             .map_err(|e| AppError::io(format!("failed to acquire database connection: {e}")))?;
-        storage::init_schema(&conn)?;
+        if let Some(db) = selected {
+            db.current().check(&db_path, &conn).map_err(access)?;
+        } else {
+            storage::init_schema(&conn)?;
+        }
         storage::fts::init_fts(&conn)?;
         crate::services::evaluation::finalize_interrupted_runs(&conn)?;
     }
@@ -235,7 +250,8 @@ fn run_startup_with(state: &AppState, before_open: impl FnMut(Opening)) -> Resul
 /// place.
 fn initialize(state: &AppState, before_open: impl FnMut(Opening)) -> Result<(), AppError> {
     data_path::ensure_directories(&state.paths)?;
-    let pool = initialize_storage_with(&state.paths, state.existing_only, before_open)?;
+    let pool =
+        initialize_storage_with(&state.paths, state.selected_database.as_ref(), before_open)?;
     state.set_pool(pool)?;
     Ok(())
 }
@@ -270,36 +286,181 @@ mod tests {
         assert!(!state.config_path.exists());
     }
 
+    fn seed_library(db: &std::path::Path, old: bool) {
+        let conn = rusqlite::Connection::open(db).unwrap();
+        storage::init_schema(&conn).unwrap();
+        if old {
+            conn.execute_batch("DROP TABLE prompt_usage_events; PRAGMA user_version = 7;")
+                .unwrap();
+        }
+    }
+
+    fn live_fixture(root: &std::path::Path, redirected: bool, old: bool) -> AppState {
+        let mut data = root.join("data");
+        std::fs::create_dir(&data).unwrap();
+        if redirected {
+            data = root.join("selected");
+            std::fs::create_dir(&data).unwrap();
+            let config = serde_json::json!({"dataPath": data, "updatedAt": "fixture"});
+            std::fs::write(data_path::bootstrap_config_path(root), config.to_string()).unwrap();
+        }
+        seed_library(&data.join(data_path::DATABASE_FILE_NAME), old);
+        let state = existing_state(root);
+        assert!(state.init_failure().is_none());
+        assert_eq!(state.paths.data, data);
+        state
+    }
+
+    #[test]
+    fn live_launch_rejects_substitution_before_inspection_backup_or_pool() {
+        for redirected in [false, true] {
+            for (boundary, replacement_old) in [
+                (Opening::Pool, true),
+                (Opening::Pool, false),
+                (Opening::Inspection, true),
+                (Opening::Inspection, false),
+                (Opening::Backup, true),
+                (Opening::Backup, false),
+            ] {
+                let root = TempDir::new().unwrap();
+                let state = live_fixture(root.path(), redirected, boundary == Opening::Backup);
+                let pointer = std::fs::read(&state.config_path).ok();
+                let db = database_path(&state.paths);
+                let replacement = root.path().join("other.db");
+                seed_library(&replacement, replacement_old);
+                let untouched = std::fs::read(&replacement).unwrap();
+                let error = run_startup_with(&state, |step| {
+                    if step == boundary {
+                        std::fs::rename(&db, root.path().join("original.db")).unwrap();
+                        std::fs::rename(&replacement, &db).unwrap();
+                    }
+                })
+                .unwrap_err();
+                assert_eq!(
+                    error.library_failure,
+                    Some(if boundary == Opening::Backup {
+                        LibraryFailure::Backup
+                    } else {
+                        LibraryFailure::DatabaseAccess
+                    })
+                );
+                assert!(!state.is_ready());
+                assert!(state.pool.lock().unwrap().is_none());
+                assert_eq!(std::fs::read(&db).unwrap(), untouched);
+                assert!(sync::backup_list(&state.paths.backup).unwrap().is_empty());
+                assert_eq!(std::fs::read(&state.config_path).ok(), pointer);
+                assert_eq!(state.config_path.exists(), redirected);
+                if redirected {
+                    assert!(!root.path().join("data/prompthub.db").exists());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn live_launch_backup_does_not_authorize_another_v7_file() {
+        let root = TempDir::new().unwrap();
+        let state = live_fixture(root.path(), false, true);
+        let db = database_path(&state.paths);
+        let substitute = root.path().join("other.db");
+        seed_library(&substitute, true);
+        let other = rusqlite::Connection::open(&substitute).unwrap();
+        other
+            .execute_batch("INSERT INTO settings (key, value) VALUES ('other', 'value')")
+            .unwrap();
+        drop(other);
+        let error = run_startup_with(&state, |step| {
+            if step == Opening::Pool {
+                std::fs::rename(&db, root.path().join("original.db")).unwrap();
+                std::fs::rename(&substitute, &db).unwrap();
+            }
+        })
+        .unwrap_err();
+        assert_eq!(error.library_failure, Some(LibraryFailure::DatabaseAccess));
+        assert!(!state.is_ready());
+        let backups = sync::backup_list(&state.paths.backup).unwrap();
+        assert_eq!(backups.len(), 1);
+        let snapshot = state
+            .paths
+            .backup
+            .join(&backups[0].id)
+            .join("data/prompthub.db");
+        for (path, expected) in [(snapshot, false), (db, true)] {
+            let conn = rusqlite::Connection::open_with_flags(
+                path,
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+            )
+            .unwrap();
+            assert_eq!(storage::schema_version(&conn).unwrap(), 7);
+            let other: bool = conn
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM settings WHERE key='other')",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(other, expected);
+        }
+    }
+
+    #[test]
+    fn live_launch_rejects_version_change_on_the_same_file() {
+        let root = TempDir::new().unwrap();
+        let state = live_fixture(root.path(), false, false);
+        let db = database_path(&state.paths);
+        let error = run_startup_with(&state, |step| {
+            if step == Opening::Pool {
+                seed_library(&db, true);
+            }
+        })
+        .unwrap_err();
+        assert_eq!(error.library_failure, Some(LibraryFailure::DatabaseAccess));
+        assert!(!state.is_ready());
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        assert_eq!(storage::schema_version(&conn).unwrap(), 7);
+        assert!(sync::backup_list(&state.paths.backup).unwrap().is_empty());
+    }
+
+    #[test]
+    fn live_launch_upgrades_the_selected_library_after_a_v7_snapshot() {
+        let root = TempDir::new().unwrap();
+        let state = live_fixture(root.path(), true, true);
+        run_startup(&state).unwrap();
+        assert!(state.is_ready());
+        let backups = sync::backup_list(&state.paths.backup).unwrap();
+        assert_eq!(backups.len(), 1);
+        let snapshot = state
+            .paths
+            .backup
+            .join(&backups[0].id)
+            .join("data/prompthub.db");
+        let reader = rusqlite::Connection::open_with_flags(
+            snapshot,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        assert_eq!(storage::schema_version(&reader).unwrap(), 7);
+        let pool = state.pool.lock().unwrap();
+        let writer = pool.as_ref().unwrap().get().unwrap();
+        assert_eq!(
+            storage::schema_version(&writer).unwrap(),
+            storage::CURRENT_SCHEMA_VERSION
+        );
+        writer
+            .execute_batch("DELETE FROM prompt_usage_events")
+            .unwrap();
+    }
+
     #[test]
     fn live_launch_withdrawal_never_recreates_a_validated_database() {
         for redirected in [false, true] {
             for boundary in [Opening::Inspection, Opening::Backup, Opening::Pool] {
                 let root = TempDir::new().unwrap();
-                let selected = TempDir::new().unwrap();
+                let state = live_fixture(root.path(), redirected, boundary == Opening::Backup);
                 let default = root.path().join("data");
-                std::fs::create_dir(&default).unwrap();
-                let pointer = data_path::bootstrap_config_path(root.path());
-                let data = if redirected {
-                    let config = serde_json::json!({
-                        "dataPath": selected.path(), "updatedAt": "fixture"
-                    });
-                    std::fs::write(&pointer, config.to_string()).unwrap();
-                    selected.path()
-                } else {
-                    default.as_path()
-                };
-                let original = std::fs::read(&pointer).ok();
-                let db = data.join(data_path::DATABASE_FILE_NAME);
-                let conn = rusqlite::Connection::open(&db).unwrap();
-                storage::init_schema(&conn).unwrap();
-                if boundary == Opening::Backup {
-                    conn.execute_batch("DROP TABLE prompt_usage_events; PRAGMA user_version = 7;")
-                        .unwrap();
-                }
-                drop(conn);
-
-                let state = existing_state(root.path());
-                assert!(state.init_failure().is_none());
+                let pointer = &state.config_path;
+                let original = std::fs::read(pointer).ok();
+                let db = database_path(&state.paths);
                 let error = run_startup_with(&state, |step| {
                     if step == boundary {
                         assert!(crate::ownership::try_acquire(root.path())
@@ -320,7 +481,7 @@ mod tests {
                 assert!(state.pool.lock().unwrap().is_none());
                 assert!(!db.exists());
                 assert!(!default.join(data_path::DATABASE_FILE_NAME).exists());
-                assert_eq!(std::fs::read(&pointer).ok(), original);
+                assert_eq!(std::fs::read(pointer).ok(), original);
                 assert_eq!(pointer.exists(), redirected);
                 assert!(sync::backup_list(&state.paths.backup).unwrap().is_empty());
             }

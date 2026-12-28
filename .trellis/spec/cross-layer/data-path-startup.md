@@ -71,11 +71,15 @@ root and uses the ordinary Tauri application identity and matching helper.
 Acquire the shared owner before reading the stable pointer. Apply the same
 identity, integrity and write checks at both default and redirected locations.
 Do not create, switch or fall back to another library. Open version inspection
-and backup sources read-only. A directory-only backup cannot authorize an
-upgrade. Every writable pool connection, including reconnects and rollback
-reopens, must omit `SQLITE_OPEN_CREATE` and reject read-only fallback.
-An existence check does not enforce this policy. Ordinary installed first run
-can still create an absent default database when no pointer exists.
+and backup sources read-only. Bind validation to the selected file's OS
+identity and SQLite `user_version`, not just its name or table layout.
+Verify the actual SQLite connection at inspection, inside the backup read
+transaction and before each migration step. A directory-only backup or a
+backup of another file cannot authorize an upgrade. Every writable pool
+connection, including reconnects and rollback reopens, must omit
+`SQLITE_OPEN_CREATE`, reject read-only fallback and verify the same file
+at the current version before applying write PRAGMAs. Ordinary installed
+first run can still create an absent default database when no pointer exists.
 
 An acknowledged live activation returns status 73 to the launcher, which
 reports success and explains how to quit the owner, including its tray.
@@ -198,6 +202,7 @@ Admission states are `Running`, `Quiescing`, `PendingRestart`, and `FailedClosed
 | Invalid JSON, relative target, missing/foreign/corrupt/future database | `VALIDATION`; no default database creation or pointer publication |
 | Pointer read failure, selected database write-access failure, or directory probe failure | Existing `IO` error; readiness false on startup; old pointer retained before publication |
 | Selected database read, identity, version, or integrity validation fails | `VALIDATION`; no replacement database creation or pointer publication |
+| Live selection replaced or version changed after validation | `DatabaseAccess` at inspection or pool open, `Backup` at snapshot; no ready state, migration of the substitute or backup of the wrong file |
 | Unknown action, overlapping topology, invalid/used confirmation | `VALIDATION`; no target replacement |
 | New content write during quiescing or pending restart | `CONFLICT`; no database or filesystem output |
 | Drain deadline expires or second handoff arrives | `CONFLICT`; accepted work preserved |
@@ -232,8 +237,12 @@ Admission states are `Running`, `Quiescing`, `PendingRestart`, and `FailedClosed
 - Launch: withdraw validated default and redirected fixtures before version
   inspection, safety backup and pool creation. Require a visible failure,
   closed readiness, unchanged pointer (including absence) and no replacement.
-  Exercise reconnect after withdrawal, ordinary first run, both activation
-  orders and online/offline helper routing. Use the [cross-shell replay](../../../migration/native/README.md#cross-shell-helper-replay-22-migration-checkout-only)
+  Repeat with older and same-version file swaps, including a v7 swap after
+  backup. Verify no backup of a substitute and no writes to it. An unchanged
+  v7 selection must produce a readable v7 backup before upgrading to v8.
+  Exercise reconnect after withdrawal or replacement, ordinary first run,
+  both activation orders and online/offline helper routing. Use the
+  [cross-shell replay](../../../migration/native/README.md#cross-shell-helper-replay-22-migration-checkout-only)
   for isolated process tests, not as proof of a real launcher or window.
 - In a disposable Windows account only, unset both test overrides, seed
   synthetic default and redirected libraries through Tauri, and exercise the

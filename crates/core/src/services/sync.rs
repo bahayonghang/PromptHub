@@ -969,19 +969,28 @@ pub(crate) fn snapshot_data_directory(data_dir: &Path, dest: &Path) -> Result<()
     }
 
     if data_dir.join(DATABASE_FILE_NAME).is_file() {
-        snapshot_library(data_dir, dest)
+        snapshot_library(data_dir, dest, None)
     } else {
         copy_non_database_entries(data_dir, dest)
     }
 }
 
-fn snapshot_library(data_dir: &Path, dest: &Path) -> Result<(), AppError> {
+fn snapshot_library(
+    data_dir: &Path,
+    dest: &Path,
+    selected: Option<&crate::storage::ExistingDatabase>,
+) -> Result<(), AppError> {
     let db = data_dir.join(DATABASE_FILE_NAME);
-    let conn = Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+    let conn = Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|e| AppError::io(format!("failed to open database for backup: {e}")))?;
     conn.busy_timeout(Duration::from_millis(5_000))
         .map_err(|e| AppError::io(format!("failed to set backup busy timeout: {e}")))?;
-    snapshot_database(&conn, &dest.join(DATABASE_FILE_NAME))?;
+    let target = dest.join(DATABASE_FILE_NAME);
+    if let Some(selected) = selected {
+        crate::storage::snapshot_checked(&conn, &target, |read| selected.check(&db, read))?;
+    } else {
+        snapshot_database(&conn, &target)?;
+    }
     copy_non_database_entries(data_dir, dest)
 }
 
@@ -1061,8 +1070,11 @@ pub fn backup_create(data_dir: &Path, backup_root: &Path) -> Result<BackupEntry,
 pub(crate) fn backup_before_migration(
     data_dir: &Path,
     backup_root: &Path,
+    selected: Option<&crate::storage::ExistingDatabase>,
 ) -> Result<BackupEntry, AppError> {
-    create_backup(backup_root, |dest| snapshot_library(data_dir, dest))
+    create_backup(backup_root, |dest| {
+        snapshot_library(data_dir, dest, selected)
+    })
 }
 
 fn create_backup(

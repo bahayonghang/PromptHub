@@ -163,9 +163,12 @@ fn replace_checked<T>(
                 handoff.fail_closed();
                 state.set_init_error(failure.error.clone());
             } else {
-                match data_path::validate_database_directory(&state.paths.data)
-                    .and_then(|_| {
-                        crate::storage::open_existing_pool(&data_path::database_path(&state.paths))
+                match data_path::validate_existing_database(&state.paths.data)
+                    .and_then(|restored| {
+                        crate::storage::open_existing_pool(
+                            &data_path::database_path(&state.paths),
+                            state.selected_database.as_ref().unwrap_or(&restored),
+                        )
                     })
                     .and_then(|pool| state.set_pool(pool))
                 {

@@ -264,8 +264,8 @@ pub struct AppState {
     pub paths: RuntimePaths,
     /// Stable bootstrap authority; never follows the selected data directory.
     pub config_path: PathBuf,
-    /// Preserve the owner's open policy across deferred storage initialization.
-    pub(crate) existing_only: bool,
+    /// An explicit live launch retains the validated file across deferred startup.
+    pub(crate) selected_database: Option<crate::storage::ExistingDatabase>,
     operations: Arc<OperationGate>,
     /// In-memory encryption key and authorization generation.
     pub encryption: Mutex<EncryptionState>,
@@ -300,7 +300,7 @@ impl AppState {
         Self {
             pool: Mutex::new(None),
             config_path,
-            existing_only: false,
+            selected_database: None,
             operations: Arc::new(OperationGate {
                 owner,
                 ..OperationGate::default()
