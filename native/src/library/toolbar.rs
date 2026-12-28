@@ -140,7 +140,6 @@ impl Session {
                         .map(|page| footer.pager(words, colors, screen.message(copy, None), page))
                 })
             }))
-            .child(self.organization_dialog(colors))
             .into_element()
     }
 

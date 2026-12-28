@@ -620,7 +620,7 @@ impl Session {
                     .child(action(w.cancel, w.cancel, c, cancel).element_ref(&safe))
                     .child(action(w.clear, w.clear, c, confirm)),
             );
-        host.confirmation(content, c, cancel)
+        host.confirmation(content, &self.panel, cancel)
     }
 
     fn locations(

@@ -50,9 +50,9 @@ impl Palette {
         }
     }
 
-    /// Secondary captions sit directly on the tinted editor sheet.
+    /// Secondary captions sit directly on a tinted modal sheet.
     /// Keep their hue but bring the tone closer to the main ink.
-    pub(crate) fn editor_caption(self, color: u32) -> u32 {
+    pub(crate) fn panel_caption(self, color: u32) -> u32 {
         Self::composite(color, self.ink, 60)
     }
 
@@ -171,11 +171,12 @@ pub fn overlay(theme: impl Colors) -> View {
 }
 
 pub fn backdrop(theme: impl Colors) -> View {
-    panel_backdrop(theme, || None)
+    panel_backdrop(theme, || true, || None)
 }
 
 pub(crate) fn panel_backdrop(
     theme: impl Colors,
+    top: impl Fn() -> bool + 'static,
     scrim: impl Fn() -> Option<u32> + 'static,
 ) -> View {
     view()
@@ -183,7 +184,7 @@ pub(crate) fn panel_backdrop(
         .items_center()
         .justify_center()
         .bg(move || {
-            rgba(if theme.colors().high_contrast() {
+            rgba(if !top() || theme.colors().high_contrast() {
                 0
             } else {
                 scrim().unwrap_or(0x10263c38)
@@ -797,8 +798,8 @@ mod tests {
             };
             for ink in [
                 palette.ink,
-                palette.editor_caption(palette.muted),
-                palette.editor_caption(palette.accent),
+                palette.panel_caption(palette.muted),
+                palette.panel_caption(palette.accent),
             ] {
                 let contrast = ratio(ink, paper);
                 assert!(

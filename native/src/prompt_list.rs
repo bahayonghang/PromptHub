@@ -6,7 +6,7 @@ use layout::{Geometry, Position};
 use std::{fmt::Write, rc::Rc, sync::LazyLock};
 
 use nsh_core::{
-    element::{after_render, modal},
+    element::{after_render, modal, on_key_with},
     keymap::{Key, Keystroke, Modifiers},
     prelude::*,
 };
@@ -798,7 +798,11 @@ impl ListView {
     fn dialog(self, index: usize, row: &Row) -> Dialog {
         let colors = self.design.colors;
         let words = self.words;
+        let host = self.session.with(|s| s.panel.host);
         let close = move || {
+            if host.covers_content() {
+                return;
+            }
             let origin = self
                 .info_invoker
                 .replace(None)
@@ -840,6 +844,17 @@ impl ListView {
             .child(metadata)
             .child(text(words.unlock).text_base().mt_4());
         let commands = view().flex_row().flex_none().justify_end();
+        effect(move || {
+            if host.active() {
+                on_key_with(
+                    "escape",
+                    prompthub_native::routes::modal_keys(),
+                    move |_| close(),
+                );
+            }
+        });
+        let dismiss = crate::controls::focus_ref();
+        after_render(move || dismiss.focus());
         let panel = overlay(colors)
             .test_id(&format!("prompt-info-{}", row.id))
             .role(AccessibilityRole::Dialog)
@@ -870,11 +885,18 @@ impl ListView {
             .p_6()
             .gap_4()
             .child(fields)
-            .child(commands.child(quiet(words.close, words.close, colors, close)));
+            .child(
+                commands
+                    .child(quiet(words.close, words.close, colors, close).element_ref(&dismiss)),
+            );
+        let backdrop = self
+            .session
+            .with(|s| s.panel.blocking(panel, move || host.active()));
         modal()
             .animation(ModalAnimation::None)
+            .close_on_escape(false)
             .on_cancel(close)
-            .child(crate::design::backdrop(colors).p_6().child(panel))
+            .child(backdrop.p_6())
     }
 }
 

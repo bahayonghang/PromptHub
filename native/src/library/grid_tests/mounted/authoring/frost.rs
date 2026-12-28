@@ -49,7 +49,7 @@ fn frost_tracks_only_the_live_form_through_composition_and_reopen() {
     compose(&mut window, false);
     window.press("editor-close");
     assert!(window.find("editor-confirm").is_some());
-    assert!(!requested());
+    assert!(requested());
     window.press("editor-cancel");
     assert!(requested());
     assert_eq!(window.id("editor-title"), input);

@@ -145,7 +145,6 @@ impl Session {
                     if was_focused {
                         after_render(move || toggle.focus());
                     }
-                    let live = context.clone();
                     let title = format!("{} · {}", copy.folders, words.tags);
                     let trigger = rail::item(
                         compact,
@@ -163,13 +162,7 @@ impl Session {
                         has_popup: true,
                         ..Default::default()
                     });
-                    view()
-                        .element_ref(&region)
-                        .flex_1()
-                        .child(trigger)
-                        .child(dynamic(move || {
-                            open.get().then(|| live.context_dialog(copy, colors))
-                        }))
+                    view().element_ref(&region).flex_1().child(trigger)
                 } else {
                     if open.get_untracked() || was_focused {
                         open.set(false);
@@ -186,22 +179,34 @@ impl Session {
     }
 
     fn close_context(&self) {
-        if self.context_open.get_untracked() {
+        if self.context_open.get_untracked()
+            && !self.panel.host.covers_content()
+            && !self.task_modal_active()
+        {
             self.context_open.set(false);
             let target = self.context_toggle;
             after_render(move || target.focus());
         }
     }
 
-    fn context_dialog(self: &Rc<Self>, copy: &'static LibraryText, colors: Palette) -> Dialog {
+    pub(crate) fn context_dialog(self: &Rc<Self>) -> Option<Dialog> {
+        if !self.context_open.get() {
+            return None;
+        }
+        let copy = self.surface.copy();
+        let design = self.panel.design;
+        let context = self.clone();
         let words = Words::for_tag(self.panel.language.get());
         let cancel = self.organization_words().cancel;
-        let target = focus_ref();
+        let target = self.context_close;
+        let foreground = self.clone();
+        let top =
+            computed(move || foreground.panel.host.active() && !foreground.task_modal_active());
         let close = self.clone();
         let dismiss = self.clone();
         let keys = self.clone();
         effect(move || {
-            if keys.panel.host.active() && !keys.task_modal_active() {
+            if top.get() {
                 let live = keys.clone();
                 on_key_with(
                     "escape",
@@ -211,7 +216,8 @@ impl Session {
             }
         });
         after_render(move || target.focus());
-        let panel = design::overlay(colors)
+        let panel = design::overlay(design)
+            .text_color(move || rgb(design.get().colors.ink))
             .role(AccessibilityRole::Dialog)
             .label(words.filters)
             .flex_col()
@@ -226,17 +232,34 @@ impl Session {
                     .justify_between()
                     .child(text(words.filters).font_weight(FontWeight::SEMIBOLD))
                     .child(
-                        quiet("×", cancel, colors, move || close.close_context())
+                        quiet("×", cancel, design, move || close.close_context())
                             .test_id("nav-context-close")
                             .element_ref(&target),
                     ),
             )
-            .child(self.context_list(copy, colors));
-        modal()
-            .animation(ModalAnimation::None)
-            .close_on_escape(false)
-            .on_cancel(move || dismiss.close_context())
-            .child(design::backdrop(colors).items_start().p_3().child(panel))
+            .child(dynamic(move || {
+                context.context_list(copy, design.get().colors)
+            }));
+        Some(
+            modal()
+                .animation(ModalAnimation::None)
+                .close_on_escape(false)
+                .on_cancel(move || dismiss.close_context())
+                .child(
+                    self.panel
+                        .blocking(panel, move || top.get())
+                        .items_start()
+                        .p_3(),
+                ),
+        )
+    }
+
+    fn context_caption(&self, colors: Palette) -> u32 {
+        if self.context_open.get_untracked() {
+            colors.panel_caption(colors.muted)
+        } else {
+            colors.muted
+        }
     }
 
     fn context_list(self: &Rc<Self>, copy: &'static LibraryText, colors: Palette) -> AnyElement {
@@ -303,7 +326,9 @@ impl Session {
         colors: Palette,
     ) -> Option<View> {
         self.context.folders.value.with(|value| match value {
-            Load::Loading => Some(section(copy.folders, colors).child(text("…"))),
+            Load::Loading => {
+                Some(section(copy.folders, self.context_caption(colors)).child(text("…")))
+            }
             Load::Failed => {
                 let live = self.clone();
                 Some(retry_action(
@@ -359,7 +384,7 @@ impl Session {
                     );
                 });
                 Some(
-                    section(copy.folders, colors)
+                    section(copy.folders, self.context_caption(colors))
                         .child(self.folder_target(new, None, colors))
                         .children(rows),
                 )
@@ -372,9 +397,13 @@ impl Session {
             let Load::Ready(c) = value else {
                 return None;
             };
-            let mut items = section(words.tags, colors);
+            let mut items = section(words.tags, self.context_caption(colors));
             if c.tags.is_empty() {
-                items = items.child(text(words.no_tags).px_1().text_color(rgb(colors.muted)));
+                items = items.child(
+                    text(words.no_tags)
+                        .px_1()
+                        .text_color(rgb(self.context_caption(colors))),
+                );
             }
             const PREVIEW: usize = 8;
             let w = self.organization_words();
@@ -472,6 +501,9 @@ impl Session {
                 ..Default::default()
             })
             .on_press(move || {
+                if live.panel.host.covers_content() || live.task_modal_active() {
+                    return;
+                }
                 live.change(choice.change());
                 if live.context_open.get_untracked() {
                     return live.close_context();
@@ -500,7 +532,11 @@ impl Session {
                     .truncate()
                     .style_when(selected, |s| s.underline()),
             )
-            .child(text(amount).tabular_nums().text_color(rgb(colors.muted)))
+            .child(
+                text(amount)
+                    .tabular_nums()
+                    .text_color(rgb(self.context_caption(colors))),
+            )
     }
 
     fn chips(self: &Rc<Self>, words: &'static Words, colors: Palette) -> Option<View> {
@@ -510,7 +546,7 @@ impl Session {
         if query.folder_id.is_none() && query.tags.is_none() && query.is_favorite.is_none() {
             return None;
         }
-        let mut chips = section(words.filters, colors).pb_2();
+        let mut chips = section(words.filters, self.context_caption(colors)).pb_2();
         if query.is_favorite == Some(true) {
             let live = self.clone();
             chips = chips.child(chip(
@@ -551,6 +587,9 @@ impl Session {
     }
 
     fn remove(&self, change: Change<'_>) {
+        if self.panel.host.covers_content() || self.task_modal_active() {
+            return;
+        }
         let target = self.search_field;
         self.change(change);
         self.context_open.set(false);
@@ -558,12 +597,12 @@ impl Session {
     }
 }
 
-fn section(label: &str, colors: Palette) -> View {
+fn section(label: &str, caption: u32) -> View {
     view().flex_col().gap_2().pt_1().child(
         text(label.to_owned())
             .px_1()
             .font_weight(FontWeight::SEMIBOLD)
-            .text_color(rgb(colors.muted)),
+            .text_color(rgb(caption)),
     )
 }
 

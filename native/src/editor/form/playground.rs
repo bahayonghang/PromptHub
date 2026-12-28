@@ -477,7 +477,7 @@ impl Play {
             .lane()
             .child(text(self.w.saved_only).text_color(move || {
                 let colors = self.form.design.get().colors;
-                rgb(colors.editor_caption(colors.muted))
+                rgb(colors.panel_caption(colors.muted))
             }))
             .child(versions)
             .child(self.profile_summary())

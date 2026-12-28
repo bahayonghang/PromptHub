@@ -374,7 +374,7 @@ impl Session {
     }
 
     fn confirm_removal(&self, request: &Request, goal: Goal) {
-        if !self.organize.busy.get_untracked() {
+        if !self.panel.host.covers_content() && !self.organize.busy.get_untracked() {
             self.organize.error.set(None);
             self.organize.dialog.set(Some(Rc::new(Request {
                 goal,
@@ -394,7 +394,8 @@ impl Session {
     }
 
     fn request_organization(&self, goal: Goal, target: ElementRef) -> Option<Request> {
-        if self.task_modal_active()
+        if self.panel.host.covers_content()
+            || self.task_modal_active()
             || self.composing()
             || self.favorite_pending()
             || !self.visible.get()
@@ -425,7 +426,7 @@ impl Session {
     }
 
     fn cancel_organization(&self) {
-        if self.organize.busy.get_untracked() {
+        if self.panel.host.covers_content() || self.organize.busy.get_untracked() {
             return;
         }
         if let Some(request) = self.organize.dialog.get_untracked() {
@@ -436,7 +437,7 @@ impl Session {
 
     fn submit_organization(self: &Rc<Self>, request: Rc<Request>, write: Write) {
         let Some(auth) = request.auth else { return };
-        if self.organize.busy.get_untracked() {
+        if self.panel.host.covers_content() || self.organize.busy.get_untracked() {
             return;
         }
         self.organize.busy.set(true);
@@ -523,7 +524,7 @@ impl Session {
         }
     }
 
-    pub(super) fn organization_dialog(self: &Rc<Self>, colors: Palette) -> AnyElement {
+    pub(crate) fn organization_dialog(self: &Rc<Self>) -> AnyElement {
         let live = self.clone();
         dynamic(move || {
             live.organize.dialog.get().map(|request| {
@@ -532,7 +533,7 @@ impl Session {
                         .accessibility_live_region(|| LiveRegion::Polite)
                         .into_element()
                 } else {
-                    live.form(request, colors).into_element()
+                    live.form(request).into_element()
                 }
             })
         })
@@ -544,8 +545,9 @@ impl Session {
         request: &Request,
         value: Signal<Option<String>>,
         root: &'static str,
-        colors: Palette,
     ) -> View {
+        let design = self.panel.design;
+        let host = self.panel.host;
         let busy = self.organize.busy;
         let option = |id: Option<String>, label: &str| {
             let test_id = format!("organize-destination-{}", id.as_deref().unwrap_or("none"));
@@ -563,11 +565,18 @@ impl Session {
                 })
                 .focusable(true)
                 .disabled(busy)
-                .on_press(move || value.set(id.clone()))
+                .on_press(move || {
+                    if !host.covers_content() {
+                        value.set(id.clone());
+                    }
+                })
                 .px_2()
                 .py_2()
-                .style_when(active, |s| s.bg(rgb(colors.rail)))
-                .focus_visible(|s| s.outline(px(2.)).outline_color(rgb(colors.accent)))
+                .style_when(active, |s| s.bg(move || rgb(design.get().colors.rail)))
+                .focus_visible(|s| {
+                    s.outline(px(2.))
+                        .outline_color(move || rgb(design.get().colors.accent))
+                })
                 .child(text(label.to_owned()).style_when(active, |s| s.underline()))
         };
         let mut choices = vec![option(None, root)];
@@ -581,7 +590,8 @@ impl Session {
         view().flex_col().gap_1().children(choices)
     }
 
-    fn form(self: &Rc<Self>, request: Rc<Request>, colors: Palette) -> Dialog {
+    fn form(self: &Rc<Self>, request: Rc<Request>) -> Dialog {
+        let colors = self.panel.design;
         let w = self.organization_words();
         let busy = self.organize.busy;
         let error = self.organize.error;
@@ -591,6 +601,8 @@ impl Session {
         let save = self.clone();
         let dismiss = focus_ref();
         let input = element_ref();
+        crate::controls::remember_focus(input);
+        let host = self.panel.host;
         let composing = signal(false);
         let value = signal(match &request.goal {
             Goal::Tag(name) => name.clone(),
@@ -631,8 +643,7 @@ impl Session {
                 fields =
                     fields.child(text(move || counter.selected_count(&selected, w)).tabular_nums());
                 if matches!(goal, Goal::Move) {
-                    fields =
-                        fields.child(self.destinations(&request, destination, w.no_folder, colors));
+                    fields = fields.child(self.destinations(&request, destination, w.no_folder));
                 }
                 matches!(goal, Goal::AddTags).then_some(w.tag_list)
             }
@@ -657,17 +668,11 @@ impl Session {
         if matches!(request.goal, Goal::Folder(_)) {
             if let Some(folder) = request.folder() {
                 remove = Some(Goal::DeleteFolder(folder.id.clone()));
-                fields = fields.child(self.reorder_controls(
-                    &request,
-                    folder,
-                    value,
-                    destination,
-                    colors,
-                ));
+                fields = fields.child(self.reorder_controls(&request, folder, value, destination));
             }
             fields = fields
                 .child(text(w.parent).font_weight(FontWeight::SEMIBOLD))
-                .child(self.destinations(&request, destination, w.root, colors));
+                .child(self.destinations(&request, destination, w.root));
         }
         let remove = remove.map(|goal| {
             let live = self.clone();
@@ -729,7 +734,7 @@ impl Session {
             .test_id("organize-dialog")
             .role(AccessibilityRole::Dialog)
             .label(title)
-            .text_color(rgb(colors.ink))
+            .text_color(move || rgb(colors.get().colors.ink))
             .text_sm()
             .flex_col()
             .w_full()
@@ -787,7 +792,11 @@ impl Session {
             .animation(ModalAnimation::None)
             .close_on_escape(false)
             .close_on_backdrop_press(false)
-            .on_cancel(move || close.cancel_organization())
-            .child(crate::design::backdrop(colors).p_5().child(panel))
+            .on_cancel(move || {
+                if !composing.get_untracked() {
+                    close.cancel_organization();
+                }
+            })
+            .child(self.panel.blocking(panel, move || host.active()).p_5())
     }
 }

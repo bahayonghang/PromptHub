@@ -272,9 +272,9 @@ impl Session {
             unavailable_actions(w.restart);
             column = column.child(announcement(w.restart));
         }
-        column = column.child(location(w.active, status.active_path.clone(), c));
+        column = column.child(location(w.active, status.active_path.clone(), c.muted));
         if let Some(next) = &status.configured_path {
-            column = column.child(location(w.next, next.clone(), c));
+            column = column.child(location(w.next, next.clone(), c.muted));
         }
         if let Some(notice) = notice {
             column = column.child(announcement(match notice {
@@ -422,8 +422,14 @@ impl Session {
             details = details.child(text(note).mt_3());
         }
         if !matches!(preview.action(), Action::Current | Action::Delete) {
-            details =
-                details.child(location(w.active, preview.active().display().to_string(), c).mt_3());
+            details = details.child(
+                location(
+                    w.active,
+                    preview.active().display().to_string(),
+                    c.panel_caption(c.muted),
+                )
+                .mt_3(),
+            );
         }
         if !preview.markers().is_empty() {
             let markers = preview
@@ -503,7 +509,7 @@ impl Session {
             .gap_4()
             .child(details)
             .child(buttons);
-        host.confirmation(panel, c, cancel)
+        host.confirmation(panel, &self.panel, cancel)
     }
 }
 
@@ -525,11 +531,11 @@ fn actions() -> View {
     view().flex_row().flex_wrap().gap_2()
 }
 
-fn location(label: &'static str, path: String, colors: Palette) -> View {
+fn location(label: &'static str, path: String, caption: u32) -> View {
     view()
         .flex_col()
         .gap_1()
-        .child(text(label).text_color(rgb(colors.muted)))
+        .child(text(label).text_color(rgb(caption)))
         .child(text(path).font_weight(FontWeight::SEMIBOLD))
 }
 

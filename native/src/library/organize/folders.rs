@@ -182,7 +182,6 @@ impl Session {
         folder: &Folder,
         name: Signal<String>,
         destination: Signal<Option<String>>,
-        colors: Palette,
     ) -> View {
         let w = self.organization_words();
         let tree = &request.tree;
@@ -214,7 +213,7 @@ impl Session {
             let request = request.clone();
             let siblings = siblings.clone();
             buttons = buttons.child(
-                action(label, label, colors, move || {
+                action(label, label, self.panel.design, move || {
                     if disabled.get_untracked() {
                         return;
                     }

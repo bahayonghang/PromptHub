@@ -46,13 +46,13 @@ pub(super) struct Launcher {
 }
 
 impl Launcher {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(shown: Signal<bool>) -> Self {
         let focus = FocusMemory::new();
         provide_context(focus);
         Self {
             focus,
             origin: stored(None),
-            shown: signal(false),
+            shown,
             rail: focus_ref(),
             detail_origin: stored(None),
             theme_error: signal(false),
@@ -376,7 +376,10 @@ impl Picker {
                         .test_id("palette-status")
                         .role(AccessibilityRole::Status)
                         .accessibility_live_region(|| LiveRegion::Polite)
-                        .text_color(move || rgb(design.get().colors.muted))
+                        .text_color(move || {
+                            let c = design.get().colors;
+                            rgb(c.panel_caption(c.muted))
+                        })
                 })
             }))
             .child(picker.listbox(words));
@@ -385,11 +388,7 @@ impl Picker {
             .close_on_escape(false)
             .close_on_backdrop_press(false)
             .on_cancel(close)
-            .child(
-                crate::design::backdrop(live.panel.design)
-                    .p_5()
-                    .child(sheet),
-            )
+            .child(live.panel.blocking(sheet, move || host.active()).p_5())
     }
 
     fn watch(self, live: &Session, query: Signal<String>) {
@@ -671,9 +670,10 @@ impl Picker {
             );
         if let Some(key) = key {
             let hint = key_label(key);
-            row = row
-                .hint(hint.clone())
-                .child(text(hint).text_color(move || rgb(design.get().colors.muted)));
+            row = row.hint(hint.clone()).child(text(hint).text_color(move || {
+                let c = design.get().colors;
+                rgb(c.panel_caption(c.muted))
+            }));
         }
         row
     }

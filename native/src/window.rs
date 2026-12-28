@@ -90,8 +90,10 @@ pub struct Host {
     pub(crate) material: Signal<Material>,
     #[cfg(windows)]
     pub(crate) frost: Signal<bool>,
+    pub(crate) authorization: Signal<Option<prompthub_core::state::AuthorizationSnapshot>>,
     phase: Signal<Phase>,
     confirming: Signal<bool>,
+    pub(crate) palette: Signal<bool>,
     tray: Signal<bool>,
     submitted: Signal<usize>,
     exit_epoch: Stored<u64>,
@@ -124,8 +126,10 @@ impl Host {
             material: signal(Material::Solid),
             #[cfg(windows)]
             frost: signal(false),
+            authorization: signal(None),
             phase: signal(Phase::Opening(None)),
             confirming: signal(false),
+            palette: signal(false),
             tray: signal(false),
             submitted: signal(0),
             exit_epoch: stored(0),
@@ -158,7 +162,7 @@ impl Host {
     }
 
     pub fn covers_content(self) -> bool {
-        self.confirming.get() || self.phase.get().covers_content()
+        self.palette.get() || self.confirming.get() || self.phase.get().covers_content()
     }
 
     // An asynchronous preview can finish while the OS close prompt is up.
@@ -171,7 +175,7 @@ impl Host {
         let presented = std::cell::Cell::new(false);
         when(
             move || {
-                if self.phase.get() == Phase::Active {
+                if self.phase.get() == Phase::Active && !self.palette.get() {
                     presented.set(true);
                 }
                 presented.get()
@@ -182,7 +186,7 @@ impl Host {
     }
 
     pub(crate) fn accepts_dialog_input(self) -> bool {
-        self.phase.get_untracked() == Phase::Active
+        self.phase.get_untracked() == Phase::Active && !self.palette.get_untracked()
     }
 
     // Settings confirmations are local to their section, but shortcuts are
@@ -190,7 +194,7 @@ impl Host {
     pub(crate) fn confirmation(
         self,
         panel: View,
-        colors: crate::design::Palette,
+        owner: &Panel,
         cancel: impl Fn() + Copy + 'static,
     ) -> Dialog {
         self.confirming.set(true);
@@ -205,7 +209,11 @@ impl Host {
             .close_on_escape(false)
             .close_on_backdrop_press(false)
             .on_cancel(cancel)
-            .child(crate::design::backdrop(colors).p_5().child(panel))
+            .child(
+                owner
+                    .blocking(panel, move || self.phase.get() == Phase::Active)
+                    .p_5(),
+            )
     }
 
     pub(crate) fn exit_epoch(self) -> u64 {
@@ -493,13 +501,19 @@ impl Surface {
                         action(quit, quit, design, move || self.quit()).test_id("window-exit"),
                     ));
             }
+            let backdrop = match self.session.get() {
+                Some(live) => live
+                    .panel
+                    .blocking(body, move || self.host.phase.get() == phase),
+                None => crate::design::backdrop(design).child(body),
+            };
             Some(
                 modal()
                     .animation(ModalAnimation::None)
                     .close_on_escape(false)
                     .close_on_backdrop_press(false)
                     .on_cancel(cancel)
-                    .child(crate::design::backdrop(design).p_5().child(body)),
+                    .child(backdrop.p_5()),
             )
         })
         .into_element()

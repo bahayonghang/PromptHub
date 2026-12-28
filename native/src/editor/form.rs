@@ -38,6 +38,7 @@ pub(super) struct Form {
     draft: Draft,
     status: Signal<Status>,
     layer: Signal<Layer>,
+    exposed: Memo<bool>,
     chat: Signal<bool>,
     focus_message: Stored<Option<usize>>,
     composing: Signal<bool>,
@@ -76,11 +77,13 @@ impl Form {
         serial: u64,
         w: &'static Words,
         l: &'static Labels,
+        exposed: Memo<bool>,
     ) -> Self {
         Self {
             draft: session.draft,
             status: session.status,
             layer: session.layer,
+            exposed,
             chat: session.chat,
             focus_message: stored(None),
             screen: session.screen,
@@ -106,7 +109,7 @@ impl Form {
 
     fn live(self) -> bool {
         self.screen.get_untracked() == Screen::Form(self.serial)
-            && self.layer.get_untracked() == Layer::None
+            && self.exposed.get_untracked()
             && !self.status.get_untracked().frozen()
     }
 
@@ -304,6 +307,7 @@ impl Form {
     ) -> View {
         let name = caption.into();
         let target = element_ref();
+        crate::controls::remember_focus(target);
         let active = signal(false);
         let mut input = text_input(name.clone(), self.design)
             .value(value)
@@ -327,7 +331,7 @@ impl Form {
                 .multiline(true)
                 .h(move || px(height * self.design.get().scale));
             effect(move || {
-                if active.get() && self.layer.get() == Layer::None && !self.composing.get() {
+                if active.get() && self.exposed.get() && !self.composing.get() {
                     on_key_with("tab", modal_keys(), move |_| target.focus_past(None, true));
                     on_key_with("shift+tab", modal_keys(), move |_| {
                         target.focus_past(None, false)

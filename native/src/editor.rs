@@ -71,11 +71,13 @@ pub struct Editor {
 
 impl Editor {
     pub fn new(panel: Panel, finish: Rc<dyn Fn(bool)>) -> Rc<Self> {
+        let authorization = panel.host.authorization;
+        authorization.set(panel.state.authorization_snapshot().ok());
         let editor = Rc::new(Self {
             mode: mode::Preference::new(),
             copy: CopyFlow::new(panel.clone()),
             copy_origin: focus_ref(),
-            authorization: signal(panel.state.authorization_snapshot().ok()),
+            authorization,
             panel,
             session: RefCell::new(Session::new()),
             finish,
@@ -134,6 +136,12 @@ impl Editor {
     }
 
     fn act(self: &Rc<Self>, action: Action) {
+        // A queued release may arrive after the palette or a window decision opened.
+        if self.panel.host.covers_content()
+            && !matches!(action, Action::Go(Intent::Quit | Intent::Restart(..)))
+        {
+            return;
+        }
         // A key command can arrive before the window's authorization watcher.
         // Never carry preview overrides into the next privacy generation.
         if self.authorization.get_untracked() != self.panel.state.authorization_snapshot().ok() {
@@ -203,7 +211,8 @@ impl Editor {
         }
     }
 
-    pub fn overlay(self: &Rc<Self>, palette: Signal<bool>) -> AnyElement {
+    pub fn overlay(self: &Rc<Self>) -> AnyElement {
+        let palette = self.panel.host.palette;
         let editor = self.clone();
         let screen = self.session.borrow().screen;
         let layer = self.session.borrow().layer;
@@ -216,6 +225,11 @@ impl Editor {
             let words = editor.words();
             let composing = signal(false);
             let frost_failed = signal(false);
+            let host = editor.panel.host;
+            let copy = editor.copy.clone();
+            let exposed = computed(move || {
+                !host.covers_content() && layer.get() == Layer::None && !copy.prompting()
+            });
             let panel = match current {
                 Screen::Form(_) if !editor.mode.ready.get() => {
                     editor.notice(words, Screen::Loading)
@@ -223,7 +237,7 @@ impl Editor {
                 // Appearance belongs to style bindings, not the owner of the
                 // active tab, local drafts, IME session and keyboard bindings.
                 Screen::Form(serial) => {
-                    untracked(|| editor.form(words, composing, serial, frost_failed))
+                    untracked(|| editor.form(words, composing, serial, frost_failed, exposed))
                         .key(format!("form-{serial}"))
                 }
                 _ => editor.notice(words, current),
@@ -249,20 +263,22 @@ impl Editor {
                     bindings.bind(key, action);
                 }
             });
-            let backdrop = if matches!(current, Screen::Form(_)) && editor.mode.ready.get() {
-                let copy = editor.copy.clone();
-                crate::window::frost::backdrop(
-                    &editor.panel,
-                    editor.authorization,
-                    frost_failed,
-                    move || layer.get() == Layer::None && !palette.get() && !copy.active(),
-                )
-            } else {
-                crate::design::backdrop(editor.panel.design)
+            let top = move || host.active() && exposed.get();
+            let backdrop = match current {
+                Screen::Form(_) if editor.mode.ready.get() => {
+                    crate::window::frost::backdrop(&editor.panel, frost_failed, top).child(panel)
+                }
+                // Discard every protected sample, including a late frame from the old form.
+                Screen::Revoked => {
+                    crate::design::panel_backdrop(editor.panel.design, top, || None).child(panel)
+                }
+                _ => editor.panel.blocking(panel, top),
             };
             Some(
                 view()
-                    .child(editor.dialog(panel, backdrop))
+                    .child(editor.dialog(backdrop, move || {
+                        exposed.get_untracked() && !composing.get_untracked()
+                    }))
                     .child(dynamic(move || {
                         let layer = layer.get();
                         (layer != Layer::None).then(|| confirm.confirmation(words, layer))
@@ -295,14 +311,18 @@ impl Editor {
         }
     }
 
-    fn dialog(self: &Rc<Self>, panel: View, backdrop: View) -> Dialog {
+    fn dialog(self: &Rc<Self>, backdrop: View, dismissible: impl Fn() -> bool + 'static) -> Dialog {
         let editor = self.clone();
         modal()
             .animation(ModalAnimation::None)
             .close_on_escape(false)
             .close_on_backdrop_press(false)
-            .on_cancel(move || editor.act(Action::Escape))
-            .child(backdrop.p_4().child(panel))
+            .on_cancel(move || {
+                if dismissible() {
+                    editor.act(Action::Escape);
+                }
+            })
+            .child(backdrop.p_4())
     }
 
     fn notice(self: &Rc<Self>, w: &'static Words, screen: Screen) -> View {
@@ -404,7 +424,8 @@ impl Editor {
             .max_h_full()
             .child(scroll().min_h(px(0.)).flex_shrink_1().child(details))
             .child(buttons.flex_none());
-        self.dialog(panel, crate::design::backdrop(design))
+        let host = self.panel.host;
+        self.dialog(self.panel.blocking(panel, move || host.active()), || true)
     }
 
     fn form(
@@ -413,6 +434,7 @@ impl Editor {
         composing: Signal<bool>,
         serial: u64,
         frost_failed: Signal<bool>,
+        exposed: Memo<bool>,
     ) -> View {
         let design = self.panel.design;
         let words = privacy::Words::for_tag(self.panel.language.get());
@@ -426,7 +448,7 @@ impl Editor {
         let draft = session.draft;
         let chat = session.chat;
         let labels = words::Labels::for_tag(self.panel.language.get());
-        let form = form::Form::new(&session, design, composing, serial, w, labels);
+        let form = form::Form::new(&session, design, composing, serial, w, labels, exposed);
         drop(session);
         let writing = move || status.get().writing();
         let name = move || if existing.get() { w.edit } else { w.new };
@@ -517,7 +539,7 @@ impl Editor {
                 };
                 Some(text(note).text_color(move || {
                     let colors = design.get().colors;
-                    rgb(colors.editor_caption(colors.muted))
+                    rgb(colors.panel_caption(colors.muted))
                 }))
             }));
         let editor = self.clone();
@@ -570,8 +592,8 @@ impl Editor {
                     .text_color(move || {
                         let c = design.get().colors;
                         rgb(match tone {
-                            Tone::Muted => c.editor_caption(c.muted),
-                            Tone::Saved | Tone::Working => c.editor_caption(c.accent),
+                            Tone::Muted => c.panel_caption(c.muted),
+                            Tone::Saved | Tone::Working => c.panel_caption(c.accent),
                             Tone::Important => c.ink,
                         })
                     })
@@ -611,7 +633,7 @@ impl Editor {
             )
             .child(
                 primary(w.save, w.save, design, move || {
-                    if !composing.get_untracked() {
+                    if exposed.get_untracked() && !composing.get_untracked() {
                         save.act(Action::Save);
                     }
                 })

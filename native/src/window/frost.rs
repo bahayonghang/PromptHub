@@ -1,15 +1,29 @@
-//! The scrim belongs to the modal owner. The editor and its input nodes
-//! stay mounted while the owner gains or loses the renderer reservation.
+//! A covered dialog keeps its solid sheet and live fields. Only the input
+//! owner dims the window and reserves a filter on the undimmed scene.
 use crate::controls::Panel;
 use nsh_core::prelude::*;
-use prompthub_core::state::AuthorizationSnapshot;
+
+impl Panel {
+    pub(crate) fn blocking(&self, sheet: View, top: impl Fn() -> bool + 'static) -> View {
+        let failed = signal(false);
+        let language = self.language;
+        let status = dynamic(move || {
+            failed.get().then(|| {
+                text(crate::editor::Words::for_tag(language.get()).frost_failed)
+                    .role(AccessibilityRole::Status)
+                    .accessibility_live_region(|| nsh_core::LiveRegion::Polite)
+            })
+        });
+        backdrop(self, failed, top).child(sheet.child(status))
+    }
+}
 
 pub(crate) fn backdrop(
     panel: &Panel,
-    authorization: Signal<Option<AuthorizationSnapshot>>,
     failed: Signal<bool>,
     top: impl Fn() -> bool + 'static,
 ) -> View {
+    let top = computed(top);
     #[cfg(windows)]
     {
         let host = panel.host;
@@ -19,10 +33,9 @@ pub(crate) fn backdrop(
         effect(move || {
             let current = design.get();
             failed.set(false);
-            if let Some(access) = authorization.get()
+            if let Some(access) = host.authorization.get()
                 && host.frost.get()
-                && host.active()
-                && top()
+                && top.get()
                 && !current.colors.high_contrast()
             {
                 let state = state.clone();
@@ -45,12 +58,12 @@ pub(crate) fn backdrop(
                 marker.set(None);
             }
         });
-        crate::design::panel_backdrop(design, move || marker.get())
+        crate::design::panel_backdrop(design, move || top.get(), move || marker.get())
     }
     #[cfg(not(windows))]
     {
-        let _ = (authorization, failed, top);
-        crate::design::backdrop(panel.design)
+        let _ = failed;
+        crate::design::panel_backdrop(panel.design, move || top.get(), || None)
     }
 }
 

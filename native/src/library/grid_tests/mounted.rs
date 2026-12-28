@@ -135,8 +135,9 @@ impl Component for Fixture {
                 computed(|| false),
             )))
             .child(live.results())
+            .child(live.organization_dialog())
             .child(live.copy.overlay())
-            .child(live.editor.overlay(signal(false)))
+            .child(live.editor.overlay())
             .into_element()
     }
 }
@@ -165,6 +166,8 @@ struct Window {
     focus: Option<NodeId>,
     scroll: HashMap<NodeId, f32>,
     text: HashMap<NodeId, String>,
+    #[cfg(windows)]
+    translucent: HashMap<NodeId, u32>,
     wake: mpsc::Receiver<()>,
     _runtime: tokio::runtime::Runtime,
 }
@@ -206,6 +209,8 @@ impl Window {
             focus: None,
             scroll: HashMap::new(),
             text: HashMap::new(),
+            #[cfg(windows)]
+            translucent: HashMap::new(),
             wake,
             _runtime: runtime,
         };
@@ -247,6 +252,14 @@ impl Window {
                     } => {
                         self.scroll.insert(id, y.0);
                     }
+                    #[cfg(windows)]
+                    MountItem::ViewStyle { id, style } => {
+                        self.translucent.remove(&id);
+                        let color = style.background_color;
+                        if (1..255).contains(&(color.0 & 255)) {
+                            self.translucent.insert(id, color.0);
+                        }
+                    }
                     MountItem::ViewProps { id, props } => {
                         self.nodes.insert(id, props);
                     }
@@ -256,6 +269,8 @@ impl Window {
                     MountItem::Delete { id } => {
                         self.nodes.remove(&id);
                         self.text.remove(&id);
+                        #[cfg(windows)]
+                        self.translucent.remove(&id);
                     }
                     MountItem::Command {
                         id,

@@ -175,6 +175,7 @@ pub struct Session {
     context: Context,
     context_open: Signal<bool>,
     context_toggle: ElementRef,
+    context_close: ElementRef,
     search: RefCell<Search>,
     query_changed: Signal<()>,
     scope_changed: Signal<()>,
@@ -246,6 +247,7 @@ impl Session {
             context: Context::new(),
             context_open: signal(false),
             context_toggle: focus_ref(),
+            context_close: focus_ref(),
             search: RefCell::default(),
             query_changed: signal_with((), SignalEquals::Never),
             scope_changed: signal_with((), SignalEquals::Never),
@@ -354,7 +356,11 @@ impl Session {
 
     // A pointer or accessibility action may beat the authorization watcher.
     pub(crate) fn accepts_row(&self, index: usize, id: &str) -> bool {
-        if !self.visible.get() || self.composing() || self.modal_active() {
+        if !self.visible.get()
+            || self.panel.host.covers_content()
+            || self.composing()
+            || self.modal_active()
+        {
             return false;
         }
         if self
@@ -480,7 +486,7 @@ impl Session {
     }
 
     pub(crate) fn create_from(&self, target: Invoker) {
-        if self.modal_active() || self.favorite_pending() {
+        if self.panel.host.covers_content() || self.modal_active() || self.favorite_pending() {
             return;
         }
         self.origin.replace(Some(Origin {
@@ -503,7 +509,12 @@ impl Session {
     }
 
     fn restore_target(&self, target: ElementRef) {
-        Invoker::Control(target).restore(self.search_field);
+        let fallback = if self.context_open.get_untracked() {
+            self.context_close
+        } else {
+            self.search_field
+        };
+        Invoker::Control(target).restore(fallback);
     }
 
     fn finish_edit(&self, changed: bool) {

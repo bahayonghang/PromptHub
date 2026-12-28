@@ -80,6 +80,10 @@ impl CopyFlow {
         flow
     }
 
+    pub(crate) fn prompting(&self) -> bool {
+        self.form.with(Option::is_some)
+    }
+
     pub fn active(&self) -> bool {
         self.busy.with(Option::is_some)
     }
@@ -466,7 +470,7 @@ impl CopyFlow {
             .close_on_escape(false)
             .close_on_backdrop_press(false)
             .on_cancel(cancel)
-            .child(crate::design::backdrop(design).p_5().child(panel))
+            .child(self.panel.blocking(panel, move || host.active()).p_5())
     }
 
     fn showing(&self, form: &Rc<Form>) -> bool {

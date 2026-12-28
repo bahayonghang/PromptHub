@@ -70,7 +70,7 @@ impl Navigation {
 }
 
 pub fn mount(surface: Surface) -> impl IntoElement {
-    let palette = palette::Launcher::new();
+    let palette = palette::Launcher::new(surface.host.palette);
     // The visible NSH window owns its viewport. The app root is a separate
     // hidden host; only a single-surface mount uses the ambient viewport.
     let client = nsh_core::element::desktop::current_window();
@@ -115,9 +115,7 @@ pub fn mount(surface: Surface) -> impl IntoElement {
             let Some(live) = surface.session.get_untracked() else {
                 continue;
             };
-            if action != shortcuts::Action::Show
-                && (surface.host.covers_content() || navigation.palette.shown.get_untracked())
-            {
+            if action != shortcuts::Action::Show && surface.host.covers_content() {
                 continue;
             }
             surface.activate();
@@ -296,14 +294,16 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                     )
                 })),
         )
+        // Keep blocking forms outside the rail and results, which rebuild on appearance changes.
+        .child(dynamic(move || surface.session.get()?.context_dialog()))
+        .child(dynamic(move || {
+            surface.session.get().map(|live| live.organization_dialog())
+        }))
         .child(dynamic(move || {
             surface.session.get().map(|live| live.copy.overlay())
         }))
         .child(dynamic(move || {
-            surface
-                .session
-                .get()
-                .map(|live| live.editor.overlay(navigation.palette.shown))
+            surface.session.get().map(|live| live.editor.overlay())
         }))
         .child(navigation.palette_overlay())
         .child(surface.window_dialog())
