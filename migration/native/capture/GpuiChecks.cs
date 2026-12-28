@@ -196,6 +196,14 @@ static class GpuiChecks
             N("", "Prompt library", 30, 110) with { Selected = true }];
         GpuiView View(params GpuiNode[] nodes) => new(client, [.. shell, .. nodes]);
         var status = N("search-results", "Loading prompts…", 320, 400);
+        // Retired UIA descendants make the whole sample unusable; never turn
+        // a provider failure or missing required control into a successful read.
+        var ready = View(status);
+        if (GpuiReplay.Transition(() => throw new System.Runtime.InteropServices.COMException(
+                "retired", unchecked((int)0x80040201))) != null ||
+            GpuiReplay.Transition(() => ready) != ready)
+            throw new InvalidDataException();
+        Reject(() => GpuiReplay.Transition(() => throw new InvalidDataException()));
         if (View(status).State != "loading" || View(status with { Name = "Could not load prompts · DB" },
             N("search-retry")).State != "failure") throw new InvalidDataException();
         var empty = status with { Name = "No prompts yet" };

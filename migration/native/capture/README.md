@@ -86,7 +86,11 @@ proof of a correct press. `startup` includes early and later client samples:
 grid of equal floor-sized BGR0 rectangles, excluding any remainder. Compare
 with an independently identified client image, not the title bar. No pixel
 data is written. A timeout records the last semantic state and read count
-when available. Never count an unmatched, stale or late read as success.
+when available. When UI Automation retires a descendant during a page
+change, discard the whole observation and read again within the original
+deadline. Never repeat the input. Keep partial failures with their numeric
+HRESULT and recorder method/line, not provider strings or file paths.
+Never count an unmatched, stale or late read as success.
 A screenshot can itself trigger a redraw; inspect it only after the run.
 
 Keep partial files, quit normally and use a new fixture for another run.
