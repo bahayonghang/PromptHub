@@ -62,6 +62,10 @@ Use synthetic data in a separate test root, not personal libraries, real
 credentials or production installations. Report only what was observed;
 local checks do not establish installer or release qualification.
 
+For GPUI #49, the user also approved closing individual issues against
+this core scope. Name skipped checks in the issue comment. Keep the issue
+open if a core behavior is unproven. This does not waive dependency gates.
+
 ### When Verifying AI Cross-Review Results
 
 - [ ] Reviewer claims "user input can be malicious" → Check the actual data source (internal manifest? user config? external API?)
