@@ -7,7 +7,7 @@ use std::{fmt::Write, rc::Rc, sync::LazyLock};
 
 use nsh_core::{
     element::{after_render, modal},
-    keymap::{Key, Keystroke},
+    keymap::{Key, Keystroke, Modifiers},
     prelude::*,
 };
 use prompthub_core::models::{PromptListItem, PromptPage, PromptType};
@@ -405,6 +405,20 @@ fn navigation_keys() -> impl Iterator<Item = Key> {
     .into_iter()
 }
 
+// NSH also turns Shift+Enter and Shift+Space into Press, which loses
+// repeat and composition state. Handle all four strokes before that fallback.
+fn activation_keys() -> impl Iterator<Item = Keystroke> {
+    [Key::Enter, Key::Char(' ')].into_iter().flat_map(|key| {
+        [false, true].map(|shift| Keystroke {
+            key,
+            modifiers: Modifiers {
+                shift,
+                ..Default::default()
+            },
+        })
+    })
+}
+
 fn capture(keys: impl Iterator<Item = Key>) -> KeyCapture {
     KeyCapture::keys(keys.map(|key| Keystroke {
         key,
@@ -498,7 +512,8 @@ impl ListView {
             }
             " " if !event.repeat => return self.activate(index),
             "Enter" if !event.repeat => {
-                if self.session.with(|s| s.organize.batch.get_untracked()) {
+                if event.modifiers.shift || self.session.with(|s| s.organize.batch.get_untracked())
+                {
                     return self.activate(index);
                 }
                 return self.open(index, self.target(index));
@@ -551,17 +566,12 @@ impl ListView {
                 .expect("copy shortcut");
             KeyCapture::keys(
                 navigation_keys()
-                    .chain([
-                        Key::Enter,
-                        Key::Char(' '),
-                        Key::Char('f'),
-                        Key::Left,
-                        Key::Right,
-                    ])
+                    .chain([Key::Char('f'), Key::Left, Key::Right])
                     .map(|key| Keystroke {
                         key,
                         modifiers: Default::default(),
                     })
+                    .chain(activation_keys())
                     .chain([copy]),
             )
         });

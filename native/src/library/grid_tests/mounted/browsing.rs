@@ -387,7 +387,39 @@ fn counting_window(state: Arc<AppState>, context: EngineContext) -> (Window, Arc
 }
 
 #[test]
-fn focused_body_and_copy_ignore_held_and_composing_activation() {
+fn focused_body_ignores_held_and_composing_activation() {
+    for prefix in ["row", "card"] {
+        let root = tempfile::tempdir().unwrap();
+        let state = startup::open(root.path()).unwrap();
+        let id = &seed(&state, 1)[0];
+        let mut w = library(state.state.clone(), by_title());
+        if prefix == "card" {
+            w.press("layout-grid");
+        }
+        let body = format!("prompt-{prefix}-{id}");
+        w.press("batch-toggle");
+        let mut selected = false;
+        for key in ["space", "shift+space", "enter", "shift+enter"] {
+            selected = !selected;
+            for input in [KeyState::Down, KeyState::Repeat, KeyState::Composing] {
+                key_input(&mut w, &body, key, input);
+                assert_eq!(
+                    w.nodes[&w.id(&body)].accessibility.state.selected,
+                    selected,
+                    "{key}"
+                );
+                assert!(w.find("prompt-editor").is_none());
+            }
+        }
+        w.press("batch-toggle");
+        key_input(&mut w, &body, "shift+enter", KeyState::Down);
+        assert!(w.nodes[&w.id(&body)].accessibility.state.selected);
+        assert!(w.find("prompt-editor").is_none());
+    }
+}
+
+#[test]
+fn focused_copy_ignores_held_and_composing_activation() {
     for prefix in ["row", "card"] {
         let root = tempfile::tempdir().unwrap();
         let state = startup::open(root.path()).unwrap();
@@ -400,25 +432,27 @@ fn focused_body_and_copy_ignore_held_and_composing_activation() {
         let copy = format!("prompt-copy-{id}");
         let usage = format!("prompt-usage-{id}");
         w.press("batch-toggle");
-        for input in [KeyState::Down, KeyState::Repeat, KeyState::Composing] {
-            key_input(&mut w, &body, "space", input);
-            assert!(w.nodes[&w.id(&body)].accessibility.state.selected);
-        }
-        for (key, expected) in [("enter", 1), ("space", 2)] {
+        w.press(&body);
+        for (key, expected) in [
+            ("enter", 1),
+            ("space", 2),
+            ("shift+enter", 3),
+            ("shift+space", 4),
+        ] {
             key_input(&mut w, &copy, key, KeyState::Down);
             w.until(|w| w.text[&w.id(&usage)] == format!("×{expected}"));
             for input in [KeyState::Repeat, KeyState::Composing] {
                 key_input(&mut w, &copy, key, input);
-                assert!(!w.nodes[&w.id(&copy)].accessibility.state.busy);
+                assert!(!w.nodes[&w.id(&copy)].accessibility.state.busy, "{key}");
             }
             assert_eq!(writes.load(Ordering::SeqCst), expected);
         }
         w.press(&copy);
-        w.until(|w| w.text[&w.id(&usage)] == "×3");
-        assert_eq!(writes.load(Ordering::SeqCst), 3);
+        w.until(|w| w.text[&w.id(&usage)] == "×5");
+        assert_eq!(writes.load(Ordering::SeqCst), 5);
         assert_eq!(
             fetch_page(by_title(), &state).unwrap().items[0].usage_count,
-            3
+            5
         );
         assert!(w.nodes[&w.id(&body)].accessibility.state.selected);
     }

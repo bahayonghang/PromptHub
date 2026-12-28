@@ -100,17 +100,10 @@ impl ListView {
         let shortcut = shortcut.map(|key| {
             Keystroke::parse_with(key, cfg!(target_os = "macos")).expect("prompt action shortcut")
         });
-        // An uncaptured Space or Enter becomes a Press without repeat or IME state.
         // Capture the same extra shortcut that the hint and tooltip advertise.
-        let plain = |key| Keystroke {
-            key,
-            modifiers: Default::default(),
-        };
-        let keys = KeyCapture::keys(
-            [plain(Key::Enter), plain(Key::Char(' '))]
-                .into_iter()
-                .chain(shortcut.filter(|key| *key != plain(Key::Enter))),
-        );
+        let keys = KeyCapture::keys(super::activation_keys().chain(shortcut.filter(|stroke| {
+            !nsh_core::input::presses_focused_control(stroke.key, stroke.modifiers)
+        })));
         let shortcut = shortcut.map(keystroke_label);
         let open = matches!(action, Action::Edit | Action::Info);
         let disabled =
