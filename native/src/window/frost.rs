@@ -18,11 +18,7 @@ impl Panel {
     }
 }
 
-pub(crate) fn backdrop(
-    panel: &Panel,
-    failed: Signal<bool>,
-    top: impl Fn() -> bool + 'static,
-) -> View {
+fn backdrop(panel: &Panel, failed: Signal<bool>, top: impl Fn() -> bool + 'static) -> View {
     let top = computed(top);
     #[cfg(windows)]
     {
@@ -83,19 +79,22 @@ mod tests {
     fn frost_never_reuses_a_panel_from_another_registration_or_non_modal_scene() {
         let _guard = crate::window::frost::FROST_TEST.lock().unwrap();
         let access = Arc::new(AtomicUsize::new(7));
-        let epoch = access.clone();
-        let lease = reserve(
-            0xf9f9f9,
-            move |publish| {
-                if epoch.load(Ordering::Acquire) != 7 {
-                    return false;
-                }
-                publish();
-                true
-            },
-            || {},
-        );
-        let scrim = Quad {
+        let register = || {
+            let epoch = access.clone();
+            reserve(
+                0xf9f9f9,
+                move |publish| {
+                    if epoch.load(Ordering::Acquire) != 7 {
+                        return false;
+                    }
+                    publish();
+                    true
+                },
+                || {},
+            )
+        };
+        let lease = register();
+        let mut scrim = Quad {
             bounds: Bounds::new(point(Px(0.), Px(0.)), size(Px(800.), Px(600.))),
             background: gpui::rgba(lease.scrim()).into(),
             ..Default::default()
@@ -109,6 +108,10 @@ mod tests {
         let mut scene = Scene::default();
         scene.quads.extend([scrim, panel]);
         assert!(region(&scene, (800, 600)).is_err());
+        // Failed leases stay solid. A valid split fill needs a new lease.
+        let valid = register();
+        scrim.background = gpui::rgba(valid.scrim()).into();
+        scene.quads[0] = scrim;
         scene.quads.extend(
             [Quad {
                 corner_radii: Corners::all(Px(8.)),
@@ -116,12 +119,9 @@ mod tests {
             }; 4],
         );
         assert_eq!(region(&scene, (800, 600)).unwrap(), Some(1..6));
-        scene.quads.push(scrim);
-        assert!(region(&scene, (800, 600)).is_err());
-        scene.quads.pop();
         access.store(9, Ordering::Release);
         assert_eq!(region(&scene, (800, 600)).unwrap(), None);
-        let _next = reserve(
+        let next = reserve(
             0xf9f9f9,
             |publish| {
                 publish();
@@ -129,7 +129,56 @@ mod tests {
             },
             || {},
         );
+        // A stale scrim is ignored. Duplicates of the current one are invalid.
+        assert_eq!(region(&scene, (800, 600)).unwrap(), None);
+        scrim.background = gpui::rgba(next.scrim()).into();
+        scene.quads[0] = scrim;
+        scene.quads.push(scrim);
         assert!(region(&scene, (800, 600)).is_err());
+    }
+
+    #[test]
+    fn frost_waits_for_the_current_scene_but_reports_persistent_absence_once() {
+        let _guard = crate::window::frost::FROST_TEST.lock().unwrap();
+        let failures = Arc::new(AtomicUsize::new(0));
+        let report = failures.clone();
+        let lease = reserve(
+            0xf9f9f9,
+            |publish| {
+                publish();
+                true
+            },
+            move || {
+                report.fetch_add(1, Ordering::SeqCst);
+            },
+        );
+        let missing = Scene::default();
+        let mut matching = Scene::default();
+        matching.quads.extend([
+            Quad {
+                bounds: Bounds::new(point(Px(0.), Px(0.)), size(Px(800.), Px(600.))),
+                background: gpui::rgba(lease.scrim()).into(),
+                ..Default::default()
+            },
+            Quad {
+                bounds: Bounds::new(point(Px(16.), Px(16.)), size(Px(768.), Px(568.))),
+                corner_radii: Corners::all(Px(8.)),
+                order: 1,
+                background: gpui::rgb(0xf9f9f9).into(),
+                ..Default::default()
+            },
+        ]);
+        for _ in 0..2 {
+            assert_eq!(region(&missing, (800, 600)).unwrap(), None);
+        }
+        assert_eq!(region(&matching, (800, 600)).unwrap(), Some(1..2));
+        for _ in 0..2 {
+            assert_eq!(region(&missing, (800, 600)).unwrap(), None);
+        }
+        assert_eq!(failures.load(Ordering::SeqCst), 0);
+        assert!(region(&missing, (800, 600)).is_err());
+        assert_eq!(region(&matching, (800, 600)).unwrap(), None);
+        assert_eq!(failures.load(Ordering::SeqCst), 1);
     }
 
     #[test]

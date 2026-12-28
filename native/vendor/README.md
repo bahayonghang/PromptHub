@@ -35,7 +35,7 @@ Window Mica cannot read the application's pre-modal layers.
 ## What changed
 
 - `src/gpui_renderer_d3d11.rs` exposes `src/frost.rs`. The workbench's NSH
-  engine thread owns a short-lived lease for its top editor. The GPUI main
+  engine thread owns a short-lived lease for its top blocking panel. The GPUI main
   thread checks the same lease before consuming the scene. The registered scrim
   varies the low RGB bits at nearly the existing dim level. Only its unique
   full-window quad followed by the registered opaque, rounded fill qualifies.
@@ -58,5 +58,8 @@ Window Mica cannot read the application's pre-modal layers.
   and 89% in dark mode. The renderer's active clip mask excludes child
   scenes with local quad indices. Unpainted application pixels resolve against the
   sheet. Only the existing rounded panel fill samples this texture.
-  A missing or ambiguous match or a resource error keeps the solid fill
-  and reports the failure to the modal owner.
+  While the NSH and GPUI threads switch scenes, keep the solid fill for up
+  to two consecutive frames without the current scrim. A matching marker
+  resets the count. A third miss, a malformed or ambiguous match, or a
+  resource error leaves the lease solid and reports the failure once to
+  the active, authorized panel. No redraw is requested just to check it.

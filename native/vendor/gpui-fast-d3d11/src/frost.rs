@@ -32,6 +32,7 @@ struct Request {
     scrim: u32,
     sheet: u32,
     cache: Mutex<Option<Cache>>,
+    missing: AtomicU32,
     failed: AtomicBool,
     on_failure: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     publish: Box<Publish>,
@@ -69,6 +70,7 @@ pub fn reserve(
         scrim,
         sheet,
         cache: Mutex::default(),
+        missing: AtomicU32::new(0),
         failed: AtomicBool::new(false),
         on_failure: Mutex::new(Some(Box::new(on_failure))),
         publish: Box::new(publish),
@@ -79,7 +81,7 @@ pub fn reserve(
 
 fn current() -> Option<Arc<Request>> {
     let panel = CURRENT.lock().clone()?;
-    if (panel.publish)(&mut || {}) {
+    if !panel.failed.load(Ordering::Acquire) && (panel.publish)(&mut || {}) {
         Some(panel)
     } else {
         panel.cache.lock().take();
@@ -89,7 +91,7 @@ fn current() -> Option<Arc<Request>> {
 
 /// Whether the workbench currently has an authorized material request.
 pub fn requested() -> bool {
-    current().is_some_and(|p| !p.failed.load(Ordering::Acquire))
+    current().is_some()
 }
 
 /// The rounded fill following this generation's full-window scrim. GPUI
@@ -100,9 +102,7 @@ pub fn region(scene: &Scene, size: (u32, u32)) -> Result<Option<Range<usize>>> {
     let Some(panel) = current() else {
         return Ok(None);
     };
-    select(&panel, scene, size)
-        .inspect_err(|error| panel.failed(error))
-        .map(Some)
+    panel.region(scene, size)
 }
 
 fn select(panel: &Request, scene: &Scene, size: (u32, u32)) -> Result<Range<usize>> {
@@ -235,13 +235,42 @@ pub(crate) struct Frame {
 }
 
 impl Request {
+    fn region(&self, scene: &Scene, size: (u32, u32)) -> Result<Option<Range<usize>>> {
+        // NSH can reserve the next panel before GPUI consumes the old scene.
+        // Give the handoff two frames. A present but malformed marker must
+        // still fail immediately. Count consecutive misses on this lease only.
+        let marker = gpui::rgba(self.scrim).into();
+        if scene
+            .quads
+            .iter()
+            .any(|q| q.background.as_solid() == Some(marker))
+        {
+            self.missing.store(0, Ordering::Relaxed);
+        } else if self.missing.fetch_add(1, Ordering::Relaxed) < 2 {
+            return Ok(None);
+        }
+        select(self, scene, size)
+            .inspect_err(|error| self.failed(error))
+            .map(Some)
+    }
+
     fn failed(&self, error: &anyhow::Error) {
         self.cache.lock().take();
-        if !self.failed.swap(true, Ordering::AcqRel) {
-            eprintln!("Panel frost failed, using opaque surface: {error}");
-            if let Some(report) = self.on_failure.lock().take() {
-                report();
-            }
+        if self.failed.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        // A late render must not report the old panel's failure to a new owner.
+        let slot = CURRENT.lock();
+        if slot
+            .as_ref()
+            .is_some_and(|p| std::ptr::eq(p.as_ref(), self))
+        {
+            (self.publish)(&mut || {
+                eprintln!("Panel frost failed, using opaque surface: {error}");
+                if let Some(report) = self.on_failure.lock().take() {
+                    report();
+                }
+            });
         }
     }
 }
@@ -252,16 +281,11 @@ impl Frame {
     }
 
     pub fn begin(renderer: &crate::D3D11Renderer, scene: &Scene) -> Option<Self> {
-        let panel = current().filter(|p| !p.failed.load(Ordering::Acquire))?;
-        // NSH may have advanced a generation before its updated scene arrives.
-        if !scene
-            .quads
-            .iter()
-            .any(|q| q.background.as_solid() == Some(gpui::rgba(panel.scrim).into()))
-        {
-            return None;
-        }
-        Self::prepare(renderer, scene, panel.clone())
+        let panel = current()?;
+        let range = panel
+            .region(scene, (renderer.width, renderer.height))
+            .ok()??;
+        Self::prepare(renderer, scene, panel.clone(), range)
             .inspect_err(|error| panel.failed(error))
             .ok()
     }
@@ -270,8 +294,8 @@ impl Frame {
         renderer: &crate::D3D11Renderer,
         scene: &Scene,
         panel: Arc<Request>,
+        range: Range<usize>,
     ) -> Result<Self> {
-        let range = select(&panel, scene, (renderer.width, renderer.height))?;
         let scrim = range.start - 1;
         let source = renderer
             .atlas

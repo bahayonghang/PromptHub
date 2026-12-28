@@ -108,9 +108,16 @@ fn frost_failure_reports_the_opaque_fallback_without_replacing_the_draft() {
     window.editor_command("ctrl+n");
     window.until(|w| w.find("editor-title").is_some());
     let id = window.id("editor-title");
+    let focus = window.focus;
     assert!(requested());
-    // A renderer handed no panel geometry cannot safely blur anything.
-    assert!(region(&gpui::Scene::default(), (800, 600)).is_err());
+    window.core.set_viewport(size(px(800.), px(600.)));
+    window.type_value("editor-title", "Already dirty");
+    assert!(window.text.values().any(|s| s == "Unsaved changes"));
+    let missing = gpui::Scene::default();
+    for _ in 0..2 {
+        assert_eq!(region(&missing, (800, 600)).unwrap(), None);
+    }
+    assert!(region(&missing, (800, 600)).is_err());
     window.render();
     assert!(
         window
@@ -121,4 +128,26 @@ fn frost_failure_reports_the_opaque_fallback_without_replacing_the_draft() {
     assert_eq!(window.id("editor-title"), id);
     window.type_value("editor-title", "Still editable");
     assert!(window.text.values().any(|s| s == "Unsaved changes"));
+    let (&notice, _) = window
+        .text
+        .iter()
+        .find(|(_, message)| *message == "Blur failed. Using a solid panel.")
+        .expect("a dirty draft must keep the panel failure visible");
+    assert_eq!(
+        window.nodes[&notice].accessibility.role,
+        AccessibilityRole::Status
+    );
+    let bounds = |node| {
+        let m = window.core.measure(node).unwrap();
+        Bounds::new(m.page, m.frame.size)
+    };
+    let panel = bounds(window.id("prompt-editor"));
+    for node in [notice, window.id("editor-close"), window.id("editor-save")] {
+        let item = bounds(node);
+        assert!(!item.is_empty() && item.is_contained_within(&panel));
+    }
+    assert_eq!(window.id("editor-title"), id);
+    assert_eq!(window.focus, focus);
+    window.press("editor-close");
+    assert!(window.find("editor-confirm").is_some());
 }

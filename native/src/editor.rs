@@ -224,7 +224,6 @@ impl Editor {
             }
             let words = editor.words();
             let composing = signal(false);
-            let frost_failed = signal(false);
             let host = editor.panel.host;
             let copy = editor.copy.clone();
             let exposed = computed(move || {
@@ -237,7 +236,7 @@ impl Editor {
                 // Appearance belongs to style bindings, not the owner of the
                 // active tab, local drafts, IME session and keyboard bindings.
                 Screen::Form(serial) => {
-                    untracked(|| editor.form(words, composing, serial, frost_failed, exposed))
+                    untracked(|| editor.form(words, composing, serial, exposed))
                         .key(format!("form-{serial}"))
                 }
                 _ => editor.notice(words, current),
@@ -265,9 +264,6 @@ impl Editor {
             });
             let top = move || host.active() && exposed.get();
             let backdrop = match current {
-                Screen::Form(_) if editor.mode.ready.get() => {
-                    crate::window::frost::backdrop(&editor.panel, frost_failed, top).child(panel)
-                }
                 // Discard every protected sample, including a late frame from the old form.
                 Screen::Revoked => {
                     crate::design::panel_backdrop(editor.panel.design, top, || None).child(panel)
@@ -433,7 +429,6 @@ impl Editor {
         w: &'static Words,
         composing: Signal<bool>,
         serial: u64,
-        frost_failed: Signal<bool>,
         exposed: Memo<bool>,
     ) -> View {
         let design = self.panel.design;
@@ -568,7 +563,6 @@ impl Editor {
                 _ if editor.session.borrow().publishing() => words.public_warning,
                 _ if editor.session.borrow().dirty() => return Some((w.unsaved, Tone::Muted)),
                 Status::Saved => return Some((w.saved, Tone::Saved)),
-                _ if frost_failed.get() => return Some((w.frost_failed, Tone::Muted)),
                 _ => return None,
             };
             Some((

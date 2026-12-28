@@ -347,7 +347,14 @@ fn frost_failure_and_solid_contrast_keep_the_palette_input() {
     let field = w.id("palette-input");
     w.type_text("palette-input", "Filter", 1);
     assert!(requested());
-    assert!(gpui_renderer_d3d11::frost::region(&gpui::Scene::default(), (1200, 800)).is_err());
+    let missing = gpui::Scene::default();
+    for _ in 0..2 {
+        assert_eq!(
+            gpui_renderer_d3d11::frost::region(&missing, (1200, 800)).unwrap(),
+            None
+        );
+    }
+    assert!(gpui_renderer_d3d11::frost::region(&missing, (1200, 800)).is_err());
     w.render();
     let failure = |w: &Window| {
         w.text

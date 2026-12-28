@@ -164,7 +164,8 @@ The editor keeps its original layout, solid input wells, focus and
 composition. Revoke the sample on access changes or disposal.
 Use a solid panel on other hosts, in high contrast, when inactive or when
 effects are disabled. Report rendering failures on the active panel.
-In the editor, draft and save messages take priority.
+In the editor, keep draft and save messages first and show any rendering
+failure in a separate, accessible status on the same panel.
 
 Input ownership determines the material. Create and Edit, locked Info,
 copy variable entry, organization and batch dialogs, blocking filter choosers,
