@@ -3,6 +3,7 @@ use nsh_core::keymap::{Key, Keystroke};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 mod cards;
+mod dpi;
 mod list;
 
 fn desktop() -> EngineContext {
@@ -27,6 +28,15 @@ fn in_view(window: &Window, viewport: &str, child: &str) -> bool {
         && item.page.y >= parent.page.y
         && item.page.x + size.width <= parent.page.x + parent.frame.size.width
         && item.page.y + size.height <= parent.page.y + parent.frame.size.height
+}
+
+fn complete(viewport: Bounds<Points>, cell: Bounds<Points>, parts: &[Bounds<Points>]) -> bool {
+    cell.is_contained_within(&viewport)
+        && parts.iter().enumerate().all(|(i, part)| {
+            !part.is_empty()
+                && part.is_contained_within(&cell)
+                && !parts[..i].iter().any(|other| part.intersects(other))
+        })
 }
 
 #[test]

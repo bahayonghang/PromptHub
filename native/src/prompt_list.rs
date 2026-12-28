@@ -190,6 +190,7 @@ struct ListView {
     details: Signal<Option<SharedString>>,
     info_invoker: Stored<Option<ElementRef>>,
     list: ElementRef,
+    list_focused: Stored<bool>,
     targets: Stored<Vec<ElementRef>>,
     visible: Stored<Option<(usize, usize)>>,
     pending_focus: Stored<Option<usize>>,
@@ -273,6 +274,7 @@ pub fn content(
             rows,
             selected,
             list,
+            list_focused,
             info_invoker: stored(None),
             targets: stored((0..count).map(|_| element_ref()).collect()),
             visible,
@@ -312,6 +314,7 @@ impl ListView {
         let state = self;
         let selected = self.selected;
         let height = self.geometry.height;
+        let initial_focus = stored(self.pending_focus.get());
         let prompts = list(count, move |at| {
             // The binding follows the cell's current position, including its
             // static automation IDs, element refs and both activation targets.
@@ -388,11 +391,29 @@ impl ListView {
             }))
             .text_color(rgb(state.design.colors.ink))
             .on_layout(move |bounds: &Bounds<Points>| {
-                viewport.replace(crate::return_point::Viewport {
+                let previous = viewport.get();
+                let mut current = crate::return_point::Viewport {
                     height: bounds.size.height.0,
-                    ..viewport.get()
-                });
-                available.set(bounds.size.height.0);
+                    ..previous
+                };
+                // A column change can remount the list before the new height
+                // arrives, briefly clearing focus while the cursor transfers.
+                let focus = initial_focus
+                    .replace(None)
+                    .or_else(|| state.cursor.get().filter(|_| state.list_focused.get()));
+                if current.height < previous.height
+                    && let Some(index) = focus
+                    && state.geometry.reveal(previous, index) == previous.offset
+                {
+                    current.offset = state.geometry.reveal(current, index);
+                    if current.offset != previous.offset {
+                        state
+                            .list
+                            .scroll_to(point(px(0.), px(current.offset)), false);
+                    }
+                }
+                viewport.replace(current);
+                available.set(current.height);
             })
             .key(if state.geometry.grid() {
                 "grid-cells"

@@ -5,15 +5,6 @@ fn frame(w: &Window, name: &str) -> Bounds<Points> {
     Bounds::new(measured.page, measured.frame.size)
 }
 
-fn complete(viewport: Bounds<Points>, cell: Bounds<Points>, parts: &[Bounds<Points>]) -> bool {
-    cell.is_contained_within(&viewport)
-        && parts.iter().enumerate().all(|(i, part)| {
-            !part.is_empty()
-                && part.is_contained_within(&cell)
-                && !parts[..i].iter().any(|other| part.intersects(other))
-        })
-}
-
 pub(super) fn check_complete_rows(w: &Window, minimum: usize) {
     let viewport = frame(w, "prompt-list");
     let mut full = Vec::new();
