@@ -204,7 +204,19 @@ All event times and actual `interval` values are QPC ticks. UTF-8 JSONL:
   the next target, even across groups. Singles and final results also
   require two settled readbacks 250 ms apart. The first stable presentation
   supplies latency, never a UIA check, GDI confirmation or last frame.
-  Held feedback is separate. Changes after a match fail. Only an `a`
+  Populated results require both the visible rows and the measured result
+  count in the same frame. A count-only rollback fails even if rows stay
+  correct. The disabled probe requires unchanged button pixels throughout
+  and the same disabled control and bounds on both readbacks.
+- For single clicks the independent held reference is sampled at the end
+  of the planned hold, immediately before release, without waiting for
+  another refresh. Only matching pre-release presentations distinct from
+  hover supply feedback timing, including late frames above the 50 ms
+  budget. Startup is cross-checked against the later Settings click.
+  Bursts use the matching single's reference. Hover alone or an unrelated
+  pixel change cannot substitute for a matching press. The measured hold
+  and burst cadence must still meet the plan. Changes after a match fail.
+  Only an `a`
   overtaken by logged `ab` before timeout may lack a result, never its echo.
   Supersessions do not count as results.
 - End `{complete:true,end}` is mandatory. An interrupted sequence may end
