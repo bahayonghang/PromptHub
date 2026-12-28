@@ -11,14 +11,14 @@ sealed record GpuiShot(long Tick, Box Client, byte[] Data)
     }
 }
 
-sealed record GpuiReference(Box Region, byte[] Body, Box Glyph, byte[] Text, Box Receipt = default, byte[]? Saved = null)
+sealed record GpuiReference(Box Region, byte[] Body, Box Glyph, byte[] Text, Box Detail = default, byte[]? DetailHash = null)
 {
     internal static GpuiReference From(GpuiShot shot, GpuiView view, bool search) => shot.Inspect(p =>
         new GpuiReference(view.Region, p.Hash(view.Region), search ? view.Glyph : default, search ? p.Crop(view.Glyph) : [],
-            view.Receipt, view.Receipt == default ? null : p.Hash(view.Receipt)));
+            view.Detail, view.Detail == default ? null : p.Hash(view.Detail)));
     internal bool Matches(Pixels p) => MatchesBody(p, Body);
     internal bool MatchesBody(Pixels p, byte[] body) => body.AsSpan().SequenceEqual(p.Hash(Region)) &&
-        (Saved == null || Saved.AsSpan().SequenceEqual(p.Hash(Receipt)));
+        (DetailHash == null || DetailHash.AsSpan().SequenceEqual(p.Hash(Detail)));
     internal bool Echo(Pixels p) => Text.Length != 0 && Pixels.SameGlyph(p.Crop(Glyph), Text, Glyph.Width);
 }
 
@@ -38,6 +38,14 @@ sealed class GpuiAttempt(string name, string target, string source, string outco
     internal bool Search => Metric == "search";
     internal bool Disabled => Metric == "disabled";
     internal bool Click => Metric is not ("search" or "scroll");
+
+    internal void ExpectDisabled(GpuiView view, GpuiShot shot)
+    {
+        var button = view.Target(Target);
+        if (button.Enabled || button.Area != Control?.Area || !shot.Inspect(p => Hover.AsSpan().SequenceEqual(p.Hash(button.Area))))
+            throw new InvalidDataException();
+    }
+
     internal object Log() => new { name = Name, began = Began, ready = Ready, down = Down, activation = Activation,
         target = Target, point = new[] { X, Y }, control = Control?.Area, source = Source, viewport = Observed?.Viewport,
         row = Observed?.FirstRow, anchor = Observed?.Anchor, state = Observed?.State };
@@ -93,7 +101,7 @@ sealed class GpuiFrames(Box client)
             throw new InvalidDataException();
         // The next single's checked source supplies the switch at rest. Bursts
         // use that calibration, never learn a new acceptable state mid-flight.
-        if (reference.Saved != null && a.Checked != null && next is { Target: "back", Before: not null })
+        if (a.Target == "autosave" && a.Checked != null && next is { Target: "back", Before: not null })
             a.Unhovered = next.Before.Inspect(p => p.Hash(reference.Region));
         bool stale = false, result = false, echo = false;
         List<object[]> frames = [];
@@ -105,7 +113,14 @@ sealed class GpuiFrames(Box client)
         {
             shot.Inspect(p => {
                 bool held = shot.Tick < a.Activation;
-                bool press = held && !a.Disabled && Pressed(a.Hover, a.Held, p.Hash(control.Area));
+                bool press = false;
+                if (a.Disabled)
+                {
+                    bool changed = !a.Hover.AsSpan().SequenceEqual(p.Hash(control.Area));
+                    stale |= changed;
+                    press = held && changed;
+                }
+                else if (held) press = Pressed(a.Hover, a.Held, p.Hash(control.Area));
                 bool correct = reference.Matches(p);
                 // Moving onto the next switch can change its hover wash before
                 // down. Only its separately calibrated, same-value hover is valid.

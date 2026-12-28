@@ -7,12 +7,12 @@ sealed unsafe class Desktop : IDisposable
     [DllImport("dwmapi.dll")]
     static extern int DwmFlush();
 
-    internal static T Snapshot<T>(Box area, Func<long, Pixels, T> inspect)
+    internal static T Snapshot<T>(Box area, Func<long, Pixels, T> inspect, bool flush = true)
     {
         using var image = new Bitmap(area.Width, area.Height, PixelFormat.Format32bppRgb);
         using (var graphics = Graphics.FromImage(image))
         {
-            if (DwmFlush() != 0) throw new InvalidDataException();
+            if (flush && DwmFlush() != 0) throw new InvalidDataException();
             graphics.CopyFromScreen(area.X, area.Y, 0, 0, image.Size);
         }
         long stamp = Stopwatch.GetTimestamp();

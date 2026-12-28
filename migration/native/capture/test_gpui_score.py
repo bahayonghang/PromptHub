@@ -43,6 +43,13 @@ class Trial(unittest.TestCase):
             with self.subTest(patch=patch), self.assertRaises(ValueError):
                 score.linked_dispatch(proof | patch, 'a'*64, lines)
 
+    def test_late_held_feedback_is_an_outlier_not_a_dropped_observation(self):
+        slow = sample() | dict(frames=[[1038, False, False, False], [1063, True, False, False],
+                                       [1090, False, True, False]])
+        result = score.summarize([score.trial('settings', sample(), 1000)] * 99 +
+                                 [score.trial('settings', slow, 1000)])
+        self.assertEqual(result['press'], dict(n=100, p95=10, maximum=63, outliers=1, passed=True))
+
     def test_release_is_not_button_down_or_last_frame(self):
         row = sample()
         row['frames'].append([1250, False, True, False])
@@ -126,8 +133,9 @@ class Series(unittest.TestCase):
     def test_disabled_probe_firing_is_not_a_success(self):
         probe = sample('page-previous') | dict(enabled=False, frames=[])
         self.assertEqual(score.trial('disabled', probe, 1000), {})
-        with self.assertRaises(ValueError):
-            score.trial('disabled', probe | dict(frames=[[1090, False, True, False]]), 1000)
+        for frame in ([1010, True, False, False], [1090, False, True, False]):
+            with self.assertRaises(ValueError):
+                score.trial('disabled', probe | dict(frames=[frame]), 1000)
 
 
 class Identity(unittest.TestCase):
