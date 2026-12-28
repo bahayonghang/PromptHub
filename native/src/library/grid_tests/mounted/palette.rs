@@ -1,3 +1,4 @@
+mod divider;
 mod navigation;
 
 use super::*;

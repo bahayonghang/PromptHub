@@ -39,3 +39,5 @@ locked=Verrouillé
 retry=Réessayer
 selected=Sélectionné
 range=De {first} à {last} sur {total}
+navigation_width=Largeur de la navigation
+resize_help=Utilisez les flèches gauche et droite pour régler la largeur. Appuyez sur Début pour la rétablir.

@@ -39,3 +39,5 @@ locked=Gesperrt
 retry=Erneut versuchen
 selected=Ausgewählt
 range={first} bis {last} von {total}
+navigation_width=Breite der Navigation
+resize_help=Mit den Pfeiltasten links und rechts anpassen. Mit Pos1 zurücksetzen.

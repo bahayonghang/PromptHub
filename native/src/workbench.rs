@@ -1,3 +1,4 @@
+mod divider;
 mod palette;
 pub(crate) mod rail;
 mod settings;
@@ -23,6 +24,7 @@ struct Navigation {
     session: Signal<Option<Rc<Session>>>,
     current: Signal<&'static Destination>,
     compact: Memo<bool>,
+    divider: divider::Divider,
     back: ElementRef,
     dashboard: ElementRef,
     settings: ElementRef,
@@ -76,6 +78,7 @@ pub fn mount(surface: Surface) -> impl IntoElement {
     let navigation = Navigation {
         session: surface.session,
         current: signal_with(&routes::LIBRARY, SignalEquals::Never),
+        divider: divider::Divider::new(client_width, surface, palette.shown),
         compact: computed(move || client_width.get() <= 760.),
         back: focus_ref(),
         dashboard: focus_ref(),
@@ -259,7 +262,20 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                             }
                             pane.child(detail.child(content)).into_element()
                         })),
-                ),
+                )
+                .child(dynamic(move || {
+                    surface.session.get()?;
+                    if navigation.compact.get()
+                        || navigation.current.get().settings_section.is_some()
+                    {
+                        return None;
+                    }
+                    Some(
+                        navigation
+                            .divider
+                            .view(surface.copy(), surface.design.get().colors),
+                    )
+                })),
         )
         .child(dynamic(move || {
             surface.session.get().map(|live| live.copy.overlay())
@@ -346,7 +362,15 @@ fn rail(
         } else {
             "PromptHub"
         })
-        .w(move || px(if compact.get() { 56. } else { 232. }))
+        .w(move || {
+            px(if compact.get() {
+                56.
+            } else if current.settings_section.is_some() {
+                232.
+            } else {
+                navigation.divider.width()
+            })
+        })
         .flex_shrink_0()
         .flex_col()
         .gap_1()

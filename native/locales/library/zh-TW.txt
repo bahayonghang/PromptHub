@@ -39,3 +39,5 @@ locked=已鎖定
 retry=重試
 selected=已選取
 range=第 {first} 至 {last} 筆，共 {total} 筆
+navigation_width=導覽列寬度
+resize_help=按左右方向鍵調整寬度，按 Home 鍵重設。

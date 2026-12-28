@@ -84,6 +84,10 @@ impl Navigation {
             let Some(live) = self.session.get() else {
                 return;
             };
+            if self.divider.dragging.get() {
+                on_key_with("escape", modal_keys(), move |_| self.divider.cancel());
+                return;
+            }
             if launcher.shown.get()
                 || self.password_composing.get()
                 || self.finder.composing.get()

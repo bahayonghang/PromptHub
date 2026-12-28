@@ -39,3 +39,5 @@ locked=ロック中
 retry=再試行
 selected=選択中
 range=全 {total} 件中 {first}～{last} 件
+navigation_width=ナビゲーションの幅
+resize_help=左右の矢印キーで幅を調整し、Home キーで元に戻します。
