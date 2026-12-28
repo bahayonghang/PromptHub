@@ -200,10 +200,11 @@ static class GpuiChecks
         // a provider failure or missing required control into a successful read.
         var ready = View(status);
         if (GpuiReplay.Transition(() => throw new System.Runtime.InteropServices.COMException(
-                "retired", unchecked((int)0x80040201))) != null ||
-            GpuiReplay.Transition(() => ready) != ready)
+                "retired", unchecked((int)0x80040201)), long.MaxValue) != null ||
+            GpuiReplay.Transition(() => ready, long.MaxValue) != ready ||
+            GpuiReplay.Transition(() => ready, Stopwatch.GetTimestamp() - 1) != null)
             throw new InvalidDataException();
-        Reject(() => GpuiReplay.Transition(() => throw new InvalidDataException()));
+        Reject(() => GpuiReplay.Transition(() => throw new InvalidDataException(), long.MaxValue));
         if (View(status).State != "loading" || View(status with { Name = "Could not load prompts · DB" },
             N("search-retry")).State != "failure") throw new InvalidDataException();
         var empty = status with { Name = "No prompts yet" };
