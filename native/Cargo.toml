@@ -24,8 +24,10 @@ prompthub-core = { path = "../crates/core" }
 nsh-core = { version = "=0.11.0", default-features = false }
 nsh-platform-gpui = { version = "=0.11.0", default-features = false }
 # The adapter accepts semver upgrades. Keep its renderer and platform on one tested pair.
-gpui = { package = "gpui-fast", version = "=0.1.23", default-features = false }
-gpui_platform = { package = "gpui-fast-platform", version = "=0.1.23", default-features = false }
+# NSH shows a hidden window after its first frame. The Windows backend must
+# release pending requests while hidden and re-arm them when shown.
+gpui = { package = "gpui-fast", version = "=0.1.24", default-features = false }
+gpui_platform = { package = "gpui-fast-platform", version = "=0.1.24", default-features = false }
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }
 ed25519-dalek = "=3.0.0"
