@@ -126,11 +126,38 @@ Only the development child receives `PROMPTHUB_TEST_APP_DATA_ROOT`.
 Dispose of the root only after product exit. The marker is not a signature.
 Never point these tools at a personal library or reuse an opened database.
 
-**Installed route, #60 only:** no discovery, installation, data placement or
-installed launch is performed here. #60 must independently prove a clean
-synthetic account, the registered installation and the already running
-visible GPUI pair with **neither** test-root override. It supplies two
-private, exact-field JSON files. Do not publish them or their paths.
+### Windows delivery evidence (#60)
+
+Keep recipe smoke, development Release, NSIS and MSI results separate. Use
+[gpui_evidence.py](../package/windows/gpui_evidence.py) with the fresh
+`just native-windows` output, its independently approved `manifest.json`
+SHA-256 and the development pins for that exact build. `packages` checks
+both installer files and their recorded payloads, **not** installation.
+Use absolute paths and 64-bit Python. From outside Git and the installation:
+
+```powershell
+python -I -S -B -X utf8 $evidence $packages $manifestSha $devPins packages
+if ($LASTEXITCODE) { throw 'Reject the package pair' }
+```
+
+**Only in an authorized disposable Windows account or VM**, install one
+format on a clean image. Run the following with `$format` set to `nsis`
+or `msi`, its actual registered directory and a new private directory.
+Leave **both** test-root overrides unset. Repeat separately from a clean
+image for the other format. Never run discovery on a personal installation.
+
+```powershell
+python -I -S -B -X utf8 $evidence $packages $manifestSha $devPins discover `
+  --disposable-account $format $installDir $newPrivateDirectory
+if ($LASTEXITCODE) { throw 'Reject the installation' }
+```
+
+Discovery cross-checks Windows registration, installed bytes and helper
+selection. It writes private `install.json` and `pins.json`. It does not
+install, place data, launch an app or attest to the running process. Keep the
+independent pre-launch synthetic fixture and process witness below. Return
+to the recording checkout for the recorder command. Never publish either
+private receipt, a launch path or a profile identifier.
 
 1. `$install`: `delivery`, `source`, `exeSha256`, `helperSha256` matching the
    pins; `registered` and `installedPair` true; canonical absolute `root`,
@@ -162,6 +189,26 @@ burst lets `a` complete independently of the 30 ms supersession trial.
 For installed comparisons only, append `--installed-receipts $receipts`
 where `$receipts` is #60's independently retained JSON object mapping
 **every** run ID on both sides to its distinct approved handoff SHA-256.
+
+To rebuild the timing index, put the independently approved `baseline.json`
+and `candidate.json` pins under each of `$archive/development`, `$archive/nsis`
+and `$archive/msi`. Use the corresponding discovery pins for installed
+runs. Under each delivery, provide `0`, `25` and `10000` directories. Each
+contains `baseline/` and `candidate/` raw shard directories, `dispatch.json`
+as described below and, for installed deliveries only, `receipts.json`.
+
+```powershell
+python -I -S -B -X utf8 $evidence $packages $manifestSha $devPins timings $archive
+if ($LASTEXITCODE) { throw 'Do not qualify this timing matrix' }
+```
+
+This re-scores raw captures, not uploaded summaries. It requires the same
+candidate pair, machine and display, independent dispatch evidence and
+all nine cells. Retain failed baseline and candidate inputs separately.
+No output mode qualifies a release. Record effective material, appearance,
+scale, observed rows, interactions and cropped synthetic screenshots alongside
+the run IDs. Mark missing checks as not run; do not substitute local core
+diagnostics, package extraction or a previous revision's screenshots.
 
 ```powershell
 python -B -X utf8 migration/native/capture/gpui_score.py --size $size `
