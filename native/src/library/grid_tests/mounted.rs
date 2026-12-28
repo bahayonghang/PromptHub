@@ -29,7 +29,7 @@ impl Component for Fixture {
     fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
         let fixture = engine_context::<Fixture>().unwrap();
         let page = fetch_page(fixture.query.clone(), &fixture.state).unwrap();
-        let settings = signal(Rc::new(Settings::default()));
+        let settings = signal(Rc::new(settings_get(&fixture.state).unwrap()));
         let reading = signal(Reading::default());
         if let Some(updates) = engine_context::<tokio::sync::watch::Receiver<Reading>>() {
             let mut updates = (*updates).clone();

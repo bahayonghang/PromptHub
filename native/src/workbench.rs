@@ -74,6 +74,7 @@ pub fn mount(surface: Surface) -> impl IntoElement {
         palette,
     };
     navigation.bind_palette(surface);
+    let auto_save = preferences::AutoSaveReceipt::new();
     let (sender, mut triggers) = tokio::sync::mpsc::unbounded_channel();
     let bindings = shortcuts::Bindings::new(sender);
     let window = nsh_core::element::desktop::current_window();
@@ -174,6 +175,12 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                                 })),
                         )
                         .child(dynamic(move || {
+                            if navigation.current.get().location == Location::General {
+                                return None;
+                            }
+                            auto_save.pending_notice(surface.session.get()?.panel.clone())
+                        }))
+                        .child(dynamic(move || {
                             let Some(session) = surface.session.get() else {
                                 return surface.rows();
                             };
@@ -184,7 +191,9 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                                 Location::Dashboard => untracked(|| dashboard::section(panel)),
                                 // Each section owns its drafts. A palette change must not recreate
                                 // the owner or dispose a pending confirmation or save.
-                                Location::General => untracked(|| preferences::general(panel)),
+                                Location::General => {
+                                    untracked(|| preferences::general(panel, auto_save))
+                                }
                                 Location::Appearance => {
                                     untracked(|| preferences::appearance(panel))
                                 }
