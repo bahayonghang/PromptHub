@@ -489,6 +489,48 @@ Use the MSVC x64 environment, Python 3.11+, 7-Zip 26.06, NSIS 3.13 and WiX 3.14.
 3. Run `python -B migration/native/package/patch_pair.py <source>` with the locked offline cache, then `python -B migration/native/package/windows/build.py <next> --source <source> --desktop <source>/prompthub-native.exe --helper <source>/prompthub-helper.exe`. The patch increments only the external copy. Run `python -B migration/native/package/windows/roundtrip.py <reference> <current> <next> <frozen-invoke.py> <generated-25-root>`. The two fixtures use isolated overrides; this is not an installed discovery check.
 4. From `native/` build `cargo build --locked --release --example package_replay`. On the trusted build machine run `target/release/examples/package_replay prepare <current> <next>`. It checks the paired receipts and signs both installers' exact digest, size, before/after triples, identity, target, channel and release in separate envelopes. The private key is ephemeral. Compile the example again with just its printed public hex as `PROMPTHUB_INSTALL_TEST_KEY`; clear the variable. Transfer the pinned verifier separately from the feed. Never include the example, key or test trust in the product. The normal desktop has no update authority. Run `package_replay check <nsis|msi> <next>/<format>.phs <installer>`. Repeat with the other target and with one byte changed in a copy. Both must refuse without execution. Keep the #42 [desktop update replay](update/README.md) separate from this full-installer gate.
 
+### Windows icon checks (#52)
+
+Use the pinned GPUI baseline from [#49](https://github.com/bahayonghang/PromptHub/issues/49),
+not the Tauri comparator. Record each source commit, desktop and helper SHA-256,
+installer digest where applicable, and monitor scale. Inspect the development
+binary and repeat from a fresh `just native-standalone` export after checking
+the reported archive commit and running `just native-ci` there:
+
+```powershell
+python -B -X utf8 -c "import sys; sys.path.insert(0, 'migration/native/package/windows'); import build; build.inspect_icons(build.Path('native/target/release/prompthub-native.exe'))"
+```
+
+The candidate package builder compares all six embedded images in the desktop
+and both extracted payloads with the native artwork. It also checks both MSI
+shortcut targets, their AppUserModelID and the cached shortcut icon. The NSIS
+links use the target executable's default icon. These checks do not run a window.
+
+For each real launch use a fresh disposable Windows profile at 100% and 150%.
+Build `migration/native/window` with the .NET 10 Desktop SDK and external
+`--artifacts-path`. On the lab image use the matching runtime and the resulting
+`WindowSmoke.dll`. Start the approved desktop, then run
+`dotnet $probe --disposable-icons $absoluteExe $approvedSha256` and bring its
+main window to the foreground within 15 seconds. The probe reads that process's
+visible window, not the hidden host or tray. It reports DPI and image dimensions
+and hashes for `WM_GETICON` (small, large and small2) and class icons. A missing
+per-window override can mean the class supplies the image. Probe success records
+observations only: compare the effective images and inspect the actual Shell.
+
+1. Check Explorer in small and large views. Launch directly and via `just dev`
+   with synthetic data. Verify the title bar, Alt+Tab and a single branded
+   taskbar group at startup, with empty, populated and invalid synthetic roots,
+   after minimize/restore, tray Show and a full Quit/relaunch. Test tray actions
+   independently. Do not clear icon caches or change existing pins.
+2. Repeat for clean NSIS and MSI installations after the installed audit below.
+   Check Start and desktop links individually. Inspect target and icon location
+   in link properties and `System.AppUserModel.ID` via the Shell property store.
+   Expect the audited `prompthub.exe`, the PromptHub artwork, and
+   `com.prompthub.desktop`. Launch each link and verify the same running group
+   without a duplicate. Do not use test overrides for installed discovery.
+3. Keep paths local. Retain only sanitized identifiers, observed outcomes and
+   cropped synthetic evidence. Record each unobserved surface as unverified.
+
 ### Installed rehearsal, once per format
 
 Use fresh disposable accounts with no developer tools, no overrides and no valuable data. For each state below run the trusted [audit](package/windows/audit.py) from an unrelated directory using an external Python 3.11+ x64 test runner, not an app dependency. Keep the matching skill in its checkout-relative layout alongside the auditor. Use `python -I -S -B <audit.py> --disposable-account --format <format> --state <clean|reference|native|uninstalled> --install-dir <absolute>`. For installed states pin `--version`, `--exe-sha256` and `--helper-sha256` from the receipt, plus `--product-code` for MSI and `--launcher-sha256` for native. Reject conflicts; never delete another registration to get a pass.
