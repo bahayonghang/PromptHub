@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-sealed class GpuiReplay(Desktop? desktop, Input input, nint window, int size, StreamWriter output)
+sealed class GpuiReplay(Desktop? desktop, Input input, nint window, int size, StreamWriter output, bool baseline)
 {
     readonly Dictionary<string, GpuiReference> queries = [];
     readonly Dictionary<(string, int), GpuiAttempt> singles = [];
@@ -18,7 +18,7 @@ sealed class GpuiReplay(Desktop? desktop, Input input, nint window, int size, St
     GpuiView Read()
     {
         if (input.Client() != client) throw new InvalidDataException();
-        return GpuiView.Read(window, input);
+        return GpuiView.Read(window, input, baseline);
     }
 
     object? timeout;
@@ -62,11 +62,14 @@ sealed class GpuiReplay(Desktop? desktop, Input input, nint window, int size, St
         throw new TimeoutException();
     }
 
-    GpuiView Startup(long deadline)
+    internal static GpuiView Startup(Func<GpuiView> read, long deadline, bool local)
     {
         while (Now < deadline)
         {
-            var view = Read();
+            // A loading view may be replaced during the first UIA read.
+            // Retry only the local sample, before any input, on its original clock.
+            var view = local ? Transition(read, deadline) : read();
+            if (view == null) continue;
             if (view.StartupEligible) return view;
             if (view.State == "failure") throw new InvalidDataException();
             Thread.Yield();
@@ -359,7 +362,7 @@ sealed class GpuiReplay(Desktop? desktop, Input input, nint window, int size, St
                 {
                     var a = Attempt(steps[i]);
                     bool startup = a.Name == "startup";
-                    var source = startup ? Startup(deadline) : Read();
+                    var source = startup ? Startup(Read, deadline, desktop == null) : Read();
                     if (!startup) source.Expect(a.Source, size);
                     if (i == 0 && a.Metric == "scroll") scrollOrigin = source;
                     Activate(a, source, startup ? deadline : a.Began + Duration("readyMs"));

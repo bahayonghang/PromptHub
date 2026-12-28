@@ -2,6 +2,9 @@ use super::*;
 use nsh_core::keymap::{Key, Keystroke};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+mod cards;
+mod list;
+
 fn desktop() -> EngineContext {
     EngineContext::default().with(palette::Workbench(nsh_core::element::Environment {
         os: nsh_core::platform::Os::Windows,
@@ -34,6 +37,10 @@ fn a_new_grid_cursor_beats_the_saved_list_position() {
     let mut window = library(state.state.clone(), by_title());
     window.press(&format!("prompt-row-{}", ids[0]));
     window.press("layout-grid");
+    // Move the fifth band into view before choosing the new cursor.
+    let grid = window.id("prompt-grid");
+    let (_, content, _, _) = window.core.scroll_listener(grid).unwrap();
+    window.scroll_to("prompt-grid", 3. * content.height.0 / 9.);
     let card = format!("prompt-card-{}", ids[14]);
     assert!(in_view(&window, "prompt-grid", &card));
     window.press(&card);
@@ -222,12 +229,7 @@ fn populated_workbench_shows_complete_rows_and_usage_in_both_views() {
         window.render();
         let list = window.core.measure(window.id("prompt-list")).unwrap();
         assert!(list.page.y + list.frame.size.height <= px(height));
-        let count = window
-            .titles("prompt-row-")
-            .iter()
-            .filter(|id| in_view(&window, "prompt-list", &format!("prompt-row-{id}")))
-            .count();
-        assert!(count >= minimum, "{width}×{height}: {count} full rows");
+        list::check_complete_rows(&window, minimum);
         for action in [
             "search-input",
             "sort-usage",
@@ -710,7 +712,7 @@ fn enlarged_list_rows_and_grid_bands_place_their_own_actions_before_the_next_ite
     })
     .unwrap();
     w.render();
-    for (prefix, expected) in [("row", 140.), ("card", 148.)] {
+    for (prefix, expected) in [("row", 140.), ("card", 300.)] {
         if prefix == "card" {
             w.press("layout-grid");
         }

@@ -37,11 +37,27 @@ sealed class Input(nint window, int processId, uint dpi = 96)
     [DllImport("gdi32")] static extern int GetDeviceCaps(nint dc, int attr);
     [DllImport("user32")] static extern int GetSystemMetrics(int index);
     [DllImport("user32")] static extern bool SetProcessDpiAwarenessContext(nint awareness);
+    [DllImport("user32")] static extern nint SetThreadDpiAwarenessContext(nint awareness);
+    [DllImport("user32")] static extern nint GetThreadDpiAwarenessContext();
+    [DllImport("user32")] static extern bool AreDpiAwarenessContextsEqual(nint a, nint b);
     [DllImport("kernel32")] static extern bool GetPhysicallyInstalledSystemMemory(out ulong kb);
+
+    internal static bool DpiReady(bool local, Func<bool> setProcess, Func<bool> setThread, Func<bool> verified)
+    {
+        if (!local) return setProcess();
+        // The desktop runtime can set the process default before Main. The
+        // local replay is synchronous on this thread until the recorder exits.
+        return (setProcess() || setThread()) && verified();
+    }
 
     internal static (int width, int height, int refresh, ulong memory) Display(bool localDiagnostic = false)
     {
-        if (!SetProcessDpiAwarenessContext(-4) || !Environment.UserInteractive ||
+        const int perMonitorV2 = -4;
+        if (!DpiReady(localDiagnostic,
+                () => SetProcessDpiAwarenessContext(perMonitorV2),
+                () => SetThreadDpiAwarenessContext(perMonitorV2) != 0,
+                () => AreDpiAwarenessContextsEqual(GetThreadDpiAwarenessContext(), perMonitorV2)) ||
+            !Environment.UserInteractive ||
             (!localDiagnostic && GetSystemMetrics(80) != 1) || GetSystemMetrics(0x1000) != 0 ||
             !GetPhysicallyInstalledSystemMemory(out ulong kb)) throw new InvalidDataException();
         nint dc = GetDC(0);

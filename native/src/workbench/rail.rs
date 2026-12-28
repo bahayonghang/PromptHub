@@ -18,6 +18,17 @@ pub(crate) enum Icon {
     Minimize,
     Chevron,
     Favorites,
+    Check,
+    SelectPage,
+    ClearSelection,
+    Move,
+    AddTags,
+    Delete,
+    List,
+    Grid,
+    Locked,
+    Private,
+    Pinned,
     Recent,
     Context,
     Destination(Location),
@@ -52,7 +63,19 @@ impl Icon {
             Self::Destination(Appearance) => {
                 "M2 10A8 8 0 1 0 18 10A8 8 0 0 0 2 10 M10 2V18 M13 6V14 M16 8V12"
             }
-            Self::Destination(Security) => "M4 9H16V17H4Z M6 9V6A4 4 0 0 1 14 6V9 M10 12V14",
+            Self::Check => "M4 10L8 14L16 6",
+            Self::SelectPage => "M3 3H17V17H3Z M6 10L9 13L14 7",
+            Self::ClearSelection => "M3 3H17V17H3Z M7 7L13 13 M13 7L7 13",
+            Self::Move => "M2 16V4H8L10 6H18V16H2Z M7 11H13 M11 9L13 11L11 13",
+            Self::AddTags => "M2 3H9L17 11L10 18L2 10Z M6 7H6.2 M13 4H18 M15.5 1.5V6.5",
+            Self::Delete => "M3 5H17 M7 5V3H13V5 M5 5L6 17H14L15 5 M8 8V14 M12 8V14",
+            Self::List => "M3 4H4 M7 4H17 M3 10H4 M7 10H17 M3 16H4 M7 16H17",
+            Self::Grid => "M3 3H8V8H3Z M12 3H17V8H12Z M3 12H8V17H3Z M12 12H17V17H12Z",
+            Self::Pinned => "M6 3H14 M7 3V8L4 12H16L13 8V3 M10 12V18",
+            Self::Private => "M4 9H16V17H4Z M6 9V6A4 4 0 0 1 14 6 M10 12V14",
+            Self::Locked | Self::Destination(Security) => {
+                "M4 9H16V17H4Z M6 9V6A4 4 0 0 1 14 6V9 M10 12V14"
+            }
             Self::Destination(Storage) => {
                 "M3 5C3 1 17 1 17 5V15C17 19 3 19 3 15Z M3 5C3 9 17 9 17 5 M3 10C3 14 17 14 17 10"
             }

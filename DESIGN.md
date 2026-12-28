@@ -134,7 +134,8 @@ output roles in Airy Glass.
 
 ### Native workbench
 
-**Design Atlas `style:native-glass`, Fluent Blue** ([window #53](https://github.com/bahayonghang/PromptHub/issues/53)).
+**Design Atlas `style:native-glass`, Fluent Blue** ([window #53](https://github.com/bahayonghang/PromptHub/issues/53),
+[library and modal panels #61](https://github.com/bahayonghang/PromptHub/issues/61)).
 The GPUI default and `airy-glass` select Native Glass. Do not migrate the key
 or overwrite an inactive accent, variant, font stack, size, density or mode.
 PromptHub, Catppuccin and Claude keep their palettes. Use explicit light/dark
@@ -258,25 +259,43 @@ toggles membership immediately. Ignore the second click of a double-click
 on the same body. Enter toggles once per press. Favorite and Copy act
 independently when permitted and never toggle membership.
 
+[List and toolbar #65](https://github.com/bahayonghang/PromptHub/issues/65)
+keep the reading surface flat. Align a semibold title over a regular muted
+summary, using type and tags or date when a description is absent. Cap the
+reading column at 640 logical units and reserve 80 for right-aligned usage,
+both scaled with text. Reserve space for lock and pin marks outside the
+truncated title. Separate rows with a single quiet rule. Keep the hover
+edge, press edge, focus outline, selection mark and batch check distinct.
+
+Keep the four sort keys together and reserve room for the direction arrow.
+Repeat the active key to reverse the order. Group Batch and the List/Grid
+selector separately. Reflow whole groups first, then wrap sort choices
+as needed. At larger text sizes, keep batch commands in view with named
+icons and localized tooltips.
+
+[Grid #66](https://github.com/bahayonghang/PromptHub/issues/66) compares
+authorized previews on neutral, shadowless cards. Use the active content
+color over the solid window color, a fine divider and six-unit corners.
+Reserve 256 units at the current text scale plus a 16-unit gutter per
+column. Fit one to four columns to the measured pane. At default settings
+expect three at 1200 and two at 800 logical client width. A single column
+retains Grid navigation and semantics.
+
+Allow two semibold title lines and three regular description lines above
+an aligned usage count and action footer. If an enlarged toolbar leaves
+less than one band, reduce the line limits before clipping the actions.
+Show available type, update date and tags for missing or blank descriptions.
+Use only the search projection and existing type catalog. Keep private text
+out of locked cards and their accessible names. Preserve the visible prompt
+and scroll fraction across column, text scale and layout changes.
+
 At default density, check for at least 10 complete list rows at 1200×800
-and 6 at 800×600 logical client size. Exclude clipped and offscreen rows.
+and 6 at 800×600 logical client size. For each ID verify the whole row,
+two-line reading block, count and three distinct action targets. Exclude
+clipped rows and overscan.
 These are [reading and focus checks](migration/native/README.md#reading-and-focus-replay-43),
 not measured results. Verify speech and presented frames separately on each
 installed target before [retirement](migration/native/README.md#reversible-retirement-48).
-
-#### GPUI library and modal changes (approved, not yet implemented)
-
-[Spec #61](https://github.com/bahayonghang/PromptHub/issues/61) revises the
-current native rules above. Keep Native Glass, Fluent Blue and the saved
-appearance choices. These changes do not apply to React/Tauri.
-
-- **List and Grid:** Use List for scanning and Grid for comparing descriptions.
-  Keep List's two-line text block and whole-row density targets. Separate
-  sorting from batch and view controls. Grid uses one to four columns based
-  on available space, with three at 1200 and two at 800 at default settings.
-  Use tonal separation, consistent gutters, no shadows and aligned footers.
-  Allow two title lines and three description lines. If no description is
-  available, show type, tags and update date without reading the prompt body.
 
 ## Colourway
 

@@ -25,6 +25,10 @@ crate::catalog!(
     descending,
     local,
     read_failed,
+    short_updated,
+    short_created,
+    short_usage,
+    views,
 );
 
 impl Words {

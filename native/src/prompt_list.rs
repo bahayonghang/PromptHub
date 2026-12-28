@@ -1,8 +1,10 @@
 mod actions;
+mod grid;
 mod layout;
+mod list;
 
-pub(crate) use layout::Layout;
-use layout::{Geometry, Position};
+use layout::Geometry;
+pub(crate) use layout::{Layout, Position};
 use std::{fmt::Write, rc::Rc, sync::LazyLock};
 
 use nsh_core::{
@@ -110,10 +112,6 @@ impl Row {
 
     fn subtitle(&self, words: &ListText) -> String {
         let mut line = String::new();
-        for status in self.status(words) {
-            line.push_str(status);
-            line.push_str(" · ");
-        }
         if let Some(description) = &self.description {
             line.push_str(first_line(description));
         } else {
@@ -213,17 +211,27 @@ pub fn content(
     let count = page.items.len();
     let resume = session.resume.replace(None);
     let viewport = session.viewport;
-    viewport.replace(resume.map(|r| r.viewport).unwrap_or_default());
+    let cursor = session.row_cursor;
+    let position = session.reading_position;
+    let mut history = position.get();
+    let zoom = history.remount(design.scale, resume.is_some());
+    position.replace(history);
+    if !zoom {
+        viewport.replace(resume.map(|r| r.viewport).unwrap_or_default());
+        cursor.replace(resume.and_then(|r| r.index));
+    }
     let details = session.details;
     let mode = session.layout;
     let width = session.pane_width;
-    let geometry = computed(move || Geometry::new(mode.get(), design, width.get()));
-    let position = stored(Position::default());
+    let available = signal(viewport.get().height);
+    let geometry = computed(move || {
+        Geometry::new(mode.get(), design, width.get()).fit(design, available.get())
+    });
+    let zoom_focus = stored(zoom && session.row_focused_since_scroll.get());
     let list = element_ref();
     let list_focused = track_focus(list);
     let rows = stored(page.items.iter().map(Row::from).collect::<Vec<_>>());
-    let cursor = session.row_cursor;
-    cursor.replace(resume.and_then(|r| r.index));
+
     let visible = session.viewable;
     let session = stored(session);
     let words = ListText::for_tag(language);
@@ -237,7 +245,9 @@ pub fn content(
         // stealing focus. A resize must also leave other controls alone.
         let restore = match history.layout() {
             None => resume.is_none_or(|r| r.index.is_some()),
-            Some(layout) => layout != geometry.layout || list_focused.get(),
+            Some(layout) => {
+                zoom_focus.replace(false) || layout != geometry.layout || list_focused.get()
+            }
         };
         let focus = if restore {
             cursor.get().or_else(|| {
@@ -286,7 +296,7 @@ pub fn content(
                 }
             });
         }
-        state.mount(count, viewport, offset)
+        state.mount(count, viewport, offset, available)
     })
     .into_element()
 }
@@ -297,6 +307,7 @@ impl ListView {
         count: usize,
         viewport: Stored<crate::return_point::Viewport>,
         offset: f32,
+        available: Signal<f32>,
     ) -> AnyElement {
         let state = self;
         let selected = self.selected;
@@ -320,7 +331,7 @@ impl ListView {
                 });
                 state
                     .rows
-                    .with(|rows| state.cell(index, &rows[index], height, chosen))
+                    .with(|rows| state.cell(index, &rows[index], chosen))
             })
         })
         .key_at(move |index| state.rows.with(|rows| rows[index].id.clone()))
@@ -354,7 +365,11 @@ impl ListView {
                 state.target(index).focus_in_place();
             }
         })
-        .role(AccessibilityRole::Listbox)
+        .role(if state.geometry.grid() {
+            AccessibilityRole::Grid
+        } else {
+            AccessibilityRole::Listbox
+        })
         .label(state.library.titles)
         .test_id(if state.geometry.grid() {
             "prompt-grid"
@@ -366,13 +381,18 @@ impl ListView {
         view()
             .flex_1()
             .min_h(px(0.))
-            .bg(rgb(state.design.colors.sheet))
+            .bg(rgb(if state.geometry.grid() {
+                state.design.colors.window()
+            } else {
+                state.design.colors.sheet
+            }))
             .text_color(rgb(state.design.colors.ink))
             .on_layout(move |bounds: &Bounds<Points>| {
                 viewport.replace(crate::return_point::Viewport {
                     height: bounds.size.height.0,
                     ..viewport.get()
                 });
+                available.set(bounds.size.height.0);
             })
             .key(if state.geometry.grid() {
                 "grid-cells"
@@ -560,7 +580,7 @@ impl ListView {
         });
     }
 
-    fn cell(self, index: usize, row: &Row, height: f32, chosen: Memo<bool>) -> View {
+    fn cell(self, index: usize, row: &Row, chosen: Memo<bool>) -> View {
         static ROW_KEYS: LazyLock<KeyCapture> = LazyLock::new(|| {
             let copy = Keystroke::parse_with("mod+enter", cfg!(target_os = "macos"))
                 .expect("copy shortcut");
@@ -607,7 +627,11 @@ impl ListView {
                 target.set_accessibility_focus();
             })
             .accessible(true)
-            .role(AccessibilityRole::Option)
+            .role(if grid {
+                AccessibilityRole::Cell
+            } else {
+                AccessibilityRole::Option
+            })
             .label(move || {
                 let selected = chosen.get();
                 self.rows
@@ -710,89 +734,13 @@ impl ListView {
                                 .text_color(rgb(colors.on_accent())),
                         )
                 })
-            }))
-            .child(
-                view()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .flex_col()
-                    .child(
-                        text(row.title.clone())
-                            .truncate()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD),
-                    )
-                    .child(
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .text_sm()
-                            .text_color(rgb(colors.muted))
-                            .child(text(row.subtitle(words)).min_w(px(0.)).flex_1().truncate())
-                            .child(
-                                text(move || words.count(usage.get()))
-                                    .test_id(&format!("prompt-usage-{}", row.id))
-                                    .tabular_nums()
-                                    .flex_none(),
-                            ),
-                    ),
-            );
-        let [favorite, open, copy] = self.actions(index, row, busy);
-        // Keep the gutter inside the virtual band. The list and the first
-        // card share a 16-point title inset without moving the scroll anchor.
-        let cell = if grid {
-            view()
-                .flex_1()
-                .min_h(px(0.))
-                .rounded(px(6.))
-                .border_1()
-                .border_color(rgb(colors.line))
+            }));
+        let actions = self.actions(index, row, busy);
+        if grid {
+            self.grid_card(row, main, chosen, usage, actions)
         } else {
-            view().border_b(px(1.)).border_color(rgb(colors.line))
+            self.list_row(main, row, usage, chosen, actions)
         }
-        .hover(|s| s.style_when(move || !chosen.get(), |s| s.bg(rgb(colors.well()))))
-        .style_when(chosen, |s| s.bg(rgb(colors.rail)));
-        let cell = if self.geometry.stacked {
-            cell.flex_col().child(main).child(
-                view()
-                    .flex_row()
-                    .flex_none()
-                    .items_center()
-                    .gap_2()
-                    .px_2()
-                    .pb_1()
-                    .child(favorite)
-                    .child(
-                        view()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .child(row.definition.clone().map(|id| {
-                                text(move || {
-                                    self.session
-                                        .with(|s| s.type_name(id.as_str()))
-                                        .unwrap_or_default()
-                                })
-                                .text_sm()
-                                .truncate()
-                                .text_color(rgb(colors.muted))
-                            })),
-                    )
-                    .child(open)
-                    .child(copy),
-            )
-        } else {
-            cell.flex_row()
-                .items_center()
-                .gap_2()
-                .pr(px(16.))
-                .child(main.h_full())
-                .child(favorite)
-                .child(open)
-                .child(copy)
-        };
-        let slot = if grid { view().p_1().child(cell) } else { cell };
-        slot.key(row.id.clone()).h(px(height))
     }
 
     fn dialog(self, index: usize, row: &Row) -> Dialog {
@@ -930,13 +878,10 @@ mod tests {
         let words = ListText::for_tag("en");
         let mut item = item();
         let row = Row::from(&item);
-        assert_eq!(row.subtitle(words).as_str(), "Pinned · First line");
+        assert_eq!(row.subtitle(words).as_str(), "First line");
         item.description = Some(" \r\n ".into());
         let row = Row::from(&item);
-        assert_eq!(
-            row.subtitle(words).as_str(),
-            "Pinned · Text · alpha, beta +1"
-        );
+        assert_eq!(row.subtitle(words).as_str(), "Text · alpha, beta +1");
         let details = row.metadata(words, row.usage);
         assert!(details.contains("alpha, beta, 发布"));
         assert!(details.contains("2026-05-04T15:20:10Z"));
@@ -973,10 +918,7 @@ mod tests {
         };
         let row = Row::from(&item);
         let words = ListText::for_tag("en");
-        assert_eq!(
-            row.subtitle(words),
-            "Locked · Pinned · Text · alpha, beta +1"
-        );
+        assert_eq!(row.subtitle(words), "Text · alpha, beta +1");
         assert!(row.description.is_none());
         assert!(!row.metadata(words, row.usage).contains("First line"));
     }

@@ -20,3 +20,7 @@ title=タイトル
 usage=使用回数
 ascending=昇順
 descending=降順
+short_updated=更新
+short_created=作成
+short_usage=使用回数
+views=選択と表示

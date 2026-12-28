@@ -94,7 +94,7 @@ static class GpuiChecks
             Node("prompt-list", "", new(0, 30, 270, 130)),
             Node("prompt-row-PH00001", "PH00001 x", new(0, 30, 240, 50)),
             Node("prompt-row-PH00002", "PH00002 a", new(0, 80, 240, 50)), status, button
-        ]);
+        ], baseline: true);
         var view = Page(count, previous);
         view.Expect("library", 25);
         GpuiShot Image(byte total, byte control, byte body = 1)
@@ -152,6 +152,79 @@ static class GpuiChecks
         Reject(() => Page(count with { Area = default }, previous).Expect("library", 25));
     }
 
+    static void ReadingBands()
+    {
+        // The fixed, default 1200 x 800 case expects three columns.
+        // Two titles at the same height do not prove the third cell exists.
+        Box client = new(0, 0, 1200, 800);
+        GpuiNode N(string id, string name, Box area) => new(id, name, area, true, false, null, null, null);
+        GpuiNode[] shell = [
+            N("", "Prompt library", new(0, 0, 120, 32)) with { Selected = true },
+            N("nav-settings", "", new(0, 740, 120, 32)),
+            N("search-input", "", new(240, 8, 300, 32)) with { Value = "" },
+            N("layout-list", "", new(800, 48, 48, 32)) with { Toggled = false },
+            N("layout-grid", "", new(856, 48, 48, 32)) with { Toggled = true },
+            N("search-results", "1 to 25 of 25", new(240, 740, 140, 32)),
+            N("prompt-grid", "Prompt titles", new(240, 100, 960, 600)) with { Kind = System.Windows.Automation.ControlType.DataGrid }
+        ];
+        GpuiNode[] Card(string id, int x, int y) => [
+            N($"prompt-cell-{id}", id, new(x, y, 304, 172)),
+            N($"prompt-card-{id}", id + " x", new(x, y, 304, 120)),
+            N($"prompt-reading-{id}", "Preview", new(x+8, y+8, 288, 108)),
+            N($"prompt-count-{id}", "Uses: 0", new(x+8, y+132, 140, 24)),
+            N($"prompt-favorite-{id}", "Favorite", new(x+176, y+124, 36, 36)),
+            N($"prompt-edit-{id}", "Edit", new(x+216, y+124, 36, 36)),
+            N($"prompt-copy-{id}", "Copy", new(x+256, y+124, 36, 36))
+        ];
+        GpuiView Page(params GpuiNode[] rows) => new(client, [.. shell, .. rows]);
+        Reject(() => Page([.. Card("PH00001", 248, 108), .. Card("PH00002", 568, 108)]).Expect("grid", 25));
+        string[] ids = Enumerable.Range(1, 25).Select(i => $"PH{i:00000}").ToArray();
+        GpuiNode[] full = ids.Take(12).SelectMany((id, i) => Card(id, 248 + 320*(i%3), 108 + 188*(i/3))).ToArray();
+        Page(full).Expect("grid", 25); // The clipped fourth band is excluded.
+        Reject(() => Page(full[..(6*7)]).Expect("grid", 25));
+        Reject(() => Page(full.Select(n => n with { Id = n.Id.Replace("00008", "00024") }).ToArray()).Expect("grid", 25));
+        Reject(() => Page(full.Where(n => !n.Id.EndsWith("09")).ToArray()).Expect("grid", 25));
+        Reject(() => Page([.. full, full[0]]).Expect("grid", 25));
+        Reject(() => Page(full.Select(n => n with { Id = n.Id.Replace("00008", "00010") }).ToArray()).Expect("grid", 25));
+        Reject(() => Page(full.Select(n => n.Id == "prompt-copy-PH00009" ?
+            n with { Area = n.Area with { X = 1180 } } : n).ToArray()).Expect("grid", 25));
+        foreach (string part in new[] { "cell", "card", "reading", "count", "favorite", "edit", "copy" })
+            Reject(() => Page(full.Where(n => n.Id != $"prompt-{part}-PH00008").ToArray()).Expect("grid", 25));
+        var wrongRole = shell.Select(n => n.Id == "prompt-grid" ? n with { Kind = null } : n);
+        Reject(() => new GpuiView(client, [.. wrongRole, .. full]).Expect("grid", 25));
+        foreach (int columns in new[] { 1, 2, 3, 4 })
+        {
+            var panel = new Box(0, 100, 160*columns, 380);
+            // Explicit page order, including a partial final band. The bounds
+            // are scaled to fit four columns without changing the page.
+            var page = ids[5..(5 + columns + 1)];
+            var cells = page.SelectMany((id, i) => Card(id, 8 + 320*(i%columns), 108 + 188*(i/columns)))
+                .Select(n => n with { Area = n.Area with { X = n.Area.X / 2, Width = n.Area.Width / 2 } }).ToArray();
+            var observed = Page(cells).MeasureBands(panel, page, true, columns);
+            if (observed.Length != 2 || !observed[0].SequenceEqual(page[..columns]) ||
+                !observed[1].SequenceEqual(page[columns..])) throw new InvalidDataException();
+            Page(cells[..7]).MeasureBands(panel, page[..1], true, columns);
+            Reject(() => Page(cells).MeasureBands(panel, page.Reverse().ToArray(), true, columns));
+        }
+
+        GpuiNode[] Row(string id, int y) => [
+            N($"prompt-cell-{id}", id, new(240, y, 960, 56)),
+            N($"prompt-row-{id}", id + " x", new(240, y, 800, 56)),
+            N($"prompt-reading-{id}", "Preview", new(256, y+6, 632, 44)),
+            N($"prompt-count-{id}", "Uses: 0", new(900, y+18, 100, 20)),
+            N($"prompt-favorite-{id}", "Favorite", new(1052, y+10, 36, 36)),
+            N($"prompt-edit-{id}", "Edit", new(1092, y+10, 36, 36)),
+            N($"prompt-copy-{id}", "Copy", new(1132, y+10, 36, 36))
+        ];
+        GpuiNode[] rows = ids.Take(12).SelectMany((id, i) => Row(id, 100 + 56*i)).ToArray();
+        var viewport = new Box(240, 100, 960, 600);
+        if (Page(rows).MeasureBands(viewport, ids, false, 1).Length != 10) throw new InvalidDataException();
+        Reject(() => Page(rows.Select(n => n.Id == "prompt-copy-PH00010" ?
+            n with { Area = n.Area with { X = 1180 } } : n).ToArray()).MeasureBands(viewport, ids, false, 1));
+        Reject(() => Page(rows.Select(n => n.Id == "prompt-count-PH00010" ?
+            n with { Area = n.Area with { X = 850 } } : n).ToArray()).MeasureBands(viewport, ids, false, 1));
+    }
+
     static void Cadence()
     {
         var cases = new List<GpuiAttempt>();
@@ -164,6 +237,20 @@ static class GpuiChecks
             (a, due) => a.Down = due == 0 ? origin : due + (a.Name == "appearance" ? late : 0));
         if (cases[1].Down != origin + step + late || cases[2].Down != origin + 2 * step)
             throw new InvalidDataException();
+    }
+
+    static void DiagnosticDpi()
+    {
+        static bool Never() => throw new InvalidDataException("Unexpected DPI override");
+        // A process that already chose its DPI mode rejects a second change.
+        if (!Input.DpiReady(true, () => false, () => true, () => true) ||
+            Input.DpiReady(true, () => false, () => true, () => false) ||
+            Input.DpiReady(true, () => false, () => false, Never) ||
+            Input.DpiReady(false, () => false, Never, Never) ||
+            !Input.DpiReady(false, () => true, Never, Never) ||
+            !Input.DpiReady(true, () => true, Never, () => true) ||
+            Input.DpiReady(true, () => true, Never, () => false))
+            throw new InvalidDataException("Wrong DPI policy for the replay mode");
     }
 
     internal static void Run()
@@ -183,6 +270,8 @@ static class GpuiChecks
         Reject(() => GpuiReplay.CheckClient(scaled, 1500, 1440, 120));
         Reject(() => GpuiReplay.CheckClient(scaled, 2560, 1000, 120));
         Reject(() => GpuiReplay.CheckClient(scaled with { X = -1 }, 2560, 1440, 120));
+        DiagnosticDpi();
+        ReadingBands();
         Cadence();
         ResultAndProbe();
         Presentations();
@@ -191,11 +280,24 @@ static class GpuiChecks
             new(id, name, new(x, y, w, h), true, false, null, null, null);
         GpuiNode[] shell = [N("nav-settings", x: 30, y: 700), N("search-input") with { Value = "" },
             N("", "Prompt library", 30, 110) with { Selected = true }];
-        GpuiView View(params GpuiNode[] nodes) => new(client, [.. shell, .. nodes]);
+        GpuiView View(params GpuiNode[] nodes) => new(client, [.. shell, .. nodes], baseline: true);
         var status = N("search-results", "Loading prompts…", 320, 400);
         // Retired UIA descendants make the whole sample unusable; never turn
         // a provider failure or missing required control into a successful read.
         var ready = View(status);
+        int startupReads = 0;
+        GpuiView StartupSample() => ++startupReads == 1
+            ? throw new COMException("retired startup node", unchecked((int)0x80040201))
+            : ready;
+        if (GpuiReplay.Startup(StartupSample, Stopwatch.GetTimestamp() + Stopwatch.Frequency, true) != ready ||
+            startupReads != 2) throw new InvalidDataException();
+        Reject(() => GpuiReplay.Startup(() => throw new InvalidDataException(), long.MaxValue, true));
+        try
+        {
+            GpuiReplay.Startup(() => throw new COMException("invalid", unchecked((int)0x80004005)), long.MaxValue, true);
+            throw new InvalidDataException();
+        }
+        catch (COMException ex) when (ex.HResult == unchecked((int)0x80004005)) { }
         if (GpuiReplay.Transition(() => throw new System.Runtime.InteropServices.COMException(
                 "retired", unchecked((int)0x80040201)), long.MaxValue) != null ||
             GpuiReplay.Transition(() => ready, long.MaxValue) != ready ||

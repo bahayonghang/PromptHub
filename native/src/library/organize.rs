@@ -26,6 +26,7 @@ use super::{Load, Screen, Session};
 use crate::{
     controls::{action, focus_ref, text_input, track_focus},
     design::Palette,
+    workbench::rail::{Icon, tooltip},
 };
 
 crate::catalog!(
@@ -208,7 +209,7 @@ impl Session {
         let live = self.clone();
         let mode = self.organize.batch;
         let caption = move || if mode.get() { w.exit } else { w.start };
-        action(caption, w.start, colors, move || {
+        action(w.start, w.start, colors, move || {
             if !live.modal_active() {
                 batch(|| {
                     let exiting = mode.get_untracked();
@@ -229,6 +230,7 @@ impl Session {
         .element_ref(&self.organize.toggle)
         .test_id("batch-toggle")
         .label(caption)
+        .tooltip(tooltip(caption, colors))
         .accessibility_state(move || AccessibilityState {
             pressed: Some(if mode.get() {
                 Checked::True
@@ -238,7 +240,25 @@ impl Session {
             ..Default::default()
         })
         .px_2()
-        .border(px(0.))
+        .py_1()
+        .min_h(px(36.))
+        .flex_row()
+        .gap_2()
+        .child(
+            view()
+                .size(px(24.))
+                .border_1()
+                .border_color(rgb(colors.edge()))
+                .rounded(px(4.))
+                .items_center()
+                .justify_center()
+                .style_when(mode, |s| {
+                    s.bg(rgb(colors.accent)).border_color(rgb(colors.accent))
+                })
+                .child(dynamic(move || {
+                    mode.get().then(|| Icon::Check.draw(colors.on_accent()))
+                })),
+        )
         .style_when(mode, |s| s.bg(rgb(colors.rail)))
     }
 
@@ -272,6 +292,24 @@ impl Session {
         .into_element()
     }
 
+    fn batch_command(
+        &self,
+        label: &'static str,
+        icon: Icon,
+        colors: Palette,
+        press: impl Fn() + 'static,
+    ) -> View {
+        // Keep all five commands visible without displacing the first row
+        // when translated captions grow to several lines at larger scales.
+        if self.panel.design.get().enlarged {
+            super::toolbar::icon_button(label, icon, colors)
+                .bg(rgb(colors.control()))
+                .on_press(press)
+        } else {
+            action(label, label, colors, press)
+        }
+    }
+
     fn batch_controls(self: &Rc<Self>, colors: Palette) -> View {
         let w = self.organization_words();
         let ids = self.organize.selection;
@@ -300,10 +338,14 @@ impl Session {
                     .test_id("batch-count")
                     .label(move || count.get())
                     .accessibility_live_region(|| LiveRegion::Polite)
-                    .child(text(move || count.get()).tabular_nums().px_2()),
+                    .style_when(self.panel.design.get().enlarged, |s| {
+                        s.flex_1().min_w(px(0.))
+                    })
+                    .tooltip(tooltip(move || count.get(), colors))
+                    .child(text(move || count.get()).tabular_nums().px_2().truncate()),
             )
             .child(
-                action(w.page, w.page, colors, move || {
+                self.batch_command(w.page, Icon::SelectPage, colors, move || {
                     display.with_untracked(|screen| {
                         if let Screen::Ready { page, .. } = screen {
                             ids.set(Arc::new(
@@ -320,15 +362,17 @@ impl Session {
                 .disabled_style(|s| s.bg(rgb(colors.well()))),
             )
             .child(
-                action(w.clear, w.clear, colors, move || clear.organize.clear())
-                    .test_id("batch-clear")
-                    .disabled(empty)
-                    .disabled_style(|s| s.bg(rgb(colors.well()))),
+                self.batch_command(w.clear, Icon::ClearSelection, colors, move || {
+                    clear.organize.clear()
+                })
+                .test_id("batch-clear")
+                .disabled(empty)
+                .disabled_style(|s| s.bg(rgb(colors.well()))),
             );
-        for (id, label, goal) in [
-            ("batch-move", w.move_to, Goal::Move),
-            ("batch-add", w.add, Goal::AddTags),
-            ("batch-delete", w.delete, Goal::Delete),
+        for (id, label, icon, goal) in [
+            ("batch-move", w.move_to, Icon::Move, Goal::Move),
+            ("batch-add", w.add, Icon::AddTags, Goal::AddTags),
+            ("batch-delete", w.delete, Icon::Delete, Goal::Delete),
         ] {
             let target = focus_ref();
             let live = self.clone();
@@ -341,7 +385,7 @@ impl Session {
                     || (needs_folders && !folders.with(|f| matches!(f, Load::Ready(_))))
             });
             bar = bar.child(
-                action(label, label, colors, move || {
+                self.batch_command(label, icon, colors, move || {
                     live.begin_organization(goal.clone(), target)
                 })
                 .test_id(id)

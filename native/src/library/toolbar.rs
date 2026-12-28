@@ -12,9 +12,27 @@ use crate::{
         action, choice_feedback, focus_ref, quiet, remember_focus, text_input, track_focus,
     },
     design::Palette,
+    workbench::rail::{Icon, tooltip},
 };
 
 use super::{Change, Screen, Session, Words};
+
+pub(super) fn icon_button(label: &'static str, icon: Icon, colors: Palette) -> View {
+    view()
+        .element_ref(&focus_ref())
+        .focusable(true)
+        .accessible(true)
+        .role(AccessibilityRole::Button)
+        .label(label)
+        .tooltip(tooltip(label, colors))
+        .flex_none()
+        .size(px(36.))
+        .items_center()
+        .justify_center()
+        .rounded(px(6.))
+        .map(|item| choice_feedback(item, colors))
+        .child(icon.draw(colors.ink))
+}
 
 impl Session {
     pub fn search_box(self: &Rc<Self>) -> View {
@@ -154,21 +172,21 @@ impl Session {
                 query.sort_order.unwrap_or_default(),
             )
         });
+        let scale = self.panel.design.get().scale;
         let mut headings = view()
+            .test_id("library-sort")
+            .role(AccessibilityRole::Group)
+            .label(words.sort)
             .flex_row()
+            .max_w_full()
             .flex_wrap()
             .items_center()
-            .flex_shrink_0()
-            .gap_1()
-            .px_3()
-            .py_1()
-            .border_b(px(1.))
-            .border_color(rgb(colors.line));
-        for (field, id) in [
-            (SortField::UpdatedAt, "sort-updated"),
-            (SortField::CreatedAt, "sort-created"),
-            (SortField::Title, "sort-title"),
-            (SortField::UsageCount, "sort-usage"),
+            .gap_1();
+        for (field, id, short) in [
+            (SortField::UpdatedAt, "sort-updated", words.short_updated),
+            (SortField::CreatedAt, "sort-created", words.short_created),
+            (SortField::Title, "sort-title", words.title),
+            (SortField::UsageCount, "sort-usage", words.short_usage),
         ] {
             let label = words.field(field);
             let live = self.clone();
@@ -196,33 +214,63 @@ impl Session {
                         ..Default::default()
                     })
                     .on_press(move || live.change(Change::Sort(field)))
+                    .tooltip(tooltip(label, colors))
+                    .flex_none()
+                    .flex_row()
+                    .items_center()
                     .px_2()
                     .py_1()
                     .min_h(px(36.))
                     .justify_center()
                     .rounded(px(6.))
                     .map(|item| choice_feedback(item, colors))
-                    .style_when(selected, |s| s.bg(rgb(colors.rail)))
+                    .style_when(selected, |s| {
+                        s.bg(rgb(colors.rail)).text_color(rgb(colors.accent))
+                    })
+                    .child(text(short).text_sm())
+                    // Reserve the direction even when inactive. Neither the
+                    // clicked target nor its neighbours move on reversal.
                     .child(
-                        text(move || -> SharedString {
+                        text(move || {
                             if !selected.get() {
-                                return label.into();
-                            }
-                            let arrow = if sort.get().1 == SortOrder::Asc {
+                                ""
+                            } else if sort.get().1 == SortOrder::Asc {
                                 "↑"
                             } else {
                                 "↓"
-                            };
-                            format!("{label} {arrow}").into()
+                            }
                         })
-                        .style_when(selected, |s| s.font_weight(FontWeight::SEMIBOLD)),
+                        .w(px(16. * scale))
+                        .text_sm()
+                        .text_right(),
                     ),
             );
         }
-        headings
-            .child(view().flex_1())
-            .child(self.batch_toggle(colors))
-            .child(self.layouts(colors))
+        view()
+            .flex_row()
+            .flex_wrap()
+            .justify_between()
+            .items_center()
+            .flex_shrink_0()
+            .gap_2()
+            .px_3()
+            .py_1()
+            .border_b(px(1.))
+            .border_color(rgb(colors.line))
+            .child(headings)
+            .child(
+                view()
+                    .test_id("library-views")
+                    .role(AccessibilityRole::Group)
+                    .label(words.views)
+                    .flex_none()
+                    .flex_row()
+                    .items_center()
+                    .gap_3()
+                    .child(self.batch_toggle(colors))
+                    .child(view().w(px(1.)).h(px(20.)).bg(rgb(colors.line)))
+                    .child(self.layouts(colors)),
+            )
     }
 
     pub(super) fn reset_button(self: &Rc<Self>, words: &'static Words, colors: Palette) -> View {

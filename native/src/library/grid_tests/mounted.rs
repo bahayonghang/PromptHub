@@ -165,6 +165,7 @@ struct Window {
     order: Vec<NodeId>,
     focus: Option<NodeId>,
     scroll: HashMap<NodeId, f32>,
+    applied: HashMap<NodeId, u32>,
     text: HashMap<NodeId, String>,
     #[cfg(windows)]
     translucent: HashMap<NodeId, u32>,
@@ -208,6 +209,7 @@ impl Window {
             order: vec![],
             focus: None,
             scroll: HashMap::new(),
+            applied: HashMap::new(),
             text: HashMap::new(),
             #[cfg(windows)]
             translucent: HashMap::new(),
@@ -251,6 +253,11 @@ impl Window {
                         command: Command::ScrollTo { y, .. },
                     } => {
                         self.scroll.insert(id, y.0);
+                        *self.applied.entry(id).or_default() += 1;
+                    }
+                    MountItem::ScrollBy { id, dy, .. } => {
+                        *self.scroll.entry(id).or_default() += dy.0;
+                        *self.applied.entry(id).or_default() += 1;
                     }
                     #[cfg(windows)]
                     MountItem::ViewStyle { id, style } => {
@@ -267,6 +274,7 @@ impl Window {
                         self.nodes.get_mut(&id).unwrap().accessibility.label = label
                     }
                     MountItem::Delete { id } => {
+                        self.applied.remove(&id);
                         self.nodes.remove(&id);
                         self.text.remove(&id);
                         #[cfg(windows)]
@@ -414,7 +422,13 @@ impl Window {
     fn scroll_to(&mut self, name: &str, offset: f32) {
         let id = self.id(name);
         let position = point(px(0.), px(offset));
-        self.core.set_scroll_offset(id, position, 1);
+        // Acknowledge every programmatic jump already mounted for this
+        // scroller. Otherwise NSH replays an earlier reflow over this scroll.
+        self.core.set_scroll_offset(
+            id,
+            position,
+            self.applied.get(&id).copied().unwrap_or_default(),
+        );
         self.core
             .component_event(id, EventKind::Scroll, &EventPayload::Scroll(position));
         self.render();
