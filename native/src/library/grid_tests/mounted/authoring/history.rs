@@ -485,7 +485,7 @@ fn named_snapshot_and_confirmed_restore_append_without_rewriting_history() {
     drop(db);
     window.press("history-restore");
     window.press("history-confirm");
-    window.until(|w| w.find("editor-body").is_some());
+    window.until(|w| w.find("history-confirm").is_none() && w.find("history-v3").is_none());
     assert_eq!(window.text[&window.id("editor-body")], "Before");
     window.press("editor-close");
     let row = format!("prompt-row-{id}");

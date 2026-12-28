@@ -4,21 +4,24 @@ mod playground;
 mod references;
 mod variables;
 
-use super::{Editor, Layer, Screen, Session, Status, Words, session::Draft, words::Labels};
+use super::{
+    Action, Editor, Intent, Layer, Screen, Session, Status, Words, session::Draft, words::Labels,
+};
 use crate::{
-    controls::{action, choice_feedback, focus_ref, text_input},
+    controls::{action, choice_feedback, focus_ref, quiet, text_input},
     design::Design,
 };
 use nsh_core::{
     Checked,
     element::{Composition, after_render, on_key_with},
+    keymap::{Key, Keystroke},
     prelude::*,
 };
 use prompthub_core::{error::AppError, models::PromptMessage, state::AppState};
 use prompthub_native::routes::modal_keys;
 use std::rc::Rc;
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
     Definition,
     Variables,
@@ -48,10 +51,15 @@ pub(super) struct Form {
 }
 
 fn row() -> View {
-    view().flex_row().items_center().flex_wrap().gap_2()
+    view()
+        .min_w(px(0.))
+        .flex_row()
+        .items_center()
+        .flex_wrap()
+        .gap_2()
 }
 fn column() -> View {
-    view().flex_col().gap_3()
+    view().min_w(px(0.)).flex_col().gap_3()
 }
 fn label(caption: impl Into<SharedString>) -> Text {
     text(caption.into()).font_weight(FontWeight::SEMIBOLD)
@@ -102,6 +110,37 @@ impl Form {
             }
         })
         .test_id(id)
+        .disabled(move || self.status.get().frozen())
+    }
+
+    pub(super) fn navigation(
+        self,
+        editor: Rc<Editor>,
+        id: &str,
+        caption: impl Into<SharedString>,
+        intent: Intent,
+    ) -> View {
+        let origin = focus_ref();
+        let owner = Owner::current();
+        let pending = signal(false);
+        effect(move || {
+            if pending.get() && self.layer.get() == Layer::None && !self.status.get().writing() {
+                pending.set(false);
+                after_render(move || origin.focus());
+            }
+        });
+        let caption = caption.into();
+        quiet(caption.clone(), caption, self.design, move || {
+            if self.live() && !self.composing.get_untracked() {
+                editor.act(Action::Go(intent.clone()));
+                if owner.is_live() && self.layer.get_untracked() != Layer::None {
+                    pending.set(true);
+                }
+            }
+        })
+        .test_id(id)
+        .element_ref(&origin)
+        .max_w_full()
         .disabled(move || self.status.get().frozen())
     }
 
@@ -157,10 +196,16 @@ impl Form {
             .max_w_full()
             .px_2()
             .py_2()
-            .rounded_full()
+            .rounded(px(6.))
             .bg(move || {
                 let c = design.get().colors;
-                rgb(if selected.get() { c.rail } else { c.control() })
+                rgb(if selected.get() {
+                    c.rail
+                } else if tab {
+                    c.sheet
+                } else {
+                    c.control()
+                })
             })
             .map(|tab| choice_feedback(tab, design))
             .child(
@@ -173,6 +218,67 @@ impl Form {
                             .underline()
                     }),
             )
+    }
+
+    fn tabs<T: Copy + Eq + 'static, const N: usize>(
+        self,
+        list: View,
+        entries: [(&'static str, &'static str, T); N],
+        current: Signal<T>,
+        panel: ElementRef,
+        busy: impl Fn() -> bool + Copy + 'static,
+        select: impl Fn(T) + Copy + 'static,
+    ) -> View {
+        let stops = stored(entries.map(|(_, _, page)| (page, focus_ref())));
+        let disabled = move || self.status.get().frozen() || busy();
+        let activate = move |index: usize| {
+            if self.live() && !self.composing.get_untracked() && !busy() {
+                let (page, target) = stops.with(|items| items[index]);
+                if current.get_untracked() != page {
+                    select(page);
+                }
+                after_render(move || target.focus());
+            }
+        };
+        let mut list = list.role(AccessibilityRole::Tablist);
+        for (i, (id, name, page)) in entries.into_iter().enumerate() {
+            let keys = [
+                Key::Left,
+                Key::Right,
+                Key::Up,
+                Key::Down,
+                Key::Home,
+                Key::End,
+            ];
+            list = list.child(
+                self.option(
+                    id,
+                    name,
+                    AccessibilityRole::Tab,
+                    move || current.get() == page,
+                    move || activate(i),
+                )
+                .disabled(disabled)
+                .element_ref(&stops.with(|items| items[i].1))
+                .accessibility_controls(panel)
+                .capture_keys(KeyCapture::keys(keys.into_iter().map(|key| Keystroke {
+                    key,
+                    modifiers: Default::default(),
+                })))
+                .on_key_down(move |event: &KeyEvent| {
+                    if event.default_prevented && !event.is_composing {
+                        match event.key.as_str() {
+                            "ArrowLeft" | "ArrowUp" => activate((i + N - 1) % N),
+                            "ArrowRight" | "ArrowDown" => activate((i + 1) % N),
+                            "Home" => activate(0),
+                            "End" => activate(N - 1),
+                            _ => {}
+                        }
+                    }
+                }),
+            );
+        }
+        list
     }
 
     fn input(
@@ -223,8 +329,8 @@ impl Form {
                     after_render(move || target.focus());
                 }
             });
-        }
-        if id == "editor-body" || id.starts_with("editor-message-") {
+        } else if id == "editor-body" || id.starts_with("editor-message-") {
+            input = input.text_size(px(16.));
             let index = id
                 .strip_prefix("editor-message-")
                 .and_then(|s| s.parse::<usize>().ok());
@@ -238,19 +344,25 @@ impl Form {
                 }
             });
         }
-        view()
-            .flex_col()
-            .gap_2()
-            .min_w(px(0.))
-            .child(label(name))
-            .child(input)
+        let field = view().gap_2().min_w(px(0.)).child(label(name));
+        if id == "editor-title" {
+            field.flex_row().items_center().child(input.flex_1())
+        } else {
+            field.flex_col().child(input)
+        }
     }
 
-    fn field(self, id: &str, label: &'static str, value: Signal<String>, height: f32) -> View {
+    pub(super) fn field(
+        self,
+        id: &str,
+        label: &'static str,
+        value: Signal<String>,
+        height: f32,
+    ) -> View {
         self.input(id, label, value, height, move |s| value.set(s.to_owned()))
     }
 
-    pub(super) fn fields(self, editor: Rc<Editor>) -> View {
+    pub(super) fn fields(self, editor: Rc<Editor>, utilities: View) -> View {
         let l = self.l;
         let history = history::HistoryWords::for_tag(editor.panel.language.get());
         let selected = signal(None);
@@ -258,72 +370,92 @@ impl Form {
             ("editor-definition", l.definition, Page::Definition),
             ("editor-variables", l.variables, Page::Variables),
             ("editor-metadata", l.metadata, Page::Metadata),
+            ("editor-media", l.media, Page::Media),
+            ("editor-references", l.references, Page::References),
+            ("editor-preview", l.preview, Page::Preview),
+            ("editor-history", history.history, Page::History),
             (
                 "editor-playground",
                 playground::Words::for_tag(editor.panel.language.get()).title,
                 Page::Playground,
             ),
-            ("editor-media", l.media, Page::Media),
-            ("editor-references", l.references, Page::References),
-            ("editor-preview", l.preview, Page::Preview),
-            ("editor-history", history.history, Page::History),
         ];
-        // Wrap by halves, then by pairs at larger text sizes. Intrinsic widths
-        // follow the translated labels without replacing the focused tab.
         let content = element_ref();
-        let group = || view().flex_row().flex_wrap().gap_2().max_w_full();
-        let mut tabs = group()
-            .role(AccessibilityRole::Tablist)
-            .bg(move || rgb(self.design.get().colors.control()))
-            .rounded(px(16.))
-            .p_1();
-        for half in pages.chunks(4) {
-            let mut strip = group().flex_auto();
-            for pair in half.chunks(2) {
-                let mut items = group().flex_auto();
-                for &(id, name, page) in pair {
-                    items = items.child(
-                        self.option(
-                            id,
-                            name,
-                            AccessibilityRole::Tab,
-                            move || self.page.get() == page,
-                            move || self.page.set(page),
-                        )
-                        .accessibility_controls(content)
-                        .flex_auto(),
-                    );
-                }
-                strip = strip.child(items);
-            }
-            tabs = tabs.child(strip);
-        }
+        let tabs = self.tabs(
+            view().flex_col().gap_1(),
+            pages,
+            self.page,
+            content,
+            || false,
+            move |page| self.page.set(page),
+        );
         effect(move || match self.status.get() {
             Status::RequiredBody => self.page.set(Page::Definition),
             Status::RequiredVariable => self.page.set(Page::Variables),
             _ => {}
         });
-        column()
-            .child(self.field("editor-title", self.w.title, self.draft.title, 0.))
-            .child(tabs)
-            .child(dynamic(move || {
-                editor.authorization.get();
-                let drafts = playground::Drafts::new();
-                let editor = editor.clone();
-                dynamic(move || {
-                    let pane = match self.page.get() {
-                        Page::Definition => self.definition(editor.clone()),
-                        Page::Variables => self.variables(),
-                        Page::Metadata => self.metadata(editor.clone()),
-                        Page::Playground => self.playground(editor.clone(), drafts),
-                        Page::Media => self.media(editor.clone()),
-                        Page::References => self.references(editor.clone()),
-                        Page::Preview => self.preview(editor.clone()),
-                        Page::History => self.history(editor.clone(), history, selected),
-                    };
-                    pane.role(AccessibilityRole::TabPanel).element_ref(&content)
-                })
-            }))
+        // Keep the adapter's text editor (selection, caret, undo and viewport)
+        // alive. Auxiliary panes own their reads only while selected.
+        let draft = scroll()
+            .test_id("editor-draft-scroll")
+            .flex_1()
+            .min_h(px(0.))
+            .style_when(move || self.page.get() != Page::Definition, |s| s.hidden())
+            .child(self.definition(editor.clone()).flex_none().p_1());
+        let pane = dynamic(move || {
+            editor.authorization.get();
+            let drafts = playground::Drafts::new();
+            let editor = editor.clone();
+            dynamic(move || {
+                let pane = match self.page.get() {
+                    Page::Definition => return None,
+                    Page::Variables => self.variables(),
+                    Page::Metadata => self.metadata(editor.clone()),
+                    Page::Playground => self.playground(editor.clone(), drafts),
+                    Page::Media => self.media(editor.clone()),
+                    Page::References => self.references(editor.clone()),
+                    Page::Preview => self.preview(editor.clone()),
+                    Page::History => self.history(editor.clone(), history, selected),
+                };
+                self.offset.replace(0.);
+                Some(
+                    scroll()
+                        .test_id("editor-scroll")
+                        .element_ref(&self.scroll)
+                        .on_scroll(move |event: &ScrollEvent| {
+                            self.offset.replace(event.offset.y.0);
+                        })
+                        .min_h(px(0.))
+                        .flex_1()
+                        .child(pane.flex_none().p_1()),
+                )
+            })
+        });
+        view()
+            .flex_row()
+            .min_h(px(0.))
+            .flex_1()
+            .gap_3()
+            .child(
+                scroll()
+                    .test_id("editor-navigation")
+                    .flex_none()
+                    .w(move || px((152. * self.design.get().scale).clamp(144., 208.)))
+                    .child(column().flex_none().p_1().child(tabs).child(utilities)),
+            )
+            .child(
+                view()
+                    .role(AccessibilityRole::TabPanel)
+                    .element_ref(&content)
+                    .flex_1()
+                    .min_w(px(0.))
+                    .flex_col()
+                    .border_l_1()
+                    .border_color(move || rgb(self.design.get().colors.line))
+                    .pl_3()
+                    .child(draft)
+                    .child(pane),
+            )
     }
 
     fn definition(self, editor: Rc<Editor>) -> View {

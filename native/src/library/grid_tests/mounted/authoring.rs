@@ -46,6 +46,67 @@ impl Window {
 }
 
 #[test]
+fn draft_survives_composition_tab_navigation_and_cancel() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let id = prompt_create(
+        PromptCreate {
+            title: "Composition".into(),
+            user_prompt: "Original".into(),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap()
+    .id;
+    let mut window = Window::with_context(
+        state.state.clone(),
+        by_title(),
+        EngineContext::default().with(palette::Workbench(nsh_core::element::Environment {
+            os: nsh_core::platform::Os::Windows,
+            idiom: nsh_core::platform::Idiom::Desktop,
+            ..Default::default()
+        })),
+    );
+    window.key(&format!("prompt-row-{id}"), "Enter");
+    window.until(|w| w.find("editor-body").is_some());
+    let input = window.id("editor-body");
+    let body = "Long draft\n".repeat(200);
+    window.type_value("editor-body", &body);
+    let compose = |window: &mut Window, composing| {
+        let event = EventPayload::Map(vec![("composing", nsh_core::PayloadValue::Bool(composing))]);
+        assert!(
+            window
+                .core
+                .component_event(input, EventKind::CompositionChange, &event)
+        );
+        window.render();
+    };
+    compose(&mut window, true);
+    window.press("editor-save");
+    assert!(window.text.values().any(|s| s == "Unsaved changes"));
+    compose(&mut window, false);
+    let committed = format!("{body}中");
+    window.type_value("editor-body", &committed);
+    window.key("editor-definition", "ArrowRight");
+    assert_eq!(window.focus, Some(window.id("editor-variables")));
+    assert!(window.find("editor-discover").is_some());
+    window.key("editor-variables", "Home");
+    // The native text control owns the selection, caret and undo stack.
+    assert_eq!(window.id("editor-body"), input);
+    window.press("editor-close");
+    window.editor_command("escape");
+    assert_eq!(window.focus, Some(window.id("editor-close")));
+    assert_eq!(
+        prompt_get(id.clone(), &state).unwrap().user_prompt,
+        "Original"
+    );
+    window.editor_command("ctrl+s");
+    window.until(|w| w.text.values().any(|s| s == "Saved"));
+    assert_eq!(prompt_get(id, &state).unwrap().user_prompt, committed);
+}
+
+#[test]
 fn authoring_mounted_chat_variables_media_types_and_reference_guard() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
