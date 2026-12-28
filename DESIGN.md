@@ -156,8 +156,10 @@ with transparency and advanced effects enabled, use the
 [panel-local D3D11 filter](native/vendor/README.md). Blur the application
 under the rounded panel before drawing its contents. Apply the current sheet
 tint at 86% in light mode and 89% in dark mode. Dim the exterior without
-softening it. The editor keeps its original layout, solid input wells,
-focus and composition. Revoke the sample on access changes or disposal.
+softening it. Blend secondary text on the sheet toward the primary ink
+by 60% to maintain contrast even over very dark or bright content.
+The editor keeps its original layout, solid input wells, focus and
+composition. Revoke the sample on access changes or disposal.
 Use a solid panel on other hosts, in high contrast, when inactive or when
 effects are disabled. Report rendering failures in the editor status area
 when no draft or save message takes priority.

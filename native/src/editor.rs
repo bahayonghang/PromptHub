@@ -515,7 +515,10 @@ impl Editor {
                 } else {
                     return None;
                 };
-                Some(text(note).text_color(move || rgb(design.get().colors.muted)))
+                Some(text(note).text_color(move || {
+                    let colors = design.get().colors;
+                    rgb(colors.editor_caption(colors.muted))
+                }))
             }));
         let editor = self.clone();
         // Keep the live region stable while typing more into a dirty draft.
@@ -567,8 +570,8 @@ impl Editor {
                     .text_color(move || {
                         let c = design.get().colors;
                         rgb(match tone {
-                            Tone::Muted => c.muted,
-                            Tone::Saved | Tone::Working => c.accent,
+                            Tone::Muted => c.editor_caption(c.muted),
+                            Tone::Saved | Tone::Working => c.editor_caption(c.accent),
                             Tone::Important => c.ink,
                         })
                     })
