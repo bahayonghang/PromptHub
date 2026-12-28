@@ -22,11 +22,16 @@ sealed partial class GpuiView
         Anchor = bands[0][0].Id[cell.Length..];
         int index = offset ? Array.IndexOf(page, Anchor) : 0;
         if (index < 0 || index % columns != 0 || (!offset && Anchor != page[0])) throw new InvalidDataException();
-        int inset = grid ? FirstRow.Y - viewport.Y : 0;
-        int stride = FirstRow.Height + 2 * inset;
+        // Each Grid band has eight logical units of padding at each edge.
+        // A scroll offset or a missing first band must not inflate the stride.
+        if (dpi == 0) throw new InvalidDataException("Missing window DPI");
+        double inset = grid ? 8d * dpi / 96 : 0;
+        int stride = checked(FirstRow.Height + Px(2 * inset));
         int top = FirstRow.Y;
         int previousBottom = viewport.Y;
-        if ((!offset && top != viewport.Y + inset) || inset >= FirstRow.Height) throw new InvalidDataException();
+        int gap = top - viewport.Y;
+        if ((!offset && (gap < Math.Floor(inset) || gap > Math.Ceiling(inset))) ||
+            gap >= stride || inset >= FirstRow.Height) throw new InvalidDataException("Incorrect first band");
         foreach (var band in bands)
         {
             // Permit a short final band only at the actual end of the page.

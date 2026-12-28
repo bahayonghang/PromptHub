@@ -71,6 +71,7 @@ sealed class Input(nint window, int processId, uint dpi = 96)
 
     internal static uint WindowDpi(nint hwnd) => GetDpiForWindow(hwnd);
 
+    internal uint Dpi => dpi;
     internal bool Active => GetForegroundWindow() == window;
 
     internal void Foreground()

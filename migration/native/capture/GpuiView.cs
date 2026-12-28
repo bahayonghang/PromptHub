@@ -6,7 +6,7 @@ sealed record GpuiNode(string Id, string Name, Box Area, bool Enabled, bool Focu
 
 // Keep UIA extraction separate from semantic decisions: the same decisions run
 // on synthetic trees. Never retain provider strings or coordinates in reports.
-sealed partial class GpuiView(Box client, GpuiNode[] nodes, bool baseline = false)
+sealed partial class GpuiView(Box client, GpuiNode[] nodes, bool baseline = false, uint dpi = 96)
 {
     internal static GpuiView Read(nint window, Input input, bool baseline)
     {
@@ -23,8 +23,7 @@ sealed partial class GpuiView(Box client, GpuiNode[] nodes, bool baseline = fals
         {
             var c = e.Cached;
             if (c.IsOffscreen) continue;
-            var r = c.BoundingRectangle;
-            Box area = r.IsEmpty ? default : new(Px(r.X), Px(r.Y), Px(r.Right) - Px(r.X), Px(r.Bottom) - Px(r.Y));
+            Box area = DeviceBounds(c.BoundingRectangle);
             bool? selected = c.ControlType == ControlType.TabItem &&
                 e.GetCachedPropertyValue(SelectionItemPattern.IsSelectedProperty, true) is bool s ? s : null;
             bool? toggled = e.GetCachedPropertyValue(TogglePattern.ToggleStateProperty, true) switch {
@@ -33,10 +32,20 @@ sealed partial class GpuiView(Box client, GpuiNode[] nodes, bool baseline = fals
             string? value = c.AutomationId == "search-input" ? e.GetCachedPropertyValue(ValuePattern.ValueProperty, true) as string : null;
             visible.Add(new(c.AutomationId, c.Name, area, c.IsEnabled, c.HasKeyboardFocus, selected, toggled, value, e, c.ControlType));
         }
-        return new(client, visible.ToArray(), baseline);
+        return new(client, visible.ToArray(), baseline, input.Dpi);
     }
 
     static int Px(double v) => checked((int)Math.Round(v));
+
+    // Fractional origins affect the far edge. Use the same snapped edges
+    // for the cached UIA tree and the live provider after a press.
+    static Box DeviceBounds(System.Windows.Rect r)
+    {
+        if (r.IsEmpty) return default;
+        int left = Px(r.X), top = Px(r.Y);
+        return new(left, top, checked(Px(r.Right) - left), checked(Px(r.Bottom) - top));
+    }
+
     static int Right(Box b) => b.X + b.Width;
     static int Bottom(Box b) => b.Y + b.Height;
     static bool Contains(Box outer, Box b) => b.Width > 0 && b.Height > 0 && b.X >= outer.X && b.Y >= outer.Y &&
@@ -76,13 +85,17 @@ sealed partial class GpuiView(Box client, GpuiNode[] nodes, bool baseline = fals
         {
             var c = e.Current;
             if (target.Id.Length == 0 ? c.Name != target.Name : c.AutomationId != target.Id) continue;
-            var r = c.BoundingRectangle;
-            if (c.IsEnabled != target.Enabled || c.IsOffscreen || r.IsEmpty ||
-                new Box(Px(r.X), Px(r.Y), Px(r.Width), Px(r.Height)) != target.Area)
-                throw new InvalidDataException();
+            if (c.IsEnabled != target.Enabled || c.IsOffscreen) throw new InvalidDataException();
+            CheckLiveBounds(target.Area, c.BoundingRectangle);
             return;
         }
         throw new InvalidDataException();
+    }
+
+    internal static void CheckLiveBounds(Box expected, System.Windows.Rect r)
+    {
+        if (expected.Width <= 0 || expected.Height <= 0 || DeviceBounds(r) != expected)
+            throw new InvalidDataException();
     }
 
     internal bool StartupEligible => Find("nav-settings") is { Enabled: true } button && Contains(client, button.Area)

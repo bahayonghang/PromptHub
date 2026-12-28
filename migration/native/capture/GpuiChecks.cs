@@ -152,6 +152,18 @@ static class GpuiChecks
         Reject(() => Page(count with { Area = default }, previous).Expect("library", 25));
     }
 
+    static void LiveBounds()
+    {
+        // The four measured edges are 10, 20, 56 and 57 in device pixels.
+        var rect = new System.Windows.Rect(10.4, 20.4, 45.4, 36.4);
+        var expected = new Box(10, 20, 46, 37);
+        GpuiView.CheckLiveBounds(expected, rect);
+        Reject(() => GpuiView.CheckLiveBounds(expected with { Width = 45 }, rect));
+        Reject(() => GpuiView.CheckLiveBounds(expected with { Height = 36 }, rect));
+        Reject(() => GpuiView.CheckLiveBounds(expected, System.Windows.Rect.Empty));
+        Reject(() => GpuiView.CheckLiveBounds(default, new System.Windows.Rect(0, 0, 0, 0)));
+    }
+
     static void ReadingBands()
     {
         // The fixed, default 1200 x 800 case expects three columns.
@@ -181,6 +193,25 @@ static class GpuiChecks
         string[] ids = Enumerable.Range(1, 25).Select(i => $"PH{i:00000}").ToArray();
         GpuiNode[] full = ids.Take(12).SelectMany((id, i) => Card(id, 248 + 320*(i%3), 108 + 188*(i/3))).ToArray();
         Page(full).Expect("grid", 25); // The clipped fourth band is excluded.
+        // A 100-pixel gap cannot turn a single surviving band into a full viewport.
+        var shifted = ids.Take(3).SelectMany((id, i) => Card(id, 248 + 320*i, 200)).ToArray();
+        Reject(() => Page(shifted).Expect("grid", 25));
+        // A partially scrolled band above the viewport creates a legitimate
+        // gap. The following bands still advance by the physical stride.
+        var scrolled = ids.Skip(3).Take(6).SelectMany((id, i) =>
+            Card(id, 248 + 320*(i%3), 200 + 188*(i/3))).ToArray();
+        Box grid = new(240, 100, 960, 600);
+        Page(scrolled).MeasureBands(grid, ids, true, 3, offset: true);
+        Reject(() => Page(scrolled[..21]).MeasureBands(grid, ids, true, 3, offset: true));
+        foreach (uint dpi in new uint[] { 120, 144 })
+        {
+            int Scale(int value) => (int)Math.Round(value * (double)dpi / 96);
+            Box Scaled(Box b) => new(Scale(b.X), Scale(b.Y), Scale(b.Width), Scale(b.Height));
+            var cells = full.Select(n => n with { Area = Scaled(n.Area) }).ToArray();
+            var scaled = new GpuiView(Scaled(client), cells, dpi: dpi);
+            if (scaled.MeasureBands(Scaled(grid), ids, true, 3).Length != 3)
+                throw new InvalidDataException("Wrong number of scaled bands");
+        }
         Reject(() => Page(full[..(6*7)]).Expect("grid", 25));
         Reject(() => Page(full.Select(n => n with { Id = n.Id.Replace("00008", "00024") }).ToArray()).Expect("grid", 25));
         Reject(() => Page(full.Where(n => !n.Id.EndsWith("09")).ToArray()).Expect("grid", 25));
@@ -271,6 +302,7 @@ static class GpuiChecks
         Reject(() => GpuiReplay.CheckClient(scaled, 2560, 1000, 120));
         Reject(() => GpuiReplay.CheckClient(scaled with { X = -1 }, 2560, 1440, 120));
         DiagnosticDpi();
+        LiveBounds();
         ReadingBands();
         Cadence();
         ResultAndProbe();
