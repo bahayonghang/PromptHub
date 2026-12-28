@@ -769,6 +769,8 @@ pub(crate) fn general(panel: Panel, receipts: GeneralReceipts) -> AnyElement {
     .into_element()
 }
 
+const ZOOM_LEVELS: [(u16, &str); 4] = [(100, "100%"), (125, "125%"), (150, "150%"), (200, "200%")];
+
 fn reading_controls(
     panel: &Panel,
     words: &'static Words,
@@ -778,30 +780,29 @@ fn reading_controls(
     let reading = panel.reading;
     let selected = reading.get();
     let t = CopyText::for_tag(panel.language.get());
-    Item::Zoom.bind(zoom_target);
+    let targets = Item::Zoom.choice_targets(&ZOOM_LEVELS, selected.percent, zoom_target);
     Item::Contrast.bind(contrast_target);
-    let zoom = [100, 125, 150, 200].into_iter().map(|percent| {
-        let chosen = selected.percent == percent;
-        let item = choice(
-            format!("{percent}%"),
-            format!("{}: {percent}%", words.window_zoom),
-            panel.design,
-            chosen,
-            move || {
-                reading.update(|options| options.percent = percent);
-                nsh_core::element::after_render(move || zoom_target.focus());
-            },
-        )
-        .accessibility_state(AccessibilityState {
-            selected: chosen,
-            ..Default::default()
+    let zoom = ZOOM_LEVELS
+        .into_iter()
+        .zip(targets)
+        .map(|((percent, label), target)| {
+            let chosen = selected.percent == percent;
+            choice(
+                label,
+                format!("{}: {label}", words.window_zoom),
+                panel.design,
+                chosen,
+                move || {
+                    reading.update(|options| options.percent = percent);
+                    nsh_core::element::after_render(move || zoom_target.focus());
+                },
+            )
+            .element_ref(&target)
+            .accessibility_state(AccessibilityState {
+                selected: chosen,
+                ..Default::default()
+            })
         });
-        if chosen {
-            item.element_ref(&zoom_target)
-        } else {
-            item
-        }
-    });
     let switch = switch_button(
         words.window_contrast,
         words,

@@ -67,13 +67,27 @@ impl FocusStop {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct FocusMemory(pub Stored<Option<FocusStop>>);
+pub(crate) struct FocusMemory(pub Stored<Option<FocusStop>>, Signal<()>);
+
+impl FocusMemory {
+    pub(crate) fn new() -> Self {
+        Self(stored(None), signal_with((), SignalEquals::Never))
+    }
+
+    pub(crate) fn on_focus(self, listener: impl Fn() + 'static) {
+        effect(move || {
+            self.1.get();
+            untracked(&listener);
+        });
+    }
+}
 
 pub(crate) fn remember_focus(target: ElementRef) {
-    if let Some(FocusMemory(current)) = use_context() {
+    if let Some(FocusMemory(current, entered)) = use_context() {
         let owner = Owner::current();
         target.on_focus_in(move || {
             current.replace(FocusStop::capture(owner, target));
+            entered.set(());
         });
         target.on_focus_out(move || {
             if current

@@ -63,6 +63,27 @@ crate::catalog!(
     no_tray
 );
 
+pub(crate) fn window_mode() -> Memo<WindowMode> {
+    let window = desktop::current_window();
+    computed(move || window.state().map(|s| s.mode).unwrap_or_default())
+}
+
+impl Words {
+    pub(crate) fn mode_labels(&self, mode: WindowMode) -> (&'static str, &'static str) {
+        let maximize = if mode == WindowMode::Maximized {
+            self.restore
+        } else {
+            self.maximize
+        };
+        let fullscreen = if mode == WindowMode::FullScreen {
+            self.leave_fullscreen
+        } else {
+            self.fullscreen
+        };
+        (maximize, fullscreen)
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct Host {
     pub(crate) material: Signal<Material>,
@@ -487,19 +508,12 @@ impl Surface {
             },
             workbench::rail::Icon,
         };
-        let window = desktop::current_window();
+        let mode = window_mode();
         dynamic(move || {
             let colors = self.design.get().colors;
             let w = Words::for_tag(self.language.get());
-            let mode = window.state().map(|s| s.mode).unwrap_or_default();
-            let full = mode == WindowMode::FullScreen;
-            let max = mode == WindowMode::Maximized;
-            let fullscreen = if full {
-                w.leave_fullscreen
-            } else {
-                w.fullscreen
-            };
-            let maximize = if max { w.restore } else { w.maximize };
+            let mode = mode.get();
+            let (maximize, fullscreen) = w.mode_labels(mode);
             let t = CopyText::for_tag(self.language.get());
             let mut group = row(
                 self.design,
@@ -524,7 +538,7 @@ impl Surface {
                     )
                     .child(
                         action(fullscreen, fullscreen, colors, move || {
-                            desktop::current_window().set_mode(if full {
+                            desktop::current_window().set_mode(if mode == WindowMode::FullScreen {
                                 WindowMode::Normal
                             } else {
                                 WindowMode::FullScreen
