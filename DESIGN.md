@@ -186,9 +186,12 @@ command takes precedence. Dismissing an overlay returns focus to its opener
 or a valid successor, not a recycled row. A late read must not undo a newer
 scroll or focus change.
 
-[Settings search](https://github.com/bahayonghang/PromptHub/issues/55) must
-show the prerequisite for an unavailable public setting. Selecting it should
-focus the explanation without changing a preference or unlocking anything.
+Settings search covers localized names and descriptions across nine categories,
+including collapsed sections, without indexing saved values. Choosing a result
+reveals and focuses the control, or explains its prerequisite without changing
+a preference or unlocking anything. Keep the scrollable detail pane at most
+980 logical units wide. Standard rows start at 64 units and reflow controls
+below the label and description before either becomes cramped.
 
 Apply the same visual hierarchy to the library, Dashboard, editor, Playground
 and overlays. [Windows acceptance #60](https://github.com/bahayonghang/PromptHub/issues/60)

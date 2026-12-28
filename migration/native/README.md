@@ -353,6 +353,13 @@ Run `just test-timezones` and `just test-rust` for local midnight, daylight
 saving transitions and concurrent copies. Use `just frontend-test-timezones`
 for the React comparator in the full checkout.
 
+In Settings, press Ctrl+F and search for **Dark variant** with Native Glass
+active. Select the result. It should explain the Catppuccin requirement
+without switching themes. Search for **Auto-save** and press Enter. Check
+that focus moves to the switch without toggling it. Change the value once,
+navigate to another setting and verify the saved value after a full restart.
+A failed write should identify the setting and offer an explicit retry.
+
 In Appearance, window zoom and increased contrast do not change Windows or
 the saved font size. Change the language, theme and font order, quit and
 reopen the same disposable library with the Tauri desktop to compare saved
