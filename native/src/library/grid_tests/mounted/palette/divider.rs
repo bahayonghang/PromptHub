@@ -103,8 +103,10 @@ fn divider_tracks_the_captured_pointer_until_release_escape_or_interruption() {
         assert_eq!(width(&window), 553.);
     }
     for clicks in [1, 2] {
-        let mut press = PressEvent::default();
-        press.clicks = clicks;
+        let press = PressEvent {
+            clicks,
+            ..Default::default()
+        };
         window
             .core
             .component_event(target, EventKind::Press, &EventPayload::Press(press));
