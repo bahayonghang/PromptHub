@@ -42,6 +42,10 @@ impl Window {
     }
 
     fn compose(&mut self, composing: bool) {
+        self.compose_at("palette-input", composing);
+    }
+
+    fn compose_at(&mut self, name: &str, composing: bool) {
         let payload = EventPayload::Map(vec![
             ("composing", PayloadValue::Bool(composing)),
             (
@@ -54,10 +58,23 @@ impl Window {
             ),
         ]);
         assert!(self.core.component_event(
-            self.id("palette-input"),
+            self.id(name),
             EventKind::CompositionChange,
             &payload
         ));
+        self.render();
+    }
+
+    fn request_close(&mut self) {
+        use nsh_core::desktop::{CloseReason, WindowEvent};
+
+        self.core.component_event(
+            ROOT_ID,
+            EventKind::Window,
+            &EventPayload::Window(Box::new(WindowEvent::ClosePress {
+                reason: CloseReason::CloseButton,
+            })),
+        );
         self.render();
     }
 
@@ -185,6 +202,109 @@ fn the_active_editor_tab_keeps_its_selection_wash_under_the_pointer() {
             assert!(changed, "press must remain visible on a selected tab");
         }
     }
+}
+
+#[test]
+fn overlay_copy_preserves_the_field_and_transfers_once_after_a_repaint() {
+    use std::sync::Mutex;
+
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let transfers = Arc::new(Mutex::new(Vec::new()));
+    let sink = transfers.clone();
+    let (sender, reading) = tokio::sync::watch::channel(Reading::default());
+    let context = desktop(nsh_core::platform::Os::Windows)
+        .with(reading)
+        .with(crate::copy::Clipboard(Arc::new(move |text| {
+            sink.lock().unwrap().push(text);
+            Ok(())
+        })));
+    let mut window = Window::with_context(state.state.clone(), SearchQuery::default(), context);
+    window.command("mod+n");
+    window.until(|w| w.find("editor-title").is_some());
+    window.type_text("editor-title", "Template", 1);
+    window.type_text("editor-message-0", "Hello {{name}}", 1);
+    window.press("editor-copy");
+    window.until(|w| w.find("copy-value-0").is_some());
+    window.type_text("copy-value-0", "Ada", 1);
+    let field = window.id("copy-value-0");
+    let panel = window.id("prompt-copy-fill");
+    let width = window.core.measure(panel).unwrap().frame.size.width;
+    sender.send_replace(Reading {
+        percent: 150,
+        contrast: true,
+    });
+    window.until(|w| w.core.measure(panel).unwrap().frame.size.width > width);
+    assert_eq!(window.id("copy-value-0"), field);
+    window.request_close();
+    // A release queued for the now-covered button must not copy anything.
+    window.press("copy-confirm");
+    window.command("escape");
+    assert!(window.find("window-dialog").is_none());
+    assert_eq!(window.id("copy-value-0"), field);
+    assert!(transfers.lock().unwrap().is_empty());
+    window.press("copy-confirm");
+    window.until(|w| w.find("prompt-copy-feedback").is_some());
+    assert_eq!(&*transfers.lock().unwrap(), &["Hello Ada"]);
+    let feedback = window.id("prompt-copy-feedback");
+    assert_eq!(window.nodes[&feedback].pointer_events, PointerEvents::None);
+    assert_eq!(
+        window.nodes[&feedback].accessibility.role,
+        AccessibilityRole::Status
+    );
+    assert_eq!(window.focus, Some(window.id("editor-copy")));
+    window.press("editor-copy");
+    window.until(|w| w.find("copy-cancel").is_some());
+    window.compose_at("copy-value-0", true);
+    assert!(window.binding("escape", false).is_none());
+    assert!(window.binding("enter", false).is_none());
+    window.compose_at("copy-value-0", false);
+    window.command("escape");
+    assert!(window.find("prompt-copy-fill").is_none());
+    assert!(window.find("editor-confirm").is_none());
+    assert_eq!(&*transfers.lock().unwrap(), &["Hello Ada"]);
+}
+
+#[test]
+fn overlay_multiline_copy_tabs_within_the_dialog_and_cancel_skips_usage() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let id = prompt_create(
+        PromptCreate {
+            title: "Report".into(),
+            user_prompt: "{{notes}}".into(),
+            variables: Some(vec![prompthub_core::models::Variable {
+                name: "notes".into(),
+                label: None,
+                r#type: "textarea".into(),
+                required: true,
+                default_value: None,
+                options: None,
+            }]),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap()
+    .id;
+    let context = desktop(nsh_core::platform::Os::Windows)
+        .with(crate::copy::Clipboard(Arc::new(|_| panic!("cancel copied"))));
+    let mut window = Window::with_context(state.state.clone(), SearchQuery::default(), context);
+    let button = format!("prompt-copy-{id}");
+    for (key, destination) in [("tab", "copy-cancel"), ("shift+tab", "copy-confirm")] {
+        window.press(&button);
+        window.until(|w| w.find("copy-value-0").is_some());
+        let field = window.id("copy-value-0");
+        window
+            .core
+            .component_event(field, EventKind::Focus, &EventPayload::None);
+        window.render();
+        window.command(key);
+        assert_eq!(window.focus, Some(window.id(destination)));
+        window.press("copy-cancel");
+        assert_eq!(window.focus, Some(window.id(&button)));
+    }
+    assert_eq!(prompt_get(id, &state).unwrap().usage_count, 0);
 }
 
 #[test]
@@ -1125,6 +1245,107 @@ fn library_commands_only_leave_a_dirty_editor_after_approval() {
 }
 
 #[test]
+fn overlay_window_close_returns_to_the_covered_unsaved_confirmation() {
+    use nsh_core::tailwind::state::FOCUSED;
+
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let mut window = workbench(state.state.clone());
+    window.command("mod+n");
+    window.until(|w| w.find("editor-title").is_some());
+    window.type_text("editor-title", "Keep me", 1);
+    window.type_text("editor-message-0", "Not discarded", 1);
+    window.command("escape");
+    let keep = window.id("editor-cancel");
+    for keyboard in [true, false] {
+        window.core.set_states(keep, FOCUSED);
+        window.render();
+        window.request_close();
+        let cancel = window.id("window-cancel");
+        assert_eq!(window.focus, Some(cancel));
+        assert!(window.binding("mod+s", false).is_none());
+        assert!(window.binding("mod+k", false).is_none());
+        window.core.set_states(keep, 0);
+        window.core.set_states(cancel, FOCUSED);
+        window.render();
+        if keyboard {
+            window.command("escape");
+        } else {
+            window.press("window-cancel");
+        }
+        assert!(window.find("window-dialog").is_none());
+        assert_eq!(window.id("editor-cancel"), keep);
+        assert_eq!(window.focus, Some(keep));
+    }
+    window.command("escape");
+    assert!(window.find("editor-confirm").is_none());
+    assert_eq!(prompt_counts(&state).unwrap().total, 0);
+    window.press("editor-save");
+    window.until(|w| w.text.values().any(|text| text == "Saved"));
+    let hit = prompt_suggestions("Keep me", &state).unwrap().remove(0);
+    assert_eq!(
+        prompt_get(hit.id, &state).unwrap().user_prompt,
+        "Not discarded"
+    );
+}
+
+#[test]
+fn overlay_preview_owns_settings_keys_until_the_last_cancel() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let mut window = workbench(state.state.clone());
+    window.press("nav-settings");
+    press_label(&mut window, "Data directory");
+    window.until(|w| {
+        w.nodes
+            .values()
+            .any(|props| props.accessibility.label.as_deref() == Some("Preview change"))
+    });
+    let id = |w: &Window, label: &str| {
+        w.nodes
+            .iter()
+            .find_map(|(id, props)| {
+                (props.accessibility.label.as_deref() == Some(label)).then_some(*id)
+            })
+            .unwrap_or_else(|| panic!("missing {label}"))
+    };
+    let path = state.paths.data.to_string_lossy();
+    let input = id(&window, "New folder (absolute path)");
+    window.core.input_changed(input, &path, 1);
+    window.core.component_event(
+        input,
+        EventKind::ChangeText,
+        &EventPayload::Text {
+            text: path.into_owned(),
+            count: 1,
+        },
+    );
+    window.render();
+    let preview = id(&window, "Preview change");
+    press_label(&mut window, "Preview change");
+    window.until(|w| w.find("maintenance-confirmation").is_some());
+    assert!(
+        window
+            .text
+            .values()
+            .any(|s| s == "This is already the active folder.")
+    );
+    let cancel = id(&window, "Cancel");
+    assert_eq!(window.focus, Some(cancel));
+    assert!(window.binding("mod+k", false).is_none());
+    assert!(window.binding("mod+n", false).is_none());
+    window.request_close();
+    window.command("escape");
+    assert!(window.find("window-dialog").is_none());
+    assert_eq!(id(&window, "Cancel"), cancel);
+    window.command("escape");
+    assert_eq!(window.focus, Some(preview));
+    assert_eq!(id(&window, "Preview change"), preview);
+    window.command("mod+k");
+    assert_eq!(window.focus, Some(window.id("palette-input")));
+}
+
+#[test]
 fn a_result_opens_above_the_current_destination_and_escape_returns_there() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
@@ -1173,6 +1394,30 @@ fn keyboard_dismissal_restores_the_origin_but_not_a_recycled_cell() {
     assert!(!window.nodes.contains_key(&row));
     window.command("escape");
     assert_eq!(window.focus, Some(window.id("nav-palette")));
+}
+
+#[test]
+fn overlay_window_close_skips_a_recycled_row_after_refresh() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let ids = seed(&state, 3);
+    let (release, gate) = tokio::sync::watch::channel(());
+    let mut window = Window::with_context(
+        state.state.clone(),
+        by_title(),
+        desktop(nsh_core::platform::Os::Windows).with(gate),
+    );
+    let row = window.id(&format!("prompt-row-{}", ids[1]));
+    window
+        .core
+        .set_states(row, nsh_core::tailwind::state::FOCUSED);
+    window.render();
+    window.request_close();
+    release.send(()).unwrap();
+    window.render();
+    assert!(!window.nodes.contains_key(&row));
+    window.command("escape");
+    assert_eq!(window.focus, Some(window.id("search-input")));
 }
 
 #[test]

@@ -19,7 +19,7 @@ use std::{cell::RefCell, rc::Rc};
 
 use nsh_core::{
     Checked, LiveRegion,
-    element::{Owner, after_render, modal},
+    element::{Owner, after_render},
     prelude::*,
 };
 use prompthub_core::{
@@ -269,7 +269,9 @@ pub fn section(panel: Panel) -> AnyElement {
                     .map(|report| paths.locations(w, c, &report))
             })))
             .child(dynamic(move || {
-                dialog.confirmation.get().map(|_| dialog.dialog(w, c))
+                dialog.confirmation.get()?;
+                let dialog = dialog.clone();
+                Some(dialog.panel.host.present(move || dialog.dialog(w, c)))
             }))
     })
     .into_element()
@@ -518,13 +520,14 @@ impl Session {
         let disabled = self.clone();
         flow().child(text(format!("{bytes} B"))).child(
             action(w.clear, w.clear, c, move || {
-                if !show.busy() {
+                if show.panel.host.active() && !show.busy() {
                     match show.panel.state.authorization_snapshot() {
                         Ok(snapshot) => show.confirmation.set(Some(snapshot)),
                         Err(error) => show.cache.set(Some(Err(error.code))),
                     }
                 }
             })
+            .test_id("cache-clear")
             .element_ref(&self.clear_button)
             .disabled(move || disabled.busy()),
         )
@@ -533,23 +536,30 @@ impl Session {
     fn dialog(self: &Rc<Self>, w: &'static Words, c: Palette) -> Dialog {
         let confirmation = self.confirmation;
         let origin = self.clear_button;
+        let panel = element_ref();
+        let host = self.panel.host;
         let cancel = move || {
-            confirmation.set(None);
-            after_render(move || origin.focus());
+            if host.accepts_dialog_input() {
+                origin.focus_back(panel);
+                confirmation.set(None);
+            }
         };
         let safe = focus_ref();
         after_render(move || safe.focus());
         let session = self.clone();
         let confirm = move || {
-            if let Some(snapshot) = confirmation.get_untracked() {
+            if host.accepts_dialog_input()
+                && let Some(snapshot) = confirmation.get_untracked()
+            {
                 confirmation.set(None);
                 session.run(Job::Clear(snapshot));
             }
         };
-        let content = view()
-            .role(AccessibilityRole::Dialog)
+        let content = crate::design::overlay(c)
+            .element_ref(&panel)
+            .test_id("cache-confirmation")
+            .role(AccessibilityRole::AlertDialog)
             .label(w.confirm)
-            .bg(rgb(c.sheet))
             .text_color(rgb(c.ink))
             .text_size(px(14.))
             .flex_col()
@@ -557,25 +567,18 @@ impl Session {
             .max_w(px(480.))
             .p_5()
             .gap_4()
-            .border_1()
-            .border_color(rgb(c.muted))
-            .child(text(w.confirm))
+            .child(
+                text(w.confirm)
+                    .role(AccessibilityRole::Header)
+                    .font_weight(FontWeight::SEMIBOLD),
+            )
             .child(
                 flow()
+                    .justify_end()
                     .child(action(w.cancel, w.cancel, c, cancel).element_ref(&safe))
                     .child(action(w.clear, w.clear, c, confirm)),
             );
-        modal()
-            .animation(ModalAnimation::None)
-            .on_cancel(cancel)
-            .child(
-                view()
-                    .size_full()
-                    .items_center()
-                    .justify_center()
-                    .p_6()
-                    .child(content),
-            )
+        host.confirmation(content, c, cancel)
     }
 
     fn locations(

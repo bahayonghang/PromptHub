@@ -4,7 +4,7 @@ use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 use nsh_core::{
     LiveRegion,
-    element::{Owner, modal},
+    element::{Owner, after_render},
     keymap::{Key, Keystroke},
     prelude::*,
 };
@@ -16,7 +16,7 @@ use prompthub_core::{
 use prompthub_native::publication::LibraryView;
 
 use crate::{
-    controls::{Panel, action, field, focus_ref},
+    controls::{FocusStop, Panel, action, field, focus_ref},
     design::{Design, Palette},
 };
 use work::{Job, Notice, Page, Section};
@@ -77,6 +77,7 @@ struct Session {
     path: Signal<String>,
     loading: Signal<bool>,
     review: Signal<Option<Arc<Preview>>>,
+    origin: Stored<Option<FocusStop>>,
     reads: RefCell<LibraryView>,
 }
 
@@ -89,6 +90,7 @@ fn mount(panel: Panel, section: Section) -> AnyElement {
         path: signal(String::new()),
         loading: signal(false),
         review: signal_with(None, SignalEquals::Never),
+        origin: stored(None),
         reads: RefCell::default(),
     });
     let on_open = session.clone();
@@ -122,10 +124,11 @@ fn mount(panel: Panel, section: Section) -> AnyElement {
                     loading.get().then(|| announcement(words.working))
                 }))
                 .child(dynamic(move || {
-                    dialog
-                        .review
-                        .get()
-                        .map(|preview| dialog.confirmation(preview, words, design))
+                    let preview = dialog.review.get()?;
+                    let dialog = dialog.clone();
+                    Some(dialog.panel.host.present(move || {
+                        dialog.confirmation(preview.clone(), words, design)
+                    }))
                 }))
         }))
         .into_element()
@@ -206,7 +209,23 @@ impl Session {
         job: impl Fn() -> Job + 'static,
     ) -> View {
         let session = self.clone();
-        action(caption, label, colors, move || session.run(job()))
+        let button = focus_ref();
+        action(caption, label, colors, move || {
+            if !session.panel.host.accepts_dialog_input()
+                || session.loading.get_untracked()
+                || session.panel.maintenance_busy.get_untracked()
+            {
+                return;
+            }
+            // Reviewing an overwrite replaces the first dialog, not its caller.
+            if session.review.with_untracked(Option::is_none) {
+                session
+                    .origin
+                    .replace(FocusStop::capture(session.owner, button));
+            }
+            session.run(job());
+        })
+        .element_ref(&button)
     }
 
     fn body(self: &Rc<Self>, page: &Page, w: &'static Words, design: Design) -> View {
@@ -386,10 +405,23 @@ impl Session {
             details = details.child(text(format!("{}: {markers}", w.markers)).mt_3());
         }
         let review = self.review;
-        let cancel = move || review.set(None);
+        let origin = self.origin;
+        let dialog = element_ref();
+        let host = self.panel.host;
+        let cancel = move || {
+            if host.accepts_dialog_input() {
+                if let Some(stop) = origin.replace(None) {
+                    stop.return_from(dialog);
+                }
+                review.set(None);
+            }
+        };
         let safe = focus_ref();
-        nsh_core::element::after_render(move || safe.focus());
-        let mut buttons = actions().child(action(w.cancel, w.cancel, c, cancel).element_ref(&safe));
+        after_render(move || safe.focus());
+        let mut buttons = actions()
+            .justify_end()
+            .flex_none()
+            .child(action(w.cancel, w.cancel, c, cancel).element_ref(&safe));
         if preview.action() == Action::Switch {
             let target = preview.target().to_owned();
             buttons = buttons.child(self.button(
@@ -404,8 +436,10 @@ impl Session {
                 Job::Confirm(preview.clone())
             }));
         }
-        let panel = view()
-            .role(AccessibilityRole::Dialog)
+        let panel = crate::design::overlay(c)
+            .element_ref(&dialog)
+            .test_id("maintenance-confirmation")
+            .role(AccessibilityRole::AlertDialog)
             .label(label)
             .capture_keys(KeyCapture::keys(
                 [Key::PageUp, Key::PageDown, Key::Home, Key::End]
@@ -427,31 +461,18 @@ impl Session {
                     _ => {}
                 }
             })
-            .bg(rgb(c.sheet))
             .text_color(rgb(c.ink))
             .text_size(px(14.))
             .flex_col()
             .w_full()
-            .max_w(px(600.))
+            .max_w(px(600. * design.scale.max(1.)))
             .h_full()
-            .max_h(px(400.))
-            .border_1()
-            .border_color(rgb(c.muted))
+            .max_h(px(400. * design.scale.max(1.)))
             .p_5()
             .gap_4()
             .child(details)
             .child(buttons);
-        modal()
-            .animation(ModalAnimation::None)
-            .on_cancel(cancel)
-            .child(
-                view()
-                    .size_full()
-                    .items_center()
-                    .justify_center()
-                    .p_6()
-                    .child(panel),
-            )
+        host.confirmation(panel, c, cancel)
     }
 }
 

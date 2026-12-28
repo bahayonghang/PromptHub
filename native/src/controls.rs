@@ -31,6 +31,28 @@ pub(crate) struct FocusStop {
 }
 
 impl FocusStop {
+    pub(crate) fn capture(owner: Owner, target: ElementRef) -> Option<Self> {
+        target.node().map(|node| Self {
+            owner,
+            target,
+            node,
+        })
+    }
+
+    pub(crate) fn cancel_press(self) {
+        if self.mounted() {
+            self.target.cancel_press();
+        }
+    }
+
+    pub(crate) fn return_from(self, dialog: ElementRef) -> bool {
+        if !self.mounted() {
+            return false;
+        }
+        self.target.focus_back(dialog);
+        true
+    }
+
     pub(crate) fn mounted(self) -> bool {
         self.owner.is_live() && self.target.node() == Some(self.node)
     }
@@ -51,14 +73,15 @@ pub(crate) fn remember_focus(target: ElementRef) {
     if let Some(FocusMemory(current)) = use_context() {
         let owner = Owner::current();
         target.on_focus_in(move || {
-            current.replace(target.node().map(|node| FocusStop {
-                owner,
-                target,
-                node,
-            }));
+            current.replace(FocusStop::capture(owner, target));
         });
         target.on_focus_out(move || {
-            current.replace(None);
+            if current
+                .get()
+                .is_some_and(|stop| Some(stop.node) == target.node())
+            {
+                current.replace(None);
+            }
         });
     }
 }
