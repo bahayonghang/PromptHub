@@ -1,5 +1,6 @@
 //! One window owns all close requests, including those received before settings load.
 mod exit;
+pub(crate) mod frost;
 mod material;
 #[cfg(test)]
 mod tests;
@@ -87,6 +88,8 @@ impl Words {
 #[derive(Clone, Copy)]
 pub struct Host {
     pub(crate) material: Signal<Material>,
+    #[cfg(windows)]
+    pub(crate) frost: Signal<bool>,
     phase: Signal<Phase>,
     confirming: Signal<bool>,
     tray: Signal<bool>,
@@ -119,6 +122,8 @@ impl Host {
     pub fn new() -> Self {
         Self {
             material: signal(Material::Solid),
+            #[cfg(windows)]
+            frost: signal(false),
             phase: signal(Phase::Opening(None)),
             confirming: signal(false),
             tray: signal(false),
@@ -226,7 +231,7 @@ impl Host {
 impl Surface {
     pub fn install_window(self, saving: Signal<bool>, maintenance: Signal<bool>) {
         #[cfg(windows)]
-        material::install(self.design, self.host.material);
+        material::install(self.design, self.host.material, self.host.frost);
         #[cfg(not(windows))]
         self.host.material.set(Material::Unsupported);
         desktop::on_quit_request(move || self.quit());

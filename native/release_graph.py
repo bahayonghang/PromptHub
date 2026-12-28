@@ -40,7 +40,15 @@ def check_graph(tree, app):
     seen = {}
     for line in tree.splitlines():
         package, features = line.removesuffix(" (*)").split("|")
-        name, version, *_ = package.split()
+        name, version, *source = package.split(maxsplit=2)
+        if name == "gpui-fast-d3d11":
+            location = source[0] if source else ""
+            vendor = NATIVE / "vendor" / name
+            if (not location.startswith("(") or not location.endswith(")")
+                    or Path(location[1:-1]).resolve() != vendor.resolve()):
+                raise ValueError("The Windows renderer must come from the reviewed native vendor tree")
+        if name == "gpui-fast-windows" and "d3d11" not in features.split(","):
+            raise ValueError("Windows must enable the paired D3D11 backend")
         if name == "gpui" or name.startswith(FORBIDDEN):
             raise ValueError(f"Unexpected runtime or loader in {app}: {name}")
         if name.startswith(("gpui-fast", "nsh-")):
@@ -56,7 +64,8 @@ def check_graph(tree, app):
         raise ValueError(f"Missing renderer dependencies: {sorted(missing)}")
     if app not in seen or seen[app] != seen.get("prompthub-core"):
         raise ValueError(f"Missing core or mismatched release for {app}")
-    for backend, partner in (("gpui-fast-apple", "gpui-fast-macos"),
+    for backend, partner in (("gpui-fast-d3d11", "gpui-fast-windows"),
+                             ("gpui-fast-apple", "gpui-fast-macos"),
                              ("nsh-platform-apple", "gpui-fast-macos"),
                              ("gpui-fast-wgpu", "gpui-fast-linux")):
         if (backend in seen) != (partner in seen):

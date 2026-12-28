@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from release_graph import validate
+from release_graph import NATIVE as NATIVE_DIR, validate
 
 NATIVE = """prompthub-native v1.0.0|
 prompthub-core v1.0.0|
@@ -28,9 +28,17 @@ class GraphTests(unittest.TestCase):
 
     def test_windows_must_resume_pending_frames_after_hidden_startup(self):
         windows = "\ngpui-fast-windows v0.1.24|default,d3d11,windows-manifest"
-        validate(NATIVE + windows, HELPER)
-        with self.assertRaises(ValueError):
-            validate(NATIVE + windows.replace("0.1.24", "0.1.23"), HELPER)
+        path = NATIVE_DIR / "vendor" / "gpui-fast-d3d11"
+        d3d11 = f"\ngpui-fast-d3d11 v0.1.24 ({path})|"
+        registry = "\ngpui-fast-d3d11 v0.1.24|"
+        validate(NATIVE + windows + d3d11, HELPER)
+        for invalid in (windows, d3d11, windows.replace("0.1.24", "0.1.23") + d3d11,
+                        windows + registry, windows + registry + d3d11, windows + d3d11 + registry,
+                        windows + d3d11.replace(str(path), str(path.parent / "unpaired vendor")),
+                        windows.replace(",d3d11", "") + d3d11,
+                        windows + d3d11 + "test-support", windows + d3d11 + "headless-renderer"):
+            with self.subTest(target=invalid), self.assertRaises(ValueError):
+                validate(NATIVE + invalid, HELPER)
 
     def test_only_paired_platform_backends_are_permitted(self):
         apple = ("\ngpui-fast-macos v0.1.24|font-kit\ngpui-fast-apple v0.1.24|default,font-kit"

@@ -382,8 +382,10 @@ impl Play {
                     }
                 }
                 body = body.child(self.messages(&record.rendered_messages)).child(
-                    text(format!("{} · {}", record.started_at, record.id))
-                        .text_color(move || rgb(self.form.design.get().colors.muted)),
+                    text(format!("{} · {}", record.started_at, record.id)).text_color(move || {
+                        let colors = self.form.design.get().colors;
+                        rgb(colors.editor_caption(colors.muted))
+                    }),
                 );
                 if let Some(i) = revision
                     && self.section.get_untracked() == Section::History

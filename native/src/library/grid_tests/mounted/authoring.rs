@@ -324,3 +324,6 @@ fn list_grid_and_editor_share_exact_clipboard_decisions_and_usage() {
 }
 
 mod history;
+
+#[cfg(windows)]
+mod frost;

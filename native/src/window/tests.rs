@@ -54,6 +54,17 @@ fn native_glass_never_opens_the_root_for_a_denied_or_failed_backdrop() {
         transparency: true,
         effects: true,
     };
+    // Saved palettes may opt out of Mica without losing local panel effects.
+    assert!(active.frost());
+    let saved = Request {
+        native_glass: false,
+        ..active
+    };
+    assert!(saved.frost());
+    assert_eq!(
+        saved.resolve::<()>(|| panic!("ineligible Mica request")),
+        Ok(Material::Solid)
+    );
     let accepted = active.resolve(|| Ok::<_, ()>(())).unwrap();
     assert_eq!(accepted, Material::Mica);
     assert_eq!(accepted.background(0xf3f3f3), rgba(0));
@@ -81,13 +92,6 @@ fn native_glass_never_opens_the_root_for_a_denied_or_failed_backdrop() {
         ),
         (
             Request {
-                native_glass: false,
-                ..active
-            },
-            Material::Solid,
-        ),
-        (
-            Request {
                 high_contrast: true,
                 ..active
             },
@@ -108,6 +112,7 @@ fn native_glass_never_opens_the_root_for_a_denied_or_failed_backdrop() {
             Material::Solid,
         ),
     ] {
+        assert!(!request.frost());
         let result = request.resolve::<()>(|| panic!("ineligible backdrop request"));
         assert_eq!(result, Ok(expected));
         assert_eq!(expected.background(0x202020), rgb(0x202020));

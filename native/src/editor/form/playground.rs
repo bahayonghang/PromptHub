@@ -475,10 +475,10 @@ impl Play {
         let setup = self
             .form
             .lane()
-            .child(
-                text(self.w.saved_only)
-                    .text_color(move || rgb(self.form.design.get().colors.muted)),
-            )
+            .child(text(self.w.saved_only).text_color(move || {
+                let colors = self.form.design.get().colors;
+                rgb(colors.editor_caption(colors.muted))
+            }))
             .child(versions)
             .child(self.profile_summary())
             .child(dynamic(move || {
