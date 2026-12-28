@@ -1,13 +1,14 @@
 using System.Windows.Automation;
 
 sealed record GpuiNode(string Id, string Name, Box Area, bool Enabled, bool Focused,
-    bool? Selected, bool? Toggled, string? Value, AutomationElement? Element = null);
+    bool? Selected, bool? Toggled, string? Value, AutomationElement? Element = null,
+    ControlType? Kind = null);
 
 // Keep UIA extraction separate from semantic decisions: the same decisions run
 // on synthetic trees. Never retain provider strings or coordinates in reports.
-sealed class GpuiView(Box client, GpuiNode[] nodes)
+sealed partial class GpuiView(Box client, GpuiNode[] nodes, bool baseline = false)
 {
-    internal static GpuiView Read(nint window, Input input)
+    internal static GpuiView Read(nint window, Input input, bool baseline)
     {
         var client = input.Client();
         var root = AutomationElement.FromHandle(window);
@@ -23,16 +24,16 @@ sealed class GpuiView(Box client, GpuiNode[] nodes)
             var c = e.Cached;
             if (c.IsOffscreen) continue;
             var r = c.BoundingRectangle;
-            Box area = r.IsEmpty ? default : new(Px(r.X), Px(r.Y), Px(r.Width), Px(r.Height));
+            Box area = r.IsEmpty ? default : new(Px(r.X), Px(r.Y), Px(r.Right) - Px(r.X), Px(r.Bottom) - Px(r.Y));
             bool? selected = c.ControlType == ControlType.TabItem &&
                 e.GetCachedPropertyValue(SelectionItemPattern.IsSelectedProperty, true) is bool s ? s : null;
             bool? toggled = e.GetCachedPropertyValue(TogglePattern.ToggleStateProperty, true) switch {
                 ToggleState.On => true, ToggleState.Off => false, _ => null
             };
             string? value = c.AutomationId == "search-input" ? e.GetCachedPropertyValue(ValuePattern.ValueProperty, true) as string : null;
-            visible.Add(new(c.AutomationId, c.Name, area, c.IsEnabled, c.HasKeyboardFocus, selected, toggled, value, e));
+            visible.Add(new(c.AutomationId, c.Name, area, c.IsEnabled, c.HasKeyboardFocus, selected, toggled, value, e, c.ControlType));
         }
-        return new(client, visible.ToArray());
+        return new(client, visible.ToArray(), baseline);
     }
 
     static int Px(double v) => checked((int)Math.Round(v));
@@ -204,11 +205,22 @@ sealed class GpuiView(Box client, GpuiNode[] nodes)
         Viewport = panel.Area.Width > 0 ? panel.Area : new(left, top, Right(client) - left, Visible(footer).Area.Y - top);
         if (!Contains(client, Viewport) || Viewport.Y < top || Viewport.Height < 100 || Viewport.Width < 200)
             throw new InvalidDataException();
+        bool offset = expected is "list-offset" or "down";
+        if (!baseline)
+        {
+            if (grid && panel.Kind != ControlType.DataGrid) throw new InvalidDataException("Grid semantics");
+            // The sealed replay always uses default settings and a 1200-unit
+            // client. Do not infer columns or page order from surviving nodes.
+            string[] page = Enumerable.Range(1, Math.Min(50, size / step)).Select(i => $"PH{i*step:00000}").ToArray();
+            MeasureBands(Viewport, page, grid, grid ? 3 : 1, offset);
+            return;
+        }
+
+        // Only the exact pinned reference predates the per-ID bounds.
         var visible = rows.Where(n => Contains(Viewport, n.Area)).ToArray();
         if (visible.Length == 0) throw new InvalidDataException();
         FirstRow = visible[0].Area;
         Anchor = visible[0].Id[prefix.Length..];
-        bool offset = expected is "list-offset" or "down";
         int first = 1;
         if (offset && (!Anchor.StartsWith("PH", StringComparison.Ordinal) || !int.TryParse(Anchor.AsSpan(2), out first)))
             throw new InvalidDataException();

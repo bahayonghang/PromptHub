@@ -82,6 +82,15 @@ V2 awareness. If Windows has already fixed the process DPI mode, the recorder
 can request Per-Monitor V2 on that thread for this run. An unverified context
 fails preflight. The timing protocol still requires process-wide setup.
 
+Both GPUI modes check the candidate against the ordered first-page IDs.
+The default 1200-unit client requires a three-column Grid. For each complete
+row or card, check the reading block, usage count and three action bounds.
+Ignore overscan and clipped items. The fixed fixtures contain only editable
+prompts. Only the exact baseline source pinned in `gpui-v3.json` uses the
+earlier title bounds because that build predates these measurement nodes.
+The offline self-test also checks one through four columns, one result,
+short final bands and clipped trailing controls. It does not alter the plan.
+
 This mode waits for quiet foreground ownership, exercises mouse clicks
 (including held presses and bursts) and skips typing and wheel sequences.
 `gpui-core-readback-v1` records QPC input and client readbacks, **not** DXGI
