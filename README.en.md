@@ -188,7 +188,8 @@ The workflow in `.github/workflows/ci.yml` runs on pull requests into `main` or 
 
 The Tauri job installs Node.js 24 and Rust 1.90, then runs `npm ci` and `just legacy-ci`.
 The independent Windows job uses the native toolchain selected by
-`native/rust-toolchain.toml`. GPUI Fast 0.1.23 requires stable `std::mem::DropGuard`;
+`native/rust-toolchain.toml`. GPUI Fast 0.1.24 resumes pending frames when
+Windows shows a previously hidden window. It requires stable `std::mem::DropGuard`;
 the NSH 0.11.0 compiler floor alone is insufficient. Use rustup's Cargo proxy
 without a global `RUSTUP_TOOLCHAIN` override. Run `just native-lint`,
 `just native-test` or `just native-build` separately as needed. The real

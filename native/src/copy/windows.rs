@@ -1,4 +1,4 @@
-//! GPUI Fast 0.1.23 only logs a failed write. A successful SetClipboardData,
+//! GPUI Fast only logs a failed write. A successful SetClipboardData,
 //! not posting a renderer command or reading back an old value, commits a copy.
 use prompthub_core::error::AppError;
 use windows::Win32::{

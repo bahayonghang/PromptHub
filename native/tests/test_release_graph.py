@@ -10,8 +10,8 @@ prompthub-core v1.0.0|
 nsh-core v0.11.0|animation,animation-gif
 nsh-engine v0.11.0|
 nsh-platform-gpui v0.11.0|
-gpui-fast v0.1.23|font-kit,wayland,x11
-gpui-fast-platform v0.1.23|font-kit,wayland,x11"""
+gpui-fast v0.1.24|font-kit,wayland,x11
+gpui-fast-platform v0.1.24|font-kit,wayland,x11"""
 HELPER = "prompthub-helper v1.0.0|\nprompthub-core v1.0.0|"
 
 
@@ -19,22 +19,28 @@ class GraphTests(unittest.TestCase):
     def test_only_the_portable_core_is_shared(self):
         validate(NATIVE, HELPER)
         for dependency in ["wry v0.5|", "nsh-js v0.11.0|", "tauri-runtime v2.1|",
-                           "gpui v0.2|", "gpui-fast v0.1.24|", "rquickjs v0.6|",
+                           "gpui v0.2|", "gpui-fast v0.1.23|", "rquickjs v0.6|",
                            "webkit2gtk v2.0|", "webview2-com v0.39|", "ureq v3.0|"]:
             with self.subTest(dep=dependency), self.assertRaises(ValueError):
                 validate(NATIVE + "\n" + dependency, HELPER)
         with self.assertRaises(ValueError):
-            validate(NATIVE, HELPER + "\ngpui-fast v0.1.23|")
+            validate(NATIVE, HELPER + "\ngpui-fast v0.1.24|")
+
+    def test_windows_must_resume_pending_frames_after_hidden_startup(self):
+        windows = "\ngpui-fast-windows v0.1.24|default,d3d11,windows-manifest"
+        validate(NATIVE + windows, HELPER)
+        with self.assertRaises(ValueError):
+            validate(NATIVE + windows.replace("0.1.24", "0.1.23"), HELPER)
 
     def test_only_paired_platform_backends_are_permitted(self):
-        apple = ("\ngpui-fast-macos v0.1.23|font-kit\ngpui-fast-apple v0.1.23|default,font-kit"
+        apple = ("\ngpui-fast-macos v0.1.24|font-kit\ngpui-fast-apple v0.1.24|default,font-kit"
                  "\nnsh-platform-apple v0.11.0|")
-        linux = ("\ngpui-fast-linux v0.1.23|wayland,x11,gpui_renderer_wgpu"
-                 "\ngpui-fast-wgpu v0.1.23|default,font-kit")
+        linux = ("\ngpui-fast-linux v0.1.24|wayland,x11,gpui_renderer_wgpu"
+                 "\ngpui-fast-wgpu v0.1.24|default,font-kit")
         for target in (apple, linux):
             validate(NATIVE + target, HELPER)
         for invalid in (apple + linux, apple + "default", linux + ",webview",
-                        "\nnsh-platform-apple v0.11.0|", "\ngpui-fast-wgpu v0.1.23|"):
+                        "\nnsh-platform-apple v0.11.0|", "\ngpui-fast-wgpu v0.1.24|"):
             with self.subTest(target=invalid), self.assertRaises(ValueError):
                 validate(NATIVE + invalid, HELPER)
 

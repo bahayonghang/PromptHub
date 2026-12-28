@@ -46,7 +46,7 @@ def check_graph(tree, app):
         if name.startswith(("gpui-fast", "nsh-")):
             if app != "prompthub-native" or name not in FEATURES:
                 raise ValueError(f"Unapproved UI dependency in {app}: {name}")
-            expected = "v0.11.0" if name.startswith("nsh-") else "v0.1.23"
+            expected = "v0.11.0" if name.startswith("nsh-") else "v0.1.24"
             if version != expected or set(filter(None, features.split(","))) - FEATURES[name]:
                 raise ValueError(f"Unapproved {name} {version} features: {features}")
         if name.startswith("prompthub-") and name in seen and seen[name] != version:
@@ -81,4 +81,4 @@ def graph(directory, *command):
 
 if __name__ == "__main__":
     validate(graph(NATIVE, "cargo"), graph(NATIVE.parent, "rustup", "run", "1.90.0", "cargo"))
-    print("Locked desktop and helper graphs passed: NSH 0.11.0 on GPUI Fast 0.1.23.")
+    print("Locked desktop and helper graphs passed: NSH 0.11.0 on GPUI Fast 0.1.24.")

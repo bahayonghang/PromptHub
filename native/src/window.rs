@@ -565,7 +565,7 @@ fn toggle_maximize() {
         UI::WindowsAndMessaging::{IsZoomed, PostMessageW, SC_MAXIMIZE, SC_RESTORE, WM_SYSCOMMAND},
     };
 
-    // GPUI Fast 0.1.23 implements zoom_window as SW_MAXIMIZE even when
+    // GPUI Fast implements zoom_window as SW_MAXIMIZE even when
     // NSH is restoring. Dispatch the same command as the OS title bar.
     if let Some(hwnd) = visible_main_hwnd() {
         // SAFETY: the command carries no pointer or borrowed payload.

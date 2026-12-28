@@ -58,7 +58,7 @@ fn transparency_enabled() -> Result<bool> {
 }
 
 fn request_mica(hwnd: HWND) -> Result<()> {
-    // GPUI Fast 0.1.23 discards the DWM HRESULT for Mica. Check the same
+    // GPUI Fast discards the DWM HRESULT for Mica. Check the same
     // request on this HWND before letting the adapter expose its alpha.
     let backdrop = DWMSBT_MAINWINDOW;
     // SAFETY: DWM copies the typed scalar during the call.
