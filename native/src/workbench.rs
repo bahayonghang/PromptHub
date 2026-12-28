@@ -99,8 +99,8 @@ pub fn mount(surface: Surface) -> impl IntoElement {
             let Some(live) = surface.session.get_untracked() else {
                 continue;
             };
-            if surface.host.covers_content()
-                || (navigation.palette.shown.get_untracked() && action != shortcuts::Action::Show)
+            if action != shortcuts::Action::Show
+                && (surface.host.covers_content() || navigation.palette.shown.get_untracked())
             {
                 continue;
             }
