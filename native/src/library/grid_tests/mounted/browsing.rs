@@ -2,6 +2,8 @@ use super::*;
 use nsh_core::keymap::{Key, Keystroke};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+mod list;
+
 fn desktop() -> EngineContext {
     EngineContext::default().with(palette::Workbench(nsh_core::element::Environment {
         os: nsh_core::platform::Os::Windows,
@@ -222,12 +224,7 @@ fn populated_workbench_shows_complete_rows_and_usage_in_both_views() {
         window.render();
         let list = window.core.measure(window.id("prompt-list")).unwrap();
         assert!(list.page.y + list.frame.size.height <= px(height));
-        let count = window
-            .titles("prompt-row-")
-            .iter()
-            .filter(|id| in_view(&window, "prompt-list", &format!("prompt-row-{id}")))
-            .count();
-        assert!(count >= minimum, "{width}×{height}: {count} full rows");
+        list::check_complete_rows(&window, minimum);
         for action in [
             "search-input",
             "sort-usage",

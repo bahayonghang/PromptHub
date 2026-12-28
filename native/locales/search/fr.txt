@@ -20,3 +20,7 @@ title=Titre
 usage=Plus utilisés
 ascending=Croissant
 descending=Décroissant
+short_updated=Modifiés
+short_created=Créés
+short_usage=Usages
+views=Sélection et affichage
