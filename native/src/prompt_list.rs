@@ -1,6 +1,7 @@
 mod actions;
 mod grid;
 mod layout;
+mod list;
 
 use layout::Geometry;
 pub(crate) use layout::{Layout, Position};
@@ -111,10 +112,6 @@ impl Row {
 
     fn subtitle(&self, words: &ListText) -> String {
         let mut line = String::new();
-        for status in self.status(words) {
-            line.push_str(status);
-            line.push_str(" · ");
-        }
         if let Some(description) = &self.description {
             line.push_str(first_line(description));
         } else {
@@ -334,7 +331,7 @@ impl ListView {
                 });
                 state
                     .rows
-                    .with(|rows| state.cell(index, &rows[index], height, chosen))
+                    .with(|rows| state.cell(index, &rows[index], chosen))
             })
         })
         .key_at(move |index| state.rows.with(|rows| rows[index].id.clone()))
@@ -583,7 +580,7 @@ impl ListView {
         });
     }
 
-    fn cell(self, index: usize, row: &Row, height: f32, chosen: Memo<bool>) -> View {
+    fn cell(self, index: usize, row: &Row, chosen: Memo<bool>) -> View {
         static ROW_KEYS: LazyLock<KeyCapture> = LazyLock::new(|| {
             let copy = Keystroke::parse_with("mod+enter", cfg!(target_os = "macos"))
                 .expect("copy shortcut");
@@ -740,80 +737,10 @@ impl ListView {
             }));
         let actions = self.actions(index, row, busy);
         if grid {
-            return self.grid_card(row, main, chosen, usage, actions);
-        }
-        let main = main.child(
-            view()
-                .flex_1()
-                .min_w(px(0.))
-                .flex_col()
-                .child(
-                    text(row.title.clone())
-                        .truncate()
-                        .text_base()
-                        .font_weight(FontWeight::SEMIBOLD),
-                )
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .text_sm()
-                        .text_color(rgb(colors.muted))
-                        .child(text(row.subtitle(words)).min_w(px(0.)).flex_1().truncate())
-                        .child(
-                            text(move || words.count(usage.get()))
-                                .test_id(&format!("prompt-usage-{}", row.id))
-                                .tabular_nums()
-                                .flex_none(),
-                        ),
-                ),
-        );
-        let [favorite, open, copy] = actions;
-        let cell = view()
-            .border_b(px(1.))
-            .border_color(rgb(colors.line))
-            .hover(|s| s.style_when(move || !chosen.get(), |s| s.bg(rgb(colors.well()))))
-            .style_when(chosen, |s| s.bg(rgb(colors.rail)));
-        let cell = if self.geometry.stacked {
-            cell.flex_col().child(main).child(
-                view()
-                    .flex_row()
-                    .flex_none()
-                    .items_center()
-                    .gap_2()
-                    .px_2()
-                    .pb_1()
-                    .child(favorite)
-                    .child(
-                        view()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .child(row.definition.clone().map(|id| {
-                                text(move || {
-                                    self.session
-                                        .with(|s| s.type_name(id.as_str()))
-                                        .unwrap_or_default()
-                                })
-                                .text_sm()
-                                .truncate()
-                                .text_color(rgb(colors.muted))
-                            })),
-                    )
-                    .child(open)
-                    .child(copy),
-            )
+            self.grid_card(row, main, chosen, usage, actions)
         } else {
-            cell.flex_row()
-                .items_center()
-                .gap_2()
-                .pr(px(16.))
-                .child(main.h_full())
-                .child(favorite)
-                .child(open)
-                .child(copy)
-        };
-        cell.key(row.id.clone()).h(px(height))
+            self.list_row(main, row, usage, chosen, actions)
+        }
     }
 
     fn dialog(self, index: usize, row: &Row) -> Dialog {
@@ -929,13 +856,10 @@ mod tests {
         let words = ListText::for_tag("en");
         let mut item = item();
         let row = Row::from(&item);
-        assert_eq!(row.subtitle(words).as_str(), "Pinned · First line");
+        assert_eq!(row.subtitle(words).as_str(), "First line");
         item.description = Some(" \r\n ".into());
         let row = Row::from(&item);
-        assert_eq!(
-            row.subtitle(words).as_str(),
-            "Pinned · Text · alpha, beta +1"
-        );
+        assert_eq!(row.subtitle(words).as_str(), "Text · alpha, beta +1");
         let details = row.metadata(words, row.usage);
         assert!(details.contains("alpha, beta, 发布"));
         assert!(details.contains("2026-05-04T15:20:10Z"));
@@ -972,10 +896,7 @@ mod tests {
         };
         let row = Row::from(&item);
         let words = ListText::for_tag("en");
-        assert_eq!(
-            row.subtitle(words),
-            "Locked · Pinned · Text · alpha, beta +1"
-        );
+        assert_eq!(row.subtitle(words), "Text · alpha, beta +1");
         assert!(row.description.is_none());
         assert!(!row.metadata(words, row.usage).contains("First line"));
     }

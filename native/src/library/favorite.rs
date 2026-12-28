@@ -6,11 +6,7 @@ use prompthub_core::{
 };
 
 use super::{Origin, Resume, Screen, Session};
-use crate::{
-    controls::{action, choice_feedback, focus_ref},
-    design::Palette,
-    prompt_list::Layout,
-};
+use crate::{controls::action, design::Palette, prompt_list::Layout, workbench::rail::Icon};
 
 crate::catalog!(
     GridText, "grid", list, grid, add, remove, shortcut, unlock, failed
@@ -219,44 +215,35 @@ impl Session {
     pub(super) fn layouts(&self, colors: Palette) -> View {
         let words = self.grid_words();
         let mut group = view().flex_row().flex_none().gap_1();
-        for (layout, id, label) in [
-            (Layout::List, "layout-list", words.list),
-            (Layout::Grid, "layout-grid", words.grid),
+        for (layout, id, label, icon) in [
+            (Layout::List, "layout-list", words.list, Icon::List),
+            (Layout::Grid, "layout-grid", words.grid, Icon::Grid),
         ] {
             let mode = self.layout;
             let current = computed(move || mode.get() == layout);
-            group =
-                group.child(
-                    view()
-                        .test_id(id)
-                        .element_ref(&focus_ref())
-                        .focusable(true)
-                        .accessible(true)
-                        .role(AccessibilityRole::Button)
-                        .label(label)
-                        .accessibility_state(move || AccessibilityState {
-                            selected: current.get(),
-                            pressed: Some(if current.get() {
-                                Checked::True
-                            } else {
-                                Checked::False
-                            }),
-                            ..Default::default()
-                        })
-                        .on_press(move || mode.set(layout))
-                        .px_2()
-                        .py_1()
-                        .min_h(px(36.))
-                        .justify_center()
-                        .rounded(px(6.))
-                        .map(|item| choice_feedback(item, colors))
-                        .style_when(current, |s| {
-                            s.bg(rgb(colors.rail)).text_color(rgb(colors.accent))
-                        })
-                        .child(text(label).style_when(current, |s| {
-                            s.underline().font_weight(FontWeight::SEMIBOLD)
-                        })),
-                );
+            group = group.child(
+                super::toolbar::icon_button(label, icon, colors)
+                    .test_id(id)
+                    .accessibility_state(move || AccessibilityState {
+                        selected: current.get(),
+                        pressed: Some(if current.get() {
+                            Checked::True
+                        } else {
+                            Checked::False
+                        }),
+                        ..Default::default()
+                    })
+                    .on_press(move || mode.set(layout))
+                    .style_when(current, |s| s.bg(rgb(colors.rail)))
+                    .child(
+                        view()
+                            .absolute()
+                            .bottom(px(2.))
+                            .w(px(16.))
+                            .h(px(2.))
+                            .style_when(current, |s| s.bg(rgb(colors.focus()))),
+                    ),
+            );
         }
         group
     }

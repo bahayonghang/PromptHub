@@ -20,3 +20,7 @@ title=Titel
 usage=Am häufigsten verwendet
 ascending=Aufsteigend
 descending=Absteigend
+short_updated=Geändert
+short_created=Erstellt
+short_usage=Nutzung
+views=Auswahl und Ansicht

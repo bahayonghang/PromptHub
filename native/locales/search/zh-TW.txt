@@ -20,3 +20,7 @@ title=標題
 usage=使用最多
 ascending=升冪
 descending=降冪
+short_updated=更新
+short_created=建立
+short_usage=次數
+views=選取和檢視
