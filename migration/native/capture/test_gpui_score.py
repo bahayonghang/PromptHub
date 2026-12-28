@@ -149,6 +149,10 @@ class Identity(unittest.TestCase):
                             memoryMiB=8192, gpuVendor=4318, gpuDevice=111, width=1920, height=1080,
                             refreshHz=60, dpi=96, dotnet='10.0.1'))
 
+    def test_local_readback_cannot_be_scored_as_a_presented_frame_trace(self):
+        with self.assertRaises(ValueError):
+            score.identity(self.header | dict(method='gpui-core-readback-v1'), self.pins, 25)
+
     def test_wrong_adapter_pair_and_smoke_cannot_score(self):
         score.identity(self.header, self.pins, 25)
         for patch in (dict(adapter='web'), dict(profile='smoke'), dict(helperSha256='0'*64),

@@ -171,6 +171,21 @@ static class GpuiChecks
 
     internal static void Run()
     {
+        // A local diagnostic accepts the same logical client on a scaled
+        // primary monitor, never a clipped window or an installed pair.
+        var scaled = new Box(100, 80, 1500, 1000);
+        GpuiReplay.CheckClient(scaled, 2560, 1440, 120);
+        var patch = new Box(12, 21, 20, 16);
+        var shot = new GpuiShot(1, patch, new byte[patch.Width * patch.Height * 4]);
+        var blank = shot.Inspect(p => GpuiReplay.Tiles(patch, p));
+        shot.Data[(5 * patch.Width + 18) * 4] = 255;
+        var changed = shot.Inspect(p => GpuiReplay.Tiles(patch, p));
+        if (!Enumerable.Range(0, 16).Where(i => blank[i] != changed[i]).SequenceEqual([7]))
+            throw new InvalidDataException();
+        Reject(() => GpuiReplay.CheckClient(scaled, 2560, 1440, 96));
+        Reject(() => GpuiReplay.CheckClient(scaled, 1500, 1440, 120));
+        Reject(() => GpuiReplay.CheckClient(scaled, 2560, 1000, 120));
+        Reject(() => GpuiReplay.CheckClient(scaled with { X = -1 }, 2560, 1440, 120));
         Cadence();
         ResultAndProbe();
         Presentations();

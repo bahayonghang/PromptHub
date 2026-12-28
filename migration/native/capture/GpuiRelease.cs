@@ -101,8 +101,9 @@ static class GpuiRelease
         try
         {
             bool installed = args[0] == "--gpui-v3-installed";
+            bool local = args[0] == "--gpui-core";
             if (args.Length != (installed ? 7 : 6) || RuntimeInformation.ProcessArchitecture != Architecture.X64 ||
-                Console.IsInputRedirected || !Hex(args[^2], 32) || !Path.IsPathFullyQualified(args[^1]) ||
+                (!local && Console.IsInputRedirected) || !Hex(args[^2], 32) || !Path.IsPathFullyQualified(args[^1]) ||
                 Environment.GetEnvironmentVariables().Keys.Cast<string>().Any(k => k.StartsWith("PROMPTHUB_", StringComparison.OrdinalIgnoreCase)
                     || k.StartsWith("WEBVIEW2_", StringComparison.OrdinalIgnoreCase))) throw new InvalidDataException();
             var plan = Plan;
@@ -123,11 +124,9 @@ static class GpuiRelease
             if (Digest(recorder) != pair.recorderSha256 || Digest(exe) != pair.exeSha256) throw new InvalidDataException();
             using var helper = new NativeRelease(pair.helperSha256, pair.source, "").PinPair(app, exe);
             if (!single(exe) || !single(helper)) throw new InvalidDataException();
-            var display = Input.Display();
-            using var desktop = new Desktop(display.width, display.height);
-            var environment = new { machine = args[^2], power = Power(), winBuild = Environment.OSVersion.Version.Build,
-                cpuCount = Environment.ProcessorCount, memoryMiB = display.memory, gpuVendor = desktop.Vendor, gpuDevice = desktop.DeviceId,
-                display.width, display.height, refreshHz = display.refresh, dpi = 96, dotnet = Environment.Version.ToString() };
+            var display = Input.Display(local);
+            using var desktop = local ? null : new Desktop(display.width, display.height);
+            var power = Power();
             var (size, snapshotSha256, databaseSha256) = handoff == null ? Fixture(args[3], single) :
                 (handoff.size, handoff.snapshotSha256, handoff.databaseSha256);
             if (!Hex(databaseSha256) || plan.GetProperty("snapshots").GetProperty(size.ToString()).GetString() != snapshotSha256)
@@ -151,14 +150,19 @@ static class GpuiRelease
             if (!IsWindowVisible(window) || !string.Equals(process.MainModule?.FileName, app, StringComparison.OrdinalIgnoreCase) ||
                 handoff != null && (handoff.window != (long)window || handoff.startedUtcTicks != process.StartTime.ToUniversalTime().Ticks))
                 throw new InvalidDataException();
-            var input = new Input(window, process.Id);
+            uint dpi = local ? Input.WindowDpi(window) : 96;
+            var input = new Input(window, process.Id, dpi);
+            var environment = new { machine = args[^2], power, winBuild = Environment.OSVersion.Version.Build,
+                cpuCount = Environment.ProcessorCount, memoryMiB = display.memory, gpuVendor = desktop?.Vendor, gpuDevice = desktop?.DeviceId,
+                display.width, display.height, refreshHz = display.refresh, dpi, dotnet = Environment.Version.ToString() };
             var proof = handoff == null ? null : new { pair.installationSha256, receiptSha256 = args[4], processSha256 = pair.exeSha256,
                 handoff.helperSha256, handoff.ownerMatches, handoff.visible, install!.registered, handoff.testRoots, install!.installedPair };
-            var header = new { version = 3, method = plan.GetProperty("method"), run, planSha256 = PlanHash, size, snapshotSha256,
+            string? method = local ? "gpui-core-readback-v1" : plan.GetProperty("method").GetString();
+            var header = new { version = 3, method, run, planSha256 = PlanHash, size, snapshotSha256,
                 databaseSha256, frequency = Stopwatch.Frequency, launch, environment, pair, installed = proof };
             var replay = new GpuiReplay(plan, desktop, input, window, size, output);
             stage = "observation";
-            long end = replay.Run(deadline, header);
+            long end = replay.Run(deadline, header, display.width, display.height, dpi);
             if (Power() != environment.power) throw new InvalidDataException();
             output.WriteLine(JsonSerializer.Serialize(new { complete = true, end }));
             return 0;
@@ -166,6 +170,8 @@ static class GpuiRelease
         catch (Exception e) when (e is not OutOfMemoryException)
         {
             Console.Error.WriteLine($"Invalid GPUI capture: {stage} ({e.GetType().Name}). Keep partial records; exit the product normally.");
+            if (e is InvalidDataException && e.Message is "cursor moved" or "target changed" or "hit chain changed")
+                Console.Error.WriteLine(e.Message);
             return 1;
         }
     }

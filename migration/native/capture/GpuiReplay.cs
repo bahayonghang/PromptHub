@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-sealed class GpuiReplay(JsonElement plan, Desktop desktop, Input input, nint window, int size, StreamWriter output)
+sealed class GpuiReplay(JsonElement plan, Desktop? desktop, Input input, nint window, int size, StreamWriter output)
 {
     readonly Dictionary<string, GpuiReference> queries = [];
     readonly Dictionary<(string, int), GpuiAttempt> singles = [];
@@ -21,11 +21,18 @@ sealed class GpuiReplay(JsonElement plan, Desktop desktop, Input input, nint win
         return GpuiView.Read(window, input);
     }
 
+    object? timeout;
+    object? startupProbe;
+
     GpuiView Await(string state, long deadline)
     {
+        int reads = 0;
+        GpuiView? last = null;
         while (Now < deadline)
         {
             var view = Read();
+            last = view;
+            reads++;
             if (view.State == "failure") throw new InvalidDataException();
             if (view.Matches(state, size))
             {
@@ -34,6 +41,7 @@ sealed class GpuiReplay(JsonElement plan, Desktop desktop, Input input, nint win
             }
             Thread.Yield();
         }
+        if (desktop == null) timeout = new { awaiting = state, reads, last = last?.Diagnostic };
         throw new TimeoutException();
     }
 
@@ -87,8 +95,7 @@ sealed class GpuiReplay(JsonElement plan, Desktop desktop, Input input, nint win
         {
             long release = a.Down + Duration("holdMs");
             Until(release - Ms(5));
-            if (burst) GpuiView.BurstHit(target, a.X, a.Y);
-            else GpuiView.Hit(target, input, false);
+            GpuiView.LiveHit(target, a.X, a.Y);
             Until(release);
             // Read the held state at the end of the entire planned hold, without
             // waiting for a further refresh. Only a matching DXGI frame is timed.
@@ -104,6 +111,19 @@ sealed class GpuiReplay(JsonElement plan, Desktop desktop, Input input, nint win
     void Verify(GpuiAttempt a, GpuiView source)
     {
         long deadline = a.Activation + Duration("timeoutMs");
+        if (desktop == null && a.Name == "startup")
+        {
+            // A separate operator capture can identify visible text and controls
+            // even when changing desktop glass prevents a whole-client match.
+            object Sample()
+            {
+                if (input.Client() != client) throw new InvalidDataException();
+                return Desktop.Snapshot(client, (at, p) => new { at, tiles = Tiles(client, p) });
+            }
+            var early = Sample();
+            Until(a.Activation + Duration("confirmMs"));
+            startupProbe = new { early, later = Sample() };
+        }
         GpuiView view;
         do { view = Await(a.Outcome, deadline); }
         while (a.Metric == "scroll" && !Moved(source, view));
@@ -182,7 +202,7 @@ sealed class GpuiReplay(JsonElement plan, Desktop desktop, Input input, nint win
                 Until(due - Ms(5));
                 a.Aim = Now;
                 input.Move(a.X, a.Y);
-                GpuiView.BurstHit(a.Control!, a.X, a.Y);
+                GpuiView.LiveHit(a.Control!, a.X, a.Y);
             }
             Until(due);
             a.Ready = Now;
@@ -197,7 +217,7 @@ sealed class GpuiReplay(JsonElement plan, Desktop desktop, Input input, nint win
         var scroll = attempts[^1];
         foreach (var _ in attempts)
         {
-            GpuiView.BurstHit(scroll.Control!, scroll.X, scroll.Y);
+            GpuiView.LiveHit(scroll.Control!, scroll.X, scroll.Y);
             setup.Add(input.Wheel(120));
         }
         long deadline = Now + Duration("readyMs");
@@ -207,7 +227,28 @@ sealed class GpuiReplay(JsonElement plan, Desktop desktop, Input input, nint win
         top.Expect("library", size);
     }
 
-    internal long Run(long deadline, object header)
+    internal static string[] Tiles(Box client, Pixels pixels)
+    {
+        const int columns = 4, rows = 4;
+        int w = client.Width / columns, h = client.Height / rows;
+        var hashes = new string[columns * rows];
+        for (int i = 0; i < hashes.Length; i++)
+        {
+            var tile = new Box(client.X + i % columns * w, client.Y + i / columns * h, w, h);
+            hashes[i] = Convert.ToHexStringLower(pixels.Hash(tile));
+        }
+        return hashes;
+    }
+
+    internal static void CheckClient(Box client, int width, int height, uint dpi)
+    {
+        if (dpi == 0 || client.Width != Math.Round(1200 * (double)dpi / 96) ||
+            client.Height != Math.Round(800 * (double)dpi / 96) || client.X < 0 || client.Y < 0 ||
+            client.X > width - client.Width || client.Y > height - client.Height)
+            throw new InvalidDataException();
+    }
+
+    internal long Run(long deadline, object header, int width, int height, uint dpi)
     {
         bool wroteHeader = false;
         int index = 0;
@@ -216,22 +257,21 @@ sealed class GpuiReplay(JsonElement plan, Desktop desktop, Input input, nint win
         Action? interrupted = null;
         try
         {
+            if (desktop == null) input.Arm(deadline, plan.GetProperty("confirmMs").GetUInt32());
             while (!input.Active)
             {
                 if (Now >= deadline) throw new TimeoutException();
                 Thread.Yield();
             }
             client = input.Client();
-            if (client is not { Width: 1200, Height: 800 } || client.X < 0 || client.Y < 0 ||
-                client.X + client.Width > desktop.Width || client.Y + client.Height > desktop.Height)
-                throw new InvalidDataException();
+            CheckClient(client, width, height, dpi);
             var frames = new GpuiFrames(client);
-            desktop.Observe(frames.Collect);
+            desktop?.Observe(frames.Collect);
             Action<long, GpuiAttempt?>? pending = null;
             void Close(long until, GpuiAttempt? next = null)
             {
                 if (pending == null) return;
-                desktop.Drain(until);
+                desktop!.Drain(until);
                 pending(until, next);
                 pending = null;
             }
@@ -242,6 +282,9 @@ sealed class GpuiReplay(JsonElement plan, Desktop desktop, Input input, nint win
                 bool burst = mode == "burst";
                 var steps = group.GetProperty("steps").EnumerateArray().Select(e => e.GetString()!).ToArray();
                 bool search = steps[0] == "a";
+                // The local smoke test never types into a shared desktop or
+                // treats UIA/GDI confirmation time as a presentation timestamp.
+                if (desktop == null && (search || steps[0] == "scroll")) continue;
                 attempts = [];
                 setup = [];
                 var current = attempts;
@@ -259,6 +302,14 @@ sealed class GpuiReplay(JsonElement plan, Desktop desktop, Input input, nint win
                 void Queue(int i)
                 {
                     var a = current[i];
+                    if (desktop == null)
+                    {
+                        Write(new { mode, attempt = a.Log(), readback = a.Checked, confirmed = a.Confirmed,
+                            startup = a.Name == "startup" ? startupProbe : null,
+                            heldChanged = burst || a.Hover.Length == 0 ? (bool?)null : !a.Hover.AsSpan().SequenceEqual(a.Held) });
+                        a.Before = null;
+                        return;
+                    }
                     Close(a.Down, a);
                     if (i + 1 == steps.Length)
                         interrupted = () => {
@@ -326,7 +377,7 @@ sealed class GpuiReplay(JsonElement plan, Desktop desktop, Input input, nint win
                 }
             }
             long end = Now;
-            desktop.Finish();
+            desktop?.Finish();
             Close(end);
             return end;
         }
@@ -335,7 +386,11 @@ sealed class GpuiReplay(JsonElement plan, Desktop desktop, Input input, nint win
             if (!wroteHeader) Write(header);
             interrupted?.Invoke();
             Write(new { index = Math.Max(0, index - 1), client, setup, observations = attempts.Select(a => a.Log()),
-                invalid = error is TimeoutException ? "timeout" : "observation" });
+                invalid = error is TimeoutException ? "timeout" : "observation",
+                stage = new StackTrace(error, false).GetFrames().Select(f => f.GetMethod())
+                    .Where(m => m?.DeclaringType?.Assembly == typeof(GpuiReplay).Assembly)
+                    .Select(m => m!.DeclaringType!.Name + "." + m.Name),
+                active = input.Active, timeout, startupProbe });
             throw;
         }
     }

@@ -56,18 +56,18 @@ sealed class GpuiView(Box client, GpuiNode[] nodes)
         var b = node.Area;
         int x = b.X + b.Width/2, y = b.Y + b.Height/2;
         if (move) input.Move(x, y);
-        if (Cursor.Position != new Point(x, y)) throw new InvalidDataException();
+        if (Cursor.Position != new Point(x, y)) throw new InvalidDataException("cursor moved");
         var expected = node.Element ?? throw new InvalidDataException();
-        if (expected.Current.IsOffscreen || expected.Current.IsEnabled != node.Enabled) throw new InvalidDataException();
+        if (expected.Current.IsOffscreen || expected.Current.IsEnabled != node.Enabled) throw new InvalidDataException("target changed");
         var point = new System.Windows.Point(x, y);
         for (var element = AutomationElement.FromPoint(point); element != null; element = TreeWalker.RawViewWalker.GetParent(element))
             if (Automation.Compare(element, expected)) return (x, y);
-        throw new InvalidDataException();
+        throw new InvalidDataException("hit chain changed");
     }
 
-    // A burst reuses measured geometry, not a stale AutomationElement. Verify
-    // the live hit chain without waiting for any previous outcome or readback.
-    internal static void BurstHit(GpuiNode target, int x, int y)
+    // A pressed control can be remounted. Check the live semantic hit chain
+    // and measured bounds rather than dereferencing a retired provider.
+    internal static void LiveHit(GpuiNode target, int x, int y)
     {
         if (Cursor.Position != new Point(x, y)) throw new InvalidDataException();
         var point = new System.Windows.Point(x, y);
@@ -76,7 +76,7 @@ sealed class GpuiView(Box client, GpuiNode[] nodes)
             var c = e.Current;
             if (target.Id.Length == 0 ? c.Name != target.Name : c.AutomationId != target.Id) continue;
             var r = c.BoundingRectangle;
-            if (!c.IsEnabled || c.IsOffscreen || r.IsEmpty ||
+            if (c.IsEnabled != target.Enabled || c.IsOffscreen || r.IsEmpty ||
                 new Box(Px(r.X), Px(r.Y), Px(r.Width), Px(r.Height)) != target.Area)
                 throw new InvalidDataException();
             return;
@@ -86,6 +86,11 @@ sealed class GpuiView(Box client, GpuiNode[] nodes)
 
     internal bool StartupEligible => Find("nav-settings") is { Enabled: true } button && Contains(client, button.Area)
         && Find("command-palette") == null && nodes.Any(n => n.Selected == true && n.Name == "Prompt library");
+    internal object Diagnostic => new {
+        state = State, library = Find("nav-settings") != null,
+        general = nodes.Any(n => n.Name == "General" && n.Selected == true),
+        toggle = Named("Auto-save")?.Toggled, count = nodes.Length
+    };
     internal string State
     {
         get
