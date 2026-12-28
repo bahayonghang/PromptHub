@@ -147,9 +147,22 @@ one system Mica backdrop on the **visible** main window. Leave the root and
 navigation clear over it. No gradient, nested blur, floating sheets, outer
 gutters or card shadows. The reading surface meets the full-height rail at a
 one-unit divider. Use a 4-unit spacing rhythm, small control corners and at
-most 8 units on overlays. Menus, dialogs and text wells stay opaque. Use
-immediate press, selection and keyboard focus feedback without idle animation
-or subtree opacity.
+most 8 units on overlays. Menus, text wells and other dialogs stay opaque.
+Use immediate press, selection and keyboard focus feedback without idle
+animation or subtree opacity.
+
+When Create or Edit is the top panel on active Windows 11 build 22621+
+with transparency and advanced effects enabled, use the
+[panel-local D3D11 filter](native/vendor/README.md). Blur the application
+under the rounded panel before drawing its contents. Apply the current sheet
+tint at 86% in light mode and 89% in dark mode. Dim the exterior without
+softening it. Blend secondary text on the sheet toward the primary ink
+by 60% to maintain contrast even over very dark or bright content.
+The editor keeps its original layout, solid input wells, focus and
+composition. Revoke the sample on access changes or disposal.
+Use a solid panel on other hosts, in high contrast, when inactive or when
+effects are disabled. Report rendering failures in the editor status area
+when no draft or save message takes priority.
 
 The [Rust roles](native/src/design.rs) use the following light / dark pairs.
 Use the opaque composites for reading and for all solid states:
@@ -266,14 +279,12 @@ appearance choices. These changes do not apply to React/Tauri.
   Use tonal separation, consistent gutters, no shadows and aligned footers.
   Allow two title lines and three description lines. If no description is
   available, show type, tags and update date without reading the prompt body.
-- **Modal panels:** On an active, effects-enabled Windows 11 build 22621+
-  window, frost only the top blocking panel, including the command palette.
-  Blur the application content behind its bounds, tint the panel, dim the
-  exterior and keep input wells solid. Do not stack blur, capture the desktop
-  or retain revoked content. The existing solid-mode rules still apply.
-  Ordinary menus, tooltips, notifications and system file pickers do not change.
-  Verify actual blur against a matched foreground control, not a Mica flag
-  or a darker overlay.
+- **Other modal panels:** Extend the editor material to the remaining
+  blocking panels, including the command palette. Apply it only to the top
+  panel. Never stack blur, capture the desktop or retain revoked content.
+  Keep existing solid fallback rules. Ordinary menus, tooltips, notifications
+  and system file pickers do not change. Verify actual blur against a
+  matched foreground control.
 
 ## Colourway
 

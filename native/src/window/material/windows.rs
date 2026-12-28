@@ -79,7 +79,7 @@ struct System {
 }
 
 impl System {
-    fn apply(&self, colors: Palette, active: bool) -> Result<Material> {
+    fn apply(&self, colors: Palette, active: bool) -> Result<(Material, bool)> {
         let hwnd = visible_main_hwnd().ok_or_else(|| {
             Error::new(
                 ::windows::Win32::Foundation::E_HANDLE,
@@ -100,7 +100,7 @@ impl System {
             DwmIsCompositionEnabled()?.as_bool()
                 && GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_NOREDIRECTIONBITMAP.0 != 0
         };
-        Request {
+        let request = Request {
             build: self.build,
             composited,
             native_glass: colors.native_glass(),
@@ -108,8 +108,8 @@ impl System {
             high_contrast: self.access.HighContrast()?,
             transparency: transparency_enabled()?,
             effects: self.ui.AdvancedEffectsEnabled()?,
-        }
-        .resolve(|| request_mica(hwnd))
+        };
+        Ok((request.resolve(|| request_mica(hwnd))?, request.frost()))
     }
 
     fn observe(&self) -> Result<Signal<()>> {
@@ -152,13 +152,17 @@ fn failed(error: Error) -> Material {
     Material::Failed
 }
 
-pub(in crate::window) fn install(design: Memo<Design>, material: Signal<Material>) {
-    if let Err(error) = bind(design, material) {
+pub(in crate::window) fn install(
+    design: Memo<Design>,
+    material: Signal<Material>,
+    frost: Signal<bool>,
+) {
+    if let Err(error) = bind(design, material, frost) {
         material.set(failed(error));
     }
 }
 
-fn bind(design: Memo<Design>, material: Signal<Material>) -> Result<()> {
+fn bind(design: Memo<Design>, material: Signal<Material>, frost: Signal<bool>) -> Result<()> {
     let build = build_number()?;
     if build < 22621 {
         material.set(Material::Unsupported);
@@ -180,9 +184,11 @@ fn bind(design: Memo<Design>, material: Signal<Material>) -> Result<()> {
     let colors = computed(move || design.get().colors);
     effect(move || {
         changed.get();
-        let next = match activation.get() {
-            None => Material::Solid,
-            Some(active) => system.apply(colors.get(), active).unwrap_or_else(failed),
+        let (next, eligible) = match activation.get() {
+            None => (Material::Solid, false),
+            Some(active) => system
+                .apply(colors.get(), active)
+                .unwrap_or_else(|error| (failed(error), false)),
         };
         if let Some(backdrop) = material.get_untracked().transition(next) {
             // Backdrop::Window both disables NSH's full-window fill and
@@ -192,6 +198,7 @@ fn bind(design: Memo<Design>, material: Signal<Material>) -> Result<()> {
             patch.backdrop = Some(backdrop);
             window.set(patch);
         }
+        frost.set(eligible);
         material.set(next);
     });
     Ok(())

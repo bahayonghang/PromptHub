@@ -50,16 +50,20 @@ pub(super) struct Request {
 
 #[cfg(any(windows, test))]
 impl Request {
+    pub(super) fn frost(self) -> bool {
+        self.build >= 22621
+            && self.composited
+            && self.active
+            && !self.high_contrast
+            && self.transparency
+            && self.effects
+    }
+
     pub(super) fn resolve<E>(self, apply: impl FnOnce() -> Result<(), E>) -> Result<Material, E> {
         if self.build < 22621 || !self.composited {
             return Ok(Material::Unsupported);
         }
-        if !self.native_glass
-            || !self.active
-            || self.high_contrast
-            || !self.transparency
-            || !self.effects
-        {
+        if !self.native_glass || !self.frost() {
             return Ok(Material::Solid);
         }
         apply()?;

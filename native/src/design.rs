@@ -29,7 +29,7 @@ impl Palette {
         matches!(self, LIGHT | DARK)
     }
 
-    fn high_contrast(self) -> bool {
+    pub(crate) fn high_contrast(self) -> bool {
         self.sheet == self.rail && self.ink == self.accent
     }
 
@@ -48,6 +48,12 @@ impl Palette {
         } else {
             Self::composite(self.sheet, self.ink, percent)
         }
+    }
+
+    /// Secondary captions sit directly on the tinted editor sheet.
+    /// Keep their hue but bring the tone closer to the main ink.
+    pub(crate) fn editor_caption(self, color: u32) -> u32 {
+        Self::composite(color, self.ink, 60)
     }
 
     pub fn window(self) -> u32 {
@@ -165,6 +171,13 @@ pub fn overlay(theme: impl Colors) -> View {
 }
 
 pub fn backdrop(theme: impl Colors) -> View {
+    panel_backdrop(theme, || None)
+}
+
+pub(crate) fn panel_backdrop(
+    theme: impl Colors,
+    scrim: impl Fn() -> Option<u32> + 'static,
+) -> View {
     view()
         .size_full()
         .items_center()
@@ -173,7 +186,7 @@ pub fn backdrop(theme: impl Colors) -> View {
             rgba(if theme.colors().high_contrast() {
                 0
             } else {
-                0x10263c38
+                scrim().unwrap_or(0x10263c38)
             })
         })
 }
@@ -773,5 +786,28 @@ mod tests {
         assert!(ratio(palette.on_accent(), palette.focus()) >= 4.5);
         assert!(ratio(palette.on_accent(), palette.accent) >= 4.5);
         assert!(ratio(palette.output(), palette.sheet) >= 4.5);
+        // A black source is darkest under a light sheet. A white source
+        // is brightest under a dark one. All filtered colors lie between.
+        if !palette.high_contrast() {
+            let dark = luminance(palette.sheet) < luminance(palette.ink);
+            let paper = if dark {
+                Palette::composite(palette.sheet, 0xffffff, 11)
+            } else {
+                Palette::composite(palette.sheet, 0x000000, 14)
+            };
+            for ink in [
+                palette.ink,
+                palette.editor_caption(palette.muted),
+                palette.editor_caption(palette.accent),
+            ] {
+                let contrast = ratio(ink, paper);
+                assert!(
+                    contrast >= 4.5,
+                    "#{ink:06x} on #{paper:06x}: {contrast:.3}:1"
+                );
+            }
+            assert!(ratio(palette.edge(), paper) >= 3.);
+            assert!(ratio(palette.focus(), paper) >= 3.);
+        }
     }
 }
