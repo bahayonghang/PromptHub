@@ -56,7 +56,8 @@ def check_graph(tree, app):
         raise ValueError(f"Missing renderer dependencies: {sorted(missing)}")
     if app not in seen or seen[app] != seen.get("prompthub-core"):
         raise ValueError(f"Missing core or mismatched release for {app}")
-    for backend, partner in (("gpui-fast-apple", "gpui-fast-macos"),
+    for backend, partner in (("gpui-fast-d3d11", "gpui-fast-windows"),
+                             ("gpui-fast-apple", "gpui-fast-macos"),
                              ("nsh-platform-apple", "gpui-fast-macos"),
                              ("gpui-fast-wgpu", "gpui-fast-linux")):
         if (backend in seen) != (partner in seen):

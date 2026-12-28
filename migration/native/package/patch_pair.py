@@ -18,7 +18,8 @@ def build(dest):
         raise ValueError("Use an empty path outside Git")
     dest.mkdir()
     launcher = "skills/prompthub/scripts/invoke.py"
-    for name in ["crates/core", "crates/helper", "native/src", "native/locales", "native/assets"]:
+    for name in ["crates/core", "crates/helper", "native/src", "native/locales", "native/assets",
+                 "native/vendor"]:
         shutil.copytree(REPO / name, dest / name)
     for name in ["native/rust-toolchain.toml", "native/build.rs"]:
         shutil.copyfile(REPO / name, dest / name)

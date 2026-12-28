@@ -2225,8 +2225,6 @@ dependencies = [
 [[package]]
 name = "gpui-fast-d3d11"
 version = "0.1.24"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aa510f3e9f7fab0440928a7e65b9e41547fc415a99ab2b195e1eb5161a9f5393"
 dependencies = [
  "anyhow",
  "etagere",
@@ -4915,6 +4913,7 @@ dependencies = [
  "futures-lite",
  "getrandom 0.4.4",
  "gpui-fast",
+ "gpui-fast-d3d11",
  "gpui-fast-platform",
  "hex",
  "libc",

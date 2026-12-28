@@ -528,6 +528,34 @@ bool is_opaque_rectangle(Quad quad) {
 
 StructuredBuffer<Quad> quads: register(t1);
 
+// PromptHub modification: in the ordered modal pass the two global pad
+// words hold the exclusive end and first index of the rounded fill.
+Texture2D<float4> t_frost: register(t14);
+
+bool is_panel(uint id) {
+    return global_pad.y != 0 && id >= global_pad.y && id < global_pad.x;
+}
+
+float4 frost(float4 sheet, float2 uv) {
+    uint width, height;
+    t_frost.GetDimensions(width, height);
+    if (!width || !height) return sheet;
+
+    // Separable [1 2 1] kernel on the 4x reduced, linearly sampled image.
+    // The GPU mip chain has already low-passed each 2x reduction.
+    float2 step_uv = 4.0 / float2(width, height);
+    float4 blurred = 0;
+    [unroll] for (int y = -1; y <= 1; ++y) {
+        [unroll] for (int x = -1; x <= 1; ++x) {
+            float weight = (2 - abs(x)) * (2 - abs(y)) / 16.0;
+            blurred += weight * t_frost.SampleLevel(s_sprite, uv + float2(x, y) * step_uv, 2);
+        }
+    }
+    // A transparent part of the application has no sample of the desktop.
+    float3 paper = blurred.rgb + (1 - blurred.a) * sheet.rgb;
+    return float4(lerp(paper, sheet.rgb, sheet.g < 0.5 ? 0.89 : 0.86), 1);
+}
+
 QuadFragmentInput quad_vertex(uint vertex_id: SV_VertexID, uint instance_id: SV_InstanceID) {
     uint quad_id = batch_start_index + instance_id;
     Quad quad = quads[quad_id];
@@ -548,7 +576,7 @@ QuadFragmentInput quad_vertex(uint vertex_id: SV_VertexID, uint instance_id: SV_
     output.position = device_position;
     output.position.z = quad_depth(quad_id);
     output.border_color = border_color;
-    bool simple = !is_shaped(quad) && quad.background.tag == 0u;
+    bool simple = !is_shaped(quad) && quad.background.tag == 0u && !is_panel(quad_id);
     output.quad_id = quad_id | (simple ? SIMPLE_PRIMITIVE_FLAG : 0u);
     output.background = prepare_background(quad.background);
     return output;
@@ -562,6 +590,9 @@ float4 quad_fragment(QuadFragmentInput input): SV_Target {
     Quad quad = quads[input.quad_id];
     float4 background =
         background_color(input.background, quad.background, quad.bounds, input.position.xy);
+    if (is_panel(input.quad_id)) {
+        background = frost(background, (input.position.xy - quad.bounds.origin) / quad.bounds.size);
+    }
     bool unrounded = !has_rounded_corners(quad.corner_radii);
 
     float2 size = quad.bounds.size;

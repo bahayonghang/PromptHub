@@ -35,6 +35,8 @@ use crate::{D3D11Renderer as DirectXRenderer, directx_atlas::DirectXAtlas};
 #[derive(Default)]
 pub(crate) struct FrameState {
     pub(crate) state: DrawState,
+    // PromptHub modification: present only during the outer draw.
+    frost: Option<crate::frost::Frame>,
     /// The frame's path tiles, curves and paints, kept from frame to frame.
     path_tiles: Vec<gpui::PathTile>,
     path_curves: Vec<gpui::PathCurve>,
@@ -99,7 +101,11 @@ pub(crate) fn draw_batches(renderer: &mut DirectXRenderer, scene: &Scene) -> Res
         .annotation
         .as_ref()
         .is_some_and(|annotation| unsafe { annotation.GetStatus().as_bool() });
-    if capturing && scene.layers.frames.is_empty() {
+    let frost = crate::frost::Frame::begin(renderer, scene).unwrap_or_else(|error| {
+        crate::frost::failed(&error);
+        None
+    });
+    if frost.is_none() && capturing && scene.layers.frames.is_empty() {
         return Ok(false);
     }
     let target = Target {
@@ -107,14 +113,26 @@ pub(crate) fn draw_batches(renderer: &mut DirectXRenderer, scene: &Scene) -> Res
         device_context: &devices.device_context,
         atlas: &renderer.atlas,
         globals: &renderer.globals,
-        depth_scale: Some(gpui::quad_depth_scale(scene.quads.len())),
+        depth_scale: frost
+            .is_none()
+            .then(|| gpui::quad_depth_scale(scene.quads.len())),
     };
-    draw_scene(
+    renderer.fast_frame.frost = frost;
+    let result = draw_scene(
         &target,
         &mut renderer.pipelines,
         &mut renderer.fast_frame,
         scene,
-    )?;
+    );
+    if renderer.fast_frame.frost.take().is_some() {
+        // SAFETY: release the shader resource even on a failed batch.
+        unsafe {
+            target
+                .device_context
+                .PSSetShaderResources(14, Some(&[None]))
+        };
+    }
+    result?;
     Ok(true)
 }
 
@@ -230,7 +248,7 @@ pub(crate) fn draw_scene_masked(
     let mut restore_upload = false;
     // Primitives a later opaque rectangle hides are not drawn (none under
     // a mask, whose antialiased edge would show them).
-    let occlusion = if mask.is_none() && !frame.skip_occlusion {
+    let occlusion = if mask.is_none() && !frame.skip_occlusion && frame.frost.is_none() {
         crate::fast::occlusion::Occlusion::of(scene, |sprite| target.atlas.is_opaque(&sprite.tile))
     } else {
         crate::fast::occlusion::Occlusion::default()
@@ -334,7 +352,24 @@ pub(crate) fn draw_scene_masked(
                     draw.instances(&pipelines.quad_pipeline, run.start, run.len(), None)
                 })
             }
-            PrimitiveBatch::Quads(range) => {
+            PrimitiveBatch::Quads(mut range) => {
+                if mask.is_none()
+                    && let Some(pass) = frame.frost.as_mut()
+                    && range.contains(&pass.scrim)
+                {
+                    draw.instances(
+                        &pipelines.quad_pipeline,
+                        range.start,
+                        pass.scrim - range.start,
+                        None,
+                    )?;
+                    if let Err(error) = pass.bind(target.device, device_context) {
+                        crate::frost::failed(&error);
+                    }
+                    // SAFETY: reuse the renderer's clamp/linear sampler.
+                    unsafe { device_context.PSSetSamplers(0, Some(slice::from_ref(draw.sampler))) };
+                    range.start = pass.scrim;
+                }
                 draw.instances(&pipelines.quad_pipeline, range.start, range.len(), None)
             }
             PrimitiveBatch::Paths(range) => {

@@ -28,9 +28,12 @@ class GraphTests(unittest.TestCase):
 
     def test_windows_must_resume_pending_frames_after_hidden_startup(self):
         windows = "\ngpui-fast-windows v0.1.24|default,d3d11,windows-manifest"
-        validate(NATIVE + windows, HELPER)
-        with self.assertRaises(ValueError):
-            validate(NATIVE + windows.replace("0.1.24", "0.1.23"), HELPER)
+        d3d11 = "\ngpui-fast-d3d11 v0.1.24 (native/vendor/gpui-fast-d3d11)|"
+        validate(NATIVE + windows + d3d11, HELPER)
+        for invalid in (windows, d3d11, windows.replace("0.1.24", "0.1.23") + d3d11,
+                        windows + d3d11 + "test-support", windows + d3d11 + "headless-renderer"):
+            with self.subTest(target=invalid), self.assertRaises(ValueError):
+                validate(NATIVE + invalid, HELPER)
 
     def test_only_paired_platform_backends_are_permitted(self):
         apple = ("\ngpui-fast-macos v0.1.24|font-kit\ngpui-fast-apple v0.1.24|default,font-kit"

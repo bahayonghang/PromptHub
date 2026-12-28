@@ -1,5 +1,10 @@
 [workspace]
 resolver = "3"
+exclude = ["vendor/gpui-fast-d3d11"]
+
+# See vendor/README.md for source, checksum, license and the exact patch.
+[patch.crates-io]
+gpui-fast-d3d11 = { path = "vendor/gpui-fast-d3d11" }
 
 [package]
 name = "prompthub-native"
@@ -71,6 +76,7 @@ xkeysym = "=0.2.1"
 zbus = "=5.19.0"
 
 [target.'cfg(windows)'.dependencies]
+gpui_renderer_d3d11 = { package = "gpui-fast-d3d11", version = "=0.1.24", default-features = false }
 windows = { version = "0.62", default-features = false, features = [
     "Data_Xml_Dom",
     "Foundation",

@@ -579,6 +579,28 @@ pub(crate) fn signatures(
     Some(out)
 }
 
+/// PromptHub modification: compare only what an intersecting modal covers.
+/// A reused atlas slot invalidates even an otherwise identical signature.
+pub(crate) fn behind(
+    scene: &Scene,
+    uploaded: &HashSet<(AtlasTextureId, u32)>,
+    before: u32,
+) -> Option<u64> {
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    let dynamic = |id: AtlasTextureId| {
+        id.kind == AtlasTextureKind::Polychrome && crate::fast::dynamic_textures::view(id).is_some()
+    };
+    for s in signatures(scene, uploaded, &dynamic)? {
+        if s.order < before {
+            if s.fresh {
+                return None;
+            }
+            (s.order, placed(&s)).hash(&mut hash);
+        }
+    }
+    Some(hash.finish())
+}
+
 // --- The plan ----------------------------------------------------------------
 
 /// How a frame is made from the last one.

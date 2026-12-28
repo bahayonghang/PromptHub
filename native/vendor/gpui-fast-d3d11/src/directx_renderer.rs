@@ -501,7 +501,12 @@ impl D3D11Renderer {
             // and so likely do not have the textures anymore that are required for drawing
             return Ok(());
         }
-        if !crate::fast::partial::draw(self, scene, background_appearance)? {
+        // PromptHub modification: a modal sample needs the complete ordered
+        // prefix, even where a later opaque editor would usually occlude it.
+        if crate::frost::requested() {
+            self.fast_partial.reset();
+            self.render(scene, clear_color(background_appearance))?;
+        } else if !crate::fast::partial::draw(self, scene, background_appearance)? {
             self.render(scene, clear_color(background_appearance))?;
         }
         self.present()

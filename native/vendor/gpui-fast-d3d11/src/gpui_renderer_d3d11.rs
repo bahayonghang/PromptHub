@@ -5,6 +5,8 @@ mod directx_atlas;
 mod directx_devices;
 mod directx_renderer;
 pub mod fast;
+// PromptHub modification: opt-in in-window panel material.
+pub mod frost;
 #[cfg(any(test, feature = "headless-renderer"))]
 mod headless;
 
