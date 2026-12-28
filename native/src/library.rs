@@ -22,7 +22,7 @@ use prompthub_core::{
     commands::settings::settings_get,
     error::AppError,
     models::{PromptPage, Settings},
-    state::AppState,
+    state::{AppState, AuthorizationSnapshot},
 };
 use prompthub_native::{
     locale::{self, LibraryText},
@@ -31,12 +31,12 @@ use prompthub_native::{
 };
 
 use crate::{
-    controls::{Panel, focus_ref, primary, track_focus},
+    controls::{FocusMemory, Panel, focus_ref, primary, track_focus},
     copy::CopyFlow,
     design::{Design, Palette, Reading, system_design},
     editor::Editor,
     prompt_list,
-    return_point::{Viewport, nearest},
+    return_point::{Invoker, Viewport, nearest, nearest_by},
     window, workbench,
 };
 
@@ -131,7 +131,7 @@ pub struct Surface {
 /// Keep only identities and scroll geometry across the modal lifetime.
 /// The old cell refs cease to be valid when authorization remounts the page.
 struct Origin {
-    target: Option<ElementRef>,
+    target: Option<Invoker>,
     row: Option<(usize, Vec<SharedString>)>,
     viewport: Viewport,
 }
@@ -140,6 +140,13 @@ struct Origin {
 pub struct Resume {
     pub index: Option<usize>,
     pub viewport: Viewport,
+}
+
+#[derive(Clone, Copy)]
+struct Visit {
+    authorization: AuthorizationSnapshot,
+    resume: Resume,
+    search: bool,
 }
 
 pub struct Session {
@@ -156,7 +163,14 @@ pub struct Session {
     favorites: Favorites,
     pub(crate) organize: organize::Organization,
     origin: RefCell<Option<Origin>>,
+    away: Cell<Option<Visit>>,
+    page_authorization: Cell<Option<AuthorizationSnapshot>>,
+    rows: ElementRef,
+    rows_focused: Stored<bool>,
+    search_focused: Stored<bool>,
     context: Context,
+    context_open: Signal<bool>,
+    context_toggle: ElementRef,
     search: RefCell<Search>,
     query_changed: Signal<()>,
     scope_changed: Signal<()>,
@@ -183,6 +197,9 @@ impl Session {
                 }
             }),
         );
+        let page_authorization = Cell::new(editor.authorization.get_untracked());
+        let rows = element_ref();
+        let search_field = element_ref();
         let new_button = focus_ref();
         let new_focused = track_focus(new_button);
         Rc::new(Self {
@@ -198,13 +215,20 @@ impl Session {
             favorites: Favorites::new(),
             organize: organize::Organization::new(),
             origin: RefCell::default(),
+            away: Cell::new(None),
+            page_authorization,
+            rows,
+            rows_focused: track_focus(rows),
+            search_focused: track_focus(search_field),
             panel,
             context: Context::new(),
+            context_open: signal(false),
+            context_toggle: focus_ref(),
             search: RefCell::default(),
             query_changed: signal_with((), SignalEquals::Never),
             scope_changed: signal_with((), SignalEquals::Never),
             composing: signal(false),
-            search_field: element_ref(),
+            search_field,
             debounce: RefCell::default(),
             visible: Cell::new(true),
             surface,
@@ -218,17 +242,59 @@ impl Session {
         }
     }
 
-    pub fn navigate(&self, visible: bool) {
+    // The query, layout and page stay with the window. Only a page from the
+    // same authorization generation can be remounted while its refresh runs.
+    pub fn navigate(&self, visible: bool) -> bool {
         if self.visible.replace(visible) == visible {
-            return;
+            return false;
         }
-        self.invalidate();
-        if visible {
-            self.refresh(false);
-        } else {
+        if !visible {
+            self.away
+                .set(self.page_authorization.get().map(|authorization| Visit {
+                    authorization,
+                    resume: Resume {
+                        index: self.selected_index(),
+                        viewport: self.viewport.get(),
+                    },
+                    search: self.search_focused.get(),
+                }));
+            self.leave_page();
             self.search.borrow_mut().composing = false;
             self.composing.set(false);
+            return false;
         }
+        let visit = self.away.take();
+        if let Some(visit) = visit
+            && self.panel.state.authorization_snapshot().ok() == Some(visit.authorization)
+        {
+            self.read_page(false, None, Some(visit));
+            self.context.revalidate(&self.panel);
+            if visit.search {
+                let target = self.search_field;
+                after_render(move || target.focus());
+            }
+            return visit.search || visit.resume.index.is_some();
+        }
+        if visit.is_some() {
+            self.invalidate();
+            self.search.borrow_mut().view.select(None);
+            self.surface.selected.set(None);
+        }
+        self.refresh(false);
+        false
+    }
+
+    fn selected_index(&self) -> Option<usize> {
+        self.surface.selected.with_untracked(|id| {
+            let id = id.as_deref()?;
+            self.surface.display.with_untracked(|screen| {
+                screen
+                    .results()?
+                    .items
+                    .iter()
+                    .position(|item| item.id == id)
+            })
+        })
     }
 
     fn cancel_timer(&self) {
@@ -238,14 +304,23 @@ impl Session {
     }
 
     fn invalidate(&self) {
+        self.away.set(None);
+        self.page_authorization.set(None);
+        self.context.offset.replace(0.);
+        self.origin.take();
+        self.leave_page();
+        self.surface.display.set(Screen::Loading);
+    }
+
+    fn leave_page(&self) {
         self.cancel_timer();
         self.resume.replace(None);
         self.context.invalidate();
+        self.context_open.set(false);
         self.organize.reset();
         self.favorites.leave_page();
         self.search.borrow_mut().view.invalidate();
         self.details.set(None);
-        self.surface.display.set(Screen::Loading);
     }
 
     pub fn composing(&self) -> bool {
@@ -317,6 +392,10 @@ impl Session {
     }
 
     pub fn modal_active(&self) -> bool {
+        self.context_open.get() || self.task_modal_active()
+    }
+
+    fn task_modal_active(&self) -> bool {
         self.details.get().is_some()
             || self.copy.active()
             || self.editor.active()
@@ -324,11 +403,15 @@ impl Session {
     }
 
     pub fn create(&self) {
+        self.create_from(Invoker::Control(self.new_button));
+    }
+
+    pub(crate) fn create_from(&self, target: Invoker) {
         if self.modal_active() || self.favorite_pending() {
             return;
         }
         self.origin.replace(Some(Origin {
-            target: Some(self.new_button),
+            target: Some(target),
             row: None,
             viewport: self.viewport.get(),
         }));
@@ -339,7 +422,7 @@ impl Session {
     pub fn edit(&self, index: usize, ids: Vec<SharedString>, target: ElementRef) {
         let id = ids[index].to_string();
         self.origin.replace(Some(Origin {
-            target: Some(target),
+            target: Some(Invoker::Control(target)),
             row: Some((index, ids)),
             viewport: self.viewport.get(),
         }));
@@ -347,14 +430,7 @@ impl Session {
     }
 
     fn restore_target(&self, target: ElementRef) {
-        let fallback = self.search_field;
-        after_render(move || {
-            if target.node().is_some() {
-                target.focus();
-            } else {
-                fallback.focus();
-            }
-        });
+        Invoker::Control(target).restore(self.search_field);
     }
 
     fn finish_edit(&self, changed: bool) {
@@ -362,7 +438,7 @@ impl Session {
             return;
         };
         if !changed && let Some(target) = origin.target {
-            return self.restore_target(target);
+            return target.restore(self.search_field);
         }
         self.reload(false, Some(origin));
         if changed {
@@ -371,6 +447,10 @@ impl Session {
     }
 
     fn reload(&self, user_action: bool, origin: Option<Origin>) {
+        self.read_page(user_action, origin, None);
+    }
+
+    fn read_page(&self, user_action: bool, origin: Option<Origin>, visit: Option<Visit>) {
         self.cancel_timer();
         self.resume.replace(None);
         if self.search.borrow().composing || !self.visible.get() {
@@ -386,9 +466,25 @@ impl Session {
             Ok(request) => request,
             Err(error) => return display.set(Screen::Failed(error)),
         };
-        display.set(Screen::Loading);
+        let authorization = request.authorization();
+        if visit.is_some_and(|v| v.authorization != authorization) {
+            self.invalidate();
+            self.search.borrow_mut().view.select(None);
+            self.surface.selected.set(None);
+            return self.refresh(false);
+        }
+        let visit = visit.filter(|_| display.with_untracked(|screen| screen.results().is_some()));
+        if let Some(visit) = visit {
+            resume.replace(Some(Resume {
+                index: visit.resume.index.filter(|_| !visit.search),
+                viewport: visit.resume.viewport,
+            }));
+        } else {
+            display.set(Screen::Loading);
+        }
         let state = state.clone();
         let selected = self.surface.selected;
+        let memory = self.panel.owner.run(use_context::<FocusMemory>);
         self.panel.owner.run(|| {
             spawn(async move {
                 let worker = state.clone();
@@ -396,27 +492,38 @@ impl Session {
                 let page = blocking(move || fetch_page(query, &worker))
                     .await
                     .unwrap_or_else(|_| Err(AppError::internal("Library worker stopped")));
+                // No new projection means no remount and no second focus request.
+                if visit.is_some()
+                    && page.as_ref().is_ok_and(|page| {
+                        display.with_untracked(|screen| screen.results() == Some(page))
+                    })
+                {
+                    return;
+                }
                 Screen::deliver(request, &state, display, page, user_action, |page| {
                     let corrected = page.offset != requested_offset;
-                    if let Some(live) = session.get_untracked() {
-                        if corrected {
-                            live.search.borrow_mut().view.edit_query().offset = Some(page.offset);
-                        }
-                        // Filtered pages can hide selections. Only a published empty
-                        // library proves that there is nothing left to operate on.
-                        if page.total == 0
-                            && !live.filtered()
-                            && live.organize.batch.get_untracked()
-                        {
-                            let restore = live.organize.return_to_toggle.get();
-                            live.organize.leave_batch();
-                            if restore {
-                                after_render(move || {
-                                    if live.visible.get() && !live.modal_active() {
-                                        new_button.focus();
-                                    }
-                                });
-                            }
+                    let Some(live) = session.get_untracked() else {
+                        return;
+                    };
+                    live.page_authorization.set(Some(authorization));
+                    if let Some(visit) = visit {
+                        live.reconcile_visit(visit, page, memory);
+                    }
+                    if corrected {
+                        live.search.borrow_mut().view.edit_query().offset = Some(page.offset);
+                    }
+                    // Filtered pages can hide selections. Only a published empty
+                    // library proves that there is nothing left to operate on.
+                    if page.total == 0 && !live.filtered() && live.organize.batch.get_untracked() {
+                        let restore = live.organize.return_to_toggle.get();
+                        live.organize.leave_batch();
+                        if restore {
+                            let live = live.clone();
+                            after_render(move || {
+                                if live.visible.get() && !live.modal_active() {
+                                    new_button.focus();
+                                }
+                            });
                         }
                     }
                     if let Some(origin) = origin {
@@ -426,14 +533,20 @@ impl Session {
                             }
                             nearest(&ids, index, page.items.iter().map(|item| item.id.as_str()))
                         });
+                        let restore = live.can_restore(memory);
                         if let Some(index) = index {
                             selected.set(Some(page.items[index].id.clone()));
-                        } else {
-                            after_render(move || new_button.focus());
+                        } else if restore {
+                            let target = if live.filtered() {
+                                live.search_field
+                            } else {
+                                new_button
+                            };
+                            live.restore_target(target);
                         }
                         if !page.items.is_empty() {
                             resume.replace(Some(Resume {
-                                index,
+                                index: index.filter(|_| restore),
                                 viewport: origin.viewport,
                             }));
                         }
@@ -447,6 +560,50 @@ impl Session {
                 });
             });
         });
+    }
+}
+
+impl Session {
+    fn can_restore(&self, memory: Option<FocusMemory>) -> bool {
+        self.visible.get()
+            && !self.panel.host.covers_content()
+            && !self.modal_active()
+            && !self.search_focused.get()
+            && (self.rows_focused.get()
+                || !memory
+                    .and_then(|focus| focus.0.get())
+                    .is_some_and(|stop| stop.mounted()))
+    }
+
+    fn reconcile_visit(&self, visit: Visit, page: &PromptPage, memory: Option<FocusMemory>) {
+        let viewport = self.viewport.get();
+        let restore = !visit.search
+            && (viewport.offset - visit.resume.viewport.offset).abs() < 1.
+            && self.can_restore(memory);
+        if page.items.is_empty() {
+            if restore {
+                self.restore_target(if self.filtered() {
+                    self.search_field
+                } else {
+                    self.new_button
+                });
+            }
+            return;
+        }
+        // Recover focus by identity, never mutate selection to a different
+        // prompt just because it now occupies the old index.
+        let index = visit.resume.index.filter(|_| restore).and_then(|index| {
+            self.surface.display.with_untracked(|screen| {
+                let old = screen.results()?;
+                nearest_by(
+                    &old.items,
+                    index,
+                    |item| item.id.as_str(),
+                    page.items.iter().map(|row| row.id.as_str()),
+                )
+            })
+        });
+        self.resume.replace(Some(Resume { index, viewport }));
     }
 }
 
@@ -532,9 +689,6 @@ impl Component for Library {
                 // unlock were coalesced by the watcher into one notification.
                 batch(|| {
                     live.copy.revoke();
-                    if let Some(origin) = live.origin.borrow_mut().as_mut() {
-                        origin.target = None;
-                    }
                     live.editor.revoke();
                     live.invalidate();
                     live.search.borrow_mut().view.select(None);
@@ -580,15 +734,25 @@ impl Surface {
     pub fn rows(self) -> AnyElement {
         dynamic(move || {
             self.display.with(|screen| match screen.results() {
-                Some(page) => prompt_list::content(
-                    page,
-                    self.design.get(),
-                    self.language.get(),
-                    self.selected,
-                    self.session
+                Some(page) => {
+                    let live = self
+                        .session
                         .get()
-                        .expect("a loaded page belongs to a session"),
-                ),
+                        .expect("a loaded page belongs to a session");
+                    view()
+                        .flex_1()
+                        .min_h(px(0.))
+                        .flex_col()
+                        .element_ref(&live.rows)
+                        .child(prompt_list::content(
+                            page,
+                            self.design.get(),
+                            self.language.get(),
+                            self.selected,
+                            live,
+                        ))
+                        .into_element()
+                }
                 None => self.notice(screen).into_element(),
             })
         })
@@ -671,7 +835,7 @@ impl Session {
             .element_ref(&self.new_button)
     }
 
-    pub fn rail_create(self: &Rc<Self>, colors: Palette) -> AnyElement {
+    pub fn rail_create(self: &Rc<Self>, colors: Palette, compact: Memo<bool>) -> AnyElement {
         let live = self.clone();
         let display = self.surface.display;
         let show = computed(move || {
@@ -680,7 +844,28 @@ impl Session {
             })
         });
         let live = self.clone();
-        dynamic(move || show.get().then(|| live.create_button(colors))).into_element()
+        dynamic(move || {
+            show.get().then(|| {
+                use workbench::rail;
+                let title = live.editor.new_label();
+                let target = live.new_button;
+                if live.new_focused.get() {
+                    after_render(move || target.focus());
+                }
+                let create = live.clone();
+                rail::item(
+                    compact,
+                    colors,
+                    rail::Icon::Create,
+                    title,
+                    target,
+                    move || create.create(),
+                )
+                .test_id("prompt-new")
+                .tooltip(rail::tooltip(title, colors))
+            })
+        })
+        .into_element()
     }
 }
 

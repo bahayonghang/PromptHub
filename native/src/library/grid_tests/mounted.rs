@@ -104,11 +104,11 @@ impl Component for Fixture {
         view()
             .size_full()
             .flex_row()
-            .child(
-                view()
-                    .w(px(200.))
-                    .child(live.filters(surface.copy(), surface.design.get().colors)),
-            )
+            .child(view().w(px(200.)).child(live.filters(
+                surface.copy(),
+                surface.design.get().colors,
+                computed(|| false),
+            )))
             .child(live.results())
             .child(live.copy.overlay())
             .child(live.editor.overlay(signal(false)))

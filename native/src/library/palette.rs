@@ -1,10 +1,10 @@
 use super::{Change, Origin, Screen, Session};
-use crate::prompt_list::Layout;
+use crate::{prompt_list::Layout, return_point::Invoker};
 
 impl Session {
     /// A second selection inside an editor must keep the original return
     /// point, even when its save is refused or fails.
-    pub(crate) fn open_suggestion(&self, id: String) {
+    pub(crate) fn open_suggestion(&self, id: String, target: Invoker) {
         if self.visible.get() && !self.editor.active() {
             let row = self.surface.selected.with_untracked(|selected| {
                 let selected = selected.as_deref()?;
@@ -22,7 +22,7 @@ impl Session {
                 })
             });
             self.origin.replace(Some(Origin {
-                target: row.is_none().then_some(self.search_field),
+                target: Some(target),
                 row,
                 viewport: self.viewport.get(),
             }));
@@ -31,6 +31,7 @@ impl Session {
     }
 
     pub(crate) fn show_favorites(&self) {
+        self.away.set(None);
         // This is a destination, not the rail's on/off filter. Repeating it
         // must not leave Favorites or resurrect a hidden filter.
         self.search.borrow_mut().view.scope(Default::default());
@@ -44,6 +45,13 @@ impl Session {
     }
 
     pub(crate) fn toggle_view(&self) {
+        // A different layout owns different row geometry. Carry the identity
+        // and authorization, not an old scroll offset or search focus.
+        if let Some(mut visit) = self.away.get() {
+            visit.resume.viewport = Default::default();
+            visit.search = false;
+            self.away.set(Some(visit));
+        }
         self.layout.set(match self.layout.get_untracked() {
             Layout::List => Layout::Grid,
             Layout::Grid => Layout::List,

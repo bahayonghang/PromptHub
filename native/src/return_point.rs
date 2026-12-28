@@ -1,3 +1,22 @@
+use crate::controls::FocusStop;
+use nsh_core::{element::after_render, prelude::ElementRef};
+
+#[derive(Clone, Copy)]
+pub(crate) enum Invoker {
+    Control(ElementRef),
+    Mounted(FocusStop),
+}
+
+impl Invoker {
+    pub(crate) fn restore(self, successor: ElementRef) {
+        after_render(move || match self {
+            Self::Control(target) if target.node().is_some() => target.focus(),
+            Self::Mounted(stop) => stop.restore(successor),
+            Self::Control(_) => successor.focus(),
+        });
+    }
+}
+
 /// Recover a row after a page re-sort. When the origin was deleted, prefer
 /// its next neighbor over the previous one at the same distance.
 pub fn nearest<'a>(
@@ -5,10 +24,19 @@ pub fn nearest<'a>(
     index: usize,
     page: impl ExactSizeIterator<Item = &'a str> + Clone,
 ) -> Option<usize> {
+    nearest_by(before, index, AsRef::as_ref, page)
+}
+
+pub(crate) fn nearest_by<'a, T>(
+    before: &[T],
+    index: usize,
+    key: impl Fn(&T) -> &str,
+    page: impl ExactSizeIterator<Item = &'a str> + Clone,
+) -> Option<usize> {
     let end = page.len().checked_sub(1)?;
     let position = |i: usize| {
-        let id = before.get(i)?;
-        page.clone().position(|candidate| candidate == id.as_ref())
+        let id = key(before.get(i)?);
+        page.clone().position(|candidate| candidate == id)
     };
     for distance in 0..before.len() {
         if let Some(found) = position(index + distance) {

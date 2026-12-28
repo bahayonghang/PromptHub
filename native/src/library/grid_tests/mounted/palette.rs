@@ -1,3 +1,5 @@
+mod navigation;
+
 use super::*;
 use nsh_core::{PayloadValue, ROOT_ID, keymap::Keystroke, time::Clock};
 use prompthub_core::commands::{
@@ -149,7 +151,21 @@ fn native_glass_landmarks_share_the_full_client_when_shrinking_and_growing() {
             assert_eq!(nav.page.x.0, 0.);
             assert_eq!(nav.page.y.0, 0.);
             assert_eq!(work.page.y.0, 0.);
-            assert!(nav.frame.size.width.0 > 0.);
+            assert_eq!(
+                nav.frame.size.width.0,
+                if width <= 760. { 56. } else { 232. }
+            );
+            for id in if settings {
+                ["nav-palette", "nav-security", "nav-storage"]
+            } else {
+                ["nav-palette", "nav-dashboard", "nav-settings"]
+            } {
+                let target = window.core.measure(window.id(id)).unwrap();
+                assert!(!window.label(id).is_empty());
+                assert!((36. ..=40.).contains(&target.frame.size.height.0), "{id}");
+                assert!(target.page.x.0 + target.frame.size.width.0 <= work.page.x.0);
+                assert!(target.page.y.0 + target.frame.size.height.0 <= height);
+            }
             assert_eq!(nav.frame.size.height.0, height);
             assert_eq!(work.frame.size.height.0, height);
             assert_eq!(nav.frame.size.width.0, work.page.x.0);
