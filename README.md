@@ -176,11 +176,13 @@ Drag the divider to resize navigation in the library and Dashboard. Press Escape
 
 Dashboard separates lifetime totals from local-day activity. Use the command palette to find a prompt or switch views.
 
-Press Enter on an editable prompt to open its text or Chat draft. Switch tabs with the arrow keys without losing the draft. History compares saved revisions and asks before restoring one. Playground runs a saved version, not your unsaved edits. Choose Local echo to try it without a network request or API key.
+Click a row or card once to select it. Choose Edit, double-click its body or press Enter to open Content. Check usage, update time and revision in Metadata. Locked prompts offer read-only Info and keep Copy disabled until you unlock. In Batch, a click, a double-click or a single Enter press toggles membership once. Edit and Info stay disabled. Favorite and Copy leave membership unchanged.
+
+Switch editor tabs with the arrow keys without losing the draft. History compares saved revisions and asks before restoring one. Playground runs a saved version, not your unsaved edits. Choose Local echo to try it without a network request or API key.
 
 In Settings, press Ctrl+F to search all nine categories in the current language. Use the arrow keys and Enter to go to a control. Search looks at public labels and descriptions, not your values. If a setting is unavailable, the result explains what it needs without changing anything. Escape clears the search before returning to the library.
 
-On active Windows 11 build 22621 or later, Create and Edit can blur the workbench behind the panel. Text fields stay solid. Turning off transparency or advanced effects, enabling high contrast or leaving the window switches to a solid panel. See the [Windows renderer patch and license](native/vendor/README.md).
+On active Windows 11 build 22621 or later, the top dialog or command palette can blur the workbench beneath it. Text fields and covered dialogs stay solid. Turning off transparency or advanced effects, enabling high contrast or leaving the window switches to a solid panel. Other platforms use solid panels. See the [Windows renderer patch and license](native/vendor/README.md).
 
 The native desktop supports seven languages. System controls depend on your platform. There is no Rules workspace or separate media browser.
 

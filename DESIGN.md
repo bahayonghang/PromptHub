@@ -204,8 +204,9 @@ observation, not a nominal rail width.
 
 The library rail pins identity, primary navigation and bottom utilities around
 independently scrolling folders and tags. Settings replaces these with its
-categories. At a client width of 760 or less, both rails use 56 logical units for accessible icons. Above 760, Settings
-keeps its fixed 232-unit category rail.
+categories. At a client width of 760 or less, both rails use 56 logical units
+for accessible icons. Above 760, Settings keeps its fixed 232-unit category
+rail.
 
 [Library and Dashboard](https://github.com/bahayonghang/PromptHub/issues/62)
 share a preferred width of 232 logical units by default. Above 760, drag
@@ -233,16 +234,20 @@ Apply the same visual hierarchy to the library, Dashboard, editor, Playground
 and overlays. [Windows acceptance #60](https://github.com/bahayonghang/PromptHub/issues/60)
 requires foreground evidence, not just token checks.
 
-Check resizing in both directions through 720, 759, 760, 761 and 800 at
-600 high and back to 1200×800 at 100%, 125% and 150% DPI. Check active
-light/dark and solid modes, caption drag, Snap Layouts, restore, minimize,
-close-to-tray and keyboard operation on Windows. These are acceptance checks,
-not results from an offscreen mount.
+Follow the [Windows development replay](migration/native/README.md#windows-development-replay-68)
+in both directions through 720, 759, 760, 761 and 800 at 600 high and back
+to 1200×800. At 100%, 125% and 150% DPI use the observed client size after
+physical pixel rounding. Record mounted and foreground results separately.
+Check active light/dark and solid modes, caption drag, Snap Layouts, restore,
+minimize, close-to-tray and keyboard operation in the foreground on Windows.
 
-Keep selection and keyboard focus visible across list/grid changes. At narrow
-widths or larger text sizes, move actions below the title rather than shrinking
-the text. Measure List rows and Grid bands independently. Do not publish a
-search during IME composition or expose protected text in accessible labels.
+Keep the focused row or card and its actions visible across layout changes.
+If the viewport shrinks, scroll just enough to reveal the previously visible
+keyboard target. If the user already scrolled past a selection, keep their
+reading position. At narrow widths or larger text sizes, move actions below
+the title without shrinking the text. Measure List rows and Grid bands
+independently. Wait for IME composition to finish before searching. Keep
+protected text out of accessible labels.
 
 [Library actions #63](https://github.com/bahayonghang/PromptHub/issues/63)
 share compact localized usage counts, a leading selection mark and tint,

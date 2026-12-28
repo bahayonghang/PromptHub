@@ -177,6 +177,144 @@ deletion, then confirm another. Check the original, the nearest surviving
 row and keyboard focus after each dismissal. Check undo, redo, long text
 and Enter during real IME composition separately from ordinary text entry.
 
+### Windows development replay (#68)
+
+Use the current Windows desktop for this attended **development** check.
+Start with a clean committed build from `just ci`. Stage the matching Release
+`prompthub-native.exe` and `prompthub-helper.exe` side by side outside Git.
+Confirm no other PromptHub or tray owner is running. Use only the synthetic
+libraries below. Keep system settings unchanged. Copy affects the actual
+clipboard. Keep clipboard values, prompt text, paths, raw trees and captures
+out of the report.
+
+**Interactive inputs.** From the checkout root, run this Python 3.12+ snippet
+with `python -B -X utf8 -` for each size (0, 25, 10000). Use a fresh temporary
+directory for each run, including a new theme or edge position. This reuses
+the schema and initial inserts from [gpui.py](fixtures/gpui.py) on a new
+database. It never opens a recorder fixture or creates its marker.
+
+```python
+from contextlib import closing
+from pathlib import Path
+import hashlib, json, sqlite3, tempfile
+from migration.native.fixtures import gpui
+
+size, theme = 25, "light"  # Repeat with 0 and 10000 and with dark.
+ask, later_page, variables, edge = True, False, False, 0
+temp = Path(tempfile.gettempdir()).resolve()
+if any((p / ".git").exists() for p in (temp, *temp.parents)):
+    raise SystemExit("Use an external temporary directory")
+root = Path(tempfile.mkdtemp(prefix="ph-interactive-", dir=temp))
+path = root / "data/prompthub.db"
+path.parent.mkdir()
+with closing(sqlite3.connect(path)) as db:
+    gpui.populate(db, size)
+    with db:
+        prefs = dict(theme=theme, language="en", autoSave=False,
+                     themeFamily="airy-glass", closeAction="ask" if ask else "exit")
+        db.execute("INSERT INTO settings VALUES ('app', ?)", (json.dumps(prefs),))
+        if size:
+            db.execute("INSERT INTO prompt_type_definitions VALUES "
+                       "('t1','Analysis','analysis','text',?)", (gpui.SEED,))
+            db.executemany("INSERT INTO folders(id,name,created_at,sort_order) VALUES (?,?,?,?)",
+                           ((str(i), f"Workflow 長い研究用フォルダ and long folder {i}", gpui.SEED, i)
+                            for i in range(1, 15)))
+            db.execute("""UPDATE prompts SET title=id||' · Library 任务 歴史 and reference steps',
+                description=CASE WHEN rowid%4=0 THEN NULL ELSE
+                'Compare this entry across sessions and check the result. A second sentence completes the example.' END,
+                tags='["guide","Test"]', folder_id='1'""")
+            db.execute("UPDATE prompts SET title='Matching prompt' WHERE id IN ('PH00002','PH00003')")
+            db.execute("UPDATE prompts SET type_definition_id='t1' WHERE id='PH00001'")
+            db.execute("""UPDATE prompts SET is_private=1, description='NEVER_SHOW_SENTINEL',
+                user_prompt='HIDDEN_SENTINEL' WHERE id='PH00004' OR (id='PH00061' AND ?)""",
+                (later_page,))
+            if variables:
+                db.execute("UPDATE prompts SET user_prompt='Hello {{name}}' WHERE id='PH00002'")
+            if edge:
+                db.execute("UPDATE prompts SET title=?,description=? WHERE is_private=0",
+                           ("█" * edge + " " * 13, "█" * edge + " " * 14))
+            db.execute("""UPDATE prompt_versions AS v SET title=p.title, description=p.description,
+                user_prompt=p.user_prompt, is_private=p.is_private, type_definition_id=p.type_definition_id,
+                type_definition_name=CASE WHEN p.type_definition_id='t1' THEN 'Analysis' END,
+                type_definition_base_kind=CASE WHEN p.type_definition_id='t1' THEN 'text' END,
+                tags=p.tags, folder_id=p.folder_id FROM prompts AS p WHERE p.id=v.prompt_id""")
+    assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+    assert db.execute("PRAGMA foreign_key_check").fetchone() is None
+    for table in ("prompts", "prompt_versions"):
+        assert db.execute(f"SELECT count(*) FROM {table}").fetchone() == (size,)
+print(root, hashlib.sha256(path.read_bytes()).hexdigest())  # Keep this local.
+```
+
+Record the closed database digest. Privately retain the exact new root.
+Launch the staged desktop directly with no arguments. Remove inherited
+`PROMPTHUB_*` and `WEBVIEW2_*` variables from its child environment and set
+only `PROMPTHUB_TEST_APP_DATA_ROOT` to that absolute root. For the restart
+check, Quit completely and launch the same pair and root again. Never use
+`just dev-live`. These synthetic lock markers exercise disclosure only.
+For an actual lock/unlock race use a separate library with a throwaway
+password and an encrypted private prompt as in [#29](#private-prompts-in-the-release-window-29).
+
+**Foreground sequence.**
+
+1. At size 0 check first use. At 25 check a missing search term, then clear
+   the search. Reset the divider to 232 and start at offset zero with
+   default text and density. Expect PH00001 through PH00025 in order by
+   Updated descending. PH00002 and PH00003 deliberately share a title.
+   Compare ordered IDs, including the last one-card band at three columns.
+   Require every complete cell's reading block, count and three distinct
+   actions to fit as in [#43](#reading-and-focus-replay-43).
+2. Record the actual window DPI and client, navigation, content and results
+   bounds from the window and accessibility tree. Convert physical to
+   logical coordinates with the observed DPI. Resize 1200×800 → 800×600 →
+   761 → 760 → 759 → 720 at 600 high and back. Check at least 10 and 6
+   whole List rows at the first two sizes. Expect Grid to fit 3, 2, 1, 2,
+   2 and 2 columns respectively, then 4 at 1500×800. Focus PH00006 in
+   Grid at 1200×800 and shrink to 800×600. Keep its Copy target and the
+   whole card visible. Repeat after scrolling past the selection and verify
+   the viewport stays with the new reading position.
+3. Drag through Grid column changes to the 184 minimum and the maximum
+   leaving 480 usable units after the divider. Try Escape and interrupted
+   capture. Use Left, Right, Home and double-click. Save a wide choice,
+   shrink through the 56-unit icon rail and restore. Visit Dashboard and
+   Settings, go Back and restart. Only Settings keeps its own 232/56 rule.
+4. At size 10000 set `later_page=True`. Filter by folder 1, sort by Created
+   descending and move to page two (PH00051–PH00100). Select PH00051,
+   scroll beyond it, resize, switch List and Grid, and select again.
+   Use PH00058–PH00061 for the [batch and direct editing trials](#native-workbench-checks-23-26-27-32-33-39-40-41).
+   Require exactly one result per eligible activation in both views.
+   Check read-only Info and the disabled Copy slot on PH00061, including
+   accessible names, shortcuts and unchanged usage. After save or delete
+   verify the surviving ID, focus and viewport or a valid empty destination.
+5. At size 25 with `ask=True` and `variables=True`, cancel variable entry on
+   PH00002. Follow [#67](#blocking-panels-67) through a dirty draft, palette
+   and close decision. For the [#64 optical comparison](#editor-material-64)
+   use separate light and dark roots with two recorded nonzero `edge` lengths
+   that place the edge inside the same clear strip. Compare sharp, frosted,
+   offline tint-only and solid controls. Check single and stacked panels,
+   sharp wells and exterior, and the first click after dismissal.
+
+**Keep evidence separate.** In `native/` run
+`cargo test --locked --bin prompthub-native library::grid_tests::mounted::`
+for NSH geometry at 100%, 125% and 150% device scale, seven locales, 200%
+text, IME events, stale authorization, empty states and read retry. The DPI
+tests round client sizes to integer device pixels before layout. Report
+mounted observations separately from actual foreground scales and input.
+Use [the recorder checks](capture/README.md#safe-checks-no-desktop-app-or-database)
+and [fixed click diagnostic](capture/README.md#local-windows-core-diagnostic-not-a-timing-run)
+on fresh standard inputs only. Run the Release recorder self-test and the
+[GPUI fixture and scorer checks](capture/README.md#gpui-foreground-replay-v3-50--60).
+Record wheel response and foreground idle separately. Local readbacks
+cannot establish presented frames, #50 timing budgets or installed
+qualification.
+
+Keep a fresh private `gpui-61/68/<run-id>/` outside Git and data roots for
+each attempt. Record the commit, binary hashes, Windows build, effective
+DPI, theme, effects, input options and digest, steps, expected and actual
+outcomes, failures and gaps. Link child run IDs in the redacted summary.
+Leave missing core checks blocked. For guidance changes export committed
+HEAD with `just native-standalone OUTPUT` to a fresh external directory and
+record that commit.
+
 ### Editor material (#64)
 
 Use a disposable Windows Release window. Record the commit, binary hash,

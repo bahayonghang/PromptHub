@@ -23,8 +23,10 @@ The Python tests use synthetic recordings in a private temporary directory. They
 This is separate from migration v1 data, the v2 adapters, `compare.py`, and
 the idle and continuous-scroll gates below. `just dev`, other launch recipes,
 and installer smoke checks are **not** timing inputs. Nothing here certifies a
-working build, installation, first click or latency. No interactive baseline
-or candidate measurements have been collected with this mode.
+working build, installation, first click or latency. This checkout bundles no paired timing evidence.
+Follow the separate [Windows development replay](../README.md#windows-development-replay-68)
+for resize, wheel, editing, restart and panel material checks. Never send
+those inputs to the recorder or reuse one of its fixtures.
 
 Run the safe build and `self-test` above from the checkout root. The additional
 checks do not launch the product or record input. The fixture test uses only
