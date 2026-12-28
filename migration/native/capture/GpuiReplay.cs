@@ -24,13 +24,26 @@ sealed class GpuiReplay(JsonElement plan, Desktop? desktop, Input input, nint wi
     object? timeout;
     object? startupProbe;
 
+    // UIA can retire a cached descendant between FindAll and IsOffscreen
+    // during a page swap. Discard that sample, never replay an input or
+    // extend the original deadline. Stable reads and hit checks stay strict.
+    internal static GpuiView? Transition(Func<GpuiView> read)
+    {
+        try { return read(); }
+        catch (System.Runtime.InteropServices.COMException error)
+            when (error.HResult == unchecked((int)0x80040201)) { return null; } // UIA_E_ELEMENTNOTAVAILABLE
+        catch (System.Windows.Automation.ElementNotAvailableException) { return null; }
+    }
+
     GpuiView Await(string state, long deadline)
     {
         int reads = 0;
         GpuiView? last = null;
+        Func<GpuiView> read = Read;
         while (Now < deadline)
         {
-            var view = Read();
+            var view = Transition(read);
+            if (view == null) continue;
             last = view;
             reads++;
             if (view.State == "failure") throw new InvalidDataException();
@@ -387,9 +400,10 @@ sealed class GpuiReplay(JsonElement plan, Desktop? desktop, Input input, nint wi
             interrupted?.Invoke();
             Write(new { index = Math.Max(0, index - 1), client, setup, observations = attempts.Select(a => a.Log()),
                 invalid = error is TimeoutException ? "timeout" : "observation",
-                stage = new StackTrace(error, false).GetFrames().Select(f => f.GetMethod())
-                    .Where(m => m?.DeclaringType?.Assembly == typeof(GpuiReplay).Assembly)
-                    .Select(m => m!.DeclaringType!.Name + "." + m.Name),
+                hresult = error.HResult.ToString("X8"),
+                stage = new StackTrace(error, true).GetFrames()
+                    .Where(f => f.GetMethod()?.DeclaringType?.Assembly == typeof(GpuiReplay).Assembly)
+                    .Select(f => $"{f.GetMethod()!.DeclaringType!.Name}.{f.GetMethod()!.Name}:{f.GetFileLineNumber()}"),
                 active = input.Active, timeout, startupProbe });
             throw;
         }
