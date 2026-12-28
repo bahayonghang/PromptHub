@@ -67,6 +67,32 @@ Use independently approved, private JSON pins for each side:
   `prompthub-helper.exe`. Both routes pin the image files, role markers and
   matching versions. An executable basename never selects the Web adapter.
 
+### Local Windows core diagnostic (not a timing run)
+
+For an attended check on the current Windows desktop, use the **development**
+pins, a new synthetic fixture and a new file as below, replacing `--gpui-v3`
+with `--gpui-core`. Keep other product instances closed. Bring only the
+pinned test window to the foreground and leave the pointer and keyboard
+alone. The recorder checks the primary display and a fully visible 1200×800
+logical client at the window DPI. It allows other displays and refresh rates
+besides 60 Hz. Do not use an installed binary or a personal library.
+
+This mode waits for quiet foreground ownership, exercises mouse clicks
+(including held presses and bursts) and skips typing and wheel sequences.
+`gpui-core-readback-v1` records QPC input and client readbacks, **not** DXGI
+presentation times. `heldChanged` describes a difference from hover, not
+proof of a correct press. `startup` includes early and later client samples:
+`at` is the readback tick, `tiles` are SHA-256 hashes of a 4×4 row-major
+grid of equal floor-sized BGR0 rectangles, excluding any remainder. Compare
+with an independently identified client image, not the title bar. No pixel
+data is written. A timeout records the last semantic state and read count
+when available. Never count an unmatched, stale or late read as success.
+A screenshot can itself trigger a redraw; inspect it only after the run.
+
+Keep partial files, quit normally and use a new fixture for another run.
+Neither a completed diagnostic nor a matching screenshot qualifies for
+the v3 scorer, the v1 comparison, an installed run or any latency gate.
+
 ### One launch, one new JSONL shard
 
 Use separate, initially empty private shard directories outside Git and

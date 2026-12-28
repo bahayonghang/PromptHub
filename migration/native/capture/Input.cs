@@ -1,6 +1,6 @@
 using System.Windows.Automation;
 
-sealed class Input(nint window, int processId)
+sealed class Input(nint window, int processId, uint dpi = 96)
 {
     [StructLayout(LayoutKind.Explicit, Size = 40)]
     struct Event
@@ -39,24 +39,27 @@ sealed class Input(nint window, int processId)
     [DllImport("user32")] static extern bool SetProcessDpiAwarenessContext(nint awareness);
     [DllImport("kernel32")] static extern bool GetPhysicallyInstalledSystemMemory(out ulong kb);
 
-    internal static (int width, int height, int refresh, ulong memory) Display()
+    internal static (int width, int height, int refresh, ulong memory) Display(bool localDiagnostic = false)
     {
         if (!SetProcessDpiAwarenessContext(-4) || !Environment.UserInteractive ||
-            GetSystemMetrics(80) != 1 || GetSystemMetrics(0x1000) != 0 ||
+            (!localDiagnostic && GetSystemMetrics(80) != 1) || GetSystemMetrics(0x1000) != 0 ||
             !GetPhysicallyInstalledSystemMemory(out ulong kb)) throw new InvalidDataException();
         nint dc = GetDC(0);
         int refresh = GetDeviceCaps(dc, 116); // VREFRESH
         ReleaseDC(0, dc);
         int width = GetSystemMetrics(0), height = GetSystemMetrics(1);
-        if (width < 1280 || height < 900 || refresh != 60) throw new InvalidDataException();
+        if (width < 1280 || height < 900 || refresh <= 0 || (!localDiagnostic && refresh != 60))
+            throw new InvalidDataException();
         return (width, height, refresh, kb / 1024);
     }
+
+    internal static uint WindowDpi(nint hwnd) => GetDpiForWindow(hwnd);
 
     internal bool Active => GetForegroundWindow() == window;
 
     internal void Foreground()
     {
-        if (window == 0 || GetForegroundWindow() != window || GetDpiForWindow(window) != 96 ||
+        if (window == 0 || GetForegroundWindow() != window || dpi == 0 || GetDpiForWindow(window) != dpi ||
             GetWindowThreadProcessId(window, out uint actual) == 0 || actual != processId)
             throw new InvalidDataException();
     }
@@ -71,6 +74,23 @@ sealed class Input(nint window, int processId)
         ForegroundChange callback, uint process, uint thread, uint flags);
     [DllImport("user32")] static extern bool UnhookWinEvent(nint hook);
     [DllImport("user32")] static extern bool PeekMessageW(out Message message, nint hwnd, uint min, uint max, uint remove);
+
+    // Local operator handoff only. Wait for an uninterrupted foreground
+    // interval before moving the pointer; never resume an interrupted trial.
+    internal void Arm(long deadline, uint quietMs)
+    {
+        LastInput last = new() { Size = 8 };
+        uint start = unchecked((uint)Environment.TickCount);
+        while (Stopwatch.GetTimestamp() < deadline)
+        {
+            if (!GetLastInputInfo(ref last)) throw new InvalidDataException();
+            uint now = unchecked((uint)Environment.TickCount);
+            if (!Active) start = now;
+            else if (now - start >= quietMs && now - last.Stamp >= quietMs) return;
+            Thread.Sleep(10);
+        }
+        throw new TimeoutException();
+    }
 
     internal (long start, long end) Idle()
     {
