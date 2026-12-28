@@ -212,18 +212,54 @@ enum Stage {
     Failed,
 }
 
+type Status = Signal<Option<(Arc<Change>, Stage)>>;
+
+// The setting can finish after General has unmounted. Retain only the
+// receipt, never the old controls or their focus targets.
+#[derive(Clone, Copy)]
+pub(crate) struct AutoSaveReceipt(Status);
+
+impl AutoSaveReceipt {
+    pub(crate) fn new() -> Self {
+        Self(signal(None))
+    }
+
+    pub(crate) fn pending_notice(self, panel: Panel) -> Option<View> {
+        if !self
+            .0
+            .with_untracked(|status| matches!(status, Some((_, Stage::Saving | Stage::Failed))))
+        {
+            return None;
+        }
+        let words = Words::for_tag(panel.language.get());
+        let editor = Editor::with_status(panel, self.0);
+        Some(
+            flow()
+                .px_4()
+                .child(heading(words.auto_save))
+                .child(editor.feedback(words.auto_save, words)),
+        )
+    }
+}
+
 struct Editor {
     panel: Panel,
-    status: Signal<Option<(Arc<Change>, Stage)>>,
+    status: Status,
     focus: ElementRef,
+    owner: Owner,
 }
 
 impl Editor {
     fn new(panel: Panel) -> Rc<Self> {
+        Self::with_status(panel, signal(None))
+    }
+
+    fn with_status(panel: Panel, status: Status) -> Rc<Self> {
         Rc::new(Self {
             panel,
-            status: signal(None),
+            status,
             focus: focus_ref(),
+            owner: Owner::current(),
         })
     }
 
@@ -239,6 +275,7 @@ impl Editor {
             return;
         }
         let status = self.status;
+        let pane = self.owner;
         let focus = self.focus;
         let state = state.clone();
         batch(|| {
@@ -260,8 +297,12 @@ impl Editor {
                         status.try_set(Some((change, Stage::Failed)));
                     }
                 });
-                if restore {
-                    nsh_core::element::after_render(move || focus.focus());
+                if restore && pane.is_live() {
+                    nsh_core::element::after_render(move || {
+                        if pane.is_live() && focus.node().is_some() {
+                            focus.focus();
+                        }
+                    });
                 }
             });
         });
@@ -492,7 +533,8 @@ fn switch_button(
     .child(switch_track(design, enabled))
 }
 
-pub fn general(panel: Panel) -> AnyElement {
+pub(crate) fn general(panel: Panel, receipt: AutoSaveReceipt) -> AnyElement {
+    let auto_save = Editor::with_status(panel.clone(), receipt.0);
     let editor = Editor::new(panel);
     dynamic(move || {
         let language = editor.panel.language.get();
@@ -516,7 +558,7 @@ pub fn general(panel: Panel) -> AnyElement {
                 ],
                 Change::Language,
             ))
-            .child(editor.switch(
+            .child(auto_save.switch(
                 words.auto_save,
                 words,
                 saved.auto_save,

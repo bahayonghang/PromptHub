@@ -40,6 +40,79 @@ fn press_label(window: &mut Window, label: &str) {
     window.render();
 }
 
+#[test]
+fn delayed_auto_save_keeps_the_result_and_retry_on_the_destination() {
+    use prompthub_core::commands::settings::settings_get;
+
+    for destination in ["Appearance", "Back to library"] {
+        for fail in [false, true] {
+            let root = tempfile::tempdir().unwrap();
+            let desktop = startup::open(root.path()).unwrap();
+            let original = settings_get(&desktop).unwrap().auto_save;
+            let mut window = Window::with_context(
+                desktop.state.clone(),
+                SearchQuery::default(),
+                EngineContext::default().with(palette::Workbench(nsh_core::element::Environment {
+                    os: nsh_core::platform::Os::Windows,
+                    idiom: nsh_core::platform::Idiom::Desktop,
+                    screen_reader: true,
+                    ..Default::default()
+                })),
+            );
+            window.press("nav-settings");
+            // Withhold every connection until the original section has unmounted.
+            let pool = desktop.pool.lock().unwrap().clone().unwrap();
+            let mut held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
+            let db = held.pop().unwrap();
+            db.execute_batch(
+                "CREATE TEMP TABLE writes(n INTEGER);
+                 CREATE TEMP TRIGGER count_save AFTER INSERT ON settings
+                 BEGIN INSERT INTO writes VALUES(1); END;",
+            )
+            .unwrap();
+            if fail {
+                db.execute_batch(
+                    "CREATE TEMP TRIGGER deny_save BEFORE INSERT ON settings
+                     BEGIN SELECT RAISE(ABORT, 'write failed'); END;",
+                )
+                .unwrap();
+            }
+            press_label(&mut window, "Auto-save");
+            let shows = |w: &Window, text: &str| w.text.values().any(|v| v == text);
+            assert!(shows(&window, "Saving…"));
+            press_label(&mut window, destination);
+            let focus = window.focus;
+            assert!(shows(&window, "Saving…") && shows(&window, "Auto-save"));
+            drop(db);
+            if fail {
+                window.until(|w| shows(w, "Change not saved. Previous setting still applies."));
+                assert!(shows(&window, "Auto-save") && !shows(&window, "Saved"));
+                assert_eq!(window.focus, focus);
+                assert_eq!(settings_get(&desktop).unwrap().auto_save, original);
+                pool.get()
+                    .unwrap()
+                    .execute_batch("DROP TRIGGER deny_save")
+                    .unwrap();
+                press_label(&mut window, "Retry saving this preference");
+            }
+            window.until(|w| shows(w, "Saved"));
+            assert_eq!(window.focus, focus);
+            let count: i64 = pool
+                .get()
+                .unwrap()
+                .query_row("SELECT count(*) FROM writes", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(count, 1);
+            drop(held);
+            drop(pool);
+            drop(window);
+            drop(desktop);
+            let reopened = startup::open(root.path()).unwrap();
+            assert_eq!(settings_get(&reopened).unwrap().auto_save, !original);
+        }
+    }
+}
+
 fn pick(window: &mut Window, paths: Vec<PathBuf>) {
     // Answer the actual platform request without opening a system dialog.
     assert!(window.core.component_event(
