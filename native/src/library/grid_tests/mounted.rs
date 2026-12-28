@@ -60,6 +60,17 @@ impl Component for Fixture {
                 SignalEquals::Never,
             ),
         };
+        #[cfg(windows)]
+        if let Some(receiver) = engine_context::<tokio::sync::watch::Receiver<bool>>() {
+            let mut effects = (*receiver).clone();
+            let host = surface.host;
+            host.frost.set(*effects.borrow_and_update());
+            spawn(async move {
+                while effects.changed().await.is_ok() {
+                    host.frost.set(*effects.borrow_and_update());
+                }
+            });
+        }
         let panel = Panel {
             host: surface.host,
             owner: Owner::current(),

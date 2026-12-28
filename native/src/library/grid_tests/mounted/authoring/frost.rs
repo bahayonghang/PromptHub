@@ -1,0 +1,121 @@
+use super::*;
+use gpui_renderer_d3d11::frost::{region, requested};
+
+fn editor_window(state: Arc<AppState>) -> (Window, tokio::sync::watch::Sender<bool>) {
+    let (effects, receiver) = tokio::sync::watch::channel(true);
+    let context = EngineContext::default()
+        .with(palette::WatchAccess)
+        .with(receiver)
+        .with(palette::Workbench(nsh_core::element::Environment {
+            os: nsh_core::platform::Os::Windows,
+            idiom: nsh_core::platform::Idiom::Desktop,
+            ..Default::default()
+        }));
+    (Window::with_context(state, by_title(), context), effects)
+}
+
+#[test]
+fn frost_tracks_only_the_live_form_through_composition_and_reopen() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let id = seed(&state, 1).pop().unwrap();
+    let (mut window, effects) = editor_window(state.state.clone());
+    assert!(!requested());
+    window.key(&format!("prompt-row-{id}"), "Enter");
+    window.until(|w| w.find("editor-title").is_some());
+    assert!(requested());
+    let input = window.id("editor-title");
+    let focused = window.focus;
+    window.type_value("editor-title", "Draft");
+    let compose = |window: &mut Window, composing| {
+        let event = EventPayload::Map(vec![("composing", nsh_core::PayloadValue::Bool(composing))]);
+        assert!(
+            window
+                .core
+                .component_event(input, EventKind::CompositionChange, &event)
+        );
+        window.render();
+    };
+    compose(&mut window, true);
+    for enabled in [false, true] {
+        effects.send(enabled).unwrap();
+        window.until(|_| requested() == enabled);
+        assert_eq!(window.id("editor-title"), input);
+        assert_eq!(window.focus, focused);
+        window.press("editor-save");
+        assert!(window.text.values().any(|s| s == "Unsaved changes"));
+    }
+    compose(&mut window, false);
+    window.press("editor-close");
+    assert!(window.find("editor-confirm").is_some());
+    assert!(!requested());
+    window.press("editor-cancel");
+    assert!(requested());
+    assert_eq!(window.id("editor-title"), input);
+    window.press("editor-close");
+    window.press("editor-discard");
+    assert!(!requested());
+    window.editor_command("ctrl+n");
+    window.until(|w| w.find("editor-title").is_some());
+    assert_ne!(window.id("editor-title"), input);
+    assert!(requested());
+    drop(window);
+    assert!(!requested());
+}
+
+#[test]
+fn frost_is_revoked_before_the_editor_observes_a_lock_and_immediate_unlock() {
+    use prompthub_core::commands::security::security_unlock;
+
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let passphrase = "synthetic lease fixture";
+    security_set_master_password(passphrase.into(), &state).unwrap();
+    let id = prompt_create(
+        PromptCreate {
+            title: "Frost fixture".into(),
+            user_prompt: "Synthetic protected text".into(),
+            is_private: Some(true),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap()
+    .id;
+    let (mut window, _effects) = editor_window(state.state.clone());
+    window.key(&format!("prompt-row-{id}"), "Enter");
+    window.until(|w| w.find("editor-body").is_some());
+    assert!(requested());
+    let body = window.id("editor-body");
+    security_lock(&state).unwrap();
+    security_unlock(passphrase.into(), &state).unwrap();
+    assert!(!requested());
+    window.until(|w| w.find("editor-notice").is_some());
+    window.core.input_changed(body, "stale", 2);
+    window.render();
+    assert!(window.find("editor-body").is_none());
+    assert!(!requested());
+}
+
+#[test]
+fn frost_failure_reports_the_opaque_fallback_without_replacing_the_draft() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let (mut window, _effects) = editor_window(state.state.clone());
+    window.editor_command("ctrl+n");
+    window.until(|w| w.find("editor-title").is_some());
+    let id = window.id("editor-title");
+    assert!(requested());
+    // A renderer handed no panel geometry cannot safely blur anything.
+    assert!(region(&gpui::Scene::default(), (800, 600)).is_err());
+    window.render();
+    assert!(
+        window
+            .text
+            .values()
+            .any(|s| s == "Blur failed. Using a solid panel.")
+    );
+    assert_eq!(window.id("editor-title"), id);
+    window.type_value("editor-title", "Still editable");
+    assert!(window.text.values().any(|s| s == "Unsaved changes"));
+}

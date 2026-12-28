@@ -154,6 +154,27 @@ deletion, then confirm another. Check the original, the nearest surviving
 row and keyboard focus after each dismissal. Check undo, redo, long text
 and Enter during real IME composition separately from ordinary text entry.
 
+### Editor material (#64)
+
+Use a disposable Windows Release window. Record the commit, binary hash,
+OS build, effects settings, active state, scale, client bounds, theme and
+synthetic fixture. Use the same clear panel strip in Create and Edit, in
+both light and dark. Move a synthetic high-contrast edge between two known
+positions. At each position measure repeated unobstructed references,
+active frost and an opaque control. Apply a uniform tint to the sharp
+reference offline. Record sharp repeatability before comparing normalized
+10% to 90% luminance widths. The active edge must move with the source and
+broaden beyond repeatability against both controls that still show it.
+The offline tint must fail the same broadening test. The opaque panel must
+hide the edge. Inspect the exterior, wells, text and caret for softness.
+Check composite contrast at 4.5:1 for text and 3:1 for large text and indicators.
+
+Exercise first click, typing, selection, composition, cancellation, rapid
+reopen, lock and idle. Record failures separately from unsupported systems.
+Keep the [fixed foreground diagnostic](capture/README.md#local-windows-core-diagnostic-not-a-timing-run)
+separate. Do not add a Release override or store source pixels. See the
+[renderer source and license](../../native/vendor/README.md).
+
 ### Portable library (#35)
 
 Use two empty disposable roots. In a fresh external directory, build the

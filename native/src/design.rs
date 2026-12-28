@@ -29,7 +29,7 @@ impl Palette {
         matches!(self, LIGHT | DARK)
     }
 
-    fn high_contrast(self) -> bool {
+    pub(crate) fn high_contrast(self) -> bool {
         self.sheet == self.rail && self.ink == self.accent
     }
 
@@ -165,6 +165,13 @@ pub fn overlay(theme: impl Colors) -> View {
 }
 
 pub fn backdrop(theme: impl Colors) -> View {
+    panel_backdrop(theme, || None)
+}
+
+pub(crate) fn panel_backdrop(
+    theme: impl Colors,
+    scrim: impl Fn() -> Option<u32> + 'static,
+) -> View {
     view()
         .size_full()
         .items_center()
@@ -173,7 +180,7 @@ pub fn backdrop(theme: impl Colors) -> View {
             rgba(if theme.colors().high_contrast() {
                 0
             } else {
-                0x10263c38
+                scrim().unwrap_or(0x10263c38)
             })
         })
 }

@@ -52,6 +52,7 @@ crate::catalog!(
     saved,
     unsaved,
     save_failed,
+    frost_failed,
     duplicating,
     duplicate_failed,
     deleting,
@@ -214,14 +215,17 @@ impl Editor {
             }
             let words = editor.words();
             let composing = signal(false);
+            let frost_failed = signal(false);
             let panel = match current {
                 Screen::Form(_) if !editor.mode.ready.get() => {
                     editor.notice(words, Screen::Loading)
                 }
                 // Appearance belongs to style bindings, not the owner of the
                 // active tab, local drafts, IME session and keyboard bindings.
-                Screen::Form(serial) => untracked(|| editor.form(words, composing, serial))
-                    .key(format!("form-{serial}")),
+                Screen::Form(serial) => {
+                    untracked(|| editor.form(words, composing, serial, frost_failed))
+                        .key(format!("form-{serial}"))
+                }
                 _ => editor.notice(words, current),
             };
             let confirm = editor.clone();
@@ -245,10 +249,25 @@ impl Editor {
                     bindings.bind(key, action);
                 }
             });
-            Some(view().child(editor.dialog(panel)).child(dynamic(move || {
-                let layer = layer.get();
-                (layer != Layer::None).then(|| confirm.confirmation(words, layer))
-            })))
+            let backdrop = if matches!(current, Screen::Form(_)) && editor.mode.ready.get() {
+                let copy = editor.copy.clone();
+                crate::window::frost::backdrop(
+                    &editor.panel,
+                    editor.authorization,
+                    frost_failed,
+                    move || layer.get() == Layer::None && !palette.get() && !copy.active(),
+                )
+            } else {
+                crate::design::backdrop(editor.panel.design)
+            };
+            Some(
+                view()
+                    .child(editor.dialog(panel, backdrop))
+                    .child(dynamic(move || {
+                        let layer = layer.get();
+                        (layer != Layer::None).then(|| confirm.confirmation(words, layer))
+                    })),
+            )
         })
         .into_element()
     }
@@ -276,18 +295,14 @@ impl Editor {
         }
     }
 
-    fn dialog(self: &Rc<Self>, panel: View) -> Dialog {
+    fn dialog(self: &Rc<Self>, panel: View, backdrop: View) -> Dialog {
         let editor = self.clone();
         modal()
             .animation(ModalAnimation::None)
             .close_on_escape(false)
             .close_on_backdrop_press(false)
             .on_cancel(move || editor.act(Action::Escape))
-            .child(
-                crate::design::backdrop(self.panel.design)
-                    .p_4()
-                    .child(panel),
-            )
+            .child(backdrop.p_4().child(panel))
     }
 
     fn notice(self: &Rc<Self>, w: &'static Words, screen: Screen) -> View {
@@ -389,10 +404,16 @@ impl Editor {
             .max_h_full()
             .child(scroll().min_h(px(0.)).flex_shrink_1().child(details))
             .child(buttons.flex_none());
-        self.dialog(panel)
+        self.dialog(panel, crate::design::backdrop(design))
     }
 
-    fn form(self: &Rc<Self>, w: &'static Words, composing: Signal<bool>, serial: u64) -> View {
+    fn form(
+        self: &Rc<Self>,
+        w: &'static Words,
+        composing: Signal<bool>,
+        serial: u64,
+        frost_failed: Signal<bool>,
+    ) -> View {
         let design = self.panel.design;
         let words = privacy::Words::for_tag(self.panel.language.get());
         let authorization = self.authorization;
@@ -522,6 +543,7 @@ impl Editor {
                 _ if editor.session.borrow().publishing() => words.public_warning,
                 _ if editor.session.borrow().dirty() => return Some((w.unsaved, Tone::Muted)),
                 Status::Saved => return Some((w.saved, Tone::Saved)),
+                _ if frost_failed.get() => return Some((w.frost_failed, Tone::Muted)),
                 _ => return None,
             };
             Some((
