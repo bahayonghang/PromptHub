@@ -43,7 +43,7 @@ function prepare(root) {
     cwd: join(build, 'native'), env: { ...env, CARGO_TARGET_DIR: nativeTarget },
   });
   for (const item of ['crates/core', 'crates/helper', 'native/src', 'native/assets',
-    'native/Cargo.toml', 'native/locales', 'native/rust-toolchain.toml']) {
+    'native/Cargo.toml', 'native/build.rs', 'native/locales', 'native/rust-toolchain.toml']) {
     cpSync(join(repo, item), join(build, item), { recursive: true });
   }
   const current = readFileSync(join(build, 'native/Cargo.toml'), 'utf8').match(/^version = "(\d+\.\d+\.\d+)"/m)[1];

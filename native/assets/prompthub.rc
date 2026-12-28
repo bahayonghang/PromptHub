@@ -1,0 +1,2 @@
+// GPUI Fast loads numeric icon group 1 before registering its window class.
+1 ICON "icon.ico"
