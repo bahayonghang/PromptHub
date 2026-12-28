@@ -1268,6 +1268,73 @@ fn library_commands_only_leave_a_dirty_editor_after_approval() {
 }
 
 #[test]
+fn first_press_after_ask_reaches_the_focused_filter_close() {
+    use nsh_core::tailwind::state::FOCUSED;
+
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let mut window = workbench(state.state.clone());
+    window.core.set_viewport(size(px(720.), px(600.)));
+    window.render();
+    for keyboard in [true, false] {
+        window.press("nav-context");
+        let close = window.id("nav-context-close");
+        window.core.set_states(close, FOCUSED);
+        window.render();
+        window.request_close();
+        let cancel = window.id("window-cancel");
+        window.core.set_states(close, 0);
+        window.core.set_states(cancel, FOCUSED);
+        window.render();
+        if keyboard {
+            window.command("escape");
+        } else {
+            window.press("window-cancel");
+        }
+        assert_eq!(window.id("nav-context-close"), close);
+        assert_eq!(window.focus, Some(close));
+        window.core.set_states(close, FOCUSED);
+        window.render();
+        window.press("nav-context-close");
+        assert!(window.find("nav-context-close").is_none());
+        assert_eq!(window.focus, Some(window.id("nav-context")));
+    }
+}
+
+#[test]
+fn late_release_after_ask_does_not_discard_a_draft() {
+    use nsh_core::{TouchPhase, tailwind::state::FOCUSED};
+
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let mut window = workbench(state.state.clone());
+    window.command("mod+n");
+    window.until(|w| w.find("editor-title").is_some());
+    window.type_text("editor-title", "Keep this", 1);
+    window.type_text("editor-message-0", "Unchanged", 1);
+    let title = window.id("editor-title");
+    window.command("escape");
+    let keep = window.id("editor-cancel");
+    let discard = window.id("editor-discard");
+    // A pointer can be down on a different control from the keyboard stop.
+    window.core.set_states(keep, FOCUSED);
+    window.render();
+    let at = window.core.measure(discard).unwrap().page;
+    window.pointer(discard, TouchPhase::Start, at);
+    window.request_close();
+    window.command("escape");
+    window.pointer(discard, TouchPhase::End, at);
+    window.press("editor-discard");
+    assert_eq!(window.id("editor-cancel"), keep);
+    window.press("editor-cancel");
+    assert_eq!(window.id("editor-title"), title);
+    window.press("editor-save");
+    window.until(|w| w.text.values().any(|text| text == "Saved"));
+    let hit = prompt_suggestions("Keep this", &state).unwrap().remove(0);
+    assert_eq!(prompt_get(hit.id, &state).unwrap().user_prompt, "Unchanged");
+}
+
+#[test]
 fn overlay_window_close_returns_to_the_covered_unsaved_confirmation() {
     use nsh_core::tailwind::state::FOCUSED;
 
@@ -1300,6 +1367,12 @@ fn overlay_window_close_returns_to_the_covered_unsaved_confirmation() {
         assert_eq!(window.id("editor-cancel"), keep);
         assert_eq!(window.focus, Some(keep));
     }
+    window.core.set_states(keep, FOCUSED);
+    window.render();
+    window.press("editor-cancel");
+    assert!(window.find("editor-confirm").is_none());
+    window.command("escape");
+    assert!(window.find("editor-confirm").is_some());
     window.command("escape");
     assert!(window.find("editor-confirm").is_none());
     assert_eq!(prompt_counts(&state).unwrap().total, 0);

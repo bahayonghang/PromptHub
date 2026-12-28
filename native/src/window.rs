@@ -420,9 +420,6 @@ impl Surface {
             let design = self.design;
             let panel = element_ref();
             let origin = focus.and_then(|memory| memory.0.get());
-            if let Some(stop) = origin {
-                stop.cancel_press();
-            }
             let (title, dismissible) = match phase {
                 Phase::Ask => (words.heading, true),
                 Phase::Blocked => (words.blocked, true),

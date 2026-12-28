@@ -21,6 +21,32 @@ pub struct Panel {
     pub language: Memo<&'static str>,
 }
 
+/// Cancel the outgoing layer's unfinished gesture, independently of keyboard
+/// focus. NSH keeps CancelPress until a release or a fresh pointer start.
+/// Sending it to an idle button can swallow the next legitimate activation.
+pub(crate) fn input_layer(exposed: impl Fn() -> bool + 'static) -> View {
+    use nsh_core::{TouchEvent, TouchPhase};
+
+    let root = element_ref();
+    let held = stored(false);
+    effect(move || {
+        if !exposed() && held.replace(false) {
+            root.cancel_press();
+        }
+    });
+    view()
+        .element_ref(&root)
+        .on_touch(move |event: &TouchEvent| match event.phase {
+            TouchPhase::Start => {
+                held.replace(true);
+            }
+            TouchPhase::End | TouchPhase::Cancel => {
+                held.replace(event.points.iter().any(|point| !point.changed));
+            }
+            TouchPhase::Move => {}
+        })
+}
+
 /// GPUI restores a modal's former input, but not its former button or
 /// virtualized cell. Both the original mount and its node must still exist.
 #[derive(Clone, Copy)]
@@ -37,12 +63,6 @@ impl FocusStop {
             target,
             node,
         })
-    }
-
-    pub(crate) fn cancel_press(self) {
-        if self.mounted() {
-            self.target.cancel_press();
-        }
     }
 
     pub(crate) fn return_from(self, dialog: ElementRef) -> bool {

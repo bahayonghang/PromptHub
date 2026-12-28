@@ -84,6 +84,9 @@ impl Component for Fixture {
             maintenance_busy: signal(false),
             data_recovery: true,
         };
+        // As in startup, install the workbench's focus context before
+        // constructing session-owned controls such as the filter close.
+        let mounted = engine_context::<palette::Workbench>().map(|_| surface.mount());
         let live = Session::new(
             panel,
             surface,
@@ -114,7 +117,7 @@ impl Component for Fixture {
                 Screen::deliver(read, &state, surface.display, result, false, |_| {});
             });
         }
-        if engine_context::<palette::Workbench>().is_some() {
+        if let Some(mounted) = mounted {
             if engine_context::<palette::WatchAccess>().is_some() {
                 let mut changes = fixture.state.subscribe_authorization().unwrap();
                 spawn(async move {
@@ -124,7 +127,7 @@ impl Component for Fixture {
                 });
             }
             surface.ready(None);
-            return surface.mount();
+            return mounted;
         }
         view()
             .size_full()

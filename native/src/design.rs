@@ -176,10 +176,10 @@ pub fn backdrop(theme: impl Colors) -> View {
 
 pub(crate) fn panel_backdrop(
     theme: impl Colors,
-    top: impl Fn() -> bool + 'static,
+    top: impl Fn() -> bool + Copy + 'static,
     scrim: impl Fn() -> Option<u32> + 'static,
 ) -> View {
-    view()
+    crate::controls::input_layer(top)
         .size_full()
         .items_center()
         .justify_center()

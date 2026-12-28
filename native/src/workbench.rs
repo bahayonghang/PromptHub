@@ -137,6 +137,12 @@ pub fn mount(surface: Surface) -> impl IntoElement {
             listener.triggered(action);
         }
     });
+    let workspace = crate::controls::input_layer(move || {
+        !surface.host.covers_content()
+            && !surface
+                .session
+                .with(|live| live.as_ref().is_some_and(|s| s.modal_active()))
+    });
     view()
         .relative()
         .size_full()
@@ -152,7 +158,7 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                 .with(|saved| design::font_family(saved, surface.language.get()))
         })
         .child(
-            view()
+            workspace
                 .size_full()
                 .flex_row()
                 .child(dynamic(move || {
