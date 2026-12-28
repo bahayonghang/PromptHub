@@ -575,11 +575,15 @@ impl Editor {
                     },
                 )
                 .test_id("editor-copy")
+                .min_w(px(56.))
                 .hint(key_label("mod+enter"))
                 .element_ref(&self.copy_origin)
                 .disabled(writing),
             )
-            .child(form.navigation(self.clone(), "editor-close", w.close, Intent::Close))
+            .child(
+                form.navigation(self.clone(), "editor-close", w.close, Intent::Close)
+                    .min_w(px(56.)),
+            )
             .child(
                 primary(w.save, w.save, design, move || {
                     if !composing.get_untracked() {
@@ -588,6 +592,7 @@ impl Editor {
                 })
                 .hint(key_label("mod+s"))
                 .test_id("editor-save")
+                .min_w(px(56.))
                 .disabled(writing),
             );
         let footer = actions()

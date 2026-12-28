@@ -5,7 +5,7 @@ mod profiles;
 mod sets;
 mod stream;
 
-use super::{Editor, Form, column, label, row};
+use super::{CODE_FONT, Editor, Form, column, label, row};
 use nsh_core::{LiveRegion, prelude::*};
 use prompthub_core::{
     commands::{evaluation as api, version::prompt_version_list},
@@ -472,13 +472,9 @@ impl Play {
         }
         // Wrap the result below setup when the two reading columns no longer
         // fit. A result must not remount the controls holding the current inputs.
-        let lane = move || {
-            column()
-                .flex_auto()
-                .w(move || px(320. * self.form.design.get().scale))
-                .max_w_full()
-        };
-        let setup = lane()
+        let setup = self
+            .form
+            .lane()
             .child(
                 text(self.w.saved_only)
                     .text_color(move || rgb(self.form.design.get().colors.muted)),
@@ -498,10 +494,13 @@ impl Play {
             .child(setup)
             .child(dynamic(move || {
                 if self.result.with(Option::is_some) {
-                    Some(lane().child(self.detail()))
+                    Some(self.form.lane().child(self.detail()))
                 } else {
-                    self.preview
-                        .with(|messages| messages.as_ref().map(|m| lane().child(self.messages(m))))
+                    self.preview.with(|messages| {
+                        messages
+                            .as_ref()
+                            .map(|m| self.form.lane().child(self.messages(m)))
+                    })
                 }
             }))
     }

@@ -453,7 +453,7 @@ impl Play {
                     .readonly(true)
                     .multiline(true)
                     .value(value)
-                    .font_family("Consolas, Menlo, monospace")
+                    .font_family(CODE_FONT)
                     .h(move || px(192. * self.form.design.get().scale)),
             )
     }

@@ -39,6 +39,7 @@ pub(super) struct Form {
     status: Signal<Status>,
     layer: Signal<Layer>,
     chat: Signal<bool>,
+    focus_message: Stored<Option<usize>>,
     composing: Signal<bool>,
     screen: Signal<Screen>,
     serial: u64,
@@ -49,6 +50,8 @@ pub(super) struct Form {
     w: &'static Words,
     l: &'static Labels,
 }
+
+const CODE_FONT: &str = "Consolas, Menlo, monospace";
 
 fn row() -> View {
     view()
@@ -79,6 +82,7 @@ impl Form {
             status: session.status,
             layer: session.layer,
             chat: session.chat,
+            focus_message: stored(None),
             screen: session.screen,
             composing,
             serial,
@@ -89,6 +93,15 @@ impl Form {
             scroll: element_ref(),
             offset: stored(0.),
         }
+    }
+
+    // Two columns while both retain a useful reading width, one otherwise.
+    // Size through bindings so a zoom change never replaces a focused node.
+    fn lane(self) -> View {
+        column()
+            .flex_auto()
+            .w(move || px(320. * self.design.get().scale))
+            .max_w_full()
     }
 
     fn live(self) -> bool {
@@ -334,6 +347,10 @@ impl Form {
             let index = id
                 .strip_prefix("editor-message-")
                 .and_then(|s| s.parse::<usize>().ok());
+            if index.is_some() && self.focus_message.get() == index {
+                self.focus_message.replace(None);
+                after_render(move || target.focus());
+            }
             effect(move || {
                 if self.status.get() == Status::RequiredBody
                     && self.draft.messages.with_untracked(|rows| {
@@ -343,6 +360,12 @@ impl Form {
                     after_render(move || target.focus());
                 }
             });
+        }
+        if matches!(
+            id,
+            "play-parameters" | "sets-inputs" | "sets-annotations" | "sets-json"
+        ) {
+            input = input.font_family(CODE_FONT);
         }
         let field = view().gap_2().min_w(px(0.)).child(label(name));
         if id == "editor-title" {
@@ -504,15 +527,16 @@ impl Form {
             let mut body = column();
             let len = length.get();
             for index in 0..len {
-                let mut controls = row().child(label((index + 1).to_string()));
+                let mut roles_bar = row();
                 for (role, name) in roles {
-                    controls = controls.child(self.choice(
+                    roles_bar = roles_bar.child(self.choice(
                         &format!("editor-role-{index}-{role}"),
                         name,
                         move || messages.with(|v| v.get(index).is_some_and(|m| m.role == role)),
                         move || messages.update(|v| v[index].role = role.into()),
                     ));
                 }
+                let mut controls = row();
                 for (dir, name, to) in [
                     ("up", self.l.up, index.checked_sub(1)),
                     ("down", self.l.down, (index + 1 < len).then_some(index + 1)),
@@ -532,6 +556,7 @@ impl Form {
                             &format!("editor-remove-message-{index}"),
                             self.l.remove,
                             move || {
+                                self.focus_message.replace(Some(index.min(len - 2)));
                                 messages.update(|v| {
                                     v.remove(index);
                                 })
@@ -559,7 +584,8 @@ impl Form {
                         })
                     },
                 );
-                body = body.child(view().flex_col().gap_2().child(controls).child(content));
+                let toolbar = row().justify_between().child(roles_bar).child(controls);
+                body = body.child(view().flex_col().gap_2().child(toolbar).child(content));
             }
             body
         });
@@ -571,6 +597,7 @@ impl Form {
                     format!("+ {name}"),
                     move || {
                         messages.update(|v| {
+                            self.focus_message.replace(Some(v.len()));
                             v.push(PromptMessage {
                                 role: role.into(),
                                 content: String::new(),
