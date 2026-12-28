@@ -137,7 +137,7 @@ fn late_return_does_not_reverse_scrolling_or_pull_focus_out_of_search() {
 }
 
 #[test]
-fn detail_opened_while_returning_follows_its_prompt_when_the_page_shrinks() {
+fn editor_opened_while_returning_follows_its_prompt_when_the_page_shrinks() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
     let ids = seed(&state, 3);
@@ -153,16 +153,18 @@ fn detail_opened_while_returning_follows_its_prompt_when_the_page_shrinks() {
     let pool = state.pool.lock().unwrap().clone().unwrap();
     let held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
     window.press("nav-library");
-    window.press(&format!("prompt-details-{last}"));
+    window.press(&format!("prompt-edit-{last}"));
     drop(held);
     window.until(|w| w.titles("prompt-row-").len() == 2);
-    assert!(window.find(&format!("prompt-info-{last}")).is_some());
-    press_label(&mut window, "Close");
-    assert_eq!(window.focus, Some(window.id(&format!("prompt-row-{last}"))));
+    window.until(|w| w.find("editor-body").is_some());
+    assert!(window.text[&window.id("editor-title")].starts_with("Atlas 02"));
+    window.command("escape");
+    let survivor = format!("prompt-row-{last}");
+    window.until(|w| w.focus == w.find(&survivor) && w.find(&survivor).is_some());
 }
 
 #[test]
-fn a_removed_detail_returns_focus_to_a_surviving_unselected_row() {
+fn a_removed_editor_target_returns_focus_to_a_surviving_unselected_row() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
     let ids = seed(&state, 2);
@@ -177,12 +179,13 @@ fn a_removed_detail_returns_focus_to_a_surviving_unselected_row() {
     let pool = state.pool.lock().unwrap().clone().unwrap();
     let held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
     window.press("nav-library");
-    window.press(&format!("prompt-details-{}", ids[1]));
-    assert!(window.find(&format!("prompt-info-{}", ids[1])).is_some());
+    window.press(&format!("prompt-edit-{}", ids[1]));
+    assert!(window.find(&format!("prompt-info-{}", ids[1])).is_none());
     drop(held);
     window.until(|w| w.titles("prompt-row-").len() == 1);
+    window.command("escape");
     let survivor = format!("prompt-row-{}", ids[0]);
-    assert_eq!(window.focus, Some(window.id(&survivor)));
+    window.until(|w| w.focus == w.find(&survivor) && w.find(&survivor).is_some());
     assert!(!window.label(&survivor).contains("Selected"));
 }
 

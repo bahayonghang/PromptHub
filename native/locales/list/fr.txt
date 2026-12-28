@@ -1,4 +1,4 @@
-details=Détails
+info=Informations
 close=Fermer
 kind=Type
 text_kind=Texte
@@ -12,4 +12,6 @@ pinned=Épinglé
 favorite=Favori
 private=Privé
 locked=Verrouillé
-row_help=Sélectionnez une invite avec les flèches. Appuyez sur Entrée pour afficher les détails.
+row_help=Appuyez sur Entrée pour modifier.
+info_help=Appuyez sur Entrée pour afficher les informations.
+unlock=Déverrouillez la bibliothèque dans Paramètres > Sécurité pour modifier ou copier ce prompt.

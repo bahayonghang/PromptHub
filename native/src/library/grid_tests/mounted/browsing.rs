@@ -177,7 +177,7 @@ fn narrow_enlarged_views_keep_actions_and_the_full_title_available_in_every_loca
                 window.press("layout-grid");
             }
             let viewport = format!("prompt-{view}");
-            for action in ["favorite", "details", "copy"] {
+            for action in ["favorite", "edit", "copy"] {
                 let name = format!("prompt-{action}-{first}");
                 assert!(
                     in_view(&window, &viewport, &name),
@@ -187,13 +187,10 @@ fn narrow_enlarged_views_keep_actions_and_the_full_title_available_in_every_loca
                 );
             }
         }
-        window.press(&format!("prompt-details-{first}"));
+        window.press(&format!("prompt-edit-{first}"));
+        window.until(|w| w.find("editor-title").is_some());
         let title = format!("Atlas 00 · {}", "跨语言".repeat(20));
-        assert!(
-            window
-                .label(&format!("prompt-info-{first}"))
-                .contains(&title)
-        );
+        assert_eq!(window.text[&window.id("editor-title")], title);
     }
 }
 
@@ -229,7 +226,7 @@ fn populated_workbench_shows_complete_rows_and_usage_in_both_views() {
     for (viewport, prefix) in [("prompt-list", "row"), ("prompt-grid", "card")] {
         let first = window.titles(&format!("prompt-{prefix}-"))[0];
         assert!(ids.iter().any(|id| id == first));
-        for action in [prefix, "favorite", "details", "copy"] {
+        for action in [prefix, "favorite", "edit", "copy"] {
             assert!(in_view(
                 &window,
                 viewport,
@@ -240,5 +237,301 @@ fn populated_workbench_shows_complete_rows_and_usage_in_both_views() {
         if prefix == "row" {
             window.press("layout-grid");
         }
+    }
+}
+
+#[test]
+fn edit_opens_content_once_and_cancel_returns_to_the_exact_invoker() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let ids = seed(&state, 2);
+    let mut window = library(state.state.clone(), by_title());
+    let id = &ids[1];
+    let edit = format!("prompt-edit-{id}");
+    for prefix in ["row", "card"] {
+        if prefix == "card" {
+            window.press("layout-grid");
+        }
+        let body = format!("prompt-{prefix}-{id}");
+        window.press(&body);
+        assert_eq!(window.focus, Some(window.id(&body)));
+        assert!(window.nodes[&window.id(&body)].accessibility.state.selected);
+        assert!(window.find("editor-title").is_none());
+        window.press(&edit);
+        assert!(window.find(&format!("prompt-info-{id}")).is_none());
+        window.until(|w| w.find("editor-body").is_some());
+        assert!(window.text[&window.id("editor-title")].starts_with("Atlas 01"));
+        assert!(
+            window.nodes[&window.id("editor-definition")]
+                .accessibility
+                .state
+                .selected
+        );
+        window.command("escape");
+        assert!(window.find("editor-title").is_none());
+        assert_eq!(window.focus, Some(window.id(&edit)));
+    }
+}
+
+fn click(w: &mut Window, name: &str, clicks: u32, dx: f32) {
+    let id = w.id(name);
+    let mut press = nsh_core::PressEvent::default();
+    press.clicks = clicks;
+    press.page_position = w.core.measure(id).unwrap().page;
+    for kind in [EventKind::PressDown, EventKind::PressUp, EventKind::Press] {
+        w.core
+            .component_event(id, kind, &EventPayload::Press(press));
+        if kind == EventKind::PressDown {
+            press.page_position.x += px(dx);
+        }
+        w.render();
+    }
+}
+
+#[test]
+fn double_click_requires_two_primary_presses_on_the_same_mounted_body() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let ids = seed(&state, 25);
+    let mut window = library(state.state.clone(), by_title());
+    for prefix in ["row", "card"] {
+        if prefix == "card" {
+            window.press("layout-grid");
+        }
+        let first = format!("prompt-{prefix}-{}", ids[0]);
+        let second = format!("prompt-{prefix}-{}", ids[1]);
+        click(&mut window, &first, 1, 0.);
+        assert_eq!(window.focus, Some(window.id(&first)));
+        click(&mut window, &second, 2, 0.);
+        assert!(window.label(&second).contains("Selected"));
+        click(&mut window, &first, 1, 0.);
+        click(&mut window, &first, 2, 48.);
+        assert!(window.find("prompt-editor").is_none());
+        window.press(&first);
+        window.press(&first);
+        assert!(window.find("prompt-editor").is_none());
+        click(&mut window, &first, 1, 0.);
+        assert!(window.find("prompt-editor").is_none());
+        click(&mut window, &first, 2, 0.);
+        window.until(|w| w.find("editor-title").is_some());
+        assert!(window.text[&window.id("editor-title")].starts_with("Atlas 00"));
+        window.command("escape");
+        assert_eq!(window.focus, Some(window.id(&first)));
+    }
+}
+
+fn enter(w: &mut Window, name: &str, repeat: bool, composing: bool, copy: bool) {
+    let mut key = KeyEvent::default();
+    key.key = "Enter".into();
+    key.default_prevented = true;
+    key.repeat = repeat;
+    key.is_composing = composing;
+    key.modifiers.ctrl = copy && !cfg!(target_os = "macos");
+    key.modifiers.cmd = copy && cfg!(target_os = "macos");
+    w.core
+        .component_event(w.id(name), EventKind::KeyDown, &EventPayload::Key(key));
+    w.render();
+}
+
+#[test]
+fn batch_gestures_toggle_exact_ids_once_without_opening_or_redirecting_copy() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let ids = seed(&state, 2);
+    for prefix in ["row", "card"] {
+        let writes = Arc::new(AtomicUsize::new(0));
+        let count = writes.clone();
+        let mut w = Window::with_context(
+            state.state.clone(),
+            by_title(),
+            desktop().with(crate::copy::Clipboard(Arc::new(move |_| {
+                count.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            }))),
+        );
+        let before = fetch_page(by_title(), &state).unwrap();
+        if prefix == "card" {
+            w.press("layout-grid");
+        }
+        let first = format!("prompt-{prefix}-{}", ids[0]);
+        let second = format!("prompt-{prefix}-{}", ids[1]);
+        let edit = format!("prompt-edit-{}", ids[0]);
+        let check = |w: &Window, expected: [bool; 2]| {
+            assert_eq!(
+                [&first, &second].map(|id| w.nodes[&w.id(id)].accessibility.state.selected),
+                expected
+            );
+            assert!(w.find("prompt-editor").is_none());
+        };
+        w.press("batch-toggle");
+        click(&mut w, &first, 1, 0.);
+        check(&w, [true, false]);
+        click(&mut w, &first, 2, 0.);
+        check(&w, [true, false]);
+        click(&mut w, &first, 1, 0.);
+        click(&mut w, &second, 2, 0.);
+        check(&w, [false, true]);
+        for (repeat, composing) in [(true, false), (false, true)] {
+            enter(&mut w, &second, repeat, composing, false);
+            enter(&mut w, &second, repeat, composing, true);
+            check(&w, [false, true]);
+        }
+        assert_eq!(writes.load(Ordering::SeqCst), 0);
+        w.key(&first, "Enter");
+        check(&w, [true, true]);
+        w.press(&first);
+        check(&w, [false, true]);
+        assert!(w.nodes[&w.id(&edit)].accessibility.state.disabled);
+        w.press(&edit);
+        w.key(&edit, "Enter");
+        click(&mut w, &edit, 1, 0.);
+        check(&w, [false, true]);
+        let favorite = format!("prompt-favorite-{}", ids[0]);
+        let old = w.nodes[&w.id(&favorite)].accessibility.state.pressed;
+        w.press(&favorite);
+        w.until(|w| w.nodes[&w.id(&favorite)].accessibility.state.pressed != old);
+        check(&w, [false, true]);
+        enter(&mut w, &first, false, false, true);
+        w.until(|w| w.find("prompt-copy-feedback").is_some());
+        check(&w, [false, true]);
+        let after = fetch_page(by_title(), &state).unwrap();
+        assert_eq!(writes.load(Ordering::SeqCst), 1);
+        assert_eq!(after.items[0].usage_count, before.items[0].usage_count + 1);
+        assert_eq!(after.items[1].usage_count, 0);
+    }
+}
+
+#[test]
+fn locked_actions_expose_public_info_only_and_refuse_batch_and_copy() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    security_set_master_password("synthetic fixture".into(), &state).unwrap();
+    let prompt = prompt_create(
+        PromptCreate {
+            title: "Public heading".into(),
+            description: Some("secret description".into()),
+            is_private: Some(true),
+            user_prompt: "secret contents".into(),
+            tags: Some(vec!["Public tag".into()]),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap();
+    security_lock(&state).unwrap();
+    let id = prompt.id;
+    let writes = Arc::new(AtomicUsize::new(0));
+    let count = writes.clone();
+    let mut w = Window::with_context(
+        state.state.clone(),
+        by_title(),
+        desktop().with(crate::copy::Clipboard(Arc::new(move |_| {
+            count.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }))),
+    );
+    let info = format!("prompt-show-info-{id}");
+    let panel = format!("prompt-info-{id}");
+    let copy = format!("prompt-copy-{id}");
+    for prefix in ["row", "card"] {
+        if prefix == "card" {
+            w.press("layout-grid");
+        }
+        let body = format!("prompt-{prefix}-{id}");
+        let hint = w.nodes[&w.id(&body)].accessibility.hint.as_deref().unwrap();
+        assert!(hint.contains("Info") && !hint.contains("Ctrl") && !hint.contains("Press F"));
+        assert!(w.label(&info).contains("Public heading"));
+        assert!(w.label(&copy).contains("Unlock to copy"));
+        assert!(w.nodes[&w.id(&copy)].accessibility.state.disabled);
+        assert!(w.find(&format!("prompt-edit-{id}")).is_none());
+        w.press(&copy);
+        enter(&mut w, &body, false, false, true);
+        for action in 0..3 {
+            match action {
+                0 => w.press(&info),
+                1 => w.key(&body, "Enter"),
+                _ => {
+                    click(&mut w, &body, 1, 0.);
+                    click(&mut w, &body, 2, 0.);
+                }
+            }
+            assert!(w.label(&panel).contains("Public heading"));
+            assert!(w.find("prompt-editor").is_none());
+            assert!(
+                w.text
+                    .values()
+                    .any(|s| s.contains("Settings") && s.contains("Security"))
+            );
+            assert!(w.text.values().any(|s| s.contains("Public tag")));
+            assert!(!w.text.values().any(|s| s.contains("secret")));
+            assert!(
+                !w.nodes
+                    .values()
+                    .any(|node| format!("{:?}", node.accessibility).contains("secret"))
+            );
+            press_label(&mut w, "Close");
+            assert_eq!(w.focus, Some(w.id(if action == 0 { &info } else { &body })));
+        }
+        w.press("batch-toggle");
+        click(&mut w, &body, 1, 0.);
+        click(&mut w, &body, 2, 0.);
+        assert!(w.nodes[&w.id(&info)].accessibility.state.disabled);
+        w.press(&info);
+        w.key(&info, "Enter");
+        w.press(&copy);
+        assert!(w.nodes[&w.id(&body)].accessibility.state.selected);
+        assert!(w.find(&panel).is_none() && w.find("prompt-editor").is_none());
+        w.press("batch-toggle");
+        assert_eq!(writes.load(Ordering::SeqCst), 0);
+        assert_eq!(
+            fetch_page(by_title(), &state).unwrap().items[0].usage_count,
+            0
+        );
+    }
+}
+
+#[test]
+fn a_late_page_and_its_actions_cannot_restore_an_earlier_authorization() {
+    use prompthub_core::commands::security::security_unlock;
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let password = "synthetic fixture";
+    security_set_master_password(password.into(), &state).unwrap();
+    let id = prompt_create(
+        PromptCreate {
+            title: "Public heading".into(),
+            description: Some("previous description".into()),
+            is_private: Some(true),
+            user_prompt: "previous body".into(),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap()
+    .id;
+    for prefix in ["row", "card"] {
+        let (release, gate) = tokio::sync::watch::channel(());
+        let mut w = Window::with_context(state.state.clone(), by_title(), desktop().with(gate));
+        if prefix == "card" {
+            w.press("layout-grid");
+        }
+        let row = format!("prompt-{prefix}-{id}");
+        let old = w.id(&row);
+        security_lock(&state).unwrap();
+        security_unlock(password.into(), &state).unwrap();
+        // An activation may be delivered before the watch notification.
+        w.focus = None;
+        w.press(&format!("prompt-edit-{id}"));
+        release.send(()).unwrap();
+        w.render();
+        assert!(w.find("prompt-editor").is_none());
+        assert_ne!(w.focus, Some(old));
+        assert!(!w.nodes.contains_key(&old));
+        assert!(!w.text.values().any(|s| s.contains("previous body")));
+        w.until(|w| w.find(&row).is_some());
+        assert_ne!(w.focus, Some(w.id(&row)));
+        assert!(!w.nodes[&w.id(&row)].accessibility.state.selected);
     }
 }

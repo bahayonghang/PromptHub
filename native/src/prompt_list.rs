@@ -13,14 +13,14 @@ use prompthub_core::models::{PromptListItem, PromptPage, PromptType};
 use prompthub_native::locale::LibraryText;
 
 use crate::{
-    controls::{primary, quiet, track_focus},
+    controls::{quiet, track_focus},
     design::{Design, overlay},
     library::Session,
 };
 
 crate::catalog!(
-    ListText, "list", details, close, kind, text_kind, image_kind, video_kind, updated, uses,
-    revision, tags, pinned, favorite, private, locked, row_help,
+    ListText, "list", info, close, kind, text_kind, image_kind, video_kind, updated, uses,
+    revision, tags, pinned, favorite, private, locked, row_help, info_help, unlock,
 );
 
 // Only public metadata and an authorized description cross into the cell
@@ -164,6 +164,22 @@ fn first_line(value: &str) -> &str {
         .unwrap()
 }
 
+// The adapter counts clicks by pointer location. A virtualized list must
+// additionally require the same mounted body and the same selection mode.
+#[derive(Clone, Copy, Default)]
+struct BodyClicks {
+    first: Option<(usize, nsh_core::NodeId, bool)>,
+    down: Option<Point<Points>>,
+}
+
+impl BodyClicks {
+    fn moved(self, point: Point<Points>) -> bool {
+        self.down.is_some_and(|start| {
+            (start.x.0 - point.x.0).abs() > 4. || (start.y.0 - point.y.0).abs() > 4.
+        })
+    }
+}
+
 // Indices address this immutable page only. The selection belongs to the
 // library, and neither its identity nor the dialog belongs to a recycled cell.
 #[derive(Clone, Copy)]
@@ -172,11 +188,13 @@ struct ListView {
     rows: Stored<Vec<Row>>,
     selected: Signal<Option<String>>,
     details: Signal<Option<SharedString>>,
+    info_invoker: Stored<Option<ElementRef>>,
     list: ElementRef,
     targets: Stored<Vec<ElementRef>>,
     visible: Stored<Option<(usize, usize)>>,
     pending_focus: Stored<Option<usize>>,
     cursor: Stored<Option<usize>>,
+    clicks: Stored<BodyClicks>,
     design: Design,
     geometry: Geometry,
     words: &'static ListText,
@@ -243,9 +261,11 @@ pub fn content(
             rows,
             selected,
             list,
+            info_invoker: stored(None),
             targets: stored((0..count).map(|_| element_ref()).collect()),
             visible,
             pending_focus: stored(focus),
+            clicks: stored(BodyClicks::default()),
             cursor,
             design,
             geometry,
@@ -362,7 +382,7 @@ impl ListView {
                 state.rows.with(|rows| {
                     rows.iter()
                         .enumerate()
-                        .find(|(_, row)| row.id == id)
+                        .find(|(_, row)| row.locked && row.id == id)
                         .map(|(index, row)| state.dialog(index, row))
                 })
             }))
@@ -422,7 +442,15 @@ impl ListView {
         }
     }
 
+    fn current(self, index: usize) -> bool {
+        self.rows
+            .with(|rows| self.session.with(|s| s.accepts_row(index, &rows[index].id)))
+    }
+
     fn activate(self, index: usize) {
+        if !self.current(index) {
+            return;
+        }
         self.select(index);
         // UIA Select does not carry the pointer's implicit keyboard focus.
         // The next arrow, edit or copy must belong to the selected cell.
@@ -438,41 +466,32 @@ impl ListView {
         });
     }
 
-    fn open(self, index: usize) {
-        if self
-            .session
-            .with(|s| s.copy.active() || s.favorite_pending())
+    fn open(self, index: usize, origin: ElementRef) {
+        if !self.current(index)
+            || self
+                .session
+                .with(|s| s.organize.batch.get_untracked() || s.favorite_pending())
         {
             return;
         }
         self.select(index);
-        self.details
-            .set(Some(self.rows.with(|rows| rows[index].id.clone())));
-    }
-
-    fn edit(self, index: usize) {
-        if self
-            .session
-            .with(|s| s.copy.active() || s.editor.active() || s.favorite_pending())
-        {
-            return;
-        }
         if !self.rows.with(|rows| rows[index].editable()) {
-            return self.open(index);
+            self.info_invoker.replace(Some(origin));
+            self.details
+                .set(Some(self.rows.with(|rows| rows[index].id.clone())));
+            return;
         }
         let ids = self
             .rows
             .with(|rows| rows.iter().map(|row| row.id.clone()).collect());
-        self.select(index);
-        self.details.set(None);
-        self.session
-            .with(|live| live.edit(index, ids, self.target(index)));
+        self.session.with(|live| live.edit(index, ids, origin));
     }
 
     fn navigate(self, index: usize, event: &KeyEvent) {
-        if !event.default_prevented || event.is_composing {
+        if !event.default_prevented || event.is_composing || !self.current(index) {
             return;
         }
+        self.clicks.replace(BodyClicks::default());
         let (first, last) = self.visible.get().unwrap_or((index, index));
         let end = self.rows.with(|rows| rows.len() - 1);
         let target = match event.key.as_str() {
@@ -499,7 +518,7 @@ impl ListView {
                 if self.session.with(|s| s.organize.batch.get_untracked()) {
                     return self.activate(index);
                 }
-                return self.edit(index);
+                return self.open(index, self.target(index));
             }
             key => match self.geometry.destination(key, index, end, (first, last)) {
                 Some(target) => target,
@@ -521,6 +540,10 @@ impl ListView {
     }
 
     fn favorite(self, index: usize) {
+        if !self.current(index) {
+            return;
+        }
+        self.clicks.replace(BodyClicks::default());
         self.rows.with(|rows| {
             let row = &rows[index];
             self.session
@@ -553,6 +576,7 @@ impl ListView {
         let batch_help = self.session.with(|s| s.organization_words().toggle_help);
         let id = row.id.clone();
         let initial = row.usage;
+        let locked = row.locked;
         let usage = computed(move || self.session.with(|s| s.copy.count(&id, initial)));
         let main = view()
             .test_id(&format!("{prefix}-{}", row.id))
@@ -571,10 +595,17 @@ impl ListView {
             .hint(move || {
                 let primary = if batch.get() {
                     batch_help
+                } else if locked {
+                    words.info_help
                 } else {
                     words.row_help
                 };
-                format!("{}: {} · {primary} {help}", words.uses, usage.get())
+                let count = format!("{}: {} · {primary}", words.uses, usage.get());
+                if locked {
+                    count
+                } else {
+                    format!("{count} {help}")
+                }
             })
             .accessibility_state(move || AccessibilityState {
                 selected: chosen.get(),
@@ -583,7 +614,38 @@ impl ListView {
             .focusable(true)
             .capture_keys(ROW_KEYS.clone())
             .on_key_down(move |event: &KeyEvent| self.navigate(index, event))
-            .on_press(move || self.activate(index))
+            .on_press_down(move |e: &PressEvent| {
+                self.clicks.replace(BodyClicks {
+                    down: Some(e.page_position),
+                    first: self.clicks.get().first.filter(|_| e.clicks == 2),
+                });
+            })
+            .on_mouse_move(move |e: &MouseEvent| {
+                if self.clicks.get().moved(e.page_position) {
+                    self.clicks.replace(BodyClicks::default());
+                }
+            })
+            .on_press(move |e: &PressEvent| {
+                let previous = self.clicks.replace(BodyClicks::default());
+                if e.clicks == 0 {
+                    return self.activate(index);
+                }
+                if previous.down.is_none() || previous.moved(e.page_position) {
+                    return;
+                }
+                let Some(node) = target.node() else { return };
+                let body = (index, node, batch.get_untracked());
+                if e.clicks == 2 && previous.first == Some(body) {
+                    return self.open(index, target);
+                }
+                self.activate(index);
+                if e.clicks == 1 {
+                    self.clicks.replace(BodyClicks {
+                        first: Some(body),
+                        down: None,
+                    });
+                }
+            })
             .active(|s| {
                 s.bg(rgb(colors.rail))
                     .outline(px(1.))
@@ -651,13 +713,26 @@ impl ListView {
                             ),
                     ),
             );
-        let details = quiet(
-            words.details,
-            format!("{}: {}", words.details, row.title),
+        let (action, caption) = if row.locked {
+            ("show-info", words.info)
+        } else {
+            ("edit", self.session.with(|s| s.editor.edit_label()))
+        };
+        let invoker = crate::controls::focus_ref();
+        let open = quiet(
+            caption,
+            format!("{caption}: {}", row.title),
             colors,
-            move || self.open(index),
+            move || self.open(index, invoker),
         )
-        .test_id(&format!("prompt-details-{}", row.id))
+        .element_ref(&invoker)
+        .disabled(batch)
+        .accessibility_state(move || AccessibilityState {
+            disabled: batch.get(),
+            ..Default::default()
+        })
+        .disabled_style(|s| s.bg(rgb(colors.well())))
+        .test_id(&format!("prompt-{action}-{}", row.id))
         .flex_none()
         .px_2();
         let favorite = self.session.with(|s| {
@@ -672,6 +747,10 @@ impl ListView {
                 .button(row.id.clone(), row.title.clone(), locked, colors)
                 .px_2()
                 .disabled(move || locked || busy.get())
+                .accessibility_state(move || AccessibilityState {
+                    disabled: locked || busy.get(),
+                    ..Default::default()
+                })
         });
         // Keep the gutter inside the virtual band. The list and the first
         // card share a 16-point title inset without moving the scroll anchor.
@@ -712,7 +791,7 @@ impl ListView {
                                 .text_color(rgb(colors.muted))
                             })),
                     )
-                    .child(details)
+                    .child(open)
                     .child(copy),
             )
         } else {
@@ -722,7 +801,7 @@ impl ListView {
                 .pr(px(16.))
                 .child(main.h_full())
                 .child(favorite)
-                .child(details)
+                .child(open)
                 .child(copy)
         };
         let slot = if grid { view().p_1().child(cell) } else { cell };
@@ -733,9 +812,13 @@ impl ListView {
         let colors = self.design.colors;
         let words = self.words;
         let close = move || {
-            let target = self.target(index);
+            let origin = self
+                .info_invoker
+                .replace(None)
+                .unwrap_or(self.target(index));
             self.details.set(None);
-            after_render(move || target.focus());
+            self.session
+                .with(|s| crate::return_point::Invoker::Control(origin).restore(s.search_field));
         };
         let usage = self
             .session
@@ -756,7 +839,7 @@ impl ListView {
                     .map(|name| text(format!("{}: {name}", words.kind)))
             }));
         }
-        let mut fields = scroll()
+        let fields = scroll()
             .element_ref(&body)
             .flex_1()
             .min_h(px(0.))
@@ -767,24 +850,13 @@ impl ListView {
                     .text_lg()
                     .font_weight(FontWeight::SEMIBOLD),
             )
-            .child(metadata);
-        if let Some(description) = &row.description {
-            fields = fields.child(text(description.clone()).flex_none().text_base().mt_4());
-        }
-        let mut commands = view()
-            .flex_row()
-            .flex_none()
-            .flex_wrap()
-            .justify_end()
-            .gap_2();
-        if row.editable() {
-            let edit = self.session.with(|s| s.editor.edit_label());
-            commands = commands.child(primary(edit, edit, colors, move || self.edit(index)));
-        }
+            .child(metadata)
+            .child(text(words.unlock).text_base().mt_4());
+        let commands = view().flex_row().flex_none().justify_end();
         let panel = overlay(colors)
             .test_id(&format!("prompt-info-{}", row.id))
             .role(AccessibilityRole::Dialog)
-            .label(format!("{}: {}", words.details, row.title))
+            .label(format!("{}: {}", words.info, row.title))
             .capture_keys(capture(navigation_keys()))
             .on_key_down(move |event: &KeyEvent| {
                 if !event.default_prevented || event.is_composing {

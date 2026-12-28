@@ -205,9 +205,11 @@ impl Session {
         effect(move || {
             if let Some(id) = details.get()
                 && !surface.display.with(|screen| {
-                    screen
-                        .results()
-                        .is_some_and(|page| page.items.iter().any(|row| row.id == id.as_str()))
+                    screen.results().is_some_and(|page| {
+                        page.items
+                            .iter()
+                            .any(|row| row.is_locked && row.id == id.as_str())
+                    })
                 })
             {
                 details.set(None);
@@ -337,6 +339,36 @@ impl Session {
         if let Some(task) = self.debounce.take() {
             task.cancel();
         }
+    }
+
+    fn revoke_page(&self) {
+        batch(|| {
+            self.copy.revoke();
+            self.editor.revoke();
+            self.invalidate();
+            self.refresh(false);
+        });
+    }
+
+    // A pointer or accessibility action may beat the authorization watcher.
+    pub(crate) fn accepts_row(&self, index: usize, id: &str) -> bool {
+        if !self.visible.get() || self.composing() || self.modal_active() {
+            return false;
+        }
+        if self
+            .page_authorization
+            .get()
+            .is_none_or(|access| self.panel.state.authorization_snapshot().ok() != Some(access))
+        {
+            self.revoke_page();
+            return false;
+        }
+        self.surface.display.with_untracked(|screen| {
+            screen
+                .results()
+                .and_then(|page| page.items.get(index))
+                .is_some_and(|row| row.id == id)
+        })
     }
 
     fn invalidate(&self) {
@@ -481,6 +513,32 @@ impl Session {
             return;
         };
         if !changed && let Some(target) = origin.target {
+            // A refresh can replace the invoking cell under the editor.
+            // Resolve against the current page and viewport, without another
+            // read or transferring the old selection to its neighbor.
+            if let Invoker::Control(button) = target
+                && button.node().is_none()
+                && let Some((index, ids)) = &origin.row
+            {
+                let next = self.surface.display.with_untracked(|screen| {
+                    let page = screen.results()?;
+                    nearest(ids, *index, page.items.iter().map(|item| item.id.as_str()))
+                });
+                if let Some(index) = next {
+                    self.resume.replace(Some(Resume {
+                        index: Some(index),
+                        viewport: self.viewport.get(),
+                    }));
+                    self.surface.display.update(|_| {});
+                } else {
+                    self.restore_target(if self.filtered() {
+                        self.search_field
+                    } else {
+                        self.new_button
+                    });
+                }
+                return;
+            }
             return target.restore(self.search_field);
         }
         self.reload(false, Some(origin));
@@ -619,11 +677,15 @@ impl Session {
 
     fn reconcile_visit(&self, visit: Visit, page: &PromptPage, memory: Option<FocusMemory>) {
         let viewport = self.viewport.get();
-        // Details opened during this read owns focus, even if the original
+        // Locked Info opened during this read owns focus, even if the original
         // visit started in search. Resolve its successor before unmounting.
         let removed = self.details.with_untracked(|id| {
-            id.as_ref()
-                .is_some_and(|id| !page.items.iter().any(|row| row.id == id.as_str()))
+            id.as_ref().is_some_and(|id| {
+                !page
+                    .items
+                    .iter()
+                    .any(|row| row.is_locked && row.id == id.as_str())
+            })
         });
         let restore = if removed {
             self.details.set(None);
@@ -742,12 +804,7 @@ impl Component for Library {
             while changes.changed().await.is_ok() {
                 // Remove visual and accessibility nodes together, even if lock and
                 // unlock were coalesced by the watcher into one notification.
-                batch(|| {
-                    live.copy.revoke();
-                    live.editor.revoke();
-                    live.invalidate();
-                    live.refresh(false);
-                });
+                live.revoke_page();
             }
         });
         surface.mount()

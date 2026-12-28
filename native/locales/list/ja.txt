@@ -1,4 +1,4 @@
-details=詳細
+info=情報
 close=閉じる
 kind=種類
 text_kind=テキスト
@@ -12,4 +12,6 @@ pinned=ピン留め済み
 favorite=お気に入り
 private=非公開
 locked=ロック中
-row_help=矢印キーでプロンプトを選び、Enter キーで詳細を表示します。
+row_help=Enter キーで編集します。
+info_help=Enter キーで情報を表示します。
+unlock=編集やコピーを行うには「設定 > セキュリティ」でロックを解除してください。

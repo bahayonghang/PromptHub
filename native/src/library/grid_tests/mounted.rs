@@ -1104,7 +1104,7 @@ fn late_search_cannot_resurrect_a_removed_favorite_after_a_layout_switch() {
 }
 
 #[test]
-fn card_disclosure_retains_the_custom_type_pinned_status_and_all_tags() {
+fn card_editor_shows_saved_metadata_and_records_only_successful_copy() {
     use prompthub_core::{
         commands::prompt_type::prompt_type_create, services::prompt_type::PromptTypeCreate,
     };
@@ -1121,6 +1121,7 @@ fn card_disclosure_retains_the_custom_type_pinned_status_and_all_tags() {
     let prompt = prompt_create(
         PromptCreate {
             title: "Story · 分镜".repeat(40),
+            description: Some("First line\nSecond line".into()),
             prompt_type: Some("image".into()),
             type_definition_id: Some(custom.id),
             is_pinned: Some(true),
@@ -1136,29 +1137,43 @@ fn card_disclosure_retains_the_custom_type_pinned_status_and_all_tags() {
         &state,
     )
     .unwrap();
-    let mut window = Window::new(state.state.clone(), by_title());
+    let writes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let clipboard = writes.clone();
+    let mut window = Window::with_context(
+        state.state.clone(),
+        by_title(),
+        EngineContext::default().with(crate::copy::Clipboard(Arc::new(move |_| {
+            clipboard.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }))),
+    );
     window.press("layout-grid");
     let card = format!("prompt-card-{}", prompt.id);
     let name = window.label(&card);
     assert!(name.contains(&prompt.title) && name.contains("Pinned"));
-    let visible =
-        |needle: &str, window: &Window| window.text.values().any(|text| text.contains(needle));
-    assert!(visible("Storyboard", &window));
-    assert!(visible("one, two +2", &window));
-    window.press(&format!("prompt-details-{}", prompt.id));
-    assert!(visible("Type: Storyboard", &window));
-    assert!(visible("Tags: one, two, three, four", &window));
-    assert!(!visible("synthetic body", &window));
-    drop(window);
-
-    // Enter now opens an editable image definition, not the body-free disclosure.
-    let mut window = Window::new(state.state.clone(), by_title());
-    window.press("layout-grid");
+    assert!(window.text.values().any(|text| text.contains("Storyboard")));
     window.key(&card, "Enter");
     window.until(|w| w.find("editor-body").is_some());
+    assert_eq!(window.text[&window.id("editor-title")], prompt.title);
     window.press("editor-metadata");
     window.until(|w| w.find("editor-custom-0").is_some());
+    assert_eq!(
+        window.text[&window.id("editor-description")],
+        "First line\nSecond line"
+    );
     assert_eq!(window.label("editor-custom-0"), "Storyboard · Image");
+    let record = |window: &Window| window.text[&window.id("editor-record")].clone();
+    assert!(record(&window).contains(&prompt.updated_at));
+    assert!(record(&window).contains("Revision: 1"));
+    assert!(record(&window).contains("Uses: 0"));
+    assert_eq!(writes.load(std::sync::atomic::Ordering::SeqCst), 0);
+    window.press("editor-copy");
+    window.until(|w| record(w).contains("Uses: 1"));
+    assert_eq!(writes.load(std::sync::atomic::Ordering::SeqCst), 1);
+    let fresh = fetch_page(by_title(), &state).unwrap();
+    assert_eq!(fresh.items[0].usage_count, 1);
+    assert_eq!(fresh.items[0].updated_at, prompt.updated_at);
+    assert_eq!(fresh.items[0].current_version, 1);
     for name in ["editor-custom-0", "editor-pin"] {
         assert_eq!(
             window.nodes[&window.id(name)].accessibility.state.pressed,
