@@ -85,7 +85,12 @@ impl Feedback {
             .with(|counts| counts.get(id).copied().unwrap_or(initial).max(initial))
     }
 
-    pub fn status(self, id: &str) -> Option<CopyStatus> {
+    pub fn caption(self, id: &str, words: &Words) -> &'static str {
+        self.status(id)
+            .map_or(words.copy, |status| status.caption(words))
+    }
+
+    pub(crate) fn status(self, id: &str) -> Option<CopyStatus> {
         self.notice.with(|notice| {
             let notice = notice
                 .as_deref()

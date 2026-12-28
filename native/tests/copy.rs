@@ -544,6 +544,7 @@ fn an_older_copy_timeout_cannot_clear_a_newer_warning_or_its_recorded_count() {
     );
     let message = group.message(words).unwrap();
     assert!(message.contains(words.success) && message.contains(words.usage_failed));
+    assert_eq!(group.caption("later", words), words.copied);
     assert_eq!(group.count("later", 2), 3);
     group.revoke();
     dismiss();

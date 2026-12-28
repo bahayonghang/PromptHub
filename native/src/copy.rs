@@ -132,8 +132,7 @@ impl CopyFlow {
         if self.active() {
             words.waiting
         } else {
-            self.status(id)
-                .map_or(words.copy, |status| status.caption(words))
+            self.feedback.caption(id, words)
         }
     }
 
