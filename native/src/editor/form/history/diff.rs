@@ -55,7 +55,7 @@ pub(super) fn changes(
         if old == new {
             return;
         }
-        let mut block = view().flex_col().gap_2().min_w(px(0.));
+        let mut block = row().items_start().gap_3();
         let (old, new) = match (old, new) {
             (Some(a), Some(b)) => {
                 let (a, b) = changed_lines(a, b);
@@ -69,8 +69,10 @@ pub(super) fn changes(
                 let detail = SharedString::from(format!("{change} · {name}\n{value}"));
                 let keys = [Key::PageUp, Key::PageDown, Key::Home, Key::End];
                 block = block.child(
-                    view()
+                    form.lane()
                         .test_id(&format!("history-{id}-{}", fields.len()))
+                        .bg(move || rgb(form.design.get().colors.well()))
+                        .p_3()
                         .accessible(true)
                         .role(AccessibilityRole::Text)
                         .label(detail.clone())
@@ -98,7 +100,7 @@ pub(super) fn changes(
                             };
                             form.scroll.scroll_to(point(px(0.), px(next)), false);
                         })
-                        .child(text(detail)),
+                        .child(text(detail).max_w_full().font_family(CODE_FONT)),
                 );
             }
         }

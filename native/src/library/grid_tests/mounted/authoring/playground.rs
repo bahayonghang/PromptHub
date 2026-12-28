@@ -2,6 +2,57 @@ use super::*;
 use prompthub_core::commands::evaluation::{profile_list, run_list};
 
 #[test]
+fn private_echo_keeps_profile_edits_but_not_a_stream_across_relock() {
+    use prompthub_core::commands::security::security_unlock;
+
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let password = "synthetic echo test";
+    security_set_master_password(password.into(), &state).unwrap();
+    let body = "Protected response";
+    let prompt = prompt_create(
+        PromptCreate {
+            title: "Authoring".into(),
+            user_prompt: body.into(),
+            is_private: Some(true),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap();
+    let mut window = Window::new(state.state.clone(), by_title());
+    window.key(&format!("prompt-row-{}", prompt.id), "Enter");
+    window.until(|w| w.find("editor-playground").is_some());
+    window.press("editor-playground");
+    window.until(|w| w.find("play-setup").is_some());
+    window.key("play-setup", "ArrowRight");
+    assert_eq!(window.focus, Some(window.id("play-profiles")));
+    window.type_value("play-name", "Offline");
+    window.type_value("play-parameters", r#"{"delayMs":2500}"#);
+    window.press("play-setup");
+    window.press("play-profiles");
+    window.press("play-save");
+    window.until(|w| w.find("play-profile-0").is_some());
+    assert_eq!(profile_list(&state).unwrap()[0].name, "Offline");
+    window.press("play-setup");
+    window.press("play-run");
+    window.until(|w| w.find("play-output").is_some_and(|id| w.text[&id] == body));
+    assert_eq!(run_list(&state).unwrap()[0].status, "running");
+    window.press("editor-lock");
+    security_unlock(password.into(), &state).unwrap();
+    window.until(|_| run_list(&state).unwrap()[0].status != "running");
+    assert!(window.find("editor-notice").is_some());
+    assert!(window.find("play-output").is_none());
+    assert!(!window.text.values().any(|value| value.contains(body)));
+    assert!(!window.nodes.values().any(|node| {
+        node.accessibility
+            .label
+            .as_deref()
+            .is_some_and(|s| s.contains(body))
+    }));
+}
+
+#[test]
 fn playground_uses_saved_messages_and_immutable_profiles_and_reopens_history() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();

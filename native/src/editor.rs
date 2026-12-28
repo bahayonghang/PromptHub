@@ -404,12 +404,9 @@ impl Editor {
         let title = session.title;
         let draft = session.draft;
         let chat = session.chat;
-        let close = focus_ref();
-        let duplicate = focus_ref();
         let labels = words::Labels::for_tag(self.panel.language.get());
         let form = form::Form::new(&session, design, composing, serial, w, labels);
         drop(session);
-        let frozen = move || status.get().frozen();
         let writing = move || status.get().writing();
         let name = move || if existing.get() { w.edit } else { w.new };
         let editor = self.clone();
@@ -422,7 +419,7 @@ impl Editor {
             .gap_2()
             .px_1()
             .child(dynamic(move || heading_text(name())))
-            .child(view().flex_1())
+            .child(form.field("editor-title", w.title, title, 0.).flex_1())
             .child(
                 quiet(
                     move || {
@@ -454,17 +451,41 @@ impl Editor {
                 .disabled_style(|s| s.bg(move || rgb(design.get().colors.well()))),
             )
             .child(dynamic(move || {
-                unlocked().then(|| {
-                    lock.button(words.lock, Action::Go(Intent::Lock))
-                        .test_id("editor-lock")
-                        .disabled(frozen)
-                })
+                unlocked()
+                    .then(|| form.navigation(lock.clone(), "editor-lock", words.lock, Intent::Lock))
             }));
-        let fields = view()
+        let editor = self.clone();
+        let utilities = view()
             .flex_col()
-            .flex_none()
-            .p_1()
-            .gap(move || px(if design.get().compact { 8. } else { 12. }))
+            .gap_2()
+            .pt_3()
+            .border_t_1()
+            .border_color(move || rgb(design.get().colors.line))
+            .child(dynamic(move || {
+                existing.get().then(|| {
+                    view()
+                        .flex_col()
+                        .gap_1()
+                        .child(
+                            form.navigation(
+                                editor.clone(),
+                                "editor-duplicate",
+                                w.duplicate,
+                                Intent::Duplicate,
+                            )
+                            .disabled(writing),
+                        )
+                        .child(
+                            form.navigation(
+                                editor.clone(),
+                                "editor-delete",
+                                w.delete,
+                                Intent::Delete,
+                            )
+                            .disabled(writing),
+                        )
+                })
+            }))
             .child(dynamic(move || {
                 let note = if !unlocked() {
                     words.unlock_hint
@@ -474,8 +495,7 @@ impl Editor {
                     return None;
                 };
                 Some(text(note).text_color(move || rgb(design.get().colors.muted)))
-            }))
-            .child(form.fields(self.clone()));
+            }));
         let editor = self.clone();
         // Keep the live region stable while typing more into a dirty draft.
         let save_feedback = computed(move || {
@@ -532,7 +552,7 @@ impl Editor {
                     })
             })
         });
-        let editor = self.clone();
+        let save = self.clone();
         let copy = self.clone();
         let start = self.clone();
         let feedback = self.clone();
@@ -548,66 +568,49 @@ impl Editor {
                     },
                     crate::copy::copy_label(self.panel.language.get()),
                     design,
-                    move || start.act(Action::Copy),
+                    move || {
+                        if !composing.get_untracked() {
+                            start.act(Action::Copy);
+                        }
+                    },
                 )
                 .test_id("editor-copy")
+                .min_w(px(56.))
                 .hint(key_label("mod+enter"))
                 .element_ref(&self.copy_origin)
                 .disabled(writing),
             )
             .child(
-                self.button(w.close, Action::Go(Intent::Close))
-                    .element_ref(&close)
-                    .test_id("editor-close")
-                    .disabled(frozen),
+                form.navigation(self.clone(), "editor-close", w.close, Intent::Close)
+                    .min_w(px(56.)),
             )
             .child(
-                self.button(w.save, Action::Save)
-                    .hint(key_label("mod+s"))
-                    .test_id("editor-save")
-                    .disabled(writing),
+                primary(w.save, w.save, design, move || {
+                    if !composing.get_untracked() {
+                        save.act(Action::Save);
+                    }
+                })
+                .hint(key_label("mod+s"))
+                .test_id("editor-save")
+                .min_w(px(56.))
+                .disabled(writing),
             );
         let footer = actions()
             .flex_none()
             .px_1()
-            .child(dynamic(move || {
-                existing.get().then(|| {
-                    actions()
-                        .child(
-                            editor
-                                .button(w.duplicate, Action::Go(Intent::Duplicate))
-                                .test_id("editor-duplicate")
-                                .disabled(writing)
-                                .element_ref(&duplicate),
-                        )
-                        .child(
-                            editor
-                                .button(w.delete, Action::Go(Intent::Delete))
-                                .test_id("editor-delete")
-                                .disabled(writing),
-                        )
-                })
-            }))
+            .pt_3()
+            .border_t_1()
+            .border_color(move || rgb(design.get().colors.line))
             .child(view().flex_auto().min_w(px(0.)).max_w_full().child(message))
             .child(commands);
         sheet(design)
             .test_id("prompt-editor")
             .label(move || SharedString::from(name()))
-            .max_w(px(864.))
+            .max_w(px(1040.))
             .h_full()
-            .max_h(px(800.))
+            .max_h(px(880.))
             .child(header)
-            .child(
-                scroll()
-                    .test_id("editor-scroll")
-                    .element_ref(&form.scroll)
-                    .on_scroll(move |event: &ScrollEvent| {
-                        form.offset.replace(event.offset.y.0);
-                    })
-                    .min_h(px(0.))
-                    .flex_1()
-                    .child(fields),
-            )
+            .child(form.fields(self.clone(), utilities))
             .child(dynamic(move || {
                 existing.get();
                 let session = feedback.session.borrow();

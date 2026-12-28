@@ -10,6 +10,94 @@ use prompthub_core::{
 };
 
 #[test]
+fn chat_and_revision_comparison_reflow_without_losing_the_draft_in_each_locale() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let messages = |content: &str| {
+        Some(vec![PromptMessage {
+            role: "user".into(),
+            content: content.into(),
+        }])
+    };
+    let id = prompt_create(
+        PromptCreate {
+            title: "Conversation".into(),
+            messages: messages("Question"),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap()
+    .id;
+    prompt_update(
+        id.clone(),
+        PromptUpdate {
+            messages: messages("改訂版"),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap();
+    for language in prompthub_native::locale::LANGUAGES {
+        let (sender, reading) = tokio::sync::watch::channel(Reading::default());
+        let mut window = Window::with_context(
+            state.state.clone(),
+            by_title(),
+            EngineContext::default().with(language).with(reading),
+        );
+        window.key(&format!("prompt-row-{id}"), "Enter");
+        window.until(|w| w.find("editor-message-0").is_some());
+        window.press("editor-history");
+        window.until(|w| w.find("history-added-0").is_some());
+        let bounds = |w: &Window, name: &str| w.core.measure(w.id(name)).unwrap();
+        let before = bounds(&window, "history-removed-0");
+        let after = bounds(&window, "history-added-0");
+        assert!(
+            before.page.x + before.frame.size.width <= after.page.x,
+            "{language}"
+        );
+        let original = bounds(&window, "editor-navigation").frame.size.width;
+        window.core.set_viewport(size(px(720.), px(600.)));
+        sender.send_replace(Reading {
+            percent: 150,
+            contrast: false,
+        });
+        window.render();
+        window.until(|w| bounds(w, "editor-navigation").frame.size.width > original);
+        let before = bounds(&window, "history-removed-0");
+        let after = bounds(&window, "history-added-0");
+        assert!(
+            before.page.y + before.frame.size.height <= after.page.y,
+            "{language}"
+        );
+        for name in [
+            "history-added-0",
+            "editor-title",
+            "editor-save",
+            "editor-copy",
+            "editor-close",
+        ] {
+            let field = bounds(&window, name);
+            assert!(
+                field.frame.size.width.0 >= 48.
+                    && field.page.x.0 >= 0.
+                    && field.page.x.0 + field.frame.size.width.0 <= 720.,
+                "{language} {name}: {field:?}"
+            );
+        }
+        window.press("editor-definition");
+        window.press("editor-add-assistant");
+        assert_eq!(window.focus, Some(window.id("editor-message-1")));
+        window.type_value("editor-message-1", "旅人");
+        let input = window.id("editor-message-1");
+        window.press("editor-history");
+        assert!(window.find("history-dirty").is_some());
+        window.press("editor-definition");
+        assert_eq!(window.id("editor-message-1"), input);
+    }
+}
+
+#[test]
 fn keyboard_selects_an_older_revision_and_preserves_long_cjk_changes() {
     let dir = tempfile::tempdir().unwrap();
     let state = startup::open(dir.path()).unwrap();
@@ -485,7 +573,7 @@ fn named_snapshot_and_confirmed_restore_append_without_rewriting_history() {
     drop(db);
     window.press("history-restore");
     window.press("history-confirm");
-    window.until(|w| w.find("editor-body").is_some());
+    window.until(|w| w.find("history-confirm").is_none() && w.find("history-v3").is_none());
     assert_eq!(window.text[&window.id("editor-body")], "Before");
     window.press("editor-close");
     let row = format!("prompt-row-{id}");

@@ -201,42 +201,40 @@ impl Cells {
                 )
                 .disabled(self.matrix.play.busy);
             body = body.child(
-                column()
-                    .flex_1()
-                    .min_w(px(240.))
-                    .child(row().child(open))
-                    .child(
-                        view()
-                            .test_id(&format!("review-{prefix}-{index}"))
-                            .accessible(true)
-                            .role(AccessibilityRole::Text)
-                            .label(value.clone())
-                            .element_ref(&focus_ref())
-                            .focusable(true)
-                            .focus_visible(|s| {
-                                s.outline(px(2.))
-                                    .outline_offset(px(2.))
-                                    .outline_color(move || rgb(form.design.get().colors.accent))
-                            })
-                            .capture_keys(KeyCapture::keys(keys.into_iter().map(|key| Keystroke {
-                                key,
-                                modifiers: Default::default(),
-                            })))
-                            .on_key_down(move |event: &KeyEvent| {
-                                if !event.default_prevented || event.is_composing || !form.live() {
-                                    return;
-                                }
-                                let next = match event.key.as_str() {
-                                    "PageUp" => (form.offset.get() - 160.).max(0.),
-                                    "PageDown" => form.offset.get() + 160.,
-                                    "Home" => 0.,
-                                    "End" => return form.scroll.scroll_to_end(false),
-                                    _ => return,
-                                };
-                                form.scroll.scroll_to(point(px(0.), px(next)), false);
-                            })
-                            .child(text(value).flex_1().min_w(px(0.))),
-                    ),
+                form.lane().child(row().child(open)).child(
+                    view()
+                        .test_id(&format!("review-{prefix}-{index}"))
+                        .accessible(true)
+                        .role(AccessibilityRole::Text)
+                        .label(value.clone())
+                        .element_ref(&focus_ref())
+                        .focusable(true)
+                        .focus_visible(|s| {
+                            s.outline(px(2.))
+                                .outline_offset(px(2.))
+                                .outline_color(move || rgb(form.design.get().colors.accent))
+                        })
+                        .capture_keys(KeyCapture::keys(keys.into_iter().map(|key| Keystroke {
+                            key,
+                            modifiers: Default::default(),
+                        })))
+                        .on_key_down(move |event: &KeyEvent| {
+                            if !event.default_prevented || event.is_composing || !form.live() {
+                                return;
+                            }
+                            let next = match event.key.as_str() {
+                                "PageUp" => (form.offset.get() - 160.).max(0.),
+                                "PageDown" => form.offset.get() + 160.,
+                                "Home" => 0.,
+                                "End" => return form.scroll.scroll_to_end(false),
+                                _ => return,
+                            };
+                            form.scroll.scroll_to(point(px(0.), px(next)), false);
+                        })
+                        .p_3()
+                        .bg(move || rgb(form.design.get().colors.well()))
+                        .child(text(value).font_family(CODE_FONT).max_w_full()),
+                ),
             );
         }
         body

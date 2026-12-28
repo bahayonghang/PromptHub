@@ -5,7 +5,7 @@ mod profiles;
 mod sets;
 mod stream;
 
-use super::{Editor, Form, column, label, row};
+use super::{CODE_FONT, Editor, Form, column, label, row};
 use nsh_core::{LiveRegion, prelude::*};
 use prompthub_core::{
     commands::{evaluation as api, version::prompt_version_list},
@@ -147,7 +147,7 @@ fn recorded_failures_are_localized_without_transport_details() {
     );
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Section {
     Setup,
     Profiles,
@@ -176,6 +176,7 @@ struct Play {
     selected: Signal<usize>,
     profiles: Signal<Vec<Profile>>,
     profile: Signal<Option<usize>>,
+    profile_draft: profiles::Draft,
     inputs: Signal<BTreeMap<String, String>>,
     section: Signal<Section>,
     busy: Signal<bool>,
@@ -208,6 +209,7 @@ fn saved_versions(id: String, state: &AppState) -> Result<Vec<Revision>, AppErro
 pub(super) struct Drafts {
     owner: Owner,
     sets: Signal<Option<sets::Draft>>,
+    profile: profiles::Draft,
     busy: Signal<bool>,
     notice: Signal<String>,
 }
@@ -217,6 +219,7 @@ impl Drafts {
         Self {
             owner: Owner::current(),
             sets: signal_with(None, SignalEquals::Never),
+            profile: profiles::Draft::new(),
             busy: signal(false),
             notice: signal(String::new()),
         }
@@ -246,6 +249,7 @@ impl Form {
             selected: signal(0),
             profiles: signal(Vec::new()),
             profile: signal(None),
+            profile_draft: drafts.profile,
             inputs: signal(BTreeMap::new()),
             section: signal(Section::Setup),
             busy: signal(false),
@@ -293,32 +297,29 @@ impl Play {
                 self
             }
         };
-        let mut sections = row();
-        for (id, name, section) in [
-            ("play-setup", self.w.setup, Section::Setup),
-            ("play-profiles", self.w.profiles, Section::Profiles),
-            ("play-history", self.w.history, Section::History),
-            ("play-sets", self.w.sets, Section::Sets),
-            ("play-matrix", self.w.matrix, Section::Matrix),
-            ("play-labels", self.w.labels, Section::Labels),
-        ] {
-            sections = sections.child(
-                self.form
-                    .choice(
-                        id,
-                        name,
-                        move || self.section.get() == section,
-                        move || {
-                            let active = self.section.get_untracked();
-                            if active != section && !current(active).busy.get_untracked() {
-                                self.clear();
-                                self.section.set(section);
-                            }
-                        },
-                    )
-                    .disabled(move || current(self.section.get()).busy.get()),
-            );
-        }
+        let panel = element_ref();
+        let sections = self.form.tabs(
+            row()
+                .gap_1()
+                .pb_2()
+                .border_b_1()
+                .border_color(move || rgb(self.form.design.get().colors.line)),
+            [
+                ("play-setup", self.w.setup, Section::Setup),
+                ("play-profiles", self.w.profiles, Section::Profiles),
+                ("play-history", self.w.history, Section::History),
+                ("play-sets", self.w.sets, Section::Sets),
+                ("play-matrix", self.w.matrix, Section::Matrix),
+                ("play-labels", self.w.labels, Section::Labels),
+            ],
+            self.section,
+            panel,
+            move || current(self.section.get()).busy.get(),
+            move |section| {
+                self.clear();
+                self.section.set(section);
+            },
+        );
         column()
             .child(sections)
             .child(dynamic(move || {
@@ -329,22 +330,31 @@ impl Play {
                 (!message.is_empty()).then(|| {
                     text(message)
                         .test_id("play-notice")
+                        .role(AccessibilityRole::Status)
+                        .font_weight(FontWeight::SEMIBOLD)
                         .accessibility_live_region(|| LiveRegion::Polite)
                 })
             }))
-            .child(dynamic(move || {
-                if self.stream.active.get() {
-                    return column();
-                }
-                match self.section.get() {
-                    Section::Setup => self.setup(),
-                    Section::Profiles => self.profile_view(),
-                    Section::History => self.history(),
-                    Section::Sets => set_page.sets(drafts.sets),
-                    Section::Matrix => self.matrix(),
-                    Section::Labels => self.labels(),
-                }
-            }))
+            .child(
+                view()
+                    .role(AccessibilityRole::TabPanel)
+                    .element_ref(&panel)
+                    .flex_col()
+                    .min_w(px(0.))
+                    .child(dynamic(move || {
+                        if self.stream.active.get() {
+                            return column();
+                        }
+                        match self.section.get() {
+                            Section::Setup => self.setup(),
+                            Section::Profiles => self.profile_view(),
+                            Section::History => self.history(),
+                            Section::Sets => set_page.sets(drafts.sets),
+                            Section::Matrix => self.matrix(),
+                            Section::Labels => self.labels(),
+                        }
+                    })),
+            )
     }
 
     fn clear(self) {
@@ -460,20 +470,39 @@ impl Play {
                     .disabled(self.busy),
             );
         }
-        column()
-            .child(text(self.w.saved_only))
+        // Wrap the result below setup when the two reading columns no longer
+        // fit. A result must not remount the controls holding the current inputs.
+        let setup = self
+            .form
+            .lane()
+            .child(
+                text(self.w.saved_only)
+                    .text_color(move || rgb(self.form.design.get().colors.muted)),
+            )
             .child(versions)
             .child(self.profile_summary())
             .child(dynamic(move || {
                 self.revisions
                     .with(|list| self.fields(&list[self.selected.get()]))
             }))
-            .child(controls)
+            .child(controls);
+        view()
+            .flex_row()
+            .flex_wrap()
+            .items_start()
+            .gap_4()
+            .child(setup)
             .child(dynamic(move || {
-                self.preview
-                    .with(|messages| messages.as_ref().map(|m| self.messages(m)))
+                if self.result.with(Option::is_some) {
+                    Some(self.form.lane().child(self.detail()))
+                } else {
+                    self.preview.with(|messages| {
+                        messages
+                            .as_ref()
+                            .map(|m| self.form.lane().child(self.messages(m)))
+                    })
+                }
             }))
-            .child(self.detail())
     }
 
     fn fields(self, revision: &Revision) -> View {
@@ -597,7 +626,13 @@ impl Play {
                     .flex_col()
                     .gap_1()
                     .child(label(format!("{}. {role}", i + 1)))
-                    .child(text(message.content.clone()).test_id(&format!("play-message-{i}"))),
+                    .child(
+                        text(message.content.clone())
+                            .test_id(&format!("play-message-{i}"))
+                            .max_w_full()
+                            .p_2()
+                            .bg(move || rgb(self.form.design.get().colors.well())),
+                    ),
             );
         }
         list

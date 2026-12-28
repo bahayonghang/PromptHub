@@ -1,5 +1,5 @@
 use super::*;
-use crate::editor::{Action, Intent};
+use crate::editor::Intent;
 use prompthub_core::{
     commands::prompt::{prompt_search, reference_list},
     models::SearchQuery,
@@ -39,10 +39,12 @@ impl Form {
                 None => return column().child(text(l.loading)),
             };
             let open = |id: String, title: String, direction: &str| {
-                let target = editor.clone();
-                self.button(&format!("editor-{direction}-{id}"), title, move || {
-                    target.act(Action::Go(Intent::Open(id.clone())))
-                })
+                self.navigation(
+                    editor.clone(),
+                    &format!("editor-{direction}-{id}"),
+                    title,
+                    Intent::Open(id),
+                )
             };
             let mut links = column().child(label(l.outgoing));
             if refs.outgoing.is_empty() {
