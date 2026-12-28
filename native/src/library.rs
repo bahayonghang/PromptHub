@@ -626,9 +626,14 @@ impl Session {
             self.details.set(None);
             self.visible.get() && !self.panel.host.covers_content() && !self.modal_active()
         } else {
-            !visit.search
-                && (viewport.offset - visit.resume.viewport.offset).abs() < 1.
-                && self.can_restore(memory)
+            // Scrolling cancels the old return target, not a subsequent Tab.
+            // A visit restored to search starts with no row cursor, even
+            // when the page still has a selection.
+            let cursor = self.row_cursor.get();
+            let moved = cursor.is_some() && (visit.search || cursor != visit.resume.index);
+            let unchanged =
+                !visit.search && (viewport.offset - visit.resume.viewport.offset).abs() < 1.;
+            (moved || unchanged) && self.can_restore(memory)
         };
         if page.items.is_empty() {
             if restore {

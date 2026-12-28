@@ -242,23 +242,24 @@ fn a_departed_folder_drop_cannot_block_the_settings_keyboard() {
     assert_eq!(window.label(&to), "Archive / Draft · 0");
 }
 
+fn tab_to_row(window: &mut Window, id: &str) {
+    let row = window.id(&format!("prompt-row-{id}"));
+    window
+        .core
+        .set_states(row, nsh_core::tailwind::state::FOCUSED);
+    window
+        .core
+        .component_event(row, EventKind::Focus, &EventPayload::None);
+    window.render();
+}
+
 #[test]
 fn tabbed_row_wins_over_selection_on_return_and_on_a_late_reorder() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
     let (mut window, ids, _) = filtered(state.state.clone());
     let selected = format!("prompt-row-{}", ids[15]);
-    let tab_to = |window: &mut Window, index: usize| {
-        let row = window.id(&format!("prompt-row-{}", ids[index]));
-        window
-            .core
-            .set_states(row, nsh_core::tailwind::state::FOCUSED);
-        window
-            .core
-            .component_event(row, EventKind::Focus, &EventPayload::None);
-        window.render();
-    };
-    tab_to(&mut window, 16);
+    tab_to_row(&mut window, &ids[16]);
     window.press("nav-settings");
     prompt_delete(ids[14].clone(), &state).unwrap();
     let pool = state.pool.lock().unwrap().clone().unwrap();
@@ -268,7 +269,7 @@ fn tabbed_row_wins_over_selection_on_return_and_on_a_late_reorder() {
         window.focus,
         Some(window.id(&format!("prompt-row-{}", ids[16])))
     );
-    tab_to(&mut window, 17);
+    tab_to_row(&mut window, &ids[17]);
     let old_list = window.id("prompt-list");
     drop(held);
     window.until(|w| w.id("prompt-list") != old_list);
@@ -277,6 +278,122 @@ fn tabbed_row_wins_over_selection_on_return_and_on_a_late_reorder() {
         Some(window.id(&format!("prompt-row-{}", ids[17])))
     );
     assert!(window.label(&selected).contains("Selected"));
+}
+
+#[test]
+fn late_refresh_after_scrolling_follows_only_a_new_keyboard_target() {
+    for tab in [None, Some(17usize), Some(16)] {
+        let root = tempfile::tempdir().unwrap();
+        let state = startup::open(root.path()).unwrap();
+        let (mut window, ids, offset) = filtered(state.state.clone());
+        let selected = format!("prompt-row-{}", ids[15]);
+        window.press("nav-settings");
+        prompt_delete(ids[16].clone(), &state).unwrap();
+        let pool = state.pool.lock().unwrap().clone().unwrap();
+        let held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
+        window.command("escape");
+        assert_eq!(window.focus, Some(window.id(&selected)));
+        tab_to_row(&mut window, &ids[15]);
+        let current = offset * 0.8;
+        window.scroll_to("prompt-list", current);
+        if let Some(index) = tab {
+            window.core.set_states(window.id(&selected), 0);
+            tab_to_row(&mut window, &ids[index]);
+        }
+        // Record only focus requests issued by the new projection.
+        window.focus = None;
+        let old_list = window.id("prompt-list");
+        drop(held);
+        window.until(|w| w.id("prompt-list") != old_list);
+        assert_eq!(
+            window.focus,
+            tab.map(|_| window.id(&format!("prompt-row-{}", ids[17])))
+        );
+        assert!((window.scroll[&window.id("prompt-list")] - current).abs() < 1.);
+        assert!(window.label(&selected).contains("Selected"));
+    }
+}
+
+#[test]
+fn late_refresh_leaves_a_newer_toolbar_or_palette_focus_alone() {
+    use nsh_core::tailwind::state::FOCUSED;
+
+    for target in ["sort-title", "palette-input"] {
+        let root = tempfile::tempdir().unwrap();
+        let state = startup::open(root.path()).unwrap();
+        let ids = seed(&state, 3);
+        let mut window = Window::with_context(
+            state.state.clone(),
+            by_title(),
+            desktop(nsh_core::platform::Os::Windows),
+        );
+        window.press(&format!("prompt-row-{}", ids[0]));
+        window.press("nav-settings");
+        prompt_delete(ids[1].clone(), &state).unwrap();
+        let pool = state.pool.lock().unwrap().clone().unwrap();
+        let held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
+        window.command("escape");
+        tab_to_row(&mut window, &ids[2]);
+        if target == "palette-input" {
+            window.command("mod+k");
+        }
+        let control = window.id(target);
+        window
+            .core
+            .set_states(window.id(&format!("prompt-row-{}", ids[2])), 0);
+        window.core.set_states(control, FOCUSED);
+        window.render();
+        window.focus = None;
+        drop(held);
+        window.until(|w| w.titles("prompt-row-").len() == 2);
+        assert_eq!(window.id(target), control);
+        assert_eq!(window.focus, None);
+    }
+}
+
+#[test]
+fn late_refresh_from_search_returns_a_newly_focused_last_row_to_a_live_control() {
+    for filtered in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let state = startup::open(root.path()).unwrap();
+        let id = add(&state, "Only");
+        let mut window = Window::with_context(
+            state.state.clone(),
+            SearchQuery {
+                keyword: filtered.then(|| "Only".into()),
+                ..by_title()
+            },
+            desktop(nsh_core::platform::Os::Windows),
+        );
+        window.command("mod+f");
+        window.core.set_states(
+            window.id("search-input"),
+            nsh_core::tailwind::state::FOCUSED,
+        );
+        window.render();
+        window.press("nav-settings");
+        prompt_delete(id.clone(), &state).unwrap();
+        let pool = state.pool.lock().unwrap().clone().unwrap();
+        let held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
+        window.command("escape");
+        let search = window.id("search-input");
+        assert_eq!(window.focus, Some(search));
+        window
+            .core
+            .set_states(search, nsh_core::tailwind::state::FOCUSED);
+        window.render();
+        window.core.set_states(search, 0);
+        tab_to_row(&mut window, &id);
+        window.focus = None;
+        drop(held);
+        window.until(|w| w.find("prompt-list").is_none());
+        let target = if filtered {
+            "search-input"
+        } else {
+            "prompt-new"
+        };
+        assert_eq!(window.focus, Some(window.id(target)));
+    }
 }
 
 #[test]
