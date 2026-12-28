@@ -361,14 +361,11 @@ impl Play {
                 if let Some(ms) = record.duration_ms {
                     status.push_str(&format!(" · {ms} ms"));
                 }
-                let mut body = column()
-                    .test_id("play-result")
-                    .child(
-                        text(status)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .accessibility_live_region(|| LiveRegion::Polite),
-                    )
-                    .child(text(format!("{} · {}", record.started_at, record.id)));
+                let mut body = column().test_id("play-result").child(
+                    text(status)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .accessibility_live_region(|| LiveRegion::Polite),
+                );
                 if let Some(message) = &record.error {
                     body = body.child(text(self.w.failure(message)).test_id("play-error"));
                 }
@@ -384,7 +381,10 @@ impl Play {
                         body = body.child(text(format!("{name}: {value}")));
                     }
                 }
-                body = body.child(self.messages(&record.rendered_messages));
+                body = body.child(self.messages(&record.rendered_messages)).child(
+                    text(format!("{} · {}", record.started_at, record.id))
+                        .text_color(move || rgb(self.form.design.get().colors.muted)),
+                );
                 if let Some(i) = revision
                     && self.section.get_untracked() == Section::History
                     && let Some(p) = self.profiles.with_untracked(|profiles| {
@@ -453,7 +453,8 @@ impl Play {
                     .readonly(true)
                     .multiline(true)
                     .value(value)
-                    .h(move || px(144. * self.form.design.get().scale)),
+                    .font_family("Consolas, Menlo, monospace")
+                    .h(move || px(192. * self.form.design.get().scale)),
             )
     }
 }

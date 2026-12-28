@@ -3,6 +3,51 @@ use crate::controls::text_input;
 use nsh_core::{AutoCapitalize, element::Composition};
 use prompthub_core::models::ExecutionProfileInput;
 
+// Keep unfinished settings for this immutable revision. Never move a typed
+// credential or a pending key removal out of the mounted profile form.
+#[derive(Clone, Copy)]
+pub(super) struct Draft {
+    revision: Stored<Option<String>>,
+    name: Signal<String>,
+    remote: Signal<bool>,
+    endpoint: Signal<String>,
+    model: Signal<String>,
+    parameters: Signal<String>,
+}
+
+impl Draft {
+    pub(super) fn new() -> Self {
+        Self {
+            revision: stored(None),
+            name: signal(String::new()),
+            remote: signal(false),
+            endpoint: signal(String::new()),
+            model: signal("deterministic".into()),
+            parameters: signal("{}".into()),
+        }
+    }
+
+    fn select(self, profile: Option<&Profile>) {
+        if self
+            .revision
+            .with(|id| id.as_ref() == profile.map(|p| &p.id))
+        {
+            return;
+        }
+        self.revision.replace(profile.map(|p| p.id.clone()));
+        self.name
+            .set(profile.map(|p| p.name.clone()).unwrap_or_default());
+        self.remote
+            .set(profile.is_some_and(|p| p.provider == "openai-compatible"));
+        self.endpoint
+            .set(profile.and_then(|p| p.endpoint.clone()).unwrap_or_default());
+        self.model
+            .set(profile.map_or_else(|| "deterministic".into(), |p| p.model.clone()));
+        self.parameters
+            .set(profile.map_or_else(|| "{}".into(), |p| p.parameters.to_string()));
+    }
+}
+
 impl Play {
     pub(super) fn profile_summary(self) -> View {
         let mut line = row().child(label(self.w.profile));
@@ -71,11 +116,15 @@ impl Play {
     fn edit_profile(self, profile: Option<&Profile>) -> View {
         let f = self.form;
         let w = self.w;
-        let name = signal(profile.map(|p| p.name.clone()).unwrap_or_default());
-        let remote = signal(profile.is_some_and(|p| p.provider == "openai-compatible"));
-        let endpoint = signal(profile.and_then(|p| p.endpoint.clone()).unwrap_or_default());
-        let model = signal(profile.map_or_else(|| "deterministic".into(), |p| p.model.clone()));
-        let parameters = signal(profile.map_or_else(|| "{}".into(), |p| p.parameters.to_string()));
+        self.profile_draft.select(profile);
+        let Draft {
+            name,
+            remote,
+            endpoint,
+            model,
+            parameters,
+            ..
+        } = self.profile_draft;
         let secret = signal(String::new());
         let clear = signal(false);
         let has_key = profile.is_some_and(|p| p.has_credential);
