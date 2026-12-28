@@ -307,10 +307,14 @@ impl ListView {
         .columns(state.geometry.columns as u32)
         .content_offset(point(px(0.), px(offset)))
         .on_scroll(move |event: &ScrollEvent| {
-            viewport.replace(crate::return_point::Viewport {
-                offset: event.offset.y.0,
-                ..viewport.get()
-            });
+            let previous = viewport.get();
+            let offset = event.offset.y.0;
+            if offset != previous.offset {
+                state
+                    .session
+                    .with(|s| s.row_focused_since_scroll.set(false));
+                viewport.replace(crate::return_point::Viewport { offset, ..previous });
+            }
         })
         .viewability(Viewability {
             // As in NSH's listbox, tolerate subpixel rounding for focus moves
