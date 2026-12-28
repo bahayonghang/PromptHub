@@ -145,6 +145,14 @@ Artifacts are written to `target/release/bundle/`, producing installers for the 
 
 Use a disposable account, synthetic data and Local echo. Copy changes the clipboard and System can change login registration. Quit fully, including the tray, before switching hosts. Both hosts share the Rust core and library ownership.
 
+**Temporary library:** `just dev`, `just gpui-dev` and `just gdev` override `PROMPTHUB_TEST_APP_DATA_ROOT` with a different retained folder on every run. The window identifies the temporary session even after you add prompts. An empty library on the next run does not mean your prompts were deleted. If a search finds nothing, clear the filters instead.
+
+To reopen a retained session, quit fully and use the exact folder printed at launch with the same Release pair. Follow the [Windows recovery example](README.md#native-candidate). Never point a temporary profile at an installed library or a redirected directory.
+
+**Existing library:** `just dev-live` uses the same per-user identity, data directory selection and matching Release helper as the desktop. **It can write to the existing Tauri library and upgrade its schema in place.** A required safety backup must succeed before an upgrade. Unset both `PROMPTHUB_TEST_APP_DATA_ROOT` and `PROMPTHUB_TEST_INSTALL_ROOT` first. The command rejects a test data root and never creates a missing database, changes the pointer or imports data. Ordinary installed first run can still create a missing default library.
+
+If another desktop owns the library, `just dev-live` activates it once. Quit the owner completely, including the tray, before switching. A failed activation does not start another writer. Check the selected location locally in Settings → Data directory. Keep all locations private.
+
 The candidate supports paged search, list and grid views, favorites, batch editing, the command palette, text and Chat prompts, private revisions and Playground evaluations. Dashboard shows local-day usage. Settings includes seven languages, appearance, storage, backups and platform-dependent system controls. There is no Rules workspace or separate media browser.
 
 Run these developer commands from the repository root with rustup (native Rust 1.100.1, helper 1.90.0), `just` and Python. Leave `RUSTUP_TOOLCHAIN` and `CARGO_TARGET_DIR` unset so each workspace uses its own toolchain and build outputs. Use a new absolute `OUTPUT` directory outside the checkout for each build. `RUNTIME` is the pinned Linux Type 2 AppImage runtime.
@@ -163,6 +171,7 @@ Run these developer commands from the repository root with rustup (native Rust 1
 | `just native-standalone OUTPUT` | Export committed sources without the legacy build inputs. Run `just native-ci` in the new directory to test and build. |
 | `just native-debug` | Build for debugging. |
 | `just dev` / `just gpui-dev` / `just gdev` | Same as `just native-run`: launch GPUI Release with a fresh isolated library. The printed directory is retained after Quit. |
+| `just dev-live` | Open the existing Tauri-selected library with write access. Schema upgrades require a safety backup. |
 | `just build` / `just gpui-build` | Same as `just native-build`: build the GPUI Release desktop and helper without Node or Vite. The legacy frontend gate is `just frontend-build`. |
 | `just install [OUTPUT]` / `just gpui-install [OUTPUT]` / `just ginstall [OUTPUT]` | Install both binaries under `OUTPUT/bin` or a new temporary prefix. No system registration or replacement. Set `PROMPTHUB_TEST_APP_DATA_ROOT` to a fresh absolute directory before running either binary manually. |
 | `just native-windows OUTPUT` | Package Windows x64 NSIS and MSI candidates. |

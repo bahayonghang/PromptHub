@@ -145,17 +145,13 @@ npm run tauri build
 
 Use a disposable account, synthetic data and Local echo. Copy changes the clipboard and System can change login registration. Quit fully, including the tray, before switching hosts. Both hosts share the Rust core and library ownership.
 
-`just dev` always overrides `PROMPTHUB_TEST_APP_DATA_ROOT` with a new isolated directory. It waits for the window to quit; an empty library on the next run does not mean your prompts were deleted. Search with no matches keeps your filters. Reset them to see the library again.
+**Temporary library:** `just dev`, `just gpui-dev` and `just gdev` override `PROMPTHUB_TEST_APP_DATA_ROOT` with a different retained folder on every run. Keep the printed location private. The window identifies the temporary session even after you add prompts. An empty library on the next run does not mean your prompts were deleted. If a search finds nothing, clear the filters instead.
 
-**Planned, not available yet ([#51](https://github.com/bahayonghang/PromptHub/issues/51)).**
-`just dev` will keep its isolation and label the temporary library in the window.
-A separate `just dev-live` command will warn about writes and possible upgrades
-before opening the existing Tauri library in place, including a configured data
-directory. It will reject a test data root and will not create a missing database.
-If another desktop owns the library, it will activate that desktop and explain
-how to quit it fully before switching. Continue to use disposable profiles for tests.
+**Existing library:** `just dev-live` opens the library selected by Tauri, including a configured data directory. **This can write changes and upgrade the schema in place.** A required safety backup must succeed before an upgrade. Unset both `PROMPTHUB_TEST_APP_DATA_ROOT` and `PROMPTHUB_TEST_INSTALL_ROOT` first. The command rejects a test data root. It never creates a missing database, changes the pointer or imports data. Only ordinary installed first run can create a missing default library outside temporary development sessions.
 
-To reopen a synthetic Windows library after **Quit**, use the same Release build and paired helper. From the repository root run `python -` with the following input, replacing the example with the exact absolute test directory printed by `just dev`. Never use an installed profile or a directory with a data-path redirect.
+Both commands build the matching Release helper. If another desktop owns the library, `just dev-live` activates it once. Quit the owner completely, including the tray, before switching. A failed activation does not start another writer. Check the selected location locally in Settings → Data directory. Never publish it or point a temporary profile at it.
+
+To reopen a synthetic Windows library after **Quit**, use the same Release build and paired helper. From the repository root run `python -B -X utf8 -` with the following input, replacing the example with the exact absolute test directory printed by `just dev`. Never use an installed profile or a directory with a data-path redirect.
 
 ```python
 import os, pathlib, subprocess, tempfile
@@ -166,7 +162,7 @@ if (not root.is_absolute() or root.parent != pathlib.Path(tempfile.gettempdir())
         or not root.name.startswith("prompthub-native-") or not db.is_file()
         or db.resolve(strict=True) != db or os.path.lexists(data / "data-path.json")):
     raise SystemExit("Expected a retained, unredirected test library")
-subprocess.run(["native/target/release/prompthub-native.exe"], check=True,
+subprocess.run(["native/target/release/prompthub-native.exe", "--dev-temporary"], check=True,
                env=dict(os.environ, PROMPTHUB_TEST_APP_DATA_ROOT=str(root)))
 ```
 
@@ -188,6 +184,7 @@ Run these developer commands from the repository root with rustup (native Rust 1
 | `just native-standalone OUTPUT` | Export committed sources without the legacy build inputs. Run `just native-ci` in the new directory to test and build. |
 | `just native-debug` | Build for debugging. |
 | `just dev` / `just gpui-dev` / `just gdev` | Same as `just native-run`: launch GPUI Release with a fresh isolated library. The printed directory is retained after Quit. |
+| `just dev-live` | Open the existing Tauri-selected library with write access. Schema upgrades require a safety backup. |
 | `just build` / `just gpui-build` | Same as `just native-build`: build the GPUI Release desktop and helper without Node or Vite. The legacy frontend gate is `just frontend-build`. |
 | `just install [OUTPUT]` / `just gpui-install [OUTPUT]` / `just ginstall [OUTPUT]` | Install both binaries under `OUTPUT/bin` or a new temporary prefix. No system registration or replacement. Set `PROMPTHUB_TEST_APP_DATA_ROOT` to a fresh absolute directory before running either binary manually. |
 | `just native-windows OUTPUT` | Package Windows x64 NSIS and MSI candidates. |
