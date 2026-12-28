@@ -12,7 +12,7 @@ use std::rc::Rc;
 use nsh_core::prelude::*;
 use prompthub_core::models::Settings;
 
-/// Reading surfaces stay opaque even when the surrounding field is visible.
+/// Reading and interaction fills are opaque composites, including over Mica.
 #[derive(Clone, Copy, PartialEq)]
 pub struct Palette {
     pub sheet: u32,
@@ -24,6 +24,11 @@ pub struct Palette {
 }
 
 impl Palette {
+    #[cfg(windows)]
+    pub fn native_glass(self) -> bool {
+        matches!(self, LIGHT | DARK)
+    }
+
     fn high_contrast(self) -> bool {
         self.sheet == self.rail && self.ink == self.accent
     }
@@ -45,23 +50,44 @@ impl Palette {
         }
     }
 
+    pub fn window(self) -> u32 {
+        match self {
+            LIGHT => 0xf3f3f3,
+            DARK => 0x202020,
+            _ => self.rail,
+        }
+    }
+
     pub fn well(self) -> u32 {
-        self.tint(4)
+        match self {
+            LIGHT => 0xe9e9e9,
+            DARK => 0x323232,
+            _ => self.tint(4),
+        }
     }
 
     pub fn control(self) -> u32 {
-        self.tint(8)
+        match self {
+            LIGHT => 0xe0e0e0,
+            DARK => 0x2b2b2b,
+            _ => self.tint(8),
+        }
     }
 
     pub fn edge(self) -> u32 {
-        // Resolve against the strongest inset so the same opaque boundary
-        // also clears 3:1 when a control moves between paper, wells and rows.
-        if self == LIGHT {
-            Self::composite(self.control(), self.ink, 54)
-        } else if self == DARK {
-            Self::composite(self.control(), 0xffffff, 36)
-        } else {
-            self.muted
+        match self {
+            LIGHT => 0x757575,
+            DARK => 0x9b9b9b,
+            _ => self.muted,
+        }
+    }
+
+    /// Filled controls and their focus indicators use a stronger blue than text.
+    pub fn focus(self) -> u32 {
+        match self {
+            LIGHT => 0x005fb8,
+            DARK => 0x60cdff,
+            _ => self.accent,
         }
     }
 
@@ -76,7 +102,11 @@ impl Palette {
     }
 
     pub fn on_accent(self) -> u32 {
-        self.sheet
+        match self {
+            LIGHT => 0xffffff,
+            DARK => 0x101418,
+            _ => self.sheet,
+        }
     }
 
     fn monochrome(dark: bool) -> Self {
@@ -93,20 +123,20 @@ impl Palette {
 }
 
 const LIGHT: Palette = Palette {
-    sheet: 0xffffff,
-    rail: 0xebf5ff,
-    ink: 0x24303a,
-    muted: 0x5c6b76,
-    accent: 0x1f6cb0,
-    line: 0xdce4ea,
+    sheet: 0xf9f9f9,
+    rail: 0xdbe7f1,
+    ink: 0x1a1a1a,
+    muted: 0x595959,
+    accent: 0x0054a6,
+    line: 0xe4e4e4,
 };
 const DARK: Palette = Palette {
-    sheet: 0x1c2530,
-    rail: 0x233242,
-    ink: 0xe7edf3,
-    muted: 0xa3afbd,
-    accent: 0x82c0ff,
-    line: 0x354554,
+    sheet: 0x292929,
+    rail: 0x334750,
+    ink: 0xf3f3f3,
+    muted: 0xb4b4b4,
+    accent: 0x76d4ff,
+    line: 0x303030,
 };
 
 /// Bind paint to a live design without remounting the controls that own focus.
@@ -126,44 +156,12 @@ impl Colors for Memo<Design> {
     }
 }
 
-/// Separate paint node: a system appearance change must not recreate a form.
-/// NSH caches these static gradients by geometry and stops, not by list row.
-pub fn field(colors: Palette) -> View {
-    use nsh_core::geometry::{deg, percentage, relative};
-    let base = view().absolute().size_full().overflow_hidden();
-    let (from, to, sky, sage, mist) = if colors == LIGHT {
-        (0xe8f3ff, 0xe5f3e7, 0xd2e7fe, 0xcae5ce, 0xd6edee)
-    } else if colors == DARK {
-        (0x121a22, 0x0b1f10, 0x1b2b3c, 0x053616, 0x06292b)
-    } else {
-        return base.bg(rgb(colors.rail));
-    };
-    let blob = |x, y, tint: u32| {
-        view()
-            .absolute()
-            .left(relative(x))
-            .top(relative(y))
-            .w(relative(0.92))
-            .h(relative(1.24))
-            .bg_radial()
-            .gradient_from(rgba((tint << 8) | 0xb3))
-            .gradient_to(rgba(tint << 8))
-            .gradient_to_position(percentage(0.7))
-    };
-    base.bg_linear(deg(160.))
-        .gradient_from(rgb(from))
-        .gradient_to(rgb(to))
-        .child(blob(-0.34, -0.55, sky))
-        .child(blob(0.42, 0.30, sage))
-        .child(blob(0.26, -0.39, mist))
-}
-
-pub fn sheet(theme: impl Colors) -> View {
-    paper(theme, false)
-}
-
 pub fn overlay(theme: impl Colors) -> View {
-    paper(theme, true)
+    view()
+        .bg(move || rgb(theme.colors().sheet))
+        .border_1()
+        .border_color(move || rgb(theme.colors().edge()))
+        .rounded(px(8.))
 }
 
 pub fn backdrop(theme: impl Colors) -> View {
@@ -178,47 +176,6 @@ pub fn backdrop(theme: impl Colors) -> View {
                 0x10263c38
             })
         })
-}
-
-fn paper(theme: impl Colors, raised: bool) -> View {
-    view().style_with(move |style| {
-        let c = theme.colors();
-        let style = style.bg(rgb(c.sheet)).border_1();
-        if c.high_contrast() {
-            return style.border_color(rgb(c.ink));
-        }
-        let style = style.rounded(px(20.));
-        if c != LIGHT && c != DARK {
-            return style.border_color(rgb(c.line));
-        }
-        let dark = c == DARK;
-        let (edge, top, shade) = match (dark, raised) {
-            (false, false) => (0xffffffb3, 0xffffff8c, 0x1e3c5a24),
-            (false, true) => (0xffffffb3, 0xffffffa6, 0x1e3c5a38),
-            (true, false) => (0xffffff14, 0xffffff0f, 0x00000073),
-            (true, true) => (0xffffff14, 0xffffff14, 0x00000099),
-        };
-        let (y, blur, spread) = if raised {
-            (24., 64., -24.)
-        } else {
-            (12., 40., -16.)
-        };
-        style.border_color(rgba(edge)).shadow([
-            nsh_core::BoxShadow {
-                offset_y: px(y),
-                blur: px(blur),
-                spread: px(spread),
-                color: nsh_core::Color(shade),
-                ..Default::default()
-            },
-            nsh_core::BoxShadow {
-                offset_y: px(1.),
-                inset: true,
-                color: nsh_core::Color(top),
-                ..Default::default()
-            },
-        ])
-    })
 }
 
 // These accents also label selected controls. Keep the hues readable on
@@ -626,6 +583,33 @@ mod tests {
     }
 
     #[test]
+    fn native_glass_follows_system_polarity_without_consuming_a_saved_accent() {
+        let mut saved = Settings {
+            theme: "system".into(),
+            accent_color: Some("Rosewater".into()),
+            ..Default::default()
+        };
+        for family in [None, Some("airy-glass".into())] {
+            saved.theme_family = family;
+            let appearance = Appearance::from_settings(&saved);
+            let light = appearance.palette(false);
+            let dark = appearance.palette(true);
+            assert_eq!(light.window(), 0xf3f3f3);
+            assert_eq!(light.sheet, 0xf9f9f9);
+            assert_eq!(light.focus(), 0x005fb8);
+            assert_eq!(dark.window(), 0x202020);
+            assert_eq!(dark.sheet, 0x292929);
+            assert_eq!(dark.focus(), 0x60cdff);
+            assert_eq!(appearance.accent, "Rosewater");
+        }
+        saved.theme_family = Some("claude".into());
+        assert_eq!(
+            Appearance::from_settings(&saved).palette(false).accent,
+            0xa6412b
+        );
+    }
+
+    #[test]
     fn desktop_accessibility_overrides_saved_colors_until_contrast_is_disabled() {
         let settings = Settings {
             theme: "light".into(),
@@ -769,6 +753,7 @@ mod tests {
             (a.max(b) + 0.05) / (a.min(b) + 0.05)
         };
         for fill in [
+            palette.window(),
             palette.sheet,
             palette.well(),
             palette.control(),
@@ -783,7 +768,9 @@ mod tests {
                 );
             }
             assert!(ratio(palette.edge(), fill) >= 3.);
+            assert!(ratio(palette.focus(), fill) >= 3.);
         }
+        assert!(ratio(palette.on_accent(), palette.focus()) >= 4.5);
         assert!(ratio(palette.on_accent(), palette.accent) >= 4.5);
         assert!(ratio(palette.output(), palette.sheet) >= 4.5);
     }

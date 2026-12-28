@@ -29,9 +29,7 @@ pub use prompthub_native::catalog;
 
 use nsh_core::{
     access::{Capabilities, WindowsGrant},
-    desktop::{MainWindowOptions, WindowAttributes, WindowKind, WindowLevel},
-    element::desktop,
-    geometry::{px, size},
+    desktop::{WindowKind, WindowLevel},
     prelude::{Component, IntoElement, NoEvent, Scope},
 };
 use nsh_platform_gpui::{AppOptions, AppSource, CacheOptions, Root, run_app};
@@ -46,13 +44,7 @@ impl Component for Desktop {
     type Event = NoEvent;
 
     fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
-        // Route title-bar, taskbar and keyboard close through the draft guard.
-        let mut attributes = WindowAttributes::default();
-        attributes.close_on_press = Some(false);
-        desktop::window()
-            .id("main")
-            .attributes(attributes)
-            .content(|| library::Library::element(()))
+        window::main_window().content(|| library::Library::element(()))
     }
 }
 
@@ -105,10 +97,7 @@ fn main() -> ExitCode {
         );
         return ExitCode::FAILURE;
     }
-    let mut window = MainWindowOptions::default();
-    window.default_size = Some(size(px(1200.), px(800.)));
-    window.attributes.min_size = Some(Some(size(px(800.), px(600.))));
-    window.attributes.title = Some("PromptHub".into());
+    let window = window::main_options();
     let mut grant = WindowsGrant::default();
     grant.kinds.push(WindowKind::Normal);
     grant.levels.push(WindowLevel::Normal);

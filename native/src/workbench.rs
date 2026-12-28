@@ -20,6 +20,7 @@ use crate::{
 struct Navigation {
     session: Signal<Option<Rc<Session>>>,
     current: Signal<&'static Destination>,
+    client_width: Memo<f32>,
     back: ElementRef,
     dashboard: ElementRef,
     settings: ElementRef,
@@ -53,9 +54,19 @@ impl Navigation {
 
 pub fn mount(surface: Surface) -> impl IntoElement {
     let palette = palette::Launcher::new();
+    // The visible NSH window owns its viewport. The app root is a separate
+    // hidden host; only a single-surface mount uses the ambient viewport.
+    let client = nsh_core::element::desktop::current_window();
+    let client_width = computed(move || {
+        client.state().map_or_else(
+            || window().width.0,
+            |state| state.content_bounds.size.width.0,
+        )
+    });
     let navigation = Navigation {
         session: surface.session,
         current: signal_with(&routes::LIBRARY, SignalEquals::Never),
+        client_width,
         back: focus_ref(),
         dashboard: focus_ref(),
         settings: focus_ref(),
@@ -111,7 +122,7 @@ pub fn mount(surface: Surface) -> impl IntoElement {
         .relative()
         .size_full()
         .flex_col()
-        .bg(move || rgb(surface.design.get().colors.sheet))
+        .bg(move || surface.host.background(surface.design.get().colors))
         .text_color(move || rgb(surface.design.get().colors.ink))
         .text_size(px(14.))
         .font_family(move || {
@@ -119,13 +130,10 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                 .settings
                 .with(|saved| design::font_family(saved, surface.language.get()))
         })
-        .child(dynamic(move || design::field(surface.design.get().colors)))
         .child(
             view()
                 .size_full()
                 .flex_row()
-                .p_4()
-                .gap_4()
                 .child(dynamic(move || {
                     surface.session.get().map(|live| {
                         rail(
@@ -138,7 +146,13 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                     })
                 }))
                 .child(
-                    design::sheet(surface.design)
+                    view()
+                        .test_id("workbench-content")
+                        .role(AccessibilityRole::Region)
+                        .label(move || (navigation.current.get().title)(surface.copy()))
+                        .bg(move || rgb(surface.design.get().colors.sheet))
+                        .border_l_1()
+                        .border_color(move || rgb(surface.design.get().colors.line))
                         .flex_1()
                         .min_w(px(0.))
                         .flex_col()
@@ -228,8 +242,10 @@ pub fn mount(surface: Surface) -> impl IntoElement {
         .child(surface.window_dialog())
 }
 
-fn rail_width(theme: Design) -> f32 {
-    (200. * theme.scale).clamp(192., 264.)
+fn rail_width(theme: Design, client_width: f32) -> f32 {
+    // Keep at least two thirds of narrow windows available for reading.
+    let limit = (client_width / 12.).floor() * 4.;
+    (200. * theme.scale).min(limit).clamp(192., 264.)
 }
 
 fn header(surface: Surface, navigation: Navigation) -> View {
@@ -294,9 +310,15 @@ fn rail(
     theme: Design,
 ) -> View {
     let colors = theme.colors;
-    let mut rail = design::sheet(colors)
+    let mut rail = view()
+        .test_id("workbench-rail")
         .role(AccessibilityRole::Navigation)
-        .w(px(rail_width(theme)))
+        .label(if current.settings_section.is_some() {
+            copy.settings
+        } else {
+            "PromptHub"
+        })
+        .w(move || px(rail_width(theme, navigation.client_width.get())))
         .flex_shrink_0()
         .flex_col()
         .gap_2()
@@ -370,7 +392,7 @@ fn destination_link(
             selected,
             ..Default::default()
         })
-        .rounded_full()
+        .rounded(px(6.))
         .px_3()
         .py_2()
         .child(

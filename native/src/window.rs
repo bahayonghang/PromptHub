@@ -1,15 +1,17 @@
 //! One window owns all close requests, including those received before settings load.
 mod exit;
+mod material;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use exit::Exit;
 use exit::{Intent, Phase, Quit};
+pub(crate) use material::Material;
 use std::time::Duration;
 
 use nsh_core::{
     LiveRegion,
-    desktop::WindowMode,
+    desktop::{MainWindowOptions, WindowMode},
     element::{after_render, desktop, modal, on_key_with},
     prelude::*,
 };
@@ -22,6 +24,26 @@ use crate::{
     library::Surface,
     tray::{Event, Tray},
 };
+
+pub(crate) fn main_options() -> MainWindowOptions {
+    let mut options = MainWindowOptions::default();
+    options.default_size = Some(size(px(1200.), px(800.)));
+    options.attributes.title = Some("PromptHub".into());
+    options.attributes.min_size = Some(Some(size(px(720.), px(600.))));
+    // OS close, taskbar close and Alt+F4 must all go through the draft guard.
+    options.attributes.close_on_press = Some(false);
+    options
+}
+
+pub(crate) fn main_window() -> desktop::Window {
+    // In NSH's v2 model the app root is hidden. Set the content size and
+    // attributes on the window GPUI actually opens, with its system frame.
+    let options = main_options();
+    desktop::window()
+        .id("main")
+        .default_size(options.default_size.unwrap())
+        .attributes(options.attributes)
+}
 
 crate::catalog!(
     Words,
@@ -43,6 +65,7 @@ crate::catalog!(
 
 #[derive(Clone, Copy)]
 pub struct Host {
+    pub(crate) material: Signal<Material>,
     phase: Signal<Phase>,
     tray: Signal<bool>,
     submitted: Signal<usize>,
@@ -73,11 +96,16 @@ impl Panel {
 impl Host {
     pub fn new() -> Self {
         Self {
+            material: signal(Material::Solid),
             phase: signal(Phase::Opening(None)),
             tray: signal(false),
             submitted: signal(0),
             exit_epoch: stored(0),
         }
+    }
+
+    pub(crate) fn background(self, colors: crate::design::Palette) -> Rgba {
+        self.material.get().background(colors.window())
     }
 
     fn track(self, job: impl Future<Output = ()>) -> impl Future<Output = ()> {
@@ -131,6 +159,10 @@ impl Host {
 impl Surface {
     pub fn install_window(self, saving: Signal<bool>, maintenance: Signal<bool>) {
         let window = desktop::current_window();
+        #[cfg(windows)]
+        material::install(self.design, self.host.material);
+        #[cfg(not(windows))]
+        self.host.material.set(Material::Unsupported);
         window.on_close_press(move |_| self.close());
         desktop::on_quit_request(move || self.quit());
         #[cfg(target_os = "macos")]
@@ -423,23 +455,17 @@ impl Surface {
 }
 
 #[cfg(windows)]
-fn toggle_maximize() {
+fn visible_main_hwnd() -> Option<windows::Win32::Foundation::HWND> {
     use windows::{
-        Win32::{
-            Foundation::{LPARAM, WPARAM},
-            UI::WindowsAndMessaging::{
-                FindWindowExW, GetWindowThreadProcessId, IsWindowVisible, IsZoomed, PostMessageW,
-                SC_MAXIMIZE, SC_RESTORE, WM_SYSCOMMAND,
-            },
+        Win32::UI::WindowsAndMessaging::{
+            FindWindowExW, GetWindowThreadProcessId, IsWindowVisible,
         },
         core::{PCWSTR, w},
     };
 
-    // GPUI Fast 0.1.23 implements zoom_window as SW_MAXIMIZE even when
-    // NSH is restoring. Dispatch the same command as the OS title bar.
-    // UIA can invoke this button when GetActiveWindow() is null.
-    // SAFETY: target only this process's visible content window, not the
-    // hidden NSH host, a tray popup or a different installation.
+    // SAFETY: restrict both operations to our visible content window, never
+    // the hidden NSH host, a tray popup or another installation. UIA can
+    // invoke maximize even when GetActiveWindow() is null.
     unsafe {
         let mut previous = None;
         while let Ok(hwnd) = FindWindowExW(None, previous, PCWSTR::null(), w!("PromptHub")) {
@@ -447,19 +473,36 @@ fn toggle_maximize() {
             let mut pid = 0;
             GetWindowThreadProcessId(hwnd, Some(&mut pid));
             if pid == std::process::id() && IsWindowVisible(hwnd).as_bool() {
-                let command = if IsZoomed(hwnd).as_bool() {
-                    SC_RESTORE
-                } else {
-                    SC_MAXIMIZE
-                };
-                let _ = PostMessageW(
-                    Some(hwnd),
-                    WM_SYSCOMMAND,
-                    WPARAM(command as usize),
-                    LPARAM(0),
-                );
-                break;
+                return Some(hwnd);
             }
+        }
+    }
+    None
+}
+
+#[cfg(windows)]
+fn toggle_maximize() {
+    use windows::Win32::{
+        Foundation::{LPARAM, WPARAM},
+        UI::WindowsAndMessaging::{IsZoomed, PostMessageW, SC_MAXIMIZE, SC_RESTORE, WM_SYSCOMMAND},
+    };
+
+    // GPUI Fast 0.1.23 implements zoom_window as SW_MAXIMIZE even when
+    // NSH is restoring. Dispatch the same command as the OS title bar.
+    if let Some(hwnd) = visible_main_hwnd() {
+        // SAFETY: the command carries no pointer or borrowed payload.
+        unsafe {
+            let command = if IsZoomed(hwnd).as_bool() {
+                SC_RESTORE
+            } else {
+                SC_MAXIMIZE
+            };
+            let _ = PostMessageW(
+                Some(hwnd),
+                WM_SYSCOMMAND,
+                WPARAM(command as usize),
+                LPARAM(0),
+            );
         }
     }
 }
