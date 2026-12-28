@@ -389,7 +389,10 @@ impl Session {
     }
 
     fn request_organization(&self, goal: Goal, target: ElementRef) -> Option<Request> {
-        if self.modal_active() || self.composing() || self.favorite_pending() || !self.visible.get()
+        if self.task_modal_active()
+            || self.composing()
+            || self.favorite_pending()
+            || !self.visible.get()
         {
             return None;
         }
@@ -454,6 +457,7 @@ impl Session {
                     Err(error) => live.organize.error.set(Some(error.code)),
                     Ok(write) => {
                         live.organize.dialog.set(None);
+                        live.context_open.set(false);
                         focus = Some(match write {
                             Committed::Batch => {
                                 // The read can finish before the platform reports
@@ -673,7 +677,7 @@ impl Session {
         });
         after_render(move || initial.focus());
         effect(move || {
-            if !composing.get() {
+            if escape.panel.host.active() && !composing.get() {
                 let escape = escape.clone();
                 on_key_with("escape", modal_keys(), move |_| {
                     escape.cancel_organization()

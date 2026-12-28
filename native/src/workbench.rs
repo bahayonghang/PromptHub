@@ -1,4 +1,5 @@
 mod palette;
+pub(crate) mod rail;
 
 use std::rc::Rc;
 
@@ -9,7 +10,7 @@ use prompthub_native::{
 };
 
 use crate::{
-    controls::{choice_feedback, focus_ref, quiet},
+    controls::{focus_ref, quiet},
     dashboard,
     design::{self, Design, Palette},
     library::{Session, Surface},
@@ -20,7 +21,7 @@ use crate::{
 struct Navigation {
     session: Signal<Option<Rc<Session>>>,
     current: Signal<&'static Destination>,
-    client_width: Memo<f32>,
+    compact: Memo<bool>,
     back: ElementRef,
     dashboard: ElementRef,
     settings: ElementRef,
@@ -32,12 +33,16 @@ impl Navigation {
     fn open(self, destination: &'static Destination) {
         let previous = self.current.get_untracked().location;
         if previous != destination.location {
-            batch(|| {
-                if let Some(session) = self.session.get_untracked() {
-                    session.navigate(destination.location == Location::Library);
-                }
+            let returning = batch(|| {
+                let returning = self.session.get_untracked().is_some_and(|session| {
+                    session.navigate(destination.location == Location::Library)
+                });
                 self.current.set(destination);
+                returning
             });
+            if returning {
+                return;
+            }
             let target = match destination.location {
                 Location::Library if previous == Location::Dashboard => self.dashboard,
                 Location::Library => self.settings,
@@ -57,16 +62,14 @@ pub fn mount(surface: Surface) -> impl IntoElement {
     // The visible NSH window owns its viewport. The app root is a separate
     // hidden host; only a single-surface mount uses the ambient viewport.
     let client = nsh_core::element::desktop::current_window();
-    let client_width = computed(move || {
-        client.state().map_or_else(
-            || window().width.0,
-            |state| state.content_bounds.size.width.0,
-        )
-    });
+    let client_width = signal(client.state().map_or_else(
+        || window().width.0,
+        |state| state.content_bounds.size.width.0,
+    ));
     let navigation = Navigation {
         session: surface.session,
         current: signal_with(&routes::LIBRARY, SignalEquals::Never),
-        client_width,
+        compact: computed(move || client_width.get() <= 760.),
         back: focus_ref(),
         dashboard: focus_ref(),
         settings: focus_ref(),
@@ -122,6 +125,8 @@ pub fn mount(surface: Surface) -> impl IntoElement {
     view()
         .relative()
         .size_full()
+        // Measure the unpartitioned client, never the remaining reading pane.
+        .on_layout(move |bounds: &Bounds<Points>| client_width.set(bounds.size.width.0))
         .flex_col()
         .bg(move || surface.host.background(surface.design.get().colors))
         .text_color(move || rgb(surface.design.get().colors.ink))
@@ -251,12 +256,6 @@ pub fn mount(surface: Surface) -> impl IntoElement {
         .child(surface.window_dialog())
 }
 
-fn rail_width(theme: Design, client_width: f32) -> f32 {
-    // Keep at least two thirds of narrow windows available for reading.
-    let limit = (client_width / 12.).floor() * 4.;
-    (200. * theme.scale).min(limit).clamp(192., 264.)
-}
-
 fn header(surface: Surface, navigation: Navigation) -> View {
     let route = navigation.current.get();
     let copy = surface.copy();
@@ -319,6 +318,7 @@ fn rail(
     theme: Design,
 ) -> View {
     let colors = theme.colors;
+    let compact = navigation.compact;
     let mut rail = view()
         .test_id("workbench-rail")
         .role(AccessibilityRole::Navigation)
@@ -327,22 +327,33 @@ fn rail(
         } else {
             "PromptHub"
         })
-        .w(move || px(rail_width(theme, navigation.client_width.get())))
+        .w(move || px(if compact.get() { 56. } else { 232. }))
         .flex_shrink_0()
         .flex_col()
-        .gap_2()
-        .py_4()
-        .px_3()
+        .gap_1()
+        .py_3()
+        .px_2()
         .child(
-            text("PromptHub")
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_size(px(18.))
-                .px_2()
-                .pb_2(),
-        )
-        .child(navigation.palette_button(session, colors));
+            view()
+                .test_id("nav-identity")
+                .flex_none()
+                .flex_row()
+                .h(px(36.))
+                .items_center()
+                .px_3()
+                .gap_2()
+                .style_when(compact, |s| s.px_0().justify_center())
+                .child(rail::Icon::Hub.draw(colors.accent))
+                .child(
+                    text("PromptHub")
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_size(px(16.))
+                        .truncate()
+                        .style_when(compact, |s| s.hidden()),
+                ),
+        );
     if current.settings_section.is_some() {
-        let mut items = view().gap_2().p_1();
+        let mut items = view().flex_col().gap_1().py_1();
         for destination in DESTINATIONS.iter().filter(|d| d.settings_section.is_some()) {
             items = items.child(destination_link(
                 destination,
@@ -353,35 +364,48 @@ fn rail(
             ));
         }
         return rail
-            .child(text(copy.settings).font_weight(FontWeight::SEMIBOLD).px_2())
-            .child(scroll().flex_1().child(items));
+            .child(
+                text(copy.settings)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .px_3()
+                    .truncate()
+                    .style_when(compact, |s| s.hidden()),
+            )
+            .child(scroll().flex_1().min_h(px(0.)).child(items))
+            .child(navigation.palette_button(session, colors));
     }
     let general =
         routes::resolve("settings", Some("general")).expect("General settings are mounted");
-    let settings = quiet(copy.settings, copy.settings_label, colors, move || {
-        navigation.open(general)
-    })
-    .element_ref(&navigation.settings)
+    let settings = rail::item(
+        compact,
+        colors,
+        rail::Icon::Settings,
+        copy.settings,
+        navigation.settings,
+        move || navigation.open(general),
+    )
+    .label(copy.settings_label)
+    .tooltip(rail::tooltip(copy.settings_label, colors))
     .test_id("nav-settings");
     let mut library = destination_link(&routes::LIBRARY, current, copy, navigation, colors);
     if current.location == Location::Library {
-        library = library
-            .flex_row()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .child(session.collection_count());
+        rail = rail.child(session.rail_create(colors, compact));
+        library = library.child(session.collection_count(colors, compact));
     }
-    rail = rail.child(library).child(
-        destination_link(&routes::DASHBOARD, current, copy, navigation, colors)
-            .test_id("nav-dashboard")
-            .element_ref(&navigation.dashboard),
-    );
-    if current.location == Location::Dashboard {
-        return rail.child(view().flex_1()).child(settings);
+    rail = rail.child(library).child(destination_link(
+        &routes::DASHBOARD,
+        current,
+        copy,
+        navigation,
+        colors,
+    ));
+    if current.location == Location::Library {
+        rail = rail.child(session.filters(copy, colors, compact));
+    } else {
+        rail = rail.child(view().flex_1());
     }
-    rail = rail.child(session.rail_create(colors));
-    rail.child(session.filters(copy, colors)).child(settings)
+    rail.child(navigation.palette_button(session, colors))
+        .child(settings)
 }
 
 fn destination_link(
@@ -393,43 +417,38 @@ fn destination_link(
 ) -> View {
     let title = (destination.title)(copy);
     let selected = current.location == destination.location;
-    let entry = view()
-        .accessible(true)
-        .role(AccessibilityRole::Tab)
-        .label(title)
-        .accessibility_state(AccessibilityState {
-            selected,
-            ..Default::default()
-        })
-        .rounded(px(6.))
-        .px_3()
-        .py_2()
-        .child(
-            text(title)
-                .flex_shrink_1()
-                .min_w(px(0.))
-                .font_weight(if selected {
-                    FontWeight::SEMIBOLD
-                } else {
-                    FontWeight::NORMAL
-                }),
-        );
-    let entry = match destination.location {
-        Location::Security => entry.test_id("nav-security"),
-        Location::Storage => entry.test_id("nav-storage"),
-        _ => entry,
-    };
-    if selected {
-        entry
-            .bg(rgb(colors.rail))
-            .text_color(rgb(colors.accent))
-            .underline()
+    let target = if destination.location == Location::Dashboard {
+        navigation.dashboard
     } else {
-        entry
-            .pl_3()
-            .element_ref(&focus_ref())
-            .focusable(true)
-            .on_press(move || navigation.open(destination))
-            .map(|entry| choice_feedback(entry, colors))
-    }
+        focus_ref()
+    };
+    let id = match destination.location {
+        Location::Library => "nav-library",
+        Location::Dashboard => "nav-dashboard",
+        Location::General => "nav-general",
+        Location::Appearance => "nav-appearance",
+        Location::Security => "nav-security",
+        Location::Storage => "nav-storage",
+        Location::Backup => "nav-backup",
+        Location::DataPath => "nav-data-path",
+        Location::System => "nav-system",
+        Location::Shortcuts => "nav-shortcuts",
+        Location::Updates => "nav-updates",
+    };
+    let entry = rail::item(
+        navigation.compact,
+        colors,
+        rail::Icon::Destination(destination.location),
+        title,
+        target,
+        move || navigation.open(destination),
+    )
+    .test_id(id)
+    .role(AccessibilityRole::Tab)
+    .tooltip(rail::tooltip(title, colors))
+    .accessibility_state(AccessibilityState {
+        selected,
+        ..Default::default()
+    });
+    rail::highlight(entry, computed(move || selected), colors)
 }

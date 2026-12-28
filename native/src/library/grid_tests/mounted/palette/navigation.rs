@@ -1,0 +1,266 @@
+use super::*;
+use prompthub_core::commands::{folder::folder_create, prompt::prompt_delete};
+use prompthub_core::services::folder::CreateFolderInput;
+
+#[test]
+fn only_context_scrolls_and_compact_filters_preserve_the_active_task() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    for i in 0..24 {
+        folder_create(
+            CreateFolderInput {
+                name: format!("Folder {i} with a long name"),
+                ..Default::default()
+            },
+            &state,
+        )
+        .unwrap();
+    }
+    seed(&state, 2);
+    let mut window = Window::with_context(
+        state.state.clone(),
+        by_title(),
+        desktop(nsh_core::platform::Os::Windows),
+    );
+    window.core.set_viewport(size(px(800.), px(600.)));
+    window.render();
+    let fixed = [
+        "nav-identity",
+        "nav-library",
+        "filter-favorites",
+        "nav-palette",
+        "nav-settings",
+    ];
+    let positions = |w: &Window| fixed.map(|id| w.core.measure(w.id(id)).unwrap().page);
+    let before = positions(&window);
+    let scroller = window.id("nav-context-list");
+    let (_, content, frame, _) = window.core.scroll_listener(scroller).unwrap();
+    assert!(content.height.0 > frame.height.0 && frame.height.0 > 0.);
+    window.scroll_to("nav-context-list", content.height.0 - frame.height.0);
+    assert_eq!(positions(&window), before);
+    window.press("filter-tag-alpha");
+    window.until(|w| w.find("prompt-list").is_some());
+    let library = window.id("nav-library");
+    window.core.set_viewport(size(px(720.), px(600.)));
+    window.render();
+    assert_eq!(window.id("nav-library"), library);
+    assert!(window.nodes[&library].accessibility.state.selected);
+    window.press("nav-context");
+    assert_eq!(window.focus, Some(window.id("nav-context-close")));
+    assert!(
+        window.nodes[&window.id("filter-tag-alpha")]
+            .accessibility
+            .state
+            .selected
+    );
+    window.command("escape");
+    assert_eq!(window.focus, Some(window.id("nav-context")));
+    window.press("nav-context");
+    window.press("filter-tag-beta");
+    assert!(window.find("nav-context-close").is_none());
+    window.core.set_viewport(size(px(761.), px(600.)));
+    window.render();
+    assert!(window.find("remove-tag-alpha").is_some());
+    assert!(window.find("remove-tag-beta").is_some());
+}
+
+fn filtered(state: Arc<AppState>) -> (Window, Vec<String>, f32) {
+    let ids = seed(&state, 40);
+    add(&state, "Outside scope");
+    let mut window = Window::with_context(
+        state,
+        SearchQuery {
+            keyword: Some("Atlas".into()),
+            tags: Some(vec!["alpha".into()]),
+            ..by_title()
+        },
+        desktop(nsh_core::platform::Os::Windows),
+    );
+    let (_, content, _, _) = window
+        .core
+        .scroll_listener(window.id("prompt-list"))
+        .unwrap();
+    let offset = content.height.0 / 40. * 13.25;
+    window.scroll_to("prompt-list", offset);
+    window.press(&format!("prompt-row-{}", ids[15]));
+    (window, ids, offset)
+}
+
+#[test]
+fn return_to_filtered_rows_restores_once_and_does_not_select_a_deleted_rows_neighbor() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let (mut window, ids, offset) = filtered(state.state.clone());
+    let selected = format!("prompt-row-{}", ids[15]);
+    window.press("nav-dashboard");
+    window.press("nav-library");
+    window.until(|w| w.find("prompt-list").is_some());
+    assert_eq!(window.focus, Some(window.id(&selected)));
+    assert!(window.label(&selected).contains("Selected"));
+    assert!((window.scroll[&window.id("prompt-list")] - offset).abs() < 1.);
+    window.press("nav-settings");
+    window.press("nav-security");
+    prompt_delete(ids[15].clone(), &state).unwrap();
+    window.command("escape");
+    let next = format!("prompt-row-{}", ids[16]);
+    window.until(|w| w.find(&selected).is_none() && w.find(&next).is_some());
+    assert!(window.find("remove-tag-alpha").is_some());
+    assert_eq!(window.text[&window.id("search-input")], "Atlas");
+    assert_eq!(window.focus, Some(window.id(&next)));
+    assert!(!window.label(&next).contains("Selected"));
+    assert!((window.scroll[&window.id("prompt-list")] - offset).abs() < 1.);
+}
+
+#[test]
+fn late_return_does_not_reverse_scrolling_or_pull_focus_out_of_search() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let (mut window, ids, offset) = filtered(state.state.clone());
+    window.press("nav-settings");
+    prompt_delete(ids[15].clone(), &state).unwrap();
+    let pool = state.pool.lock().unwrap().clone().unwrap();
+    let held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
+    window.command("escape");
+    let current = offset / 2.;
+    window.scroll_to("prompt-list", current);
+    window.command("mod+f");
+    let search = window.id("search-input");
+    window
+        .core
+        .set_states(search, nsh_core::tailwind::state::FOCUSED);
+    window.render();
+    drop(held);
+    let selected = format!("prompt-row-{}", ids[15]);
+    window.until(|w| w.find(&selected).is_none() && w.find("prompt-list").is_some());
+    assert_eq!(window.focus, Some(search));
+    assert!((window.scroll[&window.id("prompt-list")] - current).abs() < 1.);
+}
+
+#[test]
+fn commands_supersede_the_away_page_and_cancel_returns_only_to_the_launcher() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let (mut window, ids, _) = filtered(state.state.clone());
+    let selected = format!("prompt-row-{}", ids[15]);
+    let row = window.id(&selected);
+    window.press("nav-palette");
+    window.until(|w| !w.titles("palette-prompt-").is_empty());
+    let suggestion = window.titles("palette-prompt-")[0].to_owned();
+    window.press(&format!("palette-prompt-{suggestion}"));
+    window.until(|w| w.find("editor-title").is_some());
+    window.command("escape");
+    assert_eq!(window.focus, Some(window.id("nav-palette")));
+    assert_eq!(window.id(&selected), row);
+    let pool = state.pool.lock().unwrap().clone().unwrap();
+    for (route, command) in [
+        ("nav-dashboard", "palette-view"),
+        ("nav-settings", "palette-favorites"),
+    ] {
+        window.press(route);
+        window.command("mod+k");
+        let held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
+        window.press(command);
+        drop(held);
+        window.until(|w| w.find("prompt-grid").is_some());
+        assert!(window.find("prompt-list").is_none());
+        if command == "palette-view" {
+            assert!(window.find("remove-tag-alpha").is_some());
+            assert!(
+                window
+                    .label(&format!("prompt-card-{}", ids[15]))
+                    .contains("Selected")
+            );
+        } else {
+            assert!(
+                window.nodes[&window.id("filter-favorites")]
+                    .accessibility
+                    .state
+                    .selected
+            );
+            assert!(window.find("remove-tag-alpha").is_none());
+            assert!(window.find("search-clear").is_none());
+            assert_eq!(window.focus, Some(window.id("search-input")));
+        }
+    }
+}
+
+#[test]
+fn unlocking_before_return_does_not_revive_the_selected_identity() {
+    use prompthub_core::commands::security::security_unlock;
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    security_set_master_password("synthetic".into(), &state).unwrap();
+    let (mut window, ids, offset) = filtered(state.state.clone());
+    window.press("nav-settings");
+    security_lock(&state).unwrap();
+    security_unlock("synthetic".into(), &state).unwrap();
+    window.command("escape");
+    window.until(|w| w.find("prompt-list").is_some());
+    let selected = format!("prompt-row-{}", ids[15]);
+    window.scroll_to("prompt-list", offset);
+    assert!(!window.label(&selected).contains("Selected"));
+    assert_ne!(window.focus, Some(window.id(&selected)));
+}
+
+#[test]
+fn removing_the_last_filtered_favorite_moves_the_keyboard_to_search() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let id = seed(&state, 1).pop().unwrap();
+    let mut window = Window::with_context(
+        state.state.clone(),
+        SearchQuery {
+            is_favorite: Some(true),
+            ..by_title()
+        },
+        desktop(nsh_core::platform::Os::Windows),
+    );
+    let row = format!("prompt-row-{id}");
+    window.press(&row);
+    window.key(&row, "f");
+    window.until(|w| w.find("prompt-list").is_none() && w.find("search-reset").is_some());
+    assert_eq!(window.focus, Some(window.id("search-input")));
+}
+
+#[test]
+fn localized_navigation_stays_named_and_reachable_on_solid_light_and_dark_surfaces() {
+    use prompthub_core::commands::settings::settings_update;
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    for (i, tag) in locale::LANGUAGES.into_iter().enumerate() {
+        let theme = if i % 2 == 0 { "light" } else { "dark" };
+        settings_update(&serde_json::json!({ "theme": theme }), &state).unwrap();
+        let copy = LibraryText::for_tag(tag);
+        let (send, reading) = tokio::sync::watch::channel(Reading::default());
+        let mut window = Window::with_context(
+            state.state.clone(),
+            by_title(),
+            desktop(nsh_core::platform::Os::Windows)
+                .with(tag)
+                .with(reading),
+        );
+        for width in [800., 760., 720., 761.] {
+            window.core.set_viewport(size(px(width), px(600.)));
+            send.send(Reading {
+                percent: if width == 720. { 200 } else { 100 },
+                contrast: width == 761.,
+            })
+            .unwrap();
+            window.render();
+            assert_eq!(window.label("nav-library"), copy.library);
+            assert_eq!(window.label("nav-dashboard"), copy.dashboard);
+            assert_eq!(window.label("nav-settings"), copy.settings_label);
+            for id in [
+                "nav-dashboard",
+                "nav-settings",
+                "nav-palette",
+                "search-input",
+            ] {
+                let b = window.core.measure(window.id(id)).unwrap();
+                assert!(b.frame.size.width.0 > 0., "{tag} at {width}: {id}");
+                assert!(b.page.x.0 + b.frame.size.width.0 <= width);
+                assert!(b.page.y.0 + b.frame.size.height.0 <= 600.);
+            }
+        }
+    }
+}

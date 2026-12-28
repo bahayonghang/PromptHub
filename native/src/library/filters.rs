@@ -1,12 +1,16 @@
 use std::rc::Rc;
 
-use nsh_core::{element::after_render, prelude::*};
+use nsh_core::{
+    element::{after_render, modal, on_key_with},
+    prelude::*,
+};
 use prompthub_core::models::{PromptCounts, SearchQuery};
 use prompthub_native::locale::LibraryText;
 
 use crate::{
-    controls::{action, choice_feedback, focus_ref},
-    design::Palette,
+    controls::{action, choice_feedback, focus_ref, quiet, track_focus},
+    design::{self, Palette},
+    workbench::rail,
 };
 
 use super::{Change, Load, Session, Words, organize::Goal};
@@ -60,14 +64,182 @@ fn count_label(
 }
 
 impl Session {
-    pub fn collection_count(&self) -> impl IntoElement + use<> {
+    pub fn collection_count(
+        &self,
+        colors: Palette,
+        compact: Memo<bool>,
+    ) -> impl IntoElement + use<> {
         let counts = self.context.counts.value;
         text(move || counts.with(|v| count_label(v, |c| Some(c.total))))
             .test_id("library-total")
             .tabular_nums()
+            .text_color(rgb(colors.muted))
+            .style_when(compact, |s| s.hidden())
     }
 
-    pub fn filters(self: &Rc<Self>, copy: &'static LibraryText, colors: Palette) -> AnyElement {
+    pub fn filters(
+        self: &Rc<Self>,
+        copy: &'static LibraryText,
+        colors: Palette,
+        compact: Memo<bool>,
+    ) -> AnyElement {
+        let words = Words::for_tag(self.panel.language.get());
+        let context = self.clone();
+        let open = self.context_open;
+        let toggle = self.context_toggle;
+        let region = element_ref();
+        let focused = track_focus(region);
+        let search = self.search_field;
+        let mut group = view().flex_col().flex_1().min_h(px(0.)).gap_1();
+        for (choice, id, icon, label) in [
+            (
+                Choice::Favorites,
+                "filter-favorites",
+                rail::Icon::Favorites,
+                words.favorites,
+            ),
+            (
+                Choice::Recent,
+                "filter-recent",
+                rail::Icon::Recent,
+                words.recent,
+            ),
+        ] {
+            let live = self.clone();
+            let target = focus_ref();
+            let selected = self.choice_selected(choice.clone());
+            let mut row = rail::item(compact, colors, icon, label, target, move || {
+                live.change(choice.change());
+                after_render(move || target.focus());
+            })
+            .test_id(id)
+            .accessibility_state(move || AccessibilityState {
+                selected: selected.get(),
+                ..Default::default()
+            });
+            if matches!(icon, rail::Icon::Favorites) {
+                let counts = self.context.counts.value;
+                let favorites = self.context.favorite_count;
+                let amount = computed(move || {
+                    favorites.get().map_or_else(
+                        || counts.with(|v| count_label(v, |c| Some(c.favorites))),
+                        |n| n.to_string().into(),
+                    )
+                });
+                let name = move || format!("{label} · {}", amount.get());
+                row = row.label(name).tooltip(rail::tooltip(name, colors)).child(
+                    text(amount)
+                        .tabular_nums()
+                        .text_color(rgb(colors.muted))
+                        .style_when(compact, |s| s.hidden()),
+                );
+            } else {
+                row = row.tooltip(rail::tooltip(label, colors));
+            }
+            group = group.child(rail::highlight(row, selected, colors));
+        }
+        group
+            .child(dynamic(move || {
+                let was_focused = focused.get();
+                if compact.get() {
+                    if was_focused {
+                        after_render(move || toggle.focus());
+                    }
+                    let live = context.clone();
+                    let title = format!("{} · {}", copy.folders, words.tags);
+                    let trigger = rail::item(
+                        compact,
+                        colors,
+                        rail::Icon::Context,
+                        words.filters,
+                        toggle,
+                        move || open.set(true),
+                    )
+                    .test_id("nav-context")
+                    .label(title.clone())
+                    .tooltip(rail::tooltip(title, colors))
+                    .accessibility_state(move || AccessibilityState {
+                        expanded: Some(open.get()),
+                        has_popup: true,
+                        ..Default::default()
+                    });
+                    view()
+                        .element_ref(&region)
+                        .flex_1()
+                        .child(trigger)
+                        .child(dynamic(move || {
+                            open.get().then(|| live.context_dialog(copy, colors))
+                        }))
+                } else {
+                    if open.get_untracked() || was_focused {
+                        open.set(false);
+                        after_render(move || search.focus());
+                    }
+                    view()
+                        .element_ref(&region)
+                        .flex_1()
+                        .min_h(px(0.))
+                        .child(context.context_list(copy, colors))
+                }
+            }))
+            .into_element()
+    }
+
+    fn close_context(&self) {
+        if self.context_open.get_untracked() {
+            self.context_open.set(false);
+            let target = self.context_toggle;
+            after_render(move || target.focus());
+        }
+    }
+
+    fn context_dialog(self: &Rc<Self>, copy: &'static LibraryText, colors: Palette) -> Dialog {
+        let words = Words::for_tag(self.panel.language.get());
+        let cancel = self.organization_words().cancel;
+        let target = focus_ref();
+        let close = self.clone();
+        let dismiss = self.clone();
+        let keys = self.clone();
+        effect(move || {
+            if keys.panel.host.active() && !keys.task_modal_active() {
+                let live = keys.clone();
+                on_key_with(
+                    "escape",
+                    prompthub_native::routes::modal_keys(),
+                    move |_| live.close_context(),
+                );
+            }
+        });
+        after_render(move || target.focus());
+        let panel = design::overlay(colors)
+            .role(AccessibilityRole::Dialog)
+            .label(words.filters)
+            .flex_col()
+            .w(px(320.))
+            .h_full()
+            .gap_2()
+            .p_3()
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .child(text(words.filters).font_weight(FontWeight::SEMIBOLD))
+                    .child(
+                        quiet("×", cancel, colors, move || close.close_context())
+                            .test_id("nav-context-close")
+                            .element_ref(&target),
+                    ),
+            )
+            .child(self.context_list(copy, colors));
+        modal()
+            .animation(ModalAnimation::None)
+            .close_on_escape(false)
+            .on_cancel(move || dismiss.close_context())
+            .child(design::backdrop(colors).items_start().p_3().child(panel))
+    }
+
+    fn context_list(self: &Rc<Self>, copy: &'static LibraryText, colors: Palette) -> AnyElement {
         let words = Words::for_tag(self.panel.language.get());
         let active = self.clone();
         let tags = self.clone();
@@ -96,13 +268,6 @@ impl Session {
                         })
                     })
             }))
-            .child(self.choice(
-                Choice::Favorites,
-                "filter-favorites",
-                words.favorites,
-                colors,
-            ))
-            .child(self.choice(Choice::Recent, "filter-recent", words.recent, colors))
             .child(dynamic(move || folders.folder_choices(copy, colors)))
             .child(dynamic(move || tags.tag_choices(words, colors)))
             .child(dynamic(move || {
@@ -119,7 +284,13 @@ impl Session {
                         })
                     })
             }));
+        let offset = self.context.offset;
         scroll()
+            .test_id("nav-context-list")
+            .content_offset(point(px(0.), px(offset.get())))
+            .on_scroll(move |event: &ScrollEvent| {
+                offset.replace(event.offset.y.0);
+            })
             .flex_1()
             .min_h(px(0.))
             .child(content)
@@ -260,6 +431,14 @@ impl Session {
         self.named_choice(choice, id, label, label, colors)
     }
 
+    fn choice_selected(self: &Rc<Self>, choice: Choice) -> Memo<bool> {
+        let current = self.clone();
+        computed(move || {
+            current.scope_changed.get();
+            choice.selected(current.search.borrow().view.query())
+        })
+    }
+
     fn named_choice(
         self: &Rc<Self>,
         choice: Choice,
@@ -268,28 +447,11 @@ impl Session {
         path: &str,
         colors: Palette,
     ) -> View {
-        let current = self.clone();
-        let selected = choice.clone();
-        let selected = computed(move || {
-            current.scope_changed.get();
-            selected.selected(current.search.borrow().view.query())
-        });
+        let selected = self.choice_selected(choice.clone());
         let live = self.clone();
         let counts = self.context.counts.value;
-        let amount = if matches!(choice, Choice::Recent) {
-            None
-        } else {
-            let item = choice.clone();
-            let favorites = self.context.favorite_count;
-            Some(computed(move || {
-                if matches!(item, Choice::Favorites)
-                    && let Some(n) = favorites.get()
-                {
-                    return n.to_string().into();
-                }
-                counts.with(|v| count_label(v, |c| item.count(c)))
-            }))
-        };
+        let item = choice.clone();
+        let amount = computed(move || counts.with(|v| count_label(v, |c| item.count(c))));
         let label: SharedString = label.to_owned().into();
         let name: SharedString = if path == label.as_str() {
             label.clone()
@@ -303,18 +465,17 @@ impl Session {
             .focusable(true)
             .accessible(true)
             .role(AccessibilityRole::Button)
-            .label(move || -> SharedString {
-                match amount {
-                    Some(value) => format!("{name} · {}", value.get()).into(),
-                    None => name.clone(),
-                }
-            })
+            .tooltip(rail::tooltip(name.clone(), colors))
+            .label(move || format!("{name} · {}", amount.get()))
             .accessibility_state(move || AccessibilityState {
                 selected: selected.get(),
                 ..Default::default()
             })
             .on_press(move || {
                 live.change(choice.change());
+                if live.context_open.get_untracked() {
+                    return live.close_context();
+                }
                 // The removable filters may shift this row in its scroller.
                 after_render(move || {
                     target.focus();
@@ -330,9 +491,8 @@ impl Session {
             .gap_2()
             .px_1()
             .py_1()
-            .rounded_full()
-            .style_when(selected, |s| s.bg(rgb(colors.well())))
-            .map(|item| choice_feedback(item, colors))
+            .rounded(px(6.))
+            .map(|item| rail::highlight(choice_feedback(item, colors), selected, colors))
             .child(
                 text(label)
                     .flex_1()
@@ -340,7 +500,7 @@ impl Session {
                     .truncate()
                     .style_when(selected, |s| s.underline()),
             )
-            .child(amount.map(|n| text(n).tabular_nums().text_color(rgb(colors.muted))))
+            .child(text(amount).tabular_nums().text_color(rgb(colors.muted)))
     }
 
     fn chips(self: &Rc<Self>, words: &'static Words, colors: Palette) -> Option<View> {
@@ -393,6 +553,7 @@ impl Session {
     fn remove(&self, change: Change<'_>) {
         let target = self.search_field;
         self.change(change);
+        self.context_open.set(false);
         after_render(move || target.focus());
     }
 }

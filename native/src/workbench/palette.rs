@@ -13,8 +13,8 @@ use prompthub_native::{
 
 use super::{Design, Navigation, Palette, Session, Surface, preferences};
 use crate::{
-    controls::{FocusMemory, FocusStop, focus_ref, quiet, text_input},
-    return_point::Viewport,
+    controls::{FocusMemory, focus_ref, quiet, remember_focus, text_input},
+    return_point::{Invoker, Viewport},
 };
 
 crate::catalog!(
@@ -35,18 +35,12 @@ crate::catalog!(
 );
 
 #[derive(Clone, Copy)]
-enum ReturnFocus {
-    Rail,
-    Stop(FocusStop),
-}
-
-#[derive(Clone, Copy)]
 pub(super) struct Launcher {
     pub(super) shown: Signal<bool>,
     rail: ElementRef,
     focus: FocusMemory,
-    origin: Stored<Option<ReturnFocus>>,
-    detail_origin: Stored<Option<ReturnFocus>>,
+    origin: Stored<Option<Invoker>>,
+    detail_origin: Stored<Option<Invoker>>,
     theme_error: Signal<bool>,
     pending: Signal<Option<LibraryCommand>>,
 }
@@ -66,19 +60,12 @@ impl Launcher {
         }
     }
 
-    fn restore(self, origin: ReturnFocus) {
-        after_render(move || match origin {
-            ReturnFocus::Rail => self.rail.focus(),
-            ReturnFocus::Stop(stop) => stop.restore(self.rail),
-        });
-    }
-
     fn dismiss(self, restore: bool) {
         // NSH restores the previous field for a keyboard-opened modal.
         if let Some(origin) = self.origin.replace(None)
             && restore
         {
-            self.restore(origin);
+            origin.restore(self.rail);
         }
         self.shown.set(false);
     }
@@ -89,7 +76,9 @@ impl Navigation {
         let launcher = self.palette;
         effect(move || {
             if !surface.host.active() {
-                launcher.dismiss(false);
+                if !surface.host.covers_content() {
+                    launcher.dismiss(false);
+                }
                 return;
             }
             let Some(live) = self.session.get() else {
@@ -108,7 +97,12 @@ impl Navigation {
             let session = live.clone();
             on_key_with("mod+n", modal_keys(), move |_| {
                 if library {
-                    session.create();
+                    let target = launcher
+                        .focus
+                        .0
+                        .get()
+                        .map_or(Invoker::Control(session.new_button), Invoker::Mounted);
+                    session.create_from(target);
                 } else {
                     self.return_to_library();
                     let session = session.clone();
@@ -133,7 +127,7 @@ impl Navigation {
                 && surface.host.active()
                 && self.current.get_untracked().location != Location::Library
             {
-                launcher.restore(origin);
+                origin.restore(launcher.rail);
             }
         });
         effect(move || {
@@ -176,34 +170,34 @@ impl Navigation {
         let shortcut = key_label("mod+k");
         let launcher = self.palette;
         let composing = self.password_composing;
-        let button = quiet(words.commands, words.commands, colors, move || {
-            if composing.get_untracked() {
-                return;
-            }
-            launcher.origin.replace(Some(ReturnFocus::Rail));
-            launcher.shown.set(true);
-        })
+        let button = super::rail::item(
+            self.compact,
+            colors,
+            super::rail::Icon::Commands,
+            words.commands,
+            launcher.rail,
+            move || {
+                if !composing.get_untracked() {
+                    launcher
+                        .origin
+                        .replace(Some(Invoker::Control(launcher.rail)));
+                    launcher.shown.set(true);
+                }
+            },
+        )
         .test_id("nav-palette")
-        .element_ref(&launcher.rail)
         .hint(format!("{} · {shortcut}", words.title))
-        .flex_row()
-        .justify_between()
-        .px_2()
-        .gap_2();
-        let button = if session.panel.design.get().enlarged {
-            button
-        } else {
-            button.child(
-                text(shortcut)
-                    .flex_none()
-                    .text_size(px(12.))
-                    .text_color(rgb(colors.muted))
-                    .bg(rgb(colors.well()))
-                    .rounded(px(4.))
-                    .px_1()
-                    .py_1(),
-            )
-        };
+        .tooltip(super::rail::tooltip(
+            format!("{} · {shortcut}", words.title),
+            colors,
+        ))
+        .child(
+            text(shortcut)
+                .flex_none()
+                .text_size(px(12.))
+                .text_color(rgb(colors.muted))
+                .style_when(self.compact, |s| s.hidden()),
+        );
         view()
             .flex_col()
             .flex_none()
@@ -226,7 +220,7 @@ impl Navigation {
             if self.palette.origin.get().is_none() {
                 self.palette
                     .origin
-                    .replace(self.palette.focus.0.get().map(ReturnFocus::Stop));
+                    .replace(self.palette.focus.0.get().map(Invoker::Mounted));
             }
             Some(untracked(|| Picker::mount(self, &session)))
         })
@@ -302,12 +296,14 @@ impl Picker {
             design,
         };
         let input = element_ref();
+        remember_focus(input);
         let query = signal(String::new());
         picker.watch(live, query);
-        picker.bind();
+        let host = live.panel.host;
+        picker.bind(host);
         after_render(move || input.focus());
         let close = move || {
-            if !picker.composing.get_untracked() {
+            if host.active() && !picker.composing.get_untracked() {
                 navigation.palette.dismiss(true);
             }
         };
@@ -449,9 +445,9 @@ impl Picker {
         self.reveal(index);
     }
 
-    fn bind(self) {
+    fn bind(self, host: crate::window::Host) {
         effect(move || {
-            if self.composing.get() {
+            if !host.active() || self.composing.get() {
                 return;
             }
             for (key, forward) in [("up", false), ("down", true)] {
@@ -524,6 +520,14 @@ impl Picker {
         let Some(live) = nav.session.get_untracked() else {
             return;
         };
+        if !live.panel.host.active() {
+            return;
+        }
+        let origin = nav
+            .palette
+            .origin
+            .get()
+            .unwrap_or(Invoker::Control(nav.palette.rail));
         let access = live.editor.authorization.get_untracked();
         if access.is_none() || live.panel.state.authorization_snapshot().ok() != access {
             return nav.palette.dismiss(false);
@@ -544,16 +548,16 @@ impl Picker {
                 && nav.current.get_untracked().location != Location::Library
                 && !live.editor.active()
             {
-                nav.palette.detail_origin.replace(nav.palette.origin.get());
+                nav.palette.detail_origin.replace(Some(origin));
             }
             nav.palette
                 .dismiss(matches!(choice, Choice::Action(Command::Theme)));
             match choice {
-                Choice::Prompt(id) => live.open_suggestion(id),
+                Choice::Prompt(id) => live.open_suggestion(id, origin),
                 Choice::Action(Command::New) if live.editor.active() => live.editor.create(None),
                 Choice::Action(Command::New) => {
                     nav.return_to_library();
-                    after_render(move || live.create());
+                    after_render(move || live.create_from(origin));
                 }
                 Choice::Action(Command::Library(command)) if live.editor.active() => {
                     nav.palette.pending.set(Some(command));
@@ -637,19 +641,19 @@ impl Picker {
             .px_3()
             .h(move || px(self.height()))
             .flex_none()
-            .rounded(px(12.))
+            .rounded(px(6.))
             .hover(|s| s.bg(move || rgb(design.get().colors.well())))
             .active(|s| {
                 s.bg(move || rgb(design.get().colors.control()))
                     .outline(px(1.))
                     .outline_offset(px(-1.))
-                    .outline_color(move || rgb(design.get().colors.accent))
+                    .outline_color(move || rgb(design.get().colors.focus()))
             })
             .style_when(selected, |s| {
                 s.bg(move || rgb(design.get().colors.rail))
                     .outline(px(2.))
                     .outline_offset(px(-2.))
-                    .outline_color(move || rgb(design.get().colors.accent))
+                    .outline_color(move || rgb(design.get().colors.focus()))
             })
             .child(
                 text(label)

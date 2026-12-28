@@ -15,6 +15,7 @@ use crate::controls::Panel;
 /// revoke an outstanding aggregate nor launch another scan of the tags.
 pub(super) struct Context {
     pub counts: Source<PromptCounts>,
+    pub offset: Stored<f32>,
     // An older aggregate can still supply tags and folders. Its favorite
     // number must not overwrite a more recent committed change.
     pub favorite_count: Signal<Option<u64>>,
@@ -26,6 +27,7 @@ impl Context {
     pub fn new() -> Self {
         Self {
             counts: Source::new(prompt_counts),
+            offset: stored(0.),
             favorite_count: signal(None),
             folders: Source::new(|state| folder_list(state).map(Arc::new)),
             types: Source::new(prompt_type_list),
@@ -37,6 +39,15 @@ impl Context {
         self.favorite_count.set(None);
         self.folders.refresh(panel);
         self.types.refresh(panel);
+    }
+
+    // A return to the same authorization can keep its live filter targets
+    // while fresh aggregates are in flight. Never reuse them after a lock.
+    pub fn revalidate(&self, panel: &Panel) {
+        self.counts.read_again(panel, true);
+        self.favorite_count.set(None);
+        self.folders.read_again(panel, true);
+        self.types.read_again(panel, true);
     }
 
     pub fn invalidate(&self) {
@@ -63,7 +74,7 @@ struct Delivery<T: 'static> {
     permit: Read,
 }
 
-impl<T: Send + 'static> Source<T> {
+impl<T: Send + PartialEq + 'static> Source<T> {
     fn new(read: fn(&AppState) -> Result<T, AppError>) -> Self {
         Self {
             value: signal_with(Load::Loading, SignalEquals::Never),
@@ -79,7 +90,6 @@ impl<T: Send + 'static> Source<T> {
 
     fn begin(&self, state: &AppState) -> Result<Delivery<T>, AppError> {
         let (permit, _) = self.guard.borrow_mut().request(state)?;
-        self.value.set(Load::Loading);
         Ok(Delivery {
             target: self.value,
             permit,
@@ -87,6 +97,13 @@ impl<T: Send + 'static> Source<T> {
     }
 
     pub fn refresh(&self, panel: &Panel) {
+        self.read_again(panel, false);
+    }
+
+    fn read_again(&self, panel: &Panel, retain: bool) {
+        if !retain {
+            self.value.set(Load::Loading);
+        }
         let Ok(delivery) = self.begin(&panel.state) else {
             return self.value.set(Load::Failed);
         };
@@ -104,12 +121,19 @@ impl<T: Send + 'static> Source<T> {
     }
 }
 
-impl<T> Delivery<T> {
+impl<T: PartialEq> Delivery<T> {
     fn finish(self, state: &AppState, result: Result<T, AppError>) {
         batch(|| {
             if self
                 .permit
                 .publish(state, || {
+                    if let Ok(value) = &result
+                        && self
+                            .target
+                            .with_untracked(|old| matches!(old, Load::Ready(v) if v == value))
+                    {
+                        return;
+                    }
                     self.target.set(match result {
                         Ok(value) => Load::Ready(value),
                         Err(_) => Load::Failed,
