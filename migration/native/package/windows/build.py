@@ -47,6 +47,79 @@ def match(root, expected):
         require(digest(root / name) == value, f"Payload mismatch: {name}")
 
 
+def check_icons(groups, read_image, artwork):
+    # GPUI Fast loads group 1. Explorer and an unqualified shortcut use the
+    # first group. Reject a competing default even if group 1 is correct.
+    require(groups.keys() == {1}, "Expected a single application icon group with ID 1")
+    group = groups[1]
+    count, = struct.unpack_from("<H", artwork, 4)
+    require(group[:6] == artwork[:6] and len(group) == 6 + count * 14, "Wrong icon directory")
+    for i in range(count):
+        entry = 6 + i * 16
+        width, height, _, _, _, bits, length, offset = struct.unpack_from("<BBBBHHII", artwork, entry)
+        w, h, _, _, _, depth, size, resource = struct.unpack_from("<BBBBHHIH", group, 6 + i * 14)
+        require((w, h, depth, size) == (width, height, bits, length)
+                and read_image(resource) == artwork[offset:offset + length],
+                f"Wrong application icon image at {width or 256} px")
+
+
+def inspect_icons(executable):
+    """Map resources without loading code or executing the desktop."""
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    ptr, word = ctypes.c_void_p, ctypes.c_uint32
+    enumerate_name = ctypes.WINFUNCTYPE(ctypes.c_int, ptr, ptr, ptr, ptr)
+    for name, result, args in (
+        ("LoadLibraryExW", ptr, (ctypes.c_wchar_p, ptr, word)),
+        ("EnumResourceNamesW", ctypes.c_int, (ptr, ptr, enumerate_name, ptr)),
+        ("FindResourceW", ptr, (ptr, ptr, ptr)),
+        ("SizeofResource", word, (ptr, ptr)),
+        ("LoadResource", ptr, (ptr, ptr)),
+        ("LockResource", ptr, (ptr,)),
+        ("FreeLibrary", ctypes.c_int, (ptr,)),
+    ):
+        api = getattr(kernel, name)
+        api.argtypes, api.restype = args, result
+
+    def resource(kind, index):
+        info = kernel.FindResourceW(module, index, kind)
+        require(info, f"Missing icon resource {index}")
+        size = kernel.SizeofResource(module, info)
+        data = kernel.LoadResource(module, info)
+        address = data and kernel.LockResource(data)
+        require(size and address, "Unreadable icon resource")
+        return ctypes.string_at(address, size)
+
+    ids = []
+
+    @enumerate_name
+    def collect(_, kind, name, context):
+        ids.append(name)
+        return True
+
+    # LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE
+    module = kernel.LoadLibraryExW(str(executable.resolve(strict=True)), None, 0x22)
+    if not module:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        require(kernel.EnumResourceNamesW(module, 14, collect, None) and ids == [1],
+                "Missing or ambiguous application icon group 1")
+        check_icons({1: resource(14, 1)}, lambda index: resource(3, index),
+                    (REPO / "native/assets/icon.ico").read_bytes())
+    finally:
+        kernel.FreeLibrary(module)
+
+
+def check_shortcuts(links, properties):
+    targets = [(key, folder, target, icon) for key, folder, target, icon in links
+               if key != "UninstallShortcut"]
+    require(len(targets) == 2 and {row[1] for row in targets} == {"ApplicationProgramsFolder", "DesktopFolder"},
+            "Missing Start or desktop shortcut")
+    for key, _, target, icon in targets:
+        require(target == "[INSTALLDIR]prompthub.exe" and icon == "ProductIcon", "Wrong shortcut target or icon")
+        require([value for ref, name, value in properties if ref == key and name == "System.AppUserModel.ID"]
+                == ["com.prompthub.desktop"], "Wrong shortcut AppUserModelID")
+
+
 def nsis_identity(writes, version):
     values = {}
     for hive, key, field, value in writes:
@@ -102,7 +175,7 @@ def msi_identity(props, families, version):
     return {"scope": "HKLM", "ProductCode": props["ProductCode"], **expected}
 
 
-def msi(path, version):
+def msi(path, version, native):
     # Windows Installer read-only API. Neither an administrative install nor a repair.
     api = ctypes.WinDLL("msi.dll")
     with ExitStack() as handles:
@@ -141,12 +214,26 @@ def msi(path, version):
         names = {name.split("|")[-1]: key for key, name in query("File", "File", "FileName")}
         locations = list(query("CustomAction", "Source", "Target"))
         require(["ARPINSTALLLOCATION", "[INSTALLDIR]"] in locations, "Missing ARP location")
+        if native:
+            check_shortcuts(query("Shortcut", "Shortcut", "Directory_", "Target", "Icon_"),
+                            list(query("MsiShortcutProperty", "Shortcut_", "PropertyKey", "PropVariantValue")))
+            # Verify the actual cached shortcut artwork, not just its table key.
+            view = opened(api.MsiDatabaseOpenViewW, database,
+                          "SELECT `Data` FROM `Icon` WHERE `Name` = 'ProductIcon'")
+            require(api.MsiViewExecute(view, 0) == 0, "Missing MSI shortcut icon")
+            record = opened(api.MsiViewFetch, view)
+            artwork = (REPO / "native/assets/icon.ico").read_bytes()
+            size = ctypes.c_uint(len(artwork) + 1)
+            data = ctypes.create_string_buffer(size.value)
+            require(api.MsiRecordReadStream(record, 1, data, ctypes.byref(size)) == 0
+                    and data.raw[:size.value] == artwork, "Wrong MSI shortcut artwork")
         return msi_identity(props, family, version), names
 
 
 def inspect(out, kind, artifact, version, expected):
-    identity, names = (msi if kind == "msi" else nsis)(artifact, version)
-    if kind == "nsis" and "invoke.py" in expected:
+    native = "invoke.py" in expected
+    identity, names = msi(artifact, version, native) if kind == "msi" else nsis(artifact, version)
+    if kind == "nsis" and native:
         names = {name: ".prompthub-next\\" + name for name in NAMES}
     root = out / kind
     root.mkdir()
@@ -154,6 +241,8 @@ def inspect(out, kind, artifact, version, expected):
         with (root / name).open("xb") as output:
             subprocess.run(["7z", "x", "-so", "-spd", artifact, names[name]], stdout=output, check=True)
     match(root, expected)
+    if native:
+        inspect_icons(root / NAMES[0])
     return {"package": kind, "file": artifact.name, "size": artifact.stat().st_size,
             "sha256": digest(artifact), "registration": identity, "payload": expected}
 
@@ -221,6 +310,7 @@ def main():
             shutil.copyfile(REPO / "native/assets/icon.ico", stage / "icon.ico")
             for name, role in zip(NAMES, ("desktop", "helper")):
                 pe_version(stage / name, role, version)
+            inspect_icons(stage / NAMES[0])
             assignments = [line for line in (stage / NAMES[2]).read_text("utf-8").splitlines()
                            if line.startswith("HELPER_VERSION ")]
             require(assignments == [f'HELPER_VERSION = "{version}"'], "Wrong launcher release")

@@ -1,3 +1,4 @@
+import struct
 import tempfile
 import unittest
 from pathlib import Path
@@ -6,6 +7,45 @@ import build
 
 
 class WindowsRelease(unittest.TestCase):
+    def test_shell_and_gpui_must_resolve_the_brand_at_every_size(self):
+        artwork = (build.REPO / "native/assets/icon.ico").read_bytes()
+        images = {}
+        group = bytearray(artwork[:6])
+        for i in range(6):
+            entry = 6 + 16 * i
+            length, offset = struct.unpack_from("<II", artwork, entry + 8)
+            resource = 20 + i
+            images[resource] = artwork[offset:offset + length]
+            group.extend(artwork[entry:entry + 12] + struct.pack("<H", resource))
+
+        def check(groups):
+            build.check_icons(groups, images.__getitem__, artwork)
+
+        check({1: group})
+        for groups in ({}, {7: group}, {1: group, 2: group}, {1: group[:-14]}):
+            with self.subTest(ids=list(groups)), self.assertRaises(ValueError):
+                check(groups)
+        for resource, image in images.items():
+            # Same dimensions, byte count and group directory, different pixels.
+            images[resource] = image[:64] + bytes(len(image) - 64)
+            with self.subTest(resource=resource), self.assertRaises(ValueError):
+                check({1: group})
+            images[resource] = image
+
+    def test_installed_shortcuts_must_match_the_desktop_and_shell_identity(self):
+        links = [["start", "ApplicationProgramsFolder", r"[INSTALLDIR]prompthub.exe", "ProductIcon"],
+                 ["desktop", "DesktopFolder", r"[INSTALLDIR]prompthub.exe", "ProductIcon"]]
+        props = [[key, "System.AppUserModel.ID", "com.prompthub.desktop"] for key in ("start", "desktop")]
+        build.check_shortcuts(links, props)
+        for rows, column, wrong in ((links, 1, "OtherFolder"), (links, 2, "prompthub-helper.exe"),
+                                    (links, 3, "OtherIcon"), (props, 2, "com.example.other")):
+            with self.subTest(column=column, value=wrong):
+                original = rows[0][column]
+                rows[0][column] = wrong
+                with self.assertRaises(ValueError):
+                    build.check_shortcuts(links, props)
+                rows[0][column] = original
+
     def test_mixed_pair_or_launcher_cannot_get_a_receipt(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
