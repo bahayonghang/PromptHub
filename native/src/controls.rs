@@ -31,8 +31,12 @@ pub(crate) struct FocusStop {
 }
 
 impl FocusStop {
+    pub(crate) fn mounted(self) -> bool {
+        self.owner.is_live() && self.target.node() == Some(self.node)
+    }
+
     pub(crate) fn restore(self, fallback: ElementRef) {
-        if self.owner.is_live() && self.target.node() == Some(self.node) {
+        if self.mounted() {
             self.target.focus_in_place();
         } else {
             fallback.focus();

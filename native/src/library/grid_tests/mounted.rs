@@ -114,6 +114,22 @@ impl Component for Fixture {
     }
 }
 
+fn press_label(window: &mut Window, label: &str) {
+    let id = window
+        .nodes
+        .iter()
+        .find_map(|(id, props)| {
+            (props.accessibility.label.as_deref() == Some(label)).then_some(*id)
+        })
+        .unwrap_or_else(|| panic!("missing {label}"));
+    assert!(
+        window
+            .core
+            .component_event(id, EventKind::Press, &EventPayload::None)
+    );
+    window.render();
+}
+
 struct Window {
     core: Core<ApproxTextEngine>,
     nodes: HashMap<NodeId, Box<ViewProps>>,

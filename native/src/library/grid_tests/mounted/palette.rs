@@ -216,22 +216,7 @@ fn native_glass_shows_solid_offscreen_and_restores_the_other_themes_accent() {
     let state = startup::open(root.path()).unwrap();
     let mut window = workbench(state.state.clone());
     window.press("nav-settings");
-    let press = |window: &mut Window, label: &str| {
-        let id = window
-            .nodes
-            .iter()
-            .find_map(|(id, props)| {
-                (props.accessibility.label.as_deref() == Some(label)).then_some(*id)
-            })
-            .unwrap_or_else(|| panic!("missing {label}"));
-        assert!(
-            window
-                .core
-                .component_event(id, EventKind::Press, &EventPayload::None)
-        );
-        window.render();
-    };
-    press(&mut window, "Appearance");
+    press_label(&mut window, "Appearance");
     let status = window.id("window-material");
     assert_eq!(
         window.nodes[&status].accessibility.role,
@@ -244,21 +229,21 @@ fn native_glass_shows_solid_offscreen_and_restores_the_other_themes_accent() {
             .any(|s| s == "Window background: solid.")
     );
 
-    press(&mut window, "Theme: Claude");
+    press_label(&mut window, "Theme: Claude");
     window.until(|w| w.find("window-material").is_none());
-    press(&mut window, "Accent color: Sapphire");
+    press_label(&mut window, "Accent color: Sapphire");
     window.until(|w| {
         w.nodes.values().any(|p| {
             p.accessibility.label.as_deref() == Some("Accent color: Sapphire")
                 && p.accessibility.state.pressed == Some(Checked::True)
         })
     });
-    press(&mut window, "Theme: Native Glass");
+    press_label(&mut window, "Theme: Native Glass");
     window.until(|w| w.find("window-material").is_some());
     let saved = settings_get(&state).unwrap();
     assert_eq!(saved.theme_family.as_deref(), Some("airy-glass"));
     assert_eq!(saved.accent_color.as_deref(), Some("Sapphire"));
-    press(&mut window, "Theme: Claude");
+    press_label(&mut window, "Theme: Claude");
     window.until(|w| w.find("window-material").is_none());
     assert!(window.nodes.values().any(|p| {
         p.accessibility.label.as_deref() == Some("Accent color: Sapphire")

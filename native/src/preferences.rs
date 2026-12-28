@@ -10,7 +10,7 @@ use prompthub_core::{
 use serde_json::json;
 
 use crate::{
-    controls::{Panel, action, focus_ref, quiet, switch_track},
+    controls::{FocusMemory, FocusStop, Panel, action, focus_ref, quiet, switch_track},
     design::{ACCENTS, Appearance, Design},
     window::Material,
 };
@@ -263,6 +263,7 @@ struct Editor {
     status: Status,
     focus: ElementRef,
     owner: Owner,
+    memory: Option<FocusMemory>,
 }
 
 impl Editor {
@@ -276,6 +277,7 @@ impl Editor {
             status,
             focus: focus_ref(),
             owner: Owner::current(),
+            memory: use_context(),
         })
     }
 
@@ -293,6 +295,7 @@ impl Editor {
         let status = self.status;
         let pane = self.owner;
         let focus = self.focus;
+        let memory = self.memory;
         let state = state.clone();
         batch(|| {
             saving.set(true);
@@ -315,7 +318,14 @@ impl Editor {
                 });
                 if restore && pane.is_live() {
                     nsh_core::element::after_render(move || {
-                        if pane.is_live() && focus.node().is_some() {
+                        // Only replace a focus target lost to the remount. A
+                        // still-mounted target belongs to the user's newer input.
+                        if pane.is_live()
+                            && focus.node().is_some()
+                            && !memory
+                                .and_then(|m| m.0.get())
+                                .is_some_and(FocusStop::mounted)
+                        {
                             focus.focus();
                         }
                     });

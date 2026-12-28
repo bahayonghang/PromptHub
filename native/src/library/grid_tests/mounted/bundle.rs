@@ -24,27 +24,11 @@ fn storage(state: Arc<AppState>) -> Window {
     window
 }
 
-fn press_label(window: &mut Window, label: &str) {
-    let id = window
-        .nodes
-        .iter()
-        .find_map(|(id, props)| {
-            (props.accessibility.label.as_deref() == Some(label)).then_some(*id)
-        })
-        .expect("accessible action");
-    assert!(
-        window
-            .core
-            .component_event(id, EventKind::Press, &EventPayload::None)
-    );
-    window.render();
-}
-
 #[test]
 fn delayed_auto_save_keeps_the_result_and_retry_on_the_destination() {
     use prompthub_core::commands::settings::settings_get;
 
-    for destination in ["Appearance", "Back to library"] {
+    for destination in ["Same page", "Appearance", "Back to library"] {
         for fail in [false, true] {
             let root = tempfile::tempdir().unwrap();
             let desktop = startup::open(root.path()).unwrap();
@@ -60,7 +44,7 @@ fn delayed_auto_save_keeps_the_result_and_retry_on_the_destination() {
                 })),
             );
             window.press("nav-settings");
-            // Withhold every connection until the original section has unmounted.
+            // Withhold every connection until focus or the destination has changed.
             let pool = desktop.pool.lock().unwrap().clone().unwrap();
             let mut held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
             let db = held.pop().unwrap();
@@ -80,7 +64,18 @@ fn delayed_auto_save_keeps_the_result_and_retry_on_the_destination() {
             press_label(&mut window, "Auto-save");
             let shows = |w: &Window, text: &str| w.text.values().any(|v| v == text);
             assert!(shows(&window, "Saving…"));
-            press_label(&mut window, destination);
+            if destination == "Same page" {
+                let target = window.id("nav-storage");
+                window
+                    .core
+                    .set_states(target, nsh_core::tailwind::state::FOCUSED);
+                window
+                    .core
+                    .component_event(target, EventKind::Focus, &EventPayload::None);
+                window.render();
+            } else {
+                press_label(&mut window, destination);
+            }
             let focus = window.focus;
             assert!(shows(&window, "Saving…") && shows(&window, "Auto-save"));
             drop(db);
