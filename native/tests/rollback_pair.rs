@@ -8,6 +8,7 @@ use prompthub_core::{
     commands::{
         dashboard::dashboard_stats,
         data_path::{data_path_get_status, maintenance::Preview},
+        folder::{folder_create, folder_list},
         media::{media_image_read, media_image_save_buffer},
         prompt::{prompt_copy, prompt_create, prompt_get, prompt_increment_usage, prompt_update},
         security::{security_set_master_password, security_unlock},
@@ -19,12 +20,13 @@ use prompthub_core::{
     helper::{self, ipc::DesktopEndpoint},
     services::{
         data_path::DATABASE_FILE_NAME,
+        folder::CreateFolderInput,
         prompt::{PromptCreate, PromptUpdate},
     },
     state::AppState,
     storage::schema_version,
 };
-use prompthub_native::startup::open;
+use prompthub_native::startup::{Launch, Mode, open};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
 
@@ -203,10 +205,20 @@ fn selected_library_survives_native_core_native_handoff() {
     assert!(prompt_version_list(private.id.clone(), &legacy).unwrap() == private_history);
     check_usage(&legacy, &id, 1);
 
+    let folder = folder_create(
+        CreateFolderInput {
+            name: "Synthetic trips".into(),
+            parent_id: None,
+            icon: None,
+        },
+        &legacy,
+    )
+    .unwrap();
     let edit = prompt_update(
         private.id.clone(),
         PromptUpdate {
             user_prompt: Some("Synthetic second stop".into()),
+            folder_id: Some(folder.id.clone()),
             ..Default::default()
         },
         &legacy,
@@ -219,8 +231,10 @@ fn selected_library_survives_native_core_native_handoff() {
     drop(legacy);
     check_v8(&selected);
 
-    let returned = open(&base).unwrap();
+    let claim = claim_desktop(base.clone()).unwrap().unwrap();
+    let returned = Launch::for_mode(claim, Mode::Live).open().unwrap();
     check_selection(&returned, &selected);
+    assert!(folder_list(&returned).unwrap().contains(&folder));
     unlock(&returned, &private.id);
     let settings = settings_get(&returned).unwrap();
     assert_eq!(settings.theme, "dark");
@@ -233,14 +247,33 @@ fn selected_library_survives_native_core_native_handoff() {
     assert!(updated == edit && updated.user_prompt == "Synthetic second stop");
     assert_eq!(updated.images, [image.as_str()]);
     assert_eq!(media_image_read(image, &returned).unwrap(), IMAGE);
-    let revisions = prompt_version_list(private.id, &returned).unwrap();
+    assert_eq!(updated.folder_id.as_deref(), Some(folder.id.as_str()));
+    let revisions = prompt_version_list(private.id.clone(), &returned).unwrap();
     assert_eq!(revisions.len(), 2);
     assert!(revisions[0] == private_history[0]);
     assert_eq!(updated.current_version, 2);
     assert_eq!(revisions[1].version, updated.current_version);
     assert!(revisions[1].user_prompt == updated.user_prompt);
     assert_eq!(revisions[1].images, updated.images);
+    let saved = prompt_update(
+        private.id.clone(),
+        PromptUpdate {
+            user_prompt: Some("Synthetic final stop".into()),
+            ..Default::default()
+        },
+        &returned,
+    )
+    .unwrap();
     returned.shutdown();
     drop(returned);
     check_v8(&selected);
+
+    let legacy = state_from_base(&base);
+    run_startup(&legacy).unwrap();
+    unlock(&legacy, &private.id);
+    assert_eq!(saved.current_version, 3);
+    assert!(prompt_get(private.id.clone(), &legacy).unwrap() == saved);
+    let versions = prompt_version_list(private.id, &legacy).unwrap();
+    assert_eq!(versions.last().unwrap().version, saved.current_version);
+    assert!(versions.last().unwrap().user_prompt == saved.user_prompt);
 }

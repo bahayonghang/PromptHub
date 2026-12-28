@@ -41,6 +41,8 @@ impl Component for Fixture {
         }
         let surface = Surface {
             host: window::Host::new(),
+            temporary: engine_context::<startup::Mode>()
+                .is_some_and(|mode| *mode == startup::Mode::Temporary),
             session: signal_with(None, SignalEquals::Never),
             settings,
             language: computed(|| "en"),
@@ -95,7 +97,7 @@ impl Component for Fixture {
         }
         if engine_context::<palette::Workbench>().is_some() {
             surface.ready(None);
-            return workbench::mount(surface).into_element();
+            return surface.mount();
         }
         view()
             .size_full()

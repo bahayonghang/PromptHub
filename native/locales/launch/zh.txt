@@ -1,0 +1,2 @@
+temporary=临时提示词库 · 运行 just dev-live 打开 Tauri 提示词库
+empty=每次运行 just dev 都会新建提示词库。之前的内容仍保存在各次启动时打印的目录中。

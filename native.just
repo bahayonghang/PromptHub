@@ -138,12 +138,29 @@ native-debug: native-graph
     rustup run 1.90.0 cargo build --locked --manifest-path ../Cargo.toml -p prompthub-helper
     cargo build --locked
 
-# Start GPUI Release with a fresh isolated library, retained after Quit.
+# Start GPUI Release with a fresh temporary library, retained after Quit. Use dev-live for Tauri data.
 [working-directory: "native"]
-[script("python")]
+[script("python", "-B", "-X", "utf8")]
 native-run: native-build
     import os, subprocess, tempfile
     root = tempfile.mkdtemp(prefix="prompthub-native-")
-    print("New isolated library (retained after Quit):", root, flush=True)
+    print("New temporary library (retained after Quit):", root, flush=True)
+    print("To open the existing Tauri library instead: just dev-live", flush=True)
     env = dict(os.environ, PROMPTHUB_TEST_APP_DATA_ROOT=root)
-    subprocess.run(["cargo", "run", "--release", "--locked"], check=True, env=env)
+    subprocess.run(["cargo", "run", "--release", "--locked", "--", "--dev-temporary"], check=True, env=env)
+
+# Open the existing Tauri library in place. GPUI can write data and upgrade its schema.
+[working-directory: "native"]
+[script("python", "-B", "-X", "utf8")]
+dev-live: native-build
+    import os, subprocess, sys
+    if "PROMPTHUB_TEST_APP_DATA_ROOT" in os.environ:
+        sys.exit("Unset PROMPTHUB_TEST_APP_DATA_ROOT before running just dev-live.")
+    print("Warning: GPUI can write to your existing Tauri library and may upgrade its schema after a safety backup.", flush=True)
+    env = os.environ.copy()
+    env.pop("PROMPTHUB_TEST_INSTALL_ROOT", None)
+    result = subprocess.run(["cargo", "run", "--release", "--locked", "--", "--dev-live"], env=env)
+    if result.returncode == 73:
+        print("Activated the desktop that owns this library. To switch hosts, quit it fully, including the tray, then run just dev-live again.")
+    elif result.returncode:
+        sys.exit("Could not launch PromptHub or activate its owner. Check the error and quit any running desktop, including the tray.")
