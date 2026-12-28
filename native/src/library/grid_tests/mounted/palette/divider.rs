@@ -102,17 +102,65 @@ fn divider_tracks_the_captured_pointer_until_release_escape_or_interruption() {
         }
         assert_eq!(width(&window), 553.);
     }
-    for clicks in [1, 2] {
+}
+
+// GPUI emits Touch before PressDown on grant, then Touch before PressUp
+// and Press on release. Include a late Press even for a rejected drag.
+fn divider_click(window: &mut Window, clicks: u32, moves: &[f32], end: f32) -> f32 {
+    let start = width(window);
+    let dispatch = |window: &mut Window, kind, x| {
         let press = PressEvent {
             clicks,
+            page_position: point(px(x), px(100.)),
             ..Default::default()
         };
         window
             .core
-            .component_event(target, EventKind::Press, &EventPayload::Press(press));
+            .component_event(window.id(DIVIDER), kind, &EventPayload::Press(press));
         window.render();
-        assert_eq!(width(&window), if clicks == 1 { 553. } else { 232. });
+    };
+    pointer(window, TouchPhase::Start, start);
+    dispatch(window, EventKind::PressDown, start);
+    for &x in moves {
+        pointer(window, TouchPhase::Move, x);
+        assert_eq!(width(window), x);
     }
+    pointer(window, TouchPhase::End, end);
+    dispatch(window, EventKind::PressUp, end);
+    let released = width(window);
+    dispatch(window, EventKind::Press, end);
+    released
+}
+
+#[test]
+fn divider_double_click_restores_default_despite_small_pointer_motion() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let path = state.config_path.with_file_name("native-navigation-width");
+    let mut window = workbench(state.state.clone());
+    pointer(&mut window, TouchPhase::Start, 232.);
+    pointer(&mut window, TouchPhase::End, 319.);
+    divider_click(&mut window, 1, &[], 319.);
+    assert_eq!(width(&window), 319.);
+    assert_eq!(divider_click(&mut window, 2, &[318.], 318.), 319.);
+    assert_eq!(width(&window), 232.);
+    window.until(|_| std::fs::read_to_string(&path).as_deref().ok() == Some("232"));
+}
+
+#[test]
+fn divider_keeps_fine_drags_and_rejects_late_clicks_after_a_drag_returns() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let mut window = workbench(state.state.clone());
+    divider_click(&mut window, 1, &[233.], 233.);
+    assert_eq!(width(&window), 233.);
+    divider_click(&mut window, 2, &[360., 233.], 233.);
+    assert_eq!(width(&window), 233.);
+    divider_click(&mut window, 2, &[380., 234.], 234.);
+    assert_eq!(width(&window), 234.);
+    divider_click(&mut window, 1, &[], 234.);
+    divider_click(&mut window, 2, &[], 234.);
+    assert_eq!(width(&window), 232.);
 }
 
 #[test]

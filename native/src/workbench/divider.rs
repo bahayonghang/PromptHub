@@ -14,7 +14,9 @@ const STEP: f32 = 8.;
 struct Drag {
     client: f32,
     scale: Option<f32>,
-    origin: f32,
+    origin: Point<Points>,
+    second_click: bool,
+    exceeded_slop: bool,
     start: f32,
     width: f32,
 }
@@ -77,21 +79,11 @@ impl Divider {
         self.drag.set(None);
     }
 
-    fn track(self, x: f32, release: bool) {
-        let Some(mut drag) = self.drag.get_untracked() else {
-            return;
-        };
-        drag.width = (drag.start + (x - drag.origin)).clamp(MIN, self.maximum());
-        if release {
-            batch(|| {
-                self.cancel();
-                if drag.width != drag.start {
-                    self.commit(drag.width);
-                }
-            });
-        } else {
-            self.drag.set(Some(drag));
-        }
+    fn track(self, page: Point<Points>) -> Option<Drag> {
+        let mut drag = self.drag.get_untracked()?;
+        drag.width = (drag.start + (page.x.0 - drag.origin.x.0)).clamp(MIN, self.maximum());
+        drag.exceeded_slop |= !nsh_core::input::within_press_slop(drag.origin, page);
+        Some(drag)
     }
 
     fn adjust(self, action: &str) {
@@ -191,26 +183,43 @@ impl Divider {
                             return;
                         }
                         let width = self.width();
-                        suppress_click.replace(false);
+                        suppress_click.replace(true);
                         self.drag.set(Some(Drag {
                             client: self.client.get_untracked(),
                             scale: client.state().map(|s| s.scale_factor),
-                            origin: event.page.x.0,
+                            origin: event.page,
+                            second_click: false,
+                            exceeded_slop: false,
                             start: width,
                             width,
                         }));
                     })
+                    .on_press_down(move |event: &PressEvent| {
+                        if let Some(mut drag) = self.drag.get_untracked() {
+                            drag.second_click = event.clicks == 2;
+                            self.drag.set(Some(drag));
+                        }
+                    })
                     .on_responder_move(move |event: &ResponderEvent| {
-                        self.track(event.page.x.0, false);
+                        if let Some(drag) = self.track(event.page) {
+                            self.drag.set(Some(drag));
+                        }
                     })
                     .on_responder_release(move |event: &ResponderEvent| {
-                        let x = event.page.x.0;
-                        suppress_click.replace(
-                            self.drag
-                                .get_untracked()
-                                .is_none_or(|d| d.origin != x || d.width != d.start),
-                        );
-                        self.track(x, true);
+                        let Some(drag) = self.track(event.page) else {
+                            return;
+                        };
+                        // GPUI confirms a double click after release. Don't save
+                        // its jitter as a resize. A single drag stays precise.
+                        let resize = drag.exceeded_slop
+                            || (!drag.second_click && drag.origin.x != event.page.x);
+                        suppress_click.replace(resize);
+                        batch(|| {
+                            self.cancel();
+                            if resize && drag.width != drag.start {
+                                self.commit(drag.width);
+                            }
+                        });
                     })
                     .on_responder_terminate(move |_: &ResponderEvent| self.cancel())
                     .on_press(move |event: &PressEvent| match event.clicks {
