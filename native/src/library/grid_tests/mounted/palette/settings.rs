@@ -102,7 +102,7 @@ fn settings_search_replaces_stale_window_commands_when_the_mode_changes() {
 
 #[test]
 fn settings_search_waits_for_the_system_report_unless_focus_moved() {
-    for move_focus in [false, true] {
+    for (move_focus, maximize) in [(false, false), (true, false), (false, true)] {
         let root = tempfile::tempdir().unwrap();
         let state = startup::open(root.path()).unwrap();
         let mut window = workbench(state.state.clone());
@@ -124,6 +124,10 @@ fn settings_search_waits_for_the_system_report_unless_focus_moved() {
                 .component_event(button, EventKind::Focus, &EventPayload::None);
             window.focus = Some(button);
             window.render();
+        }
+        if maximize {
+            report_mode(&mut window, WindowMode::Maximized);
+            assert_eq!(window.label("window-maximize"), "Restore window");
         }
         drop(held);
         window.until(|w| w.find("cache-clear").is_some());

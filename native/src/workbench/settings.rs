@@ -387,10 +387,15 @@ impl Finder {
 impl Navigation {
     fn current_match(self, jump: Jump) -> bool {
         self.session.get().is_some_and(|live| {
+            // Only these commands change meaning when the window changes mode.
+            let mode = match jump.hit.item {
+                Item::WindowMax | Item::Fullscreen => self.finder.window_mode.get(),
+                _ => jump.scope.window_mode,
+            };
             live.panel.host.active()
                 && !self.palette.shown.get()
                 && !live.modal_active()
-                && jump.scope == Scope::read(&live, self.finder.window_mode.get())
+                && jump.scope == Scope::read(&live, mode)
                 && jump.scope.access.is_some()
                 && live.panel.state.authorization_snapshot().ok() == jump.scope.access
         })
