@@ -1,4 +1,4 @@
-# Windows reference and native capture · v2
+# Windows capture · migration v2 and GPUI foreground replay v3
 
 **Not a measurement.** No operator session or qualified sample set is bundled. An executable that compiles, synthetic tests, or a successful score alone does not qualify a reference. See the [reference build, profile, archive and retrieval procedure](../README.md) and [fixture contract](../fixtures/README.md). This tool does not change the product, invoke a debug hook, attach DevTools, set Windows preferences, or install anything.
 
@@ -17,6 +17,177 @@ if ($LASTEXITCODE) { throw 'Image classification failed' }
 ```
 
 The Python tests use synthetic recordings in a private temporary directory. They check both switches and datasets, cold startup, unscored warmups, pooled nearest rank, offscreen controls and the reference pin. They reject a wrong ID with the **right count and validity flag**, missing verification, lost or stale frames, invalid warmups, substituted or out-of-order actions, mismatched environments, unrelated fields, boundary idling and wrong-direction traces. The recorder self-test uses only in-memory images and page data. It checks that a stale desktop, a wrong last frame or conflicting readbacks cannot certify a page. Neither test is evidence of actual input, graphics, timings or accessibility.
+
+## GPUI foreground replay v3 (#50 → #60)
+
+This is separate from migration v1 data, the v2 adapters, `compare.py`, and
+the idle and continuous-scroll gates below. `just dev`, other launch recipes,
+and installer smoke checks are **not** timing inputs. Nothing here certifies a
+working build, installation, first click or latency. No interactive baseline
+or candidate measurements have been collected with this mode.
+
+Run the safe build and `self-test` above from the checkout root. The additional
+checks do not launch the product or record input. The fixture test uses only
+fresh temporary SQLite databases (Python 3.12+ with FTS5).
+
+```powershell
+python -B -X utf8 migration/native/fixtures/test_gpui.py
+python -B -X utf8 migration/native/capture/test_gpui_score.py
+```
+
+### Before a paired run
+
+Use a release-maintainer-approved disposable, offline Windows x64 account or
+VM on real graphics hardware. Follow the isolation, display and archive rules
+below, except use default English GPUI, English keyboard input with Caps Lock
+off, no IME, 1200×800 client, 96 DPI, 60 Hz and no other foreground input.
+Keep hardware, OS image, graphics driver, physical display, power settings,
+machine ID, .NET, recorder DLL, fixture and plan fixed. Keep the operator's
+lab manifest privately; the recorder reads the active power scheme, **not**
+every effective power override. Do not change the user's OS settings. No
+`PROMPTHUB_*` or `WEBVIEW2_*` environment variables may be inherited.
+
+Freeze [gpui-v3.json](gpui-v3.json) before either build. The recorder and
+scorer verify its LF-normalized SHA-256. Case tuples are `[target, source,
+expected effect, metric]`; shared deadlines, hold, quotas and exclusions
+apply to every case. Sequences select mode, ordered actions, burst intervals
+and applicability. Compare commit `0e8acee428b132e7e9a87793e4656676342c1ec2`
+to a different candidate SHA within **one** delivery and size at a time.
+Use independently approved, private JSON pins for each side:
+
+- `adapter`: `gpui`; `profile`: `release`; `delivery`: `development`, `nsis`
+  or `msi`; `source`: full lowercase 40-hex source SHA.
+- `exeSha256`, `helperSha256`, `recorderSha256`: approved lowercase 64-hex
+  digests. `installationSha256`: null for development, otherwise the digest
+  of the exact discovery JSON from #60. Never derive trust from the trace.
+  Stage the development pair outside Git as `prompthub-native.exe` and
+  `prompthub-helper.exe`. Both routes pin the image files, role markers and
+  matching versions. An executable basename never selects the Web adapter.
+
+### One launch, one new JSONL shard
+
+Use separate, initially empty private shard directories outside Git and
+outside the app, install and data directories. `$machine` is a random lab ID
+shared by the pair, never a hostname. `$pins`, `$app`, `$shards` are absolute
+paths; `$recorder` is the DLL built above. Fully exit all product and tray
+owners between launches, without killing writes. For development only:
+
+```powershell
+$machine = [guid]::NewGuid().ToString('N') # once per lab pair
+$size = 25 # repeat for 0 and 10000
+$root = python -B -X utf8 migration/native/fixtures/gpui.py --size $size
+if ($LASTEXITCODE) { throw 'Synthetic fixture failed' }
+$dest = Join-Path $shards ([guid]::NewGuid().ToString('N') + '.jsonl')
+dotnet $recorder --gpui-v3 $pins $app $root $machine $dest
+if ($LASTEXITCODE) { throw 'Keep failed shard and stop' }
+```
+
+The generator accepts no data path. It uses core's fresh v8 schema, FTS
+setup and sync triggers in an empty temporary directory, creates one revision
+per prompt and verifies integrity, counts, FTS and ordered first-page IDs.
+`fixture.json` records logical and closed-file SHA-256 and `results`:
+`all` = PH00001 onwards, `favorites` every fifth, `a` every second, `ab`
+every fourth, `abc` none. Use the same Python/SQLite build for both sides.
+Only the development child receives `PROMPTHUB_TEST_APP_DATA_ROOT`.
+Dispose of the root only after product exit. The marker is not a signature.
+Never point these tools at a personal library or reuse an opened database.
+
+**Installed route, #60 only:** no discovery, installation, data placement or
+installed launch is performed here. #60 must independently prove a clean
+synthetic account, the registered installation and the already running
+visible GPUI pair with **neither** test-root override. It supplies two
+private, exact-field JSON files. Do not publish them or their paths.
+
+1. `$install`: `delivery`, `source`, `exeSha256`, `helperSha256` matching the
+   pins; `registered` and `installedPair` true; canonical absolute `root`,
+   `desktop` (`root\prompthub.exe`) and `helper` (`root\prompthub-helper.exe`).
+2. `$handoff`: `installationSha256`, `processPath`, `helperPath`, `helperSha256`
+   matching that installation; numeric `pid`, `startedUtcTicks` (process
+   creation UTC .NET ticks), `window` (visible main HWND), `launch` (QPC at
+   launch); `ownerMatches`, `visible`, `synthetic` true, `testRoots` false;
+   fresh `run` (32 lowercase hex), `size`, `snapshotSha256`, `databaseSha256`
+   of the verified synthetic fixture before launch. Supply its independently
+   retained digest as `$handoffSha`. The recorder checks the live image,
+   process lifetime, main window, foreground owner and adjacent helper.
+   Staged paths, a Web process, missing receipts or wrong pairs are invalid.
+   An attach cannot reconstruct an earlier eligibility interval. If discovery
+   or attachment missed the first eligible click, reject startup evidence;
+   do not call an already settled attachment cold.
+
+```powershell
+dotnet $recorder --gpui-v3-installed $pins $install $handoff $handoffSha $machine $dest
+if ($LASTEXITCODE) { throw 'Keep failed installed shard and stop' }
+```
+
+Collect at least 100 fresh launches **per side, delivery and size**, with
+equal launch counts and no omitted attempts. Preserve failures, partial
+files and both digests; never splice, retry individual inputs or replace
+slow runs. Every case and mode must independently meet 100 activations and
+100 completed observations per applicable metric. The extra spaced query
+burst lets `a` complete independently of the 30 ms supersession trial.
+For installed comparisons only, append `--installed-receipts $receipts`
+where `$receipts` is #60's independently retained JSON object mapping
+**every** run ID on both sides to its distinct approved handoff SHA-256.
+
+```powershell
+python -B -X utf8 migration/native/capture/gpui_score.py --size $size `
+  --baseline $baselineShards $baselinePins --candidate $candidateShards $candidatePins `
+  --output $newReport
+```
+
+Exit 2 rejects invalid/incomplete evidence, including missing anchors, cadence
+misses, lost/duplicate/wrong effects, timeouts and stale presentations. Keep
+the original failures; do not interpret rejection as a measured percentile.
+Exit 1 records a candidate budget miss. Exit 0 still requires independent
+operator review. A valid comparison retains per-side counts, nearest-rank
+p95, maxima, budget outlier counts and input digests, including baseline
+misses. Neither search echo nor one-step scroll has a new p95 budget.
+
+### Trace contract and limits
+
+All event times and actual `interval` values are QPC ticks. UTF-8 JSONL:
+
+- Header `version:3`, `method:gpui-uia-sendinput-dxgi-v3`, `run`, `launch`,
+  `frequency`, `planSha256`, `size`, `snapshotSha256`, `databaseSha256`,
+  `pair` (pins), `installed` (null or redacted receipt, process, helper and
+  window checks), `environment` (machine, power scheme, Windows build,
+  CPU count, memory, GPU vendor/device, display, DPI, refresh and .NET).
+- One record per applicable sequence: `index`, `mode`, `client`, `setup`
+  (untimed search focus down/up and clear ticks), `observations` and
+  `attempts` in plan order. Observations include case name, source, target,
+  attempt start (`began`), hit point, control bounds, observed state, viewport,
+  first complete row and synthetic anchor when applicable. Bounds use
+  screen pixels `{X,Y,Width,Height}`. Keyboard input has point `[0,0]`.
+  Intermediate burst queries use the calibrated single-key readbacks, not
+  per-key UIA polls; their result geometry/state fields are null.
+- Each attempt has `target`, `ready`, `enabled`, `down`, `dispatch` (release,
+  wheel or committed key), `interval` since prior down, `effects`, `frames`,
+  `checked`, `confirmed`, `stale`. Frames are `[LastPresentTime,heldMatch,
+  outcomeMatch,echoMatch]`. The first stable match supplies latency, never
+  the UIA check, GDI confirmation or last frame. Held feedback is separate
+  from settled success. Intermediate clicks have a fixed semantic checkpoint;
+  singles and final results require repeated readbacks 250 ms apart. Changes
+  after a match fail. Only an `a` overtaken by logged `ab` before timeout
+  may lack a result, never its echo. Supersessions do not count as results.
+- End `{complete:true,end}` is mandatory. An interrupted sequence may end
+  instead with `invalid:observation` or `invalid:timeout` and partial stamps.
+  Do not concatenate it with a fresh launch. No pixels, provider text,
+  credentials, profile paths or private handoff fields belong in a report.
+
+Only the external path is observed. The recorder measures attempted input,
+visible UIA semantics and geometry, and the corresponding composed pixels,
+not internal handler invocations, write counts, worker state or GPUI
+layout/paint timestamps. `effects` counts distinct visible transitions, not
+identical hidden side effects. Use separate, correlated instrumentation for
+attribution. The Auto-save route verifies Saved, the switch and reopening;
+it does not inject delayed writes, simulate failure or prove disk durability.
+The classifier requires the specified English controls and geometry, an
+unobstructed hit, stable hover/held readbacks, distinguishable pages and
+no lost DXGI updates (96 client frames maximum per capture interval).
+It cannot identify arbitrary uncalibrated transient pages or infer which
+component caused a delay. Ambiguous input, changed layouts without semantic
+anchors, missed eligibility and unavailable operator environments remain
+**unverified**, not passes. No performance cause or product fix is claimed.
 
 ## Release operator only
 
