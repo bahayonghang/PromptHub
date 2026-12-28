@@ -73,7 +73,11 @@ impl Component for Fixture {
             maintenance_busy: signal(false),
             data_recovery: true,
         };
-        let live = Session::new(panel, surface);
+        let live = Session::new(
+            panel,
+            surface,
+            workbench::NavigationWidth::read(&fixture.state),
+        );
         live.search.borrow_mut().view.scope(fixture.query.clone());
         live.context
             .counts
@@ -199,13 +203,22 @@ impl Window {
     }
 
     fn render(&mut self) {
-        for _ in 0..16 {
+        let mut updates = 0;
+        for _ in 0..64 {
             self.core.run_component_tasks();
             let batch = self.core.commit();
             let mut events = vec![];
             self.core.take_events(&mut events);
             if batch.is_none() && events.is_empty() {
                 return;
+            }
+            // NSH can split offscreen mounts across many turns on a column
+            // change. Bound that work separately from reactive updates.
+            if !self.core.has_paced_mounts() || !events.is_empty() {
+                if updates == 16 {
+                    break;
+                }
+                updates += 1;
             }
             for item in batch.into_iter().flat_map(|batch| batch.items) {
                 match item {
@@ -326,10 +339,8 @@ impl Window {
     }
 
     fn drag(&mut self, from: &str, to: &str) {
-        use nsh_core::{PointerType, ROOT_ID, TouchEvent, TouchPhase, TouchPoint};
+        use nsh_core::TouchPhase;
         let source = self.id(from);
-        let mut path = Vec::new();
-        self.core.key_path(source, &mut path);
         for (phase, name) in [
             (TouchPhase::Start, from),
             (TouchPhase::Move, to),
@@ -337,31 +348,41 @@ impl Window {
         ] {
             let bounds = self.core.measure(self.id(name)).unwrap();
             let page = point(px(bounds.page.x.0 + 8.), px(bounds.page.y.0 + 8.));
-            let payload = EventPayload::Touch(Box::new(TouchEvent {
-                phase,
-                timestamp: 0.,
-                points: vec![TouchPoint {
-                    id: 1,
-                    target: source,
-                    path: path.clone(),
-                    page,
-                    location: point(px(8.), px(8.)),
-                    changed: true,
-                    pointer_type: PointerType::Mouse,
-                    pressure: 0.5,
-                    tilt_x: 0.,
-                    tilt_y: 0.,
-                    coalesced: Vec::new(),
-                    eraser: false,
-                    barrel: false,
-                }],
-                modifiers: Default::default(),
-                activated: None,
-            }));
-            self.core
-                .component_event(ROOT_ID, EventKind::Touch, &payload);
-            self.render();
+            self.pointer(source, phase, page);
         }
+    }
+
+    fn pointer(&mut self, source: NodeId, phase: nsh_core::TouchPhase, page: Point<Points>) {
+        use nsh_core::{PointerType, ROOT_ID, TouchEvent, TouchPhase, TouchPoint};
+        let origin = self.core.measure(source).unwrap().page;
+        let mut path = Vec::new();
+        if phase == TouchPhase::Start {
+            self.core.key_path(source, &mut path);
+        }
+        let payload = EventPayload::Touch(Box::new(TouchEvent {
+            phase,
+            timestamp: 0.,
+            points: vec![TouchPoint {
+                id: 1,
+                target: source,
+                path,
+                page,
+                location: point(page.x - origin.x, page.y - origin.y),
+                changed: true,
+                pointer_type: PointerType::Mouse,
+                pressure: 0.5,
+                tilt_x: 0.,
+                tilt_y: 0.,
+                coalesced: Vec::new(),
+                eraser: false,
+                barrel: false,
+            }],
+            modifiers: Default::default(),
+            activated: None,
+        }));
+        self.core
+            .component_event(ROOT_ID, EventKind::Touch, &payload);
+        self.render();
     }
 
     fn scroll_to(&mut self, name: &str, offset: f32) {

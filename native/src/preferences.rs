@@ -20,6 +20,7 @@ use crate::{
 mod faces;
 mod fonts;
 pub(crate) mod index;
+pub(crate) mod local;
 use index::{CopyText, Item};
 use prompthub_native::routes::Location;
 

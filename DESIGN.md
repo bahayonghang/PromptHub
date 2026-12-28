@@ -178,9 +178,18 @@ observation, not a nominal rail width.
 
 The library rail pins identity, primary navigation and bottom utilities around
 independently scrolling folders and tags. Settings replaces these with its
-categories. At standard density, both rails use 56 logical units for accessible
-icons at a client width of 760 or less and 232 units for icons and labels
-above 760. Measure the width before laying out the rail.
+categories. At a client width of 760 or less, both rails use 56 logical units for accessible icons. Above 760, Settings
+keeps its fixed 232-unit category rail.
+
+[Library and Dashboard](https://github.com/bahayonghang/PromptHub/issues/62)
+share a preferred width of 232 logical units by default. Above 760, drag
+continuously from 184 to the width that leaves 480 usable units for content.
+The one-unit divider is the left border of the content Region. Its 12-unit
+hit area overlays the boundary. Show hover, horizontal resize and keyboard
+focus feedback. Left and Right adjust by 8 units. Home or a double-click
+resets to 232. Escape or interrupted capture cancels the gesture.
+Save committed widths locally for the next session. Temporary limits and
+automatic collapse leave the preference intact.
 
 Back restores an authorized library visit once. An explicit Favorites or View
 command takes precedence. Dismissing an overlay returns focus to its opener
@@ -236,12 +245,6 @@ installed target before [retirement](migration/native/README.md#reversible-retir
 current native rules above. Keep Native Glass, Fluent Blue and the saved
 appearance choices. These changes do not apply to React/Tauri.
 
-- **Main navigation:** Library and Dashboard share a width remembered across
-  restarts. Above 760 logical client units, drag the divider continuously
-  from 184 up to the width that leaves 480 usable units for content. Support
-  keyboard adjustment and reset. Double-click resets to 232. At 760 or less,
-  show the 56-unit icon rail. Temporary limits never overwrite the preferred
-  width. Settings keeps its existing fixed and collapsed widths.
 - **List and Grid:** Use List for scanning and Grid for comparing descriptions.
   Keep List's two-line text block and whole-row density targets. Separate
   sorting from batch and view controls. Grid uses one to four columns based

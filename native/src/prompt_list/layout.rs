@@ -101,12 +101,12 @@ impl Geometry {
     }
 }
 
-/// One page, in immutable result order. A row starts with its first card;
-/// an odd list index or a clamped final grid band cannot be reconstructed
-/// from the grid offset alone. Retain the inverse until the user scrolls.
+/// Within this immutable page an index identifies the same prompt through
+/// every reflow. Keep that index and the fraction scrolled into its band.
+/// The first card of an intermediate band can be a different prompt.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Position {
-    previous: Option<(Geometry, f32)>,
+    anchor: Option<(usize, f32)>,
     current: Option<(Geometry, f32)>,
 }
 
@@ -127,14 +127,14 @@ impl Position {
             self.current = Some((next, offset));
             return offset;
         };
-        let mut offset = match self.previous {
-            Some((back, saved)) if back == next && (expected - view.offset).abs() < 1. => saved,
-            _ => {
-                let line = view.offset / from.height;
-                let anchor = line.floor() as usize * from.columns;
-                ((anchor / next.columns) as f32 + line.fract()) * next.height
-            }
-        };
+        if (expected - view.offset).abs() >= 1. {
+            self.anchor = None;
+        }
+        let (index, fraction) = *self.anchor.get_or_insert_with(|| {
+            let line = view.offset / from.height;
+            (line.floor() as usize * from.columns, line.fract())
+        });
+        let mut offset = ((index / next.columns) as f32 + fraction) * next.height;
         // Even an exact round trip can have a new keyboard cursor. Preserve
         // it if visible, but never chase a selection the user scrolled past.
         if let Some(i) = focus
@@ -144,7 +144,6 @@ impl Position {
         }
         let extent = count.div_ceil(next.columns) as f32 * next.height;
         let offset = offset.clamp(0., (extent - view.height).max(0.));
-        self.previous = Some((from, view.offset));
         self.current = Some((next, offset));
         offset
     }
