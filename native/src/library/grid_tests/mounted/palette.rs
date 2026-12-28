@@ -57,11 +57,10 @@ impl Window {
                 }),
             ),
         ]);
-        assert!(self.core.component_event(
-            self.id(name),
-            EventKind::CompositionChange,
-            &payload
-        ));
+        assert!(
+            self.core
+                .component_event(self.id(name), EventKind::CompositionChange, &payload)
+        );
         self.render();
     }
 
@@ -213,12 +212,13 @@ fn overlay_copy_preserves_the_field_and_transfers_once_after_a_repaint() {
     let transfers = Arc::new(Mutex::new(Vec::new()));
     let sink = transfers.clone();
     let (sender, reading) = tokio::sync::watch::channel(Reading::default());
-    let context = desktop(nsh_core::platform::Os::Windows)
-        .with(reading)
-        .with(crate::copy::Clipboard(Arc::new(move |text| {
-            sink.lock().unwrap().push(text);
-            Ok(())
-        })));
+    let context =
+        desktop(nsh_core::platform::Os::Windows)
+            .with(reading)
+            .with(crate::copy::Clipboard(Arc::new(move |text| {
+                sink.lock().unwrap().push(text);
+                Ok(())
+            })));
     let mut window = Window::with_context(state.state.clone(), SearchQuery::default(), context);
     window.command("mod+n");
     window.until(|w| w.find("editor-title").is_some());
@@ -287,8 +287,10 @@ fn overlay_multiline_copy_tabs_within_the_dialog_and_cancel_skips_usage() {
     )
     .unwrap()
     .id;
-    let context = desktop(nsh_core::platform::Os::Windows)
-        .with(crate::copy::Clipboard(Arc::new(|_| panic!("cancel copied"))));
+    let context =
+        desktop(nsh_core::platform::Os::Windows).with(crate::copy::Clipboard(Arc::new(|_| {
+            panic!("cancel copied")
+        })));
     let mut window = Window::with_context(state.state.clone(), SearchQuery::default(), context);
     let button = format!("prompt-copy-{id}");
     for (key, destination) in [("tab", "copy-cancel"), ("shift+tab", "copy-confirm")] {

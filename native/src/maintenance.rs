@@ -126,9 +126,12 @@ fn mount(panel: Panel, section: Section) -> AnyElement {
                 .child(dynamic(move || {
                     let preview = dialog.review.get()?;
                     let dialog = dialog.clone();
-                    Some(dialog.panel.host.present(move || {
-                        dialog.confirmation(preview.clone(), words, design)
-                    }))
+                    Some(
+                        dialog
+                            .panel
+                            .host
+                            .present(move || dialog.confirmation(preview.clone(), words, design)),
+                    )
                 }))
         }))
         .into_element()

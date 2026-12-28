@@ -507,9 +507,9 @@ impl CopyFlow {
 
     fn showing(&self, form: &Rc<Form>) -> bool {
         untracked(|| self.panel.host.active())
-            && self.form.with_untracked(|current| {
-                current.as_ref().is_some_and(|now| Rc::ptr_eq(now, form))
-            })
+            && self
+                .form
+                .with_untracked(|current| current.as_ref().is_some_and(|now| Rc::ptr_eq(now, form)))
     }
 }
 
