@@ -189,6 +189,32 @@ Keep the [fixed foreground diagnostic](capture/README.md#local-windows-core-diag
 separate. Do not add a Release override or store source pixels. See the
 [renderer source and license](../../native/vendor/README.md).
 
+### Blocking panels (#67)
+
+Use a fresh synthetic profile with **When closing the window** set to **Ask**.
+Open a dirty editor and select part of a field. Outside composition press
+Ctrl+K, type a query and request window close. Tab and Shift+Tab must wrap
+inside the close decision. Cancel back through the same palette input to
+the same draft, caret and selection. Repeat with the unsaved decision
+instead of the palette. Test a queued release on a covered action, then
+verify the first eligible click after dismissal takes effect exactly once.
+Exercise IME composition, rapid reopen, activation, scale and theme changes.
+Lock and immediately unlock with a private draft and pending suggestions.
+Check that late results cannot restore protected pixels or accessible text.
+
+Repeat the [editor measurements](#editor-material-64) in both themes.
+At 720×600 open the blocking filter chooser. Compare the right side of
+the close decision above it with the decision alone over the same uncovered
+workbench edge. Use identical bounds, scale, two source positions, repeated
+sharp controls, offline tint and an opaque control. Both active transitions
+must follow the moving edge and match a single blur within measurement
+error. Cancel and measure the newly exposed chooser against its own
+single-panel control. Check text, warnings, controls and the sharp exterior.
+Inspect locked Info outside batch mode, variable entry and cancellation,
+organization and batch dialogs, Settings confirmations and maintenance
+previews. Verify that a tooltip and copy feedback alone never initiate a
+filter. Keep raw observations outside Git and record only redacted run IDs.
+
 ### Portable library (#35)
 
 Use two empty disposable roots. In a fresh external directory, build the
