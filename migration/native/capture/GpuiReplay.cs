@@ -1,13 +1,13 @@
 using System.Text.Json;
 
-sealed class GpuiReplay(JsonElement plan, Desktop? desktop, Input input, nint window, int size, StreamWriter output)
+sealed class GpuiReplay(Desktop? desktop, Input input, nint window, int size, StreamWriter output)
 {
     readonly Dictionary<string, GpuiReference> queries = [];
     readonly Dictionary<(string, int), GpuiAttempt> singles = [];
     Box client;
     static long Now => Stopwatch.GetTimestamp();
     static long Ms(int value) => value * Stopwatch.Frequency / 1000;
-    long Duration(string key) => Ms(plan.GetProperty(key).GetInt32());
+    static long Duration(string key) => Ms(GpuiRelease.Plan.GetProperty(key).GetInt32());
     void Write(object row) => output.WriteLine(JsonSerializer.Serialize(row));
     static void Until(long at)
     {
@@ -274,7 +274,7 @@ sealed class GpuiReplay(JsonElement plan, Desktop? desktop, Input input, nint wi
         Action? interrupted = null;
         try
         {
-            if (desktop == null) input.Arm(deadline, plan.GetProperty("confirmMs").GetUInt32());
+            if (desktop == null) input.Arm(deadline, GpuiRelease.Plan.GetProperty("confirmMs").GetUInt32());
             while (!input.Active)
             {
                 if (Now >= deadline) throw new TimeoutException();
@@ -292,7 +292,7 @@ sealed class GpuiReplay(JsonElement plan, Desktop? desktop, Input input, nint wi
                 pending(until, next);
                 pending = null;
             }
-            foreach (var group in plan.GetProperty("sequences").EnumerateArray())
+            foreach (var group in GpuiRelease.Plan.GetProperty("sequences").EnumerateArray())
             {
                 if (size == 0 && group.TryGetProperty("populated", out _)) continue;
                 string mode = group.GetProperty("mode").GetString()!;
@@ -311,8 +311,7 @@ sealed class GpuiReplay(JsonElement plan, Desktop? desktop, Input input, nint wi
                 GpuiView? scrollOrigin = null;
                 GpuiAttempt Attempt(string name)
                 {
-                    var c = plan.GetProperty("cases").GetProperty(name);
-                    var a = new GpuiAttempt(name, c[0].GetString()!, c[1].GetString()!, c[2].GetString()!, c[3].GetString()!, Now);
+                    var a = new GpuiAttempt(name, Now);
                     current.Add(a);
                     return a;
                 }
