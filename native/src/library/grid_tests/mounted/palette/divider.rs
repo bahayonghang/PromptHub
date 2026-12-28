@@ -1,4 +1,5 @@
 use super::*;
+use nsh_core::TouchPhase;
 
 const DIVIDER: &str = "workbench-divider";
 
@@ -59,42 +60,8 @@ fn divider_adjusts_the_main_rail_from_the_keyboard_and_accessibility_tree() {
     assert_eq!(width(&window), 232.);
 }
 
-use nsh_core::{PointerType, TouchEvent, TouchPhase, TouchPoint};
-
 fn pointer(window: &mut Window, phase: TouchPhase, x: f32) {
-    let target = window.id(DIVIDER);
-    let mut path = vec![];
-    if phase == TouchPhase::Start {
-        window.core.key_path(target, &mut path);
-    }
-    let payload = EventPayload::Touch(Box::new(TouchEvent {
-        phase,
-        timestamp: 0.,
-        points: vec![TouchPoint {
-            id: 1,
-            target,
-            path,
-            page: point(px(x), px(100.)),
-            location: point(
-                px(x - window.core.measure(target).unwrap().page.x.0),
-                px(100.),
-            ),
-            changed: true,
-            pointer_type: PointerType::Mouse,
-            pressure: 0.5,
-            tilt_x: 0.,
-            tilt_y: 0.,
-            coalesced: vec![],
-            eraser: false,
-            barrel: false,
-        }],
-        modifiers: Default::default(),
-        activated: None,
-    }));
-    window
-        .core
-        .component_event(ROOT_ID, EventKind::Touch, &payload);
-    window.render();
+    window.pointer(window.id(DIVIDER), phase, point(px(x), px(100.)));
 }
 
 #[test]
@@ -266,4 +233,148 @@ fn divider_reports_unreadable_and_unwritable_preferences_without_losing_the_sess
     window.press("nav-back");
     assert_eq!(width(&window), 240.);
     assert!(path.is_dir());
+}
+
+#[test]
+fn divider_keeps_the_page_and_reading_anchor_across_successive_grid_reflows() {
+    use TouchPhase::*;
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let ids = seed(&state, 84);
+    let mut window = Window::with_context(
+        state.state.clone(),
+        SearchQuery {
+            keyword: Some("Atlas".into()),
+            tags: Some(vec!["alpha".into()]),
+            limit: Some(42),
+            offset: Some(42),
+            ..by_title()
+        },
+        desktop(nsh_core::platform::Os::Windows),
+    );
+    window.press(&format!("prompt-row-{}", ids[42]));
+    window.press("layout-grid");
+    let search = window.id("search-input");
+    window.command("mod+f");
+    window
+        .core
+        .set_states(search, nsh_core::tailwind::state::FOCUSED);
+    let grid = window.id("prompt-grid");
+    let (_, cards, _, _) = window.core.scroll_listener(grid).unwrap();
+    let band = cards.height.0 / 14.;
+    window.scroll_to("prompt-grid", 5.25 * band);
+    // The anchor is result 15 of this page (zero based). A 2-column band
+    // also contains result 14. Rounding to its start loses 15 at one column.
+    let anchor = format!("prompt-card-{}", ids[57]);
+    let anchor_y = |w: &Window| {
+        let grid = w.core.measure(w.id("prompt-grid")).unwrap();
+        let item = w.core.measure(w.id(&anchor)).unwrap();
+        item.page.y.0 - grid.page.y.0
+    };
+    let initial = anchor_y(&window);
+    assert!(initial < 0. && initial > -band);
+    let results = window.id("search-results");
+    pointer(&mut window, Start, 232.);
+    for x in [467., 710., 467., 232.] {
+        pointer(&mut window, Move, x);
+        assert_eq!(window.focus, Some(search));
+        assert_eq!(window.text[&search], "Atlas");
+        assert!(window.find("remove-tag-alpha").is_some());
+        assert_eq!(window.id("search-results"), results);
+        assert_eq!(
+            window.text[&results],
+            LibraryText::for_tag("en").page_range(43, 84, 84)
+        );
+        let position = anchor_y(&window);
+        assert!(
+            (position - initial).abs() < 1.,
+            "anchor at {position} instead of {initial} with rail {x}"
+        );
+    }
+    pointer(&mut window, End, 232.);
+    window.scroll_to("prompt-grid", 0.);
+    assert!(
+        window
+            .label(&format!("prompt-card-{}", ids[42]))
+            .contains("Selected")
+    );
+}
+
+#[test]
+fn divider_keeps_list_position_and_scrollable_context_at_large_text() {
+    use TouchPhase::*;
+    use prompthub_core::{commands::folder::folder_create, services::folder::CreateFolderInput};
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let ids = seed(&state, 25);
+    for i in 0..20 {
+        folder_create(
+            CreateFolderInput {
+                name: format!("Very long folder name {i}"),
+                ..Default::default()
+            },
+            &state,
+        )
+        .unwrap();
+    }
+    let (send, reading) = tokio::sync::watch::channel(Reading::default());
+    let mut window = Window::with_context(
+        state.state.clone(),
+        by_title(),
+        desktop(nsh_core::platform::Os::Windows).with(reading),
+    );
+    send.send(Reading {
+        percent: 150,
+        contrast: false,
+    })
+    .unwrap();
+    window.render();
+    let scroller = window.id("nav-context-list");
+    let (_, content, frame, _) = window.core.scroll_listener(scroller).unwrap();
+    window.scroll_to("nav-context-list", content.height.0 - frame.height.0);
+    let utilities = |w: &Window| {
+        ["nav-identity", "nav-palette", "nav-settings"]
+            .map(|name| w.core.measure(w.id(name)).unwrap().page.y.0)
+    };
+    let pinned = utilities(&window);
+    let search = window.id("search-input");
+    let summary = window.id("search-results");
+    let chosen = format!("prompt-row-{}", ids[1]);
+    window.press(&chosen);
+    window.command("mod+f");
+    window
+        .core
+        .set_states(search, nsh_core::tailwind::state::FOCUSED);
+    let (_, content, _, _) = window
+        .core
+        .scroll_listener(window.id("prompt-list"))
+        .unwrap();
+    window.scroll_to("prompt-list", content.height.0 / 25. * 11.25);
+    let anchor = format!("prompt-row-{}", ids[11]);
+    pointer(&mut window, Start, 232.);
+    for x in [707., 184., 234.] {
+        pointer(&mut window, Move, x);
+        let viewport = window.core.measure(window.id("prompt-list")).unwrap();
+        let row = window.core.measure(window.id(&anchor)).unwrap();
+        assert!(
+            row.page.y < viewport.page.y && row.page.y + row.frame.size.height > viewport.page.y
+        );
+        assert!(
+            row.page.x >= viewport.page.x
+                && row.page.x + row.frame.size.width <= viewport.page.x + viewport.frame.size.width
+        );
+        assert_eq!(window.id("nav-context-list"), scroller);
+        assert_eq!(utilities(&window), pinned);
+        assert_eq!(window.focus, Some(search));
+        assert_eq!(window.id("search-results"), summary);
+        assert!(
+            window.nodes[&window.id("sort-title")]
+                .accessibility
+                .state
+                .selected
+        );
+    }
+    pointer(&mut window, End, 234.);
+    window.scroll_to("prompt-list", 0.);
+    assert!(window.label(&chosen).contains("Selected"));
 }
