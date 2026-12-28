@@ -983,7 +983,12 @@ fn snapshot_library(
     let db = data_dir.join(DATABASE_FILE_NAME);
     let conn = Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|e| AppError::io(format!("failed to open database for backup: {e}")))?;
-    conn.busy_timeout(Duration::from_millis(5_000))
+    let timeout = if selected.is_some() {
+        Duration::ZERO
+    } else {
+        Duration::from_millis(5_000)
+    };
+    conn.busy_timeout(timeout)
         .map_err(|e| AppError::io(format!("failed to set backup busy timeout: {e}")))?;
     let target = dest.join(DATABASE_FILE_NAME);
     if let Some(selected) = selected {
@@ -1071,10 +1076,18 @@ pub(crate) fn backup_before_migration(
     data_dir: &Path,
     backup_root: &Path,
     selected: Option<&crate::storage::ExistingDatabase>,
-) -> Result<BackupEntry, AppError> {
+) -> Result<Option<crate::storage::MigrationSnapshot>, AppError> {
+    let mut upgrade = None;
     create_backup(backup_root, |dest| {
-        snapshot_library(data_dir, dest, selected)
-    })
+        snapshot_library(data_dir, dest, selected)?;
+        if selected.is_some() {
+            upgrade = Some(crate::storage::MigrationSnapshot::capture(
+                dest.join(DATABASE_FILE_NAME),
+            )?);
+        }
+        Ok(())
+    })?;
+    Ok(upgrade)
 }
 
 fn create_backup(

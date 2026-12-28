@@ -35,8 +35,8 @@ mod snapshot;
 
 pub(crate) use existing::{validate_library_tables, ExistingDatabase};
 pub mod fts;
-pub(crate) use snapshot::snapshot_checked;
 pub use snapshot::snapshot_database;
+pub(crate) use snapshot::{snapshot_checked, MigrationSnapshot};
 
 /// The connection pool type used throughout the Storage_Engine.
 ///
@@ -508,13 +508,28 @@ fn existing_manager(path: &std::path::Path, selected: ExistingDatabase) -> Sqlit
 pub(crate) fn upgrade_existing(
     path: &std::path::Path,
     selected: &ExistingDatabase,
+    backup: MigrationSnapshot,
 ) -> Result<(), AppError> {
     let conn = existing_manager(path, selected.clone())
         .connect()
         .map_err(|e| AppError::io(format!("cannot open database for migration: {e}")))?;
-    apply_pragmas(&conn)
+    // Do not switch journal modes before verifying the snapshot. The pool
+    // applies its normal WAL and synchronous settings after commit.
+    conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 0;")
         .map_err(|e| AppError::io(format!("cannot configure database for migration: {e}")))?;
-    migrate_from(&conn, MIGRATIONS, selected.version, Some((path, selected)))
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(|e| AppError::io(format!("cannot begin live migration: {e}")))?;
+    selected.check(path, &tx)?;
+    backup.verify(&tx)?;
+    migrate_from(MIGRATIONS, selected.version, |migration| {
+        selected
+            .at_version(migration.version - 1)
+            .check(path, &tx)?;
+        apply_migration(&tx, migration)
+    })?;
+    tx.commit()
+        .map_err(|e| AppError::io(format!("cannot commit live migration: {e}")))
 }
 
 pub(crate) fn open_existing_pool(
@@ -597,14 +612,24 @@ pub fn needs_migration(conn: &Connection) -> Result<bool, AppError> {
 }
 
 fn run_migrations(conn: &Connection, migrations: &[Migration]) -> Result<(), AppError> {
-    migrate_from(conn, migrations, schema_version(conn)?, None)
+    migrate_from(migrations, schema_version(conn)?, |migration| {
+        let tx = conn
+            .unchecked_transaction()
+            .map_err(|e| AppError::internal(format!("failed to start schema migration: {e}")))?;
+        apply_migration(&tx, migration)?;
+        tx.commit().map_err(|e| {
+            AppError::internal(format!(
+                "failed to commit schema migration {}: {e}",
+                migration.version
+            ))
+        })
+    })
 }
 
 fn migrate_from(
-    conn: &Connection,
     migrations: &[Migration],
     mut current: u32,
-    selected: Option<(&std::path::Path, &ExistingDatabase)>,
+    apply: impl Fn(&Migration) -> Result<(), AppError>,
 ) -> Result<(), AppError> {
     if current > CURRENT_SCHEMA_VERSION {
         return Err(AppError::validation(format!(
@@ -623,35 +648,27 @@ fn migrate_from(
             )));
         }
 
-        let tx = conn
-            .unchecked_transaction()
-            .map_err(|e| AppError::internal(format!("failed to start schema migration: {e}")))?;
-        if let Some((path, db)) = selected {
-            db.at_version(current).check(path, &tx)?;
-        }
-        tx.execute_batch(migration.sql).map_err(|e| {
-            AppError::internal(format!(
-                "failed to apply schema migration {}: {e}",
-                migration.version
-            ))
-        })?;
-        tx.pragma_update(None, "user_version", migration.version)
-            .map_err(|e| {
-                AppError::internal(format!(
-                    "failed to record schema migration {}: {e}",
-                    migration.version
-                ))
-            })?;
-        tx.commit().map_err(|e| {
-            AppError::internal(format!(
-                "failed to commit schema migration {}: {e}",
-                migration.version
-            ))
-        })?;
+        apply(migration)?;
         current = migration.version;
     }
 
     Ok(())
+}
+
+fn apply_migration(tx: &rusqlite::Transaction<'_>, migration: &Migration) -> Result<(), AppError> {
+    tx.execute_batch(migration.sql).map_err(|e| {
+        AppError::internal(format!(
+            "failed to apply schema migration {}: {e}",
+            migration.version
+        ))
+    })?;
+    tx.pragma_update(None, "user_version", migration.version)
+        .map_err(|e| {
+            AppError::internal(format!(
+                "failed to record schema migration {}: {e}",
+                migration.version
+            ))
+        })
 }
 
 /// Acquires a connection from the pool and runs [`init_schema`] on it.

@@ -150,6 +150,7 @@ fn initialize_storage_with(
 ) -> Result<DbPool, AppError> {
     let db_path = data_path::database_path(paths);
     let access = |error: AppError| error.with_library_failure(LibraryFailure::DatabaseAccess);
+    let mut upgrade = None;
     if selected.is_some()
         || (db_path.is_file()
             && std::fs::metadata(&db_path)
@@ -176,7 +177,7 @@ fn initialize_storage_with(
         };
         if needs_migration {
             before_open(Opening::Backup);
-            sync::backup_before_migration(&paths.data, &paths.backup, selected).map_err(
+            upgrade = sync::backup_before_migration(&paths.data, &paths.backup, selected).map_err(
                 |error| {
                     AppError::io(format!(
                         "schema migration requires a safety backup: {error}"
@@ -189,8 +190,8 @@ fn initialize_storage_with(
 
     before_open(Opening::Pool);
     let pool = if let Some(db) = selected {
-        if db.version < storage::CURRENT_SCHEMA_VERSION {
-            storage::upgrade_existing(&db_path, db).map_err(access)?;
+        if let Some(backup) = upgrade {
+            storage::upgrade_existing(&db_path, db, backup).map_err(access)?;
         }
         storage::open_existing_pool(&db_path, db)
     } else {
@@ -359,6 +360,15 @@ mod tests {
 
     #[test]
     fn live_launch_backup_does_not_authorize_another_v7_file() {
+        reject_v7_substitute(false);
+    }
+
+    #[test]
+    fn live_launch_backup_does_not_authorize_v7_overwritten_in_place() {
+        reject_v7_substitute(true);
+    }
+
+    fn reject_v7_substitute(in_place: bool) {
         let root = TempDir::new().unwrap();
         let state = live_fixture(root.path(), false, true);
         let db = database_path(&state.paths);
@@ -371,8 +381,12 @@ mod tests {
         drop(other);
         let error = run_startup_with(&state, |step| {
             if step == Opening::Pool {
-                std::fs::rename(&db, root.path().join("original.db")).unwrap();
-                std::fs::rename(&substitute, &db).unwrap();
+                if in_place {
+                    std::fs::write(&db, std::fs::read(&substitute).unwrap()).unwrap();
+                } else {
+                    std::fs::rename(&db, root.path().join("original.db")).unwrap();
+                    std::fs::rename(&substitute, &db).unwrap();
+                }
             }
         })
         .unwrap_err();
@@ -419,6 +433,62 @@ mod tests {
         let conn = rusqlite::Connection::open(&db).unwrap();
         assert_eq!(storage::schema_version(&conn).unwrap(), 7);
         assert!(sync::backup_list(&state.paths.backup).unwrap().is_empty());
+    }
+
+    #[test]
+    fn live_launch_checks_wal_content_before_upgrading() {
+        for changed in [false, true] {
+            let root = TempDir::new().unwrap();
+            let state = live_fixture(root.path(), true, true);
+            let writer = rusqlite::Connection::open(database_path(&state.paths)).unwrap();
+            writer
+                .execute_batch(
+                    "PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;
+                     INSERT INTO settings (key, value) VALUES ('wal', 'before');",
+                )
+                .unwrap();
+            let result = run_startup_with(&state, |step| {
+                if changed && step == Opening::Pool {
+                    writer
+                        .execute_batch("UPDATE settings SET value = 'after' WHERE key = 'wal'")
+                        .unwrap();
+                }
+            });
+            if changed {
+                assert_eq!(
+                    result.unwrap_err().library_failure,
+                    Some(LibraryFailure::DatabaseAccess)
+                );
+                assert!(!state.is_ready());
+                assert_eq!(storage::schema_version(&writer).unwrap(), 7);
+            } else {
+                result.unwrap();
+                assert!(state.is_ready());
+                assert_eq!(
+                    storage::schema_version(&writer).unwrap(),
+                    storage::CURRENT_SCHEMA_VERSION
+                );
+            }
+            let backups = sync::backup_list(&state.paths.backup).unwrap();
+            assert_eq!(backups.len(), 1);
+            let saved = state
+                .paths
+                .backup
+                .join(&backups[0].id)
+                .join("data/prompthub.db");
+            let reader = rusqlite::Connection::open_with_flags(
+                saved,
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+            )
+            .unwrap();
+            let value: String = reader
+                .query_row("SELECT value FROM settings WHERE key = 'wal'", [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(value, "before");
+            assert_eq!(storage::schema_version(&reader).unwrap(), 7);
+        }
     }
 
     #[test]
