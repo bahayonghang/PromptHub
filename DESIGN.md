@@ -129,7 +129,29 @@ output roles in Airy Glass.
 
 ### Native workbench
 
-Both desktops use the Sky field and two independent sheets for Airy Glass.
+**Agreed GPUI redesign, not yet implemented** ([spec #49](https://github.com/bahayonghang/PromptHub/issues/49),
+[window #53](https://github.com/bahayonghang/PromptHub/issues/53)). In GPUI,
+map the default and saved Airy Glass choice to Design Atlas Native Glass
+(Fluent Blue) without rewriting shared preferences. Use one Windows 11 Mica
+backdrop across the title bar and navigation rail, with a distinct content
+surface instead of two floating sheets. Use solid surfaces when accessibility
+settings or platform capabilities require them. Keep the other palettes and
+leave Tauri's Airy Glass appearance unchanged.
+
+The planned rail pins identity, primary navigation and bottom utilities around
+independently scrolling folders and tags. Settings replaces it with searchable
+categories. The planned minimum client size is 720×600 logical units. At
+standard density, both rails collapse to accessible icons at a client width
+of 760 or less and expand above 760. Measure the width before laying out the
+rail. [Settings search](https://github.com/bahayonghang/PromptHub/issues/55)
+shows the prerequisite for an unavailable public setting. Selecting it
+focuses the explanation without changing a preference or unlocking anything.
+
+Apply the same visual hierarchy to the library, Dashboard, editor, Playground
+and overlays. [Windows acceptance #60](https://github.com/bahayonghang/PromptHub/issues/60)
+requires foreground evidence, not just token checks.
+
+**Current implementation.** Both desktops use the Sky field and two independent sheets for Airy Glass.
 The [native tokens](native/src/design.rs) keep at least 16 logical pixels of
 field around and between navigation and work. The GPUI embed paints static
 gradients, rounded paper, an inner highlight and one soft shadow. It has no

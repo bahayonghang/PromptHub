@@ -147,6 +147,14 @@ Use a disposable account, synthetic data and Local echo. Copy changes the clipbo
 
 `just dev` always overrides `PROMPTHUB_TEST_APP_DATA_ROOT` with a new isolated directory. It waits for the window to quit; an empty library on the next run does not mean your prompts were deleted. Search with no matches keeps your filters. Reset them to see the library again.
 
+**Planned, not available yet ([#51](https://github.com/bahayonghang/PromptHub/issues/51)).**
+`just dev` will keep its isolation and label the temporary library in the window.
+A separate `just dev-live` command will warn about writes and possible upgrades
+before opening the existing Tauri library in place, including a configured data
+directory. It will reject a test data root and will not create a missing database.
+If another desktop owns the library, it will activate that desktop and explain
+how to quit it fully before switching. Continue to use disposable profiles for tests.
+
 To reopen a synthetic Windows library after **Quit**, use the same Release build and paired helper. From the repository root run `python -` with the following input, replacing the example with the exact absolute test directory printed by `just dev`. Never use an installed profile or a directory with a data-path redirect.
 
 ```python
