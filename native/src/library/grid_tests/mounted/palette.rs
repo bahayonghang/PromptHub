@@ -6,6 +6,8 @@ use prompthub_core::commands::{
 };
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 
+mod dashboard;
+
 impl Window {
     fn binding(&self, key: &str, repeat: bool) -> Option<u32> {
         self.bindings
