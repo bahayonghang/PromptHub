@@ -1,3 +1,5 @@
+mod navigation;
+
 use super::*;
 use nsh_core::{PayloadValue, ROOT_ID, keymap::Keystroke, time::Clock};
 use prompthub_core::commands::{
@@ -5,8 +7,6 @@ use prompthub_core::commands::{
     settings::settings_get,
 };
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
-
-mod navigation;
 
 impl Window {
     fn binding(&self, key: &str, repeat: bool) -> Option<u32> {
