@@ -728,7 +728,7 @@ impl ListView {
         let mut metadata = view()
             .flex_col()
             .flex_none()
-            .rounded(px(16.))
+            .rounded(px(6.))
             .bg(rgb(colors.well()))
             .p_3()
             .mt_4()

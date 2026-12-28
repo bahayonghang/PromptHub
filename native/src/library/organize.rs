@@ -312,13 +312,13 @@ impl Session {
                 })
                 .test_id("batch-page")
                 .disabled(unavailable)
-                .disabled_style(|s| s.opacity(0.5)),
+                .disabled_style(|s| s.bg(rgb(colors.well()))),
             )
             .child(
                 action(w.clear, w.clear, colors, move || clear.organize.clear())
                     .test_id("batch-clear")
                     .disabled(empty)
-                    .disabled_style(|s| s.opacity(0.5)),
+                    .disabled_style(|s| s.bg(rgb(colors.well()))),
             );
         for (id, label, goal) in [
             ("batch-move", w.move_to, Goal::Move),
@@ -342,7 +342,7 @@ impl Session {
                 .test_id(id)
                 .element_ref(&target)
                 .disabled(blocked)
-                .disabled_style(|s| s.opacity(0.5)),
+                .disabled_style(|s| s.bg(rgb(colors.well()))),
             );
         }
         bar
