@@ -431,6 +431,46 @@ fn focused_body_ignores_held_and_composing_activation() {
 }
 
 #[test]
+fn copy_feedback_follows_only_the_invoked_prompt_and_does_not_resize_the_button() {
+    for layout in ["layout-list", "layout-grid"] {
+        let root = tempfile::tempdir().unwrap();
+        let state = startup::open(root.path()).unwrap();
+        let ids = seed(&state, 2);
+        let writes = AtomicUsize::new(0);
+        let clipboard = crate::copy::Clipboard(Arc::new(move |_| {
+            if writes.fetch_add(1, Ordering::SeqCst) == 0 {
+                Ok(())
+            } else {
+                Err(prompthub_core::error::AppError::internal(
+                    "clipboard denied",
+                ))
+            }
+        }));
+        let mut w =
+            Window::with_context(state.state.clone(), by_title(), desktop().with(clipboard));
+        w.press(layout);
+        let first = format!("prompt-copy-{}", ids[0]);
+        let second = format!("prompt-copy-{}", ids[1]);
+        let a = w.label(&first).to_owned();
+        let b = w.label(&second).to_owned();
+        let size = w.core.measure(w.id(&first)).unwrap().frame.size;
+        w.press(&first);
+        w.until(|w| w.find("prompt-copy-feedback").is_some());
+        assert_eq!(w.label(&first), format!("{a} · Copied"));
+        assert_eq!(w.label(&second), b);
+        assert_eq!(w.core.measure(w.id(&first)).unwrap().frame.size, size);
+        w.press(&second);
+        w.until(|w| !w.nodes[&w.id(&second)].accessibility.state.busy);
+        assert_eq!(w.label(&first), a);
+        assert_eq!(w.label(&second), format!("{b} · Failed"));
+        assert_eq!(w.core.measure(w.id(&second)).unwrap().frame.size, size);
+        let page = fetch_page(by_title(), &state).unwrap();
+        assert_eq!(page.items[0].usage_count, 1);
+        assert_eq!(page.items[1].usage_count, 0);
+    }
+}
+
+#[test]
 fn focused_copy_ignores_held_and_composing_activation() {
     for prefix in ["row", "card"] {
         let root = tempfile::tempdir().unwrap();

@@ -62,22 +62,7 @@ impl ListView {
                     .text_color(rgb(colors.muted))
                     .truncate(),
             );
-        let count = view()
-            .test_id(&format!("prompt-count-{}", row.id))
-            .accessible(true)
-            .role(AccessibilityRole::Cell)
-            .label(move || format!("{}: {}", words.uses, usage.get()))
-            .flex_none()
-            .w(px(80. * scale))
-            .child(
-                text(move || words.count(usage.get()))
-                    .test_id(&format!("prompt-usage-{}", row.id))
-                    .text_sm()
-                    .text_color(rgb(colors.muted))
-                    .text_right()
-                    .tabular_nums()
-                    .truncate(),
-            );
+        let count = self.usage_count(row, usage).flex_none().w(px(80. * scale));
         // Reserve the press edge inside the existing eight-unit inset.
         // It stays visible alongside keyboard focus in monochrome.
         let main = main

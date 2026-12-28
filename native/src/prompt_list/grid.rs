@@ -52,7 +52,6 @@ impl ListView {
         [favorite, open, copy]: [View; 3],
     ) -> View {
         let colors = self.design.colors;
-        let words = self.words;
         let preview = self.preview(row);
         let reading = view()
             .test_id(&format!("prompt-reading-{}", row.id))
@@ -81,21 +80,7 @@ impl ListView {
                     .text_color(rgb(colors.muted))
                     .number_of_lines(self.geometry.lines.1),
             );
-        let count = view()
-            .test_id(&format!("prompt-count-{}", row.id))
-            .role(AccessibilityRole::Cell)
-            .accessible(true)
-            .label(move || format!("{}: {}", words.uses, usage.get()))
-            .flex_1()
-            .min_w(px(0.))
-            .child(
-                text(move || words.count(usage.get()))
-                    .test_id(&format!("prompt-usage-{}", row.id))
-                    .text_sm()
-                    .text_color(rgb(colors.muted))
-                    .tabular_nums()
-                    .truncate(),
-            );
+        let count = self.usage_count(row, usage).flex_1().min_w(px(0.));
         let footer = view()
             .flex_none()
             .flex_row()

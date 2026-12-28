@@ -1,6 +1,7 @@
 use super::{ListText, ListView, Row};
 use crate::{
     controls::{choice_feedback, focus_ref},
+    copy::CopyStatus,
     workbench::rail::tooltip,
 };
 use nsh_core::{
@@ -29,7 +30,7 @@ pub(super) enum Action {
 }
 
 impl Action {
-    fn icon(self, ink: u32, filled: bool) -> impl IntoElement {
+    fn icon(self, ink: u32, filled: bool, status: Option<CopyStatus>) -> impl IntoElement {
         static STAR: LazyLock<Path> = LazyLock::new(|| {
             svg_path(
                 "M10 1.8 L12.6 7 L18.4 7.8 L14.2 12 L15.2 17.8 L10 15 L4.8 17.8 L5.8 12 L1.6 7.8 L7.4 7 Z",
@@ -41,11 +42,17 @@ impl Action {
             svg_path("M2 10A8 8 0 1 0 18 10A8 8 0 1 0 2 10 M10 6V6.5 M9 9H10V14 M9 14H11")
         });
         static COPY: LazyLock<Path> = LazyLock::new(|| svg_path("M7 7H17V18H7Z M4 14H3V3H13V4"));
+        static CHECK: LazyLock<Path> = LazyLock::new(|| svg_path("M3 10L8 15L17 5"));
+        static FAILED: LazyLock<Path> = LazyLock::new(|| svg_path("M4 4L16 16M4 16L16 4"));
         let path = match self {
             Self::Favorite => &*STAR,
             Self::Edit => &*EDIT,
             Self::Info => &*INFO,
-            Self::Copy => &*COPY,
+            Self::Copy => match status {
+                Some(CopyStatus::Copied) => &*CHECK,
+                Some(CopyStatus::Failed) => &*FAILED,
+                None => &*COPY,
+            },
         };
         let mark = Painter::new()
             .stroke_color(rgb(ink))
@@ -63,6 +70,26 @@ impl Action {
 }
 
 impl ListView {
+    pub(super) fn usage_count(self, row: &Row, usage: Memo<i64>) -> View {
+        let words = self.words;
+        let count = text(move || words.count(usage.get()))
+            .test_id(&format!("prompt-usage-{}", row.id))
+            .text_sm()
+            .text_color(rgb(self.design.colors.muted))
+            .tabular_nums()
+            .truncate();
+        view()
+            .test_id(&format!("prompt-count-{}", row.id))
+            .accessible(true)
+            .role(AccessibilityRole::Cell)
+            .label(move || format!("{}: {}", words.uses, usage.get()))
+            .child(if self.geometry.grid() {
+                count
+            } else {
+                count.text_right()
+            })
+    }
+
     pub(super) fn actions(self, index: usize, row: &Row, busy: Memo<bool>) -> [View; 3] {
         let open = if row.locked {
             Action::Info
@@ -139,7 +166,7 @@ impl ListView {
                 Action::Copy => self.copy(index, target),
             }
         };
-        view()
+        let button = view()
             .test_id(&format!("prompt-{name}-{}", row.id))
             .element_ref(&target)
             .on_focus(move || {
@@ -150,7 +177,6 @@ impl ListView {
             })
             .accessible(true)
             .role(AccessibilityRole::Button)
-            .label(format!("{label}: {}", row.title))
             .hint(move || hint.get())
             .tooltip(tooltip(move || hint.get(), colors))
             .accessibility_state(move || AccessibilityState {
@@ -190,7 +216,23 @@ impl ListView {
             .items_center()
             .justify_center()
             .rounded(px(6.))
-            .map(|button| choice_feedback(button, colors))
-            .child(action.icon(ink, action == Action::Favorite && starred))
+            .map(|button| choice_feedback(button, colors));
+        let name = format!("{label}: {}", row.title);
+        if action != Action::Copy || locked {
+            return button.label(name).child(action.icon(
+                ink,
+                action == Action::Favorite && starred,
+                None,
+            ));
+        }
+        // Keep the named button and its focus stable while only its mark changes.
+        let id = row.id.clone();
+        let status = computed(move || self.session.with(|s| s.copy.status(&id)));
+        button
+            .label(move || match status.get() {
+                Some(result) => format!("{name} · {}", result.caption(copy)),
+                None => name.clone(),
+            })
+            .child(dynamic(move || action.icon(ink, false, status.get())))
     }
 }

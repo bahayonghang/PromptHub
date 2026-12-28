@@ -258,7 +258,9 @@ and Enter open Content directly. Keep the full title and description,
 types, tags, status, precise update time, usage and revision in the editor.
 For locked prompts, show only public metadata and unlock guidance in
 read-only Info. Keep Copy visible and disabled. Preserve draft protection
-and return focus to the invoker or a surviving neighbor.
+and return focus to the invoker or a surviving neighbor. Show copy success
+or failure on the matching button and in its accessible name. A failed
+usage update does not undo a successful clipboard write.
 
 In batch mode, disable Edit and Info without hiding them. A body click
 toggles membership immediately. Ignore the second click of a double-click

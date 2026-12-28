@@ -24,6 +24,7 @@ use prompthub_native::{
 };
 
 use crate::controls::{FocusStop, Panel, action, field, primary, remember_focus};
+pub(crate) use feedback::CopyStatus;
 use feedback::{Feedback, Outcome, Words};
 use work::{Payload, Receipt, Request, Step, Values};
 
@@ -122,12 +123,17 @@ impl CopyFlow {
         self.begin(source, values, origin, None, None);
     }
 
+    pub(crate) fn status(&self, id: &str) -> Option<CopyStatus> {
+        self.feedback.status(id)
+    }
+
     pub fn editor_caption(&self, id: &str) -> &'static str {
         let words = Words::for_tag(self.panel.language.get());
         if self.active() {
             words.waiting
         } else {
-            self.feedback.caption(id, words)
+            self.status(id)
+                .map_or(words.copy, |status| status.caption(words))
         }
     }
 

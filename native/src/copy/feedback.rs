@@ -34,6 +34,21 @@ pub enum Outcome {
     Denied,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum CopyStatus {
+    Copied,
+    Failed,
+}
+
+impl CopyStatus {
+    pub fn caption(self, words: &Words) -> &'static str {
+        match self {
+            Self::Copied => words.copied,
+            Self::Failed => words.failed,
+        }
+    }
+}
+
 struct Notice {
     id: SharedString,
     outcome: Outcome,
@@ -70,16 +85,15 @@ impl Feedback {
             .with(|counts| counts.get(id).copied().unwrap_or(initial).max(initial))
     }
 
-    pub fn caption(self, id: &str, words: &Words) -> &'static str {
+    pub fn status(self, id: &str) -> Option<CopyStatus> {
         self.notice.with(|notice| {
-            match notice.as_deref().filter(|notice| notice.id.as_str() == id) {
-                Some(Notice {
-                    outcome: Outcome::Copied(_),
-                    ..
-                }) => words.copied,
-                Some(_) => words.failed,
-                None => words.copy,
-            }
+            let notice = notice
+                .as_deref()
+                .filter(|notice| notice.id.as_str() == id)?;
+            Some(match notice.outcome {
+                Outcome::Copied(_) => CopyStatus::Copied,
+                Outcome::Denied | Outcome::Failed => CopyStatus::Failed,
+            })
         })
     }
 
