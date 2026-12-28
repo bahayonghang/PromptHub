@@ -162,6 +162,87 @@ fn detail_opened_while_returning_follows_its_prompt_when_the_page_shrinks() {
 }
 
 #[test]
+fn a_removed_detail_returns_focus_to_a_surviving_unselected_row() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let ids = seed(&state, 2);
+    let mut window = Window::with_context(
+        state.state.clone(),
+        by_title(),
+        desktop(nsh_core::platform::Os::Windows),
+    );
+    window.press(&format!("prompt-row-{}", ids[1]));
+    window.press("nav-dashboard");
+    prompt_delete(ids[1].clone(), &state).unwrap();
+    let pool = state.pool.lock().unwrap().clone().unwrap();
+    let held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
+    window.press("nav-library");
+    window.press(&format!("prompt-details-{}", ids[1]));
+    assert!(window.find(&format!("prompt-info-{}", ids[1])).is_some());
+    drop(held);
+    window.until(|w| w.titles("prompt-row-").len() == 1);
+    let survivor = format!("prompt-row-{}", ids[0]);
+    assert_eq!(window.focus, Some(window.id(&survivor)));
+    assert!(!window.label(&survivor).contains("Selected"));
+}
+
+#[test]
+fn a_filtered_empty_page_returns_to_the_invoker_not_a_retired_row() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let id = add(&state, "Only");
+    let mut window = Window::with_context(
+        state.state.clone(),
+        by_title(),
+        desktop(nsh_core::platform::Os::Windows),
+    );
+    window.press(&format!("prompt-row-{id}"));
+    window.press("filter-favorites");
+    window.until(|w| w.find("search-reset").is_some());
+    window.press("nav-settings");
+    window.command("escape");
+    window.until(|w| w.find("search-reset").is_some());
+    assert_eq!(window.focus, Some(window.id("nav-settings")));
+}
+
+#[test]
+fn a_departed_folder_drop_cannot_block_the_settings_keyboard() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let create = |name: &str, parent_id| {
+        folder_create(
+            CreateFolderInput {
+                name: name.into(),
+                parent_id,
+                ..Default::default()
+            },
+            &state,
+        )
+        .unwrap()
+        .id
+    };
+    let parent = create("Archive", None);
+    let child = create("Draft", Some(parent.clone()));
+    let mut window = Window::with_context(
+        state.state.clone(),
+        by_title(),
+        desktop(nsh_core::platform::Os::Windows),
+    );
+    let from = format!("filter-folder-{parent}");
+    let to = format!("filter-folder-{child}");
+    window.until(|w| w.find(&to).is_some());
+    let pool = state.pool.lock().unwrap().clone().unwrap();
+    let held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
+    window.drag(&from, &to);
+    window.press("nav-settings");
+    drop(held);
+    window.command("escape");
+    window.until(|w| w.find(&to).is_some());
+    assert!(window.find("organize-dialog").is_none());
+    assert_eq!(window.label(&to), "Archive / Draft · 0");
+}
+
+#[test]
 fn tabbed_row_wins_over_selection_on_return_and_on_a_late_reorder() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();

@@ -166,11 +166,16 @@ impl Organization {
         self.clear();
     }
 
-    pub fn reset(&self) {
+    pub(super) fn dismiss(&self) {
+        // Retire the request identity checked by the async completion.
         self.dialog.set(None);
-        self.leave_batch();
         self.busy.set(false);
         self.error.set(None);
+    }
+
+    pub fn reset(&self) {
+        self.dismiss();
+        self.leave_batch();
     }
 
     pub fn contains(&self, id: &str) -> bool {

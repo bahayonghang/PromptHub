@@ -303,6 +303,13 @@ impl Session {
     fn visible_cursor(&self) -> Option<usize> {
         self.row_cursor
             .get()
+            .filter(|index| {
+                self.surface.display.with_untracked(|screen| {
+                    screen
+                        .results()
+                        .is_some_and(|page| *index < page.items.len())
+                })
+            })
             .or_else(|| self.selected_index())
             .filter(|index| {
                 self.viewable
@@ -335,7 +342,7 @@ impl Session {
         self.page_authorization.set(None);
         self.context.offset.replace(0.);
         self.origin.take();
-        self.organize.reset();
+        self.organize.leave_batch();
         self.search.borrow_mut().view.select(None);
         self.surface.selected.set(None);
         self.leave_page();
@@ -347,6 +354,7 @@ impl Session {
         self.resume.replace(None);
         self.context.invalidate();
         self.context_open.set(false);
+        self.organize.dismiss();
         self.favorites.leave_page();
         self.search.borrow_mut().view.invalidate();
         self.details.set(None);
@@ -608,9 +616,20 @@ impl Session {
 
     fn reconcile_visit(&self, visit: Visit, page: &PromptPage, memory: Option<FocusMemory>) {
         let viewport = self.viewport.get();
-        let restore = !visit.search
-            && (viewport.offset - visit.resume.viewport.offset).abs() < 1.
-            && self.can_restore(memory);
+        // Details opened during this read owns focus, even if the original
+        // visit started in search. Resolve its successor before unmounting.
+        let removed = self.details.with_untracked(|id| {
+            id.as_ref()
+                .is_some_and(|id| !page.items.iter().any(|row| row.id == id.as_str()))
+        });
+        let restore = if removed {
+            self.details.set(None);
+            self.visible.get() && !self.panel.host.covers_content() && !self.modal_active()
+        } else {
+            !visit.search
+                && (viewport.offset - visit.resume.viewport.offset).abs() < 1.
+                && self.can_restore(memory)
+        };
         if page.items.is_empty() {
             if restore {
                 self.restore_target(if self.filtered() {
