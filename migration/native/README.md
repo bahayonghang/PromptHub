@@ -331,8 +331,13 @@ Do not enable the screen reader during timing runs.
    motion, IME, reader and automation versions. Start at offset zero, with
    no selection, default density and expanded rail. At 1200×800 and 800×600
    logical client sizes count only rows entirely between toolbar and footer
-   (minimum 10 and 6). Exclude mounted overscan. Check title baselines and
-   first/last visible IDs, then repeat at 100/125/150/200%, both light and
+   (minimum 10 and 6). Record the ordered IDs of every complete row. Use
+   the full `prompt-cell-<id>` bounds inside `prompt-list` and require its
+   `prompt-reading-<id>`, `prompt-count-<id>`, Favorite, Edit or locked
+   Info, and Copy bounds to be nonempty, contained and pairwise disjoint.
+   The selectable `prompt-row-<id>` alone excludes the action strip. Reject
+   a clipped Copy target even when the title fits. Exclude mounted overscan.
+   Check title baselines, then repeat at 100/125/150/200%, both light and
    dark, increased and OS contrast, with and without reduced motion. Distinguish
    window zoom from OS scaling. Verify the last page, rail and batch actions
    remain reachable and the full long CJK title is available in the editor or locked Info.
@@ -343,7 +348,10 @@ Do not enable the screen reader during timing runs.
    then compose and commit. Check unchanged results during preedit, one final
    result set, clear, filter by Favorites and page forward/back on the large
    set. Compare ordered IDs against the fixture, not the number of mounted nodes.
-3. Select a mixed-script row. Change to Grid, navigate to an adjacent item,
+3. Choose each sort key, then repeat the active one. Check the direction,
+   active filters and result range. Verify that reversing the sort, entering
+   Batch and switching layouts keep toolbar targets under the pointer.
+   Select a mixed-script row. Change to Grid, navigate to an adjacent item,
    open Content, cancel, and verify spoken focus, selection and scroll offset.
    Switch back, edit and cancel; then copy with the shortcut and the adjacent
    row's button. Only the intended public owner should gain an event and use;

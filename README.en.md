@@ -155,6 +155,8 @@ If another desktop owns the library, `just dev-live` activates it once. Quit the
 
 The library supports paged search, list and grid views, favorites and batch editing. Folders and tags scroll separately from the main navigation. At 760 logical pixels or narrower, the rail switches to icons. Back restores your place in the library unless you changed views, lost access or the prompt disappeared.
 
+Use List to scan titles, summaries and usage counts. Choose Updated, Created, Title or Uses to sort in either view. Choose the same heading again to reverse the direction. Toggle Batch beside the List and Grid icons to select multiple prompts. At larger text sizes, hover over a batch command for its name.
+
 Dashboard separates lifetime totals from local-day activity. Use the command palette to find a prompt or switch views.
 
 Press Enter on an editable prompt to open its text or Chat draft. Switch tabs with the arrow keys without losing the draft. History compares saved revisions and asks before restoring one. Playground runs a saved version, not your unsaved edits. Choose Local echo to try it without a network request or API key.
