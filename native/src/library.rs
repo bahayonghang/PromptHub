@@ -155,7 +155,9 @@ pub struct Session {
     pub editor: Rc<Editor>,
     pub new_button: ElementRef,
     new_focused: Stored<bool>,
-    pub details: Signal<Option<usize>>,
+    pub details: Signal<Option<SharedString>>,
+    pub(crate) row_cursor: Stored<Option<usize>>,
+    pub(crate) viewable: Stored<Option<(usize, usize)>>,
     pub viewport: Stored<Viewport>,
     pub resume: Stored<Option<Resume>>,
     pub(crate) layout: Signal<prompt_list::Layout>,
@@ -198,6 +200,18 @@ impl Session {
             }),
         );
         let page_authorization = Cell::new(editor.authorization.get_untracked());
+        let details = signal(None::<SharedString>);
+        effect(move || {
+            if let Some(id) = details.get()
+                && !surface.display.with(|screen| {
+                    screen
+                        .results()
+                        .is_some_and(|page| page.items.iter().any(|row| row.id == id.as_str()))
+                })
+            {
+                details.set(None);
+            }
+        });
         let rows = element_ref();
         let search_field = element_ref();
         let new_button = focus_ref();
@@ -207,7 +221,9 @@ impl Session {
             editor,
             new_button,
             new_focused,
-            details: signal(None),
+            details,
+            row_cursor: stored(None),
+            viewable: stored(None),
             viewport: stored(Viewport::default()),
             resume: stored(None),
             layout: signal(prompt_list::Layout::List),
@@ -253,7 +269,7 @@ impl Session {
                 .set(self.page_authorization.get().map(|authorization| Visit {
                     authorization,
                     resume: Resume {
-                        index: self.selected_index(),
+                        index: self.visible_cursor(),
                         viewport: self.viewport.get(),
                     },
                     search: self.search_focused.get(),
@@ -277,11 +293,22 @@ impl Session {
         }
         if visit.is_some() {
             self.invalidate();
-            self.search.borrow_mut().view.select(None);
-            self.surface.selected.set(None);
         }
         self.refresh(false);
         false
+    }
+
+    // Tab moves the cursor without changing selection. Do not scroll a
+    // previously focused item back into view after the user scrolled past it.
+    fn visible_cursor(&self) -> Option<usize> {
+        self.row_cursor
+            .get()
+            .or_else(|| self.selected_index())
+            .filter(|index| {
+                self.viewable
+                    .get()
+                    .is_none_or(|(first, last)| (first..=last).contains(index))
+            })
     }
 
     fn selected_index(&self) -> Option<usize> {
@@ -308,6 +335,9 @@ impl Session {
         self.page_authorization.set(None);
         self.context.offset.replace(0.);
         self.origin.take();
+        self.organize.reset();
+        self.search.borrow_mut().view.select(None);
+        self.surface.selected.set(None);
         self.leave_page();
         self.surface.display.set(Screen::Loading);
     }
@@ -317,7 +347,6 @@ impl Session {
         self.resume.replace(None);
         self.context.invalidate();
         self.context_open.set(false);
-        self.organize.reset();
         self.favorites.leave_page();
         self.search.borrow_mut().view.invalidate();
         self.details.set(None);
@@ -435,6 +464,10 @@ impl Session {
 
     fn finish_edit(&self, changed: bool) {
         let Some(origin) = self.origin.take() else {
+            // Locking invalidates the return target, not a surviving public edit.
+            if changed {
+                self.refresh(false);
+            }
             return;
         };
         if !changed && let Some(target) = origin.target {
@@ -469,8 +502,6 @@ impl Session {
         let authorization = request.authorization();
         if visit.is_some_and(|v| v.authorization != authorization) {
             self.invalidate();
-            self.search.borrow_mut().view.select(None);
-            self.surface.selected.set(None);
             return self.refresh(false);
         }
         let visit = visit.filter(|_| display.with_untracked(|screen| screen.results().is_some()));
@@ -592,7 +623,7 @@ impl Session {
         }
         // Recover focus by identity, never mutate selection to a different
         // prompt just because it now occupies the old index.
-        let index = visit.resume.index.filter(|_| restore).and_then(|index| {
+        let index = self.visible_cursor().filter(|_| restore).and_then(|index| {
             self.surface.display.with_untracked(|screen| {
                 let old = screen.results()?;
                 nearest_by(
@@ -691,8 +722,6 @@ impl Component for Library {
                     live.copy.revoke();
                     live.editor.revoke();
                     live.invalidate();
-                    live.search.borrow_mut().view.select(None);
-                    selected.set(None);
                     live.refresh(false);
                 });
             }
