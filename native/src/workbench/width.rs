@@ -3,7 +3,7 @@ use crate::controls::Panel;
 use nsh_core::prelude::*;
 use prompthub_core::{commands::ensure_ready, error::AppError, state::AppState};
 use prompthub_native::locale::LibraryText;
-use std::{fs, io::Write};
+use std::fs;
 
 const FILE: &str = "native-navigation-width";
 
@@ -78,13 +78,10 @@ impl NavigationWidth {
 }
 
 fn write(state: &AppState, width: f32) -> Result<(), AppError> {
-    ensure_ready(state)?;
-    let _lease = state.admit(true)?;
-    let path = state.config_path.with_file_name(FILE);
-    let failure = |_| AppError::io("Could not save navigation width");
-    let mut temp = tempfile::NamedTempFile::new_in(path.parent().unwrap()).map_err(failure)?;
-    write!(temp, "{width}").map_err(failure)?;
-    temp.as_file().sync_all().map_err(failure)?;
-    temp.persist(path).map_err(|e| failure(e.error))?;
-    Ok(())
+    crate::preferences::local::write(
+        state,
+        FILE,
+        width.to_string().as_bytes(),
+        "Could not save navigation width",
+    )
 }
