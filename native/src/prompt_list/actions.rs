@@ -6,7 +6,8 @@ use crate::{
 use nsh_core::{
     Checked,
     canvas::{FillRule, LineCap, LineJoin, Path, svg_path},
-    element::key_label,
+    element::keystroke_label,
+    keymap::{Key, Keystroke},
     prelude::*,
 };
 use std::sync::LazyLock;
@@ -89,13 +90,28 @@ impl ListView {
             Action::Favorite => (
                 "favorite",
                 if starred { grid.remove } else { grid.add },
-                Some("F".to_string()),
+                Some("f"),
             ),
-            Action::Edit => ("edit", edit, Some(key_label("enter"))),
-            Action::Info => ("show-info", words.info, Some(key_label("enter"))),
+            Action::Edit => ("edit", edit, Some("enter")),
+            Action::Info => ("show-info", words.info, Some("enter")),
             Action::Copy if locked => ("copy", copy.locked, None),
-            Action::Copy => ("copy", copy.copy, Some(key_label("mod+enter"))),
+            Action::Copy => ("copy", copy.copy, Some("mod+enter")),
         };
+        let shortcut = shortcut.map(|key| {
+            Keystroke::parse_with(key, cfg!(target_os = "macos")).expect("prompt action shortcut")
+        });
+        // An uncaptured Space or Enter becomes a Press without repeat or IME state.
+        // Capture the same extra shortcut that the hint and tooltip advertise.
+        let plain = |key| Keystroke {
+            key,
+            modifiers: Default::default(),
+        };
+        let keys = KeyCapture::keys(
+            [plain(Key::Enter), plain(Key::Char(' '))]
+                .into_iter()
+                .chain(shortcut.filter(|key| *key != plain(Key::Enter))),
+        );
+        let shortcut = shortcut.map(keystroke_label);
         let open = matches!(action, Action::Edit | Action::Info);
         let disabled =
             move || busy.get() || (open && batch.get()) || (action == Action::Copy && locked);
@@ -115,6 +131,17 @@ impl ListView {
             colors.accent
         } else {
             colors.muted
+        };
+        let activate = move || {
+            self.clicks.replace(Default::default());
+            if disabled() {
+                return;
+            }
+            match action {
+                Action::Favorite => self.favorite(index),
+                Action::Edit | Action::Info => self.open(index, target),
+                Action::Copy => self.copy(index, target),
+            }
         };
         view()
             .test_id(&format!("prompt-{name}-{}", row.id))
@@ -137,17 +164,25 @@ impl ListView {
             .focusable(true)
             .disabled(disabled)
             .disabled_style(|s| s.bg(rgb(colors.well())))
-            .on_press(move || {
-                self.clicks.replace(Default::default());
-                if disabled() {
-                    return;
-                }
-                match action {
-                    Action::Favorite => self.favorite(index),
-                    Action::Edit | Action::Info => self.open(index, target),
-                    Action::Copy => self.copy(index, target),
+            .capture_keys(keys.clone())
+            .on_key_down(move |event: &KeyEvent| {
+                if event.default_prevented && !event.is_composing && !event.repeat {
+                    let key = match event.key.as_str() {
+                        "Enter" => Key::Enter,
+                        " " => Key::Char(' '),
+                        "f" | "F" => Key::Char('f'),
+                        _ => return,
+                    };
+                    if !keys.captures_key(Some(&Keystroke {
+                        key,
+                        modifiers: event.modifiers,
+                    })) {
+                        return;
+                    }
+                    activate();
                 }
             })
+            .on_press(activate)
             .flex_none()
             .size(px(BUTTON))
             .items_center()

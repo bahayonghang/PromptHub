@@ -1,4 +1,6 @@
 use super::*;
+use nsh_core::keymap::{Key, Keystroke};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn desktop() -> EngineContext {
     EngineContext::default().with(palette::Workbench(nsh_core::element::Environment {
@@ -340,36 +342,139 @@ fn double_click_requires_two_primary_presses_on_the_same_mounted_body() {
     }
 }
 
-fn enter(w: &mut Window, name: &str, repeat: bool, composing: bool, copy: bool) {
+#[derive(Clone, Copy)]
+enum KeyState {
+    Down,
+    Repeat,
+    Composing,
+}
+
+fn key_input(w: &mut Window, name: &str, stroke: &str, state: KeyState) {
+    let stroke = Keystroke::parse_with(stroke, cfg!(target_os = "macos")).unwrap();
+    let id = w.id(name);
+    let captured = w.nodes[&id].key_capture.captures_key(Some(&stroke));
+    // NSH emits a Press for uncaptured Enter and Space, including repeats.
+    if !captured && nsh_core::input::presses_focused_control(stroke.key, stroke.modifiers) {
+        w.press(name);
+        return;
+    }
     let mut key = KeyEvent::default();
-    key.key = "Enter".into();
-    key.default_prevented = true;
-    key.repeat = repeat;
-    key.is_composing = composing;
-    key.modifiers.ctrl = copy && !cfg!(target_os = "macos");
-    key.modifiers.cmd = copy && cfg!(target_os = "macos");
+    key.key = match stroke.key {
+        Key::Enter => "Enter".into(),
+        Key::Char(c) => c.to_string().into(),
+        _ => unreachable!(),
+    };
+    key.default_prevented = captured;
+    key.repeat = matches!(state, KeyState::Repeat);
+    key.is_composing = matches!(state, KeyState::Composing);
+    key.modifiers = stroke.modifiers;
     w.core
-        .component_event(w.id(name), EventKind::KeyDown, &EventPayload::Key(key));
+        .component_event(id, EventKind::KeyDown, &EventPayload::Key(key));
     w.render();
+}
+
+fn counting_window(state: Arc<AppState>, context: EngineContext) -> (Window, Arc<AtomicUsize>) {
+    let writes = Arc::new(AtomicUsize::new(0));
+    let count = writes.clone();
+    let clipboard = crate::copy::Clipboard(Arc::new(move |_| {
+        count.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }));
+    (
+        Window::with_context(state, by_title(), context.with(clipboard)),
+        writes,
+    )
+}
+
+#[test]
+fn focused_body_and_copy_ignore_held_and_composing_activation() {
+    for prefix in ["row", "card"] {
+        let root = tempfile::tempdir().unwrap();
+        let state = startup::open(root.path()).unwrap();
+        let id = &seed(&state, 1)[0];
+        let (mut w, writes) = counting_window(state.state.clone(), desktop());
+        if prefix == "card" {
+            w.press("layout-grid");
+        }
+        let body = format!("prompt-{prefix}-{id}");
+        let copy = format!("prompt-copy-{id}");
+        let usage = format!("prompt-usage-{id}");
+        w.press("batch-toggle");
+        for input in [KeyState::Down, KeyState::Repeat, KeyState::Composing] {
+            key_input(&mut w, &body, "space", input);
+            assert!(w.nodes[&w.id(&body)].accessibility.state.selected);
+        }
+        for (key, expected) in [("enter", 1), ("space", 2)] {
+            key_input(&mut w, &copy, key, KeyState::Down);
+            w.until(|w| w.text[&w.id(&usage)] == format!("×{expected}"));
+            for input in [KeyState::Repeat, KeyState::Composing] {
+                key_input(&mut w, &copy, key, input);
+                assert!(!w.nodes[&w.id(&copy)].accessibility.state.busy);
+            }
+            assert_eq!(writes.load(Ordering::SeqCst), expected);
+        }
+        w.press(&copy);
+        w.until(|w| w.text[&w.id(&usage)] == "×3");
+        assert_eq!(writes.load(Ordering::SeqCst), 3);
+        assert_eq!(
+            fetch_page(by_title(), &state).unwrap().items[0].usage_count,
+            3
+        );
+        assert!(w.nodes[&w.id(&body)].accessibility.state.selected);
+    }
+}
+
+#[test]
+fn focused_actions_accept_their_own_advertised_shortcuts() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let id = &seed(&state, 1)[0];
+    let (mut w, writes) = counting_window(state.state.clone(), desktop());
+    let favorite = format!("prompt-favorite-{id}");
+    let copy = format!("prompt-copy-{id}");
+    let usage = format!("prompt-usage-{id}");
+    for (layout, expected) in [("list", 1), ("grid", 2)] {
+        if layout == "grid" {
+            w.press("layout-grid");
+        }
+        for (name, shortcut) in [(&favorite, "f"), (&copy, "mod+enter")] {
+            let props = &w.nodes[&w.id(name)];
+            let hint = props.accessibility.hint.as_deref().unwrap();
+            let stroke = Keystroke::parse_with(shortcut, cfg!(target_os = "macos")).unwrap();
+            let label = stroke.label(nsh_core::platform::Os::Windows, false);
+            assert!(hint.ends_with(&label), "{hint}");
+            assert!(props.key_capture.captures_key(Some(&stroke)), "{hint}");
+        }
+        let pressed = |w: &Window| w.nodes[&w.id(&favorite)].accessibility.state.pressed;
+        let old = pressed(&w);
+        key_input(&mut w, &copy, "f", KeyState::Down);
+        key_input(&mut w, &favorite, "mod+enter", KeyState::Down);
+        assert_eq!(pressed(&w), old);
+        assert!(!w.nodes[&w.id(&copy)].accessibility.state.busy);
+        key_input(&mut w, &favorite, "f", KeyState::Down);
+        w.until(|w| pressed(w) != old);
+        for input in [KeyState::Repeat, KeyState::Composing] {
+            key_input(&mut w, &favorite, "f", input);
+            assert_ne!(pressed(&w), old);
+            assert!(!w.nodes[&w.id(&favorite)].accessibility.state.busy);
+        }
+        key_input(&mut w, &copy, "mod+enter", KeyState::Down);
+        w.until(|w| w.text[&w.id(&usage)] == format!("×{expected}"));
+        for input in [KeyState::Repeat, KeyState::Composing] {
+            key_input(&mut w, &copy, "mod+enter", input);
+            assert!(!w.nodes[&w.id(&copy)].accessibility.state.busy);
+        }
+        assert_eq!(writes.load(Ordering::SeqCst), expected);
+    }
 }
 
 #[test]
 fn batch_gestures_toggle_exact_ids_once_without_opening_or_redirecting_copy() {
-    use std::sync::atomic::{AtomicUsize, Ordering};
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
     let ids = seed(&state, 2);
     for prefix in ["row", "card"] {
-        let writes = Arc::new(AtomicUsize::new(0));
-        let count = writes.clone();
-        let mut w = Window::with_context(
-            state.state.clone(),
-            by_title(),
-            desktop().with(crate::copy::Clipboard(Arc::new(move |_| {
-                count.fetch_add(1, Ordering::SeqCst);
-                Ok(())
-            }))),
-        );
+        let (mut w, writes) = counting_window(state.state.clone(), desktop());
         let before = fetch_page(by_title(), &state).unwrap();
         if prefix == "card" {
             w.press("layout-grid");
@@ -392,9 +497,9 @@ fn batch_gestures_toggle_exact_ids_once_without_opening_or_redirecting_copy() {
         click(&mut w, &first, 1, 0.);
         click(&mut w, &second, 2, 0.);
         check(&w, [false, true]);
-        for (repeat, composing) in [(true, false), (false, true)] {
-            enter(&mut w, &second, repeat, composing, false);
-            enter(&mut w, &second, repeat, composing, true);
+        for input in [KeyState::Repeat, KeyState::Composing] {
+            key_input(&mut w, &second, "enter", input);
+            key_input(&mut w, &second, "mod+enter", input);
             check(&w, [false, true]);
         }
         assert_eq!(writes.load(Ordering::SeqCst), 0);
@@ -412,7 +517,7 @@ fn batch_gestures_toggle_exact_ids_once_without_opening_or_redirecting_copy() {
         w.press(&favorite);
         w.until(|w| w.nodes[&w.id(&favorite)].accessibility.state.pressed != old);
         check(&w, [false, true]);
-        enter(&mut w, &first, false, false, true);
+        key_input(&mut w, &first, "mod+enter", KeyState::Down);
         w.until(|w| w.find("prompt-copy-feedback").is_some());
         check(&w, [false, true]);
         let usage = format!("prompt-usage-{}", ids[0]);
@@ -435,7 +540,6 @@ fn batch_gestures_toggle_exact_ids_once_without_opening_or_redirecting_copy() {
 
 #[test]
 fn locked_actions_expose_public_info_only_and_refuse_batch_and_copy() {
-    use std::sync::atomic::{AtomicUsize, Ordering};
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
     security_set_master_password("synthetic fixture".into(), &state).unwrap();
@@ -453,16 +557,7 @@ fn locked_actions_expose_public_info_only_and_refuse_batch_and_copy() {
     .unwrap();
     security_lock(&state).unwrap();
     let id = prompt.id;
-    let writes = Arc::new(AtomicUsize::new(0));
-    let count = writes.clone();
-    let mut w = Window::with_context(
-        state.state.clone(),
-        by_title(),
-        desktop().with(crate::copy::Clipboard(Arc::new(move |_| {
-            count.fetch_add(1, Ordering::SeqCst);
-            Ok(())
-        }))),
-    );
+    let (mut w, writes) = counting_window(state.state.clone(), desktop());
     let info = format!("prompt-show-info-{id}");
     let panel = format!("prompt-info-{id}");
     let copy = format!("prompt-copy-{id}");
@@ -478,7 +573,7 @@ fn locked_actions_expose_public_info_only_and_refuse_batch_and_copy() {
         assert!(w.nodes[&w.id(&copy)].accessibility.state.disabled);
         assert!(w.find(&format!("prompt-edit-{id}")).is_none());
         w.press(&copy);
-        enter(&mut w, &body, false, false, true);
+        key_input(&mut w, &body, "mod+enter", KeyState::Down);
         for action in 0..3 {
             match action {
                 0 => w.press(&info),
@@ -603,25 +698,13 @@ fn enlarged_list_rows_and_grid_bands_place_their_own_actions_before_the_next_ite
 
 #[test]
 fn recycled_clicks_busy_buttons_and_key_repeats_never_launch_a_second_operation() {
-    use std::sync::atomic::{AtomicUsize, Ordering};
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
     let ids = seed(&state, 50);
     let pool = state.pool.lock().unwrap().clone().unwrap();
     for (prefix, list) in [("row", "prompt-list"), ("card", "prompt-grid")] {
-        let writes = Arc::new(AtomicUsize::new(0));
-        let count = writes.clone();
         let (send, reading) = tokio::sync::watch::channel(Reading::default());
-        let mut w = Window::with_context(
-            state.state.clone(),
-            by_title(),
-            desktop()
-                .with(reading)
-                .with(crate::copy::Clipboard(Arc::new(move |_| {
-                    count.fetch_add(1, Ordering::SeqCst);
-                    Ok(())
-                }))),
-        );
+        let (mut w, writes) = counting_window(state.state.clone(), desktop().with(reading));
         w.core.set_viewport(size(px(800.), px(600.)));
         w.render();
         if prefix == "card" {
@@ -646,8 +729,8 @@ fn recycled_clicks_busy_buttons_and_key_repeats_never_launch_a_second_operation(
         assert!(w.find(&last).is_some());
         click(&mut w, &last, 2, 0.);
         assert!(w.label(&last).contains("Selected"));
-        enter(&mut w, &last, true, false, false);
-        enter(&mut w, &last, false, true, false);
+        key_input(&mut w, &last, "enter", KeyState::Repeat);
+        key_input(&mut w, &last, "enter", KeyState::Composing);
         assert!(w.find("prompt-editor").is_none());
         let edit = format!("prompt-edit-{}", ids[49]);
         let copy = format!("prompt-copy-{}", ids[49]);

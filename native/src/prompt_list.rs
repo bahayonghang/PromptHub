@@ -496,6 +496,7 @@ impl ListView {
             "Enter" if !event.repeat && event.modifiers.holds_shortcut() => {
                 return self.copy(index, self.target(index));
             }
+            " " if !event.repeat => return self.activate(index),
             "Enter" if !event.repeat => {
                 if self.session.with(|s| s.organize.batch.get_untracked()) {
                     return self.activate(index);
@@ -550,7 +551,13 @@ impl ListView {
                 .expect("copy shortcut");
             KeyCapture::keys(
                 navigation_keys()
-                    .chain([Key::Enter, Key::Char('f'), Key::Left, Key::Right])
+                    .chain([
+                        Key::Enter,
+                        Key::Char(' '),
+                        Key::Char('f'),
+                        Key::Left,
+                        Key::Right,
+                    ])
                     .map(|key| Keystroke {
                         key,
                         modifiers: Default::default(),
