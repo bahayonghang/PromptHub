@@ -186,6 +186,8 @@ sealed class GpuiView(Box client, GpuiNode[] nodes)
             return;
         }
         Detail = Visible(status).Area;
+        int step = Step(state);
+        if (size / step > 50 && !Target("page-next").Enabled) throw new InvalidDataException();
         var grid = state == "grid";
         var cards = Target("layout-grid");
         var list = Target("layout-list");
@@ -207,7 +209,7 @@ sealed class GpuiView(Box client, GpuiNode[] nodes)
         FirstRow = visible[0].Area;
         Anchor = visible[0].Id[prefix.Length..];
         bool offset = expected is "list-offset" or "down";
-        int step = Step(state), first = 1;
+        int first = 1;
         if (offset && (!Anchor.StartsWith("PH", StringComparison.Ordinal) || !int.TryParse(Anchor.AsSpan(2), out first)))
             throw new InvalidDataException();
         if (first < 1 || first + visible.Length - 1 > Math.Min(50, size / step)) throw new InvalidDataException();

@@ -228,6 +228,12 @@ static class GpuiChecks
             var view = View(populated);
             view.Expect("library", 25);
             if (view.Viewport.X != left || view.State != "library") throw new InvalidDataException();
+            var firstPage = populated.Select(n => n.Id == "search-results" ? n with { Name = "1 to 50 of 10000" } : n).ToArray();
+            var next = N("page-next", x: 1020, y: 740);
+            View([.. firstPage, next]).Expect("library", 10000);
+            Reject(() => View(firstPage).Expect("library", 10000));
+            Reject(() => View([.. firstPage, next with { Enabled = false }]).Expect("library", 10000));
+            Reject(() => View([.. firstPage, next with { Area = new(1200, 740, 120, 30) }]).Expect("library", 10000));
             Reject(() => View(populated.Where(n => n.Id != "layout-list").ToArray()).Expect("library", 25));
             Reject(() => View(populated.Where(n => n.Id != "prompt-list").ToArray()).Expect("library", 25));
             Reject(() => View(populated.Select(n => n.Id.EndsWith("02") ? n with { Name = "PH00004 a" } : n).ToArray()).Expect("library", 25));
