@@ -8,7 +8,9 @@ use nsh_core::{
 use prompthub_core::models::{PromptPage, SortField, SortOrder};
 
 use crate::{
-    controls::{action, choice_feedback, focus_ref, quiet, remember_focus, text_input, track_focus},
+    controls::{
+        action, choice_feedback, focus_ref, quiet, remember_focus, text_input, track_focus,
+    },
     design::Palette,
 };
 

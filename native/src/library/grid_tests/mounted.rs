@@ -11,8 +11,8 @@ use prompthub_core::{
     models::{SortField, SortOrder},
 };
 
-mod bundle;
 mod browsing;
+mod bundle;
 mod palette;
 
 // Mount the production library in NSH, without a desktop window, tray, or

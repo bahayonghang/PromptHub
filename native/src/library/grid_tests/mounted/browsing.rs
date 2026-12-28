@@ -189,7 +189,11 @@ fn narrow_enlarged_views_keep_actions_and_the_full_title_available_in_every_loca
         }
         window.press(&format!("prompt-details-{first}"));
         let title = format!("Atlas 00 · {}", "跨语言".repeat(20));
-        assert!(window.label(&format!("prompt-info-{first}")).contains(&title));
+        assert!(
+            window
+                .label(&format!("prompt-info-{first}"))
+                .contains(&title)
+        );
     }
 }
 
