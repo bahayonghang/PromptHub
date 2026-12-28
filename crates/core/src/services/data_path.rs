@@ -57,6 +57,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{AppError, LibraryFailure};
 use crate::state::RuntimePaths;
 use crate::storage::time::{millis_to_iso8601, now_millis};
+use crate::storage::ExistingDatabase;
 
 // ===========================================================================
 // Runtime directory resolution (Req 23.2, 20.9)
@@ -250,7 +251,9 @@ pub fn resolve_startup_paths(base: &Path) -> Result<RuntimePaths, AppError> {
 }
 
 /// An explicit live launch requires a writable library even without a pointer.
-pub(crate) fn resolve_existing_startup_paths(base: &Path) -> Result<RuntimePaths, AppError> {
+pub(crate) fn resolve_existing_startup_paths(
+    base: &Path,
+) -> Result<(RuntimePaths, ExistingDatabase), AppError> {
     let mut paths = resolve_runtime_paths(base);
     if let Some(selected) = selected_directory(base)? {
         paths.data = selected;
@@ -261,8 +264,9 @@ pub(crate) fn resolve_existing_startup_paths(base: &Path) -> Result<RuntimePaths
         return Err(AppError::validation("PromptHub database is missing")
             .with_library_failure(LibraryFailure::MissingDatabase));
     }
-    validate_usable_directory(&paths.data)?;
-    Ok(paths)
+    let selected = validate_existing_database(&paths.data)?;
+    check_write_access(&paths.data)?;
+    Ok((paths, selected))
 }
 
 /// Read only the stable pointer. Desktop startup and an offline owner apply
@@ -300,6 +304,22 @@ pub(crate) fn validate_fixed_roots(paths: &RuntimePaths, target: &Path) -> Resul
 /// Validate identity, version and integrity with SQLite read-only flags.
 /// Never initialize a missing or foreign database as part of selection.
 pub fn validate_database_directory(dir: &Path) -> Result<(), AppError> {
+    let conn = open_database_reader(dir)?;
+    validate_database(&conn).map(|_| ())
+}
+
+pub(crate) fn validate_existing_database(dir: &Path) -> Result<ExistingDatabase, AppError> {
+    let conn = open_database_reader(dir)?;
+    let read = conn.unchecked_transaction().map_err(|e| {
+        AppError::io(format!("cannot begin database validation: {e}"))
+            .with_library_failure(LibraryFailure::DatabaseAccess)
+    })?;
+    let version = validate_database(&read)?;
+    ExistingDatabase::validated(&dir.join(DATABASE_FILE_NAME), &read, version)
+        .map_err(|e| e.with_library_failure(LibraryFailure::DatabaseAccess))
+}
+
+fn open_database_reader(dir: &Path) -> Result<rusqlite::Connection, AppError> {
     if !dir.is_absolute() || !dir.is_dir() {
         return Err(AppError::validation(format!(
             "data directory is unavailable: {}",
@@ -315,16 +335,15 @@ pub fn validate_database_directory(dir: &Path) -> Result<(), AppError> {
         ))
         .with_library_failure(LibraryFailure::MissingDatabase));
     }
-    let conn =
-        rusqlite::Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
-            .map_err(|e| {
-                AppError::validation(format!("failed to read selected database: {e}"))
-                    .with_library_failure(LibraryFailure::DatabaseAccess)
-            })?;
-    validate_database(&conn)
+    rusqlite::Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(
+        |e| {
+            AppError::validation(format!("failed to read selected database: {e}"))
+                .with_library_failure(LibraryFailure::DatabaseAccess)
+        },
+    )
 }
 
-pub(crate) fn validate_database(conn: &rusqlite::Connection) -> Result<(), AppError> {
+pub(crate) fn validate_database(conn: &rusqlite::Connection) -> Result<u32, AppError> {
     let invalid = |message| {
         AppError::validation(message).with_library_failure(LibraryFailure::CorruptDatabase)
     };
@@ -341,34 +360,7 @@ pub(crate) fn validate_database(conn: &rusqlite::Connection) -> Result<(), AppEr
             LibraryFailure::NewerDatabase
         }));
     }
-    for (table, columns) in [
-        (
-            "prompts",
-            &["id", "title", "user_prompt", "created_at", "updated_at"][..],
-        ),
-        (
-            "prompt_versions",
-            &["id", "prompt_id", "version", "created_at"][..],
-        ),
-    ] {
-        let mut statement = conn
-            .prepare(&format!("PRAGMA table_info({table})"))
-            .map_err(|e| invalid(format!("invalid database identity: {e}")))?;
-        let names = statement
-            .query_map([], |r| r.get::<_, String>(1))
-            .map_err(|e| invalid(format!("invalid database identity: {e}")))?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| invalid(format!("invalid database identity: {e}")))?;
-        if columns
-            .iter()
-            .any(|column| !names.iter().any(|name| name == column))
-        {
-            return Err(AppError::validation(
-                "selected database is not a supported PromptHub library",
-            )
-            .with_library_failure(LibraryFailure::ForeignDatabase));
-        }
-    }
+    crate::storage::validate_library_tables(conn)?;
     let mut statement = conn
         .prepare("PRAGMA integrity_check")
         .map_err(|e| invalid(format!("database integrity check failed: {e}")))?;
@@ -383,12 +375,16 @@ pub(crate) fn validate_database(conn: &rusqlite::Connection) -> Result<(), AppEr
             results.join("; ")
         )));
     }
-    Ok(())
+    Ok(version as u32)
 }
 
 /// Check write access without changing database bytes or initializing storage.
 fn validate_usable_directory(dir: &Path) -> Result<(), AppError> {
     validate_database_directory(dir)?;
+    check_write_access(dir)
+}
+
+fn check_write_access(dir: &Path) -> Result<(), AppError> {
     fs::OpenOptions::new()
         .read(true)
         .write(true)

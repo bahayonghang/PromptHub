@@ -39,6 +39,20 @@ fn remove_snapshot_sidecars(dest: &Path) -> Result<(), AppError> {
 /// proceed between backup steps. The destination is finalized as a
 /// single-file (`journal_mode=DELETE`) database.
 pub fn snapshot_database(conn: &Connection, dest: &Path) -> Result<(), AppError> {
+    snapshot_checked(conn, dest, |source| {
+        source
+            .query_row("SELECT count(*) FROM sqlite_schema", [], |_| Ok(()))
+            .map_err(|e| AppError::io(format!("failed to pin snapshot read: {e}")))
+    })
+}
+
+/// The source check must read from the database to pin the exact snapshot
+/// used by Backup. For a live upgrade this reads the validated schema version.
+pub(crate) fn snapshot_checked(
+    conn: &Connection,
+    dest: &Path,
+    pin_source: impl FnOnce(&Connection) -> Result<(), AppError>,
+) -> Result<(), AppError> {
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent)
             .map_err(|e| AppError::io(format!("failed to create snapshot directory: {e}")))?;
@@ -56,9 +70,7 @@ pub fn snapshot_database(conn: &Connection, dest: &Path) -> Result<(), AppError>
         let source = conn
             .unchecked_transaction()
             .map_err(|e| AppError::io(format!("failed to start snapshot read: {e}")))?;
-        source
-            .query_row("SELECT count(*) FROM sqlite_schema", [], |_| Ok(()))
-            .map_err(|e| AppError::io(format!("failed to pin snapshot read: {e}")))?;
+        pin_source(&source)?;
         let backup = Backup::new(&source, &mut dst)
             .map_err(|e| AppError::io(format!("failed to start database snapshot: {e}")))?;
         backup
