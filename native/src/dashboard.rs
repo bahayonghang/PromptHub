@@ -400,7 +400,11 @@ fn table(stats: &DashboardStats, section: Section, w: &Words, design: Memo<Desig
                                 )
                                 .child(text(lifetime).max_w_full().tabular_nums()),
                         )
-                        .child(text(daily).tabular_nums().text_color(muted)),
+                        .child(
+                            text(daily)
+                                .tabular_nums()
+                                .text_color(move || rgb(design.get().colors.output())),
+                        ),
                 );
             }
         }
