@@ -77,6 +77,11 @@ alone. The recorder checks the primary display and a fully visible 1200×800
 logical client at the window DPI. It allows other displays and refresh rates
 besides 60 Hz. Do not use an installed binary or a personal library.
 
+The local diagnostic checks that its replay thread actually uses Per-Monitor
+V2 awareness. If Windows has already fixed the process DPI mode, the recorder
+can request Per-Monitor V2 on that thread for this run. An unverified context
+fails preflight. The timing protocol still requires process-wide setup.
+
 This mode waits for quiet foreground ownership, exercises mouse clicks
 (including held presses and bursts) and skips typing and wheel sequences.
 `gpui-core-readback-v1` records QPC input and client readbacks, **not** DXGI

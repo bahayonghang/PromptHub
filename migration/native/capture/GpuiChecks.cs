@@ -166,6 +166,20 @@ static class GpuiChecks
             throw new InvalidDataException();
     }
 
+    static void DiagnosticDpi()
+    {
+        static bool Never() => throw new InvalidDataException("Unexpected DPI override");
+        // A process that already chose its DPI mode rejects a second change.
+        if (!Input.DpiReady(true, () => false, () => true, () => true) ||
+            Input.DpiReady(true, () => false, () => true, () => false) ||
+            Input.DpiReady(true, () => false, () => false, Never) ||
+            Input.DpiReady(false, () => false, Never, Never) ||
+            !Input.DpiReady(false, () => true, Never, Never) ||
+            !Input.DpiReady(true, () => true, Never, () => true) ||
+            Input.DpiReady(true, () => true, Never, () => false))
+            throw new InvalidDataException("Wrong DPI policy for the replay mode");
+    }
+
     internal static void Run()
     {
         // A local diagnostic accepts the same logical client on a scaled
@@ -183,6 +197,7 @@ static class GpuiChecks
         Reject(() => GpuiReplay.CheckClient(scaled, 1500, 1440, 120));
         Reject(() => GpuiReplay.CheckClient(scaled, 2560, 1000, 120));
         Reject(() => GpuiReplay.CheckClient(scaled with { X = -1 }, 2560, 1440, 120));
+        DiagnosticDpi();
         Cadence();
         ResultAndProbe();
         Presentations();
