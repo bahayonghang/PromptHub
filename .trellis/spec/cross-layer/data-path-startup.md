@@ -74,8 +74,13 @@ Do not create, switch or fall back to another library. Open version inspection
 and backup sources read-only. Bind validation to the selected file's OS
 identity and SQLite `user_version`, not just its name or table layout.
 Verify the actual SQLite connection at inspection, inside the backup read
-transaction and before each migration step. A directory-only backup or a
-backup of another file cannot authorize an upgrade. Every writable pool
+transaction and before each migration step. File identity and version alone
+do not catch an in-place overwrite. For a live upgrade, compare the saved
+standalone backup with an online snapshot of the migration transaction,
+including committed WAL pages. Keep that transaction through the last upgrade
+step; a mismatch, a missing backup or a failed write promotion aborts the
+upgrade. Allow disk space for one additional temporary snapshot during this
+check. A directory-only backup cannot authorize an upgrade. Every writable pool
 connection, including reconnects and rollback reopens, must omit
 `SQLITE_OPEN_CREATE`, reject read-only fallback and verify the same file
 at the current version before applying write PRAGMAs. Ordinary installed
@@ -238,8 +243,10 @@ Admission states are `Running`, `Quiescing`, `PendingRestart`, and `FailedClosed
   inspection, safety backup and pool creation. Require a visible failure,
   closed readiness, unchanged pointer (including absence) and no replacement.
   Repeat with older and same-version file swaps, including a v7 swap after
-  backup. Verify no backup of a substitute and no writes to it. An unchanged
-  v7 selection must produce a readable v7 backup before upgrading to v8.
+  backup, an in-place v7 overwrite and a WAL-only change. Verify no backup
+  of a substitute and no writes to it. An unchanged v7 selection, including
+  uncheckpointed commits, must produce a readable v7 backup before upgrading
+  to v8.
   Exercise reconnect after withdrawal or replacement, ordinary first run,
   both activation orders and online/offline helper routing. Use the
   [cross-shell replay](../../../migration/native/README.md#cross-shell-helper-replay-22-migration-checkout-only)
