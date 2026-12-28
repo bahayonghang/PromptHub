@@ -281,14 +281,14 @@ impl Session {
             .size(px(36.))
             .items_center()
             .justify_center()
-            .rounded_full()
+            .rounded(px(6.))
             .map(|star| choice_feedback(star, colors))
             .child(canvas(star).size(px(20.)))
     }
 
     pub(super) fn layouts(&self, colors: Palette) -> View {
         let words = self.grid_words();
-        let mut group = view().flex_row().flex_none().gap_2();
+        let mut group = view().flex_row().flex_none().gap_1();
         for (layout, id, label) in [
             (Layout::List, "layout-list", words.list),
             (Layout::Grid, "layout-grid", words.grid),
@@ -315,8 +315,10 @@ impl Session {
                         })
                         .on_press(move || mode.set(layout))
                         .px_2()
-                        .py_2()
-                        .rounded_full()
+                        .py_1()
+                        .min_h(px(36.))
+                        .justify_center()
+                        .rounded(px(6.))
                         .map(|item| choice_feedback(item, colors))
                         .style_when(current, |s| {
                             s.bg(rgb(colors.rail)).text_color(rgb(colors.accent))

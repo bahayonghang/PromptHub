@@ -8,7 +8,7 @@ use nsh_core::{
 use prompthub_core::models::{PromptPage, SortField, SortOrder};
 
 use crate::{
-    controls::{action, choice_feedback, focus_ref, quiet, text_input, track_focus},
+    controls::{action, choice_feedback, focus_ref, quiet, remember_focus, text_input, track_focus},
     design::Palette,
 };
 
@@ -16,6 +16,7 @@ use super::{Change, Screen, Session, Words};
 
 impl Session {
     pub fn search_box(self: &Rc<Self>) -> View {
+        remember_focus(self.search_field);
         let theme = self.panel.design;
         let words = Words::for_tag(self.panel.language.get());
         let value = self.clone();
@@ -38,6 +39,7 @@ impl Session {
             .child(
                 text_input(words.search, theme)
                     .test_id("search-input")
+                    .bg(move || rgb(theme.get().colors.well()))
                     .element_ref(&self.search_field)
                     .placeholder(words.search)
                     .placeholder_color(move || rgb(theme.get().colors.muted))
@@ -156,7 +158,7 @@ impl Session {
             .flex_wrap()
             .items_center()
             .flex_shrink_0()
-            .gap_2()
+            .gap_1()
             .px_3()
             .py_1()
             .border_b(px(1.))
@@ -193,9 +195,11 @@ impl Session {
                         ..Default::default()
                     })
                     .on_press(move || live.change(Change::Sort(field)))
-                    .px_1()
-                    .py_2()
-                    .rounded_full()
+                    .px_2()
+                    .py_1()
+                    .min_h(px(36.))
+                    .justify_center()
+                    .rounded(px(6.))
                     .map(|item| choice_feedback(item, colors))
                     .style_when(selected, |s| s.bg(rgb(colors.rail)))
                     .child(
@@ -294,7 +298,7 @@ impl Session {
                 })
                 .test_id(id)
                 .disabled(target.is_none())
-                .disabled_style(|s| s.opacity(0.5))
+                .disabled_style(|s| s.bg(rgb(colors.well())))
                 .focusable(target.is_some()),
             );
         }

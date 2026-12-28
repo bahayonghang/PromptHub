@@ -13,7 +13,7 @@ use prompthub_core::models::{PromptListItem, PromptPage, PromptType};
 use prompthub_native::locale::LibraryText;
 
 use crate::{
-    controls::{primary, quiet},
+    controls::{primary, quiet, track_focus},
     design::{Design, overlay},
     library::Session,
 };
@@ -199,6 +199,8 @@ pub fn content(
     let width = session.pane_width;
     let geometry = computed(move || Geometry::new(mode.get(), design, width.get()));
     let position = stored(Position::default());
+    let list = element_ref();
+    let list_focused = track_focus(list);
     let rows = stored(page.items.iter().map(Row::from).collect::<Vec<_>>());
     let session = stored(session);
     let cursor = stored(resume.and_then(|r| r.index));
@@ -208,14 +210,24 @@ pub fn content(
     // Selection is sampled only on reflow, never a reason to rebuild the list.
     dynamic(move || {
         let geometry = geometry.get();
-        let focus = cursor.get().or_else(|| {
-            selected.with_untracked(|id| {
-                let id = id.as_deref()?;
-                rows.with(|rows| rows.iter().position(|row| row.selected(Some(id))))
-            })
-        });
-        let previous = viewport.get();
         let mut history = position.get();
+        // An explicit viewport-only resume preserves selection without
+        // stealing focus. A resize must also leave other controls alone.
+        let restore = match history.layout() {
+            None => resume.is_none_or(|r| r.index.is_some()),
+            Some(layout) => layout != geometry.layout || list_focused.get(),
+        };
+        let focus = if restore {
+            cursor.get().or_else(|| {
+                selected.with_untracked(|id| {
+                    let id = id.as_deref()?;
+                    rows.with(|rows| rows.iter().position(|row| row.selected(Some(id))))
+                })
+            })
+        } else {
+            None
+        };
+        let previous = viewport.get();
         let offset = history.switch(geometry, previous, count, focus);
         position.replace(history);
         let current = crate::return_point::Viewport { offset, ..previous };
@@ -227,7 +239,7 @@ pub fn content(
             session,
             rows,
             selected,
-            list: element_ref(),
+            list,
             targets: stored((0..count).map(|_| element_ref()).collect()),
             visible: stored(None),
             pending_focus: stored(focus),
@@ -243,7 +255,7 @@ pub fn content(
         if let Some(index) = focus {
             let target = state.target(index);
             after_render(move || {
-                if target.node().is_some() {
+                if state.pending_focus.get() == Some(index) && target.node().is_some() {
                     state.pending_focus.replace(None);
                     target.focus_in_place();
                 }
@@ -449,6 +461,9 @@ impl ListView {
         let end = self.rows.with(|rows| rows.len() - 1);
         let target = match event.key.as_str() {
             "f" | "F" if !event.repeat && !event.modifiers.holds_shortcut() => {
+                // Tab moves focus without selecting. A keyboard mutation must
+                // follow its target rather than the last pointer selection.
+                self.select(index);
                 self.favorite(index);
                 return;
             }
@@ -520,6 +535,9 @@ impl ListView {
         let help = self.session.with(|s| s.grid_words().shortcut);
         let batch = self.session.with(|s| s.organize.batch);
         let batch_help = self.session.with(|s| s.organization_words().toggle_help);
+        let id = row.id.clone();
+        let initial = row.usage;
+        let usage = computed(move || self.session.with(|s| s.copy.count(&id, initial)));
         let main = view()
             .test_id(&format!("{prefix}-{}", row.id))
             .element_ref(&target)
@@ -540,7 +558,7 @@ impl ListView {
                 } else {
                     words.row_help
                 };
-                format!("{primary} {help}")
+                format!("{}: {} · {primary} {help}", words.uses, usage.get())
             })
             .accessibility_state(move || AccessibilityState {
                 selected: chosen.get(),
@@ -554,17 +572,17 @@ impl ListView {
                 s.bg(rgb(colors.rail))
                     .outline(px(1.))
                     .outline_offset(px(-1.))
-                    .outline_color(rgb(colors.edge()))
+                    .outline_color(rgb(colors.focus()))
             })
             .focus_visible(|s| {
                 s.outline(px(2.))
-                    .outline_offset(px(2.))
-                    .outline_color(rgb(colors.accent))
+                    .outline_offset(px(-2.))
+                    .outline_color(rgb(colors.focus()))
             })
             .flex_1()
             .min_w(px(0.))
             .overflow_hidden()
-            .style_when(grid, |s| s.rounded_t(px(16.)))
+            .style_when(grid, |s| s.rounded_t(px(6.)))
             .pl(px(if grid { 12. } else { 16. }))
             .pr_2()
             .flex_row()
@@ -603,11 +621,18 @@ impl ListView {
                             .style_when(chosen, |s| s.text_color(rgb(colors.accent)).underline()),
                     )
                     .child(
-                        text(row.subtitle(words))
-                            .truncate()
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
                             .text_sm()
-                            .tabular_nums()
-                            .text_color(rgb(colors.muted)),
+                            .text_color(rgb(colors.muted))
+                            .child(text(row.subtitle(words)).min_w(px(0.)).flex_1().truncate())
+                            .child(
+                                text(move || format!("{}: {}", words.uses, usage.get()))
+                                    .tabular_nums()
+                                    .flex_none(),
+                            ),
                     ),
             );
         let details = quiet(
@@ -638,17 +663,13 @@ impl ListView {
             view()
                 .flex_1()
                 .min_h(px(0.))
-                .rounded(px(16.))
-                .bg(rgb(colors.well()))
+                .rounded(px(6.))
+                .border_1()
+                .border_color(rgb(colors.line))
         } else {
             view().border_b(px(1.)).border_color(rgb(colors.line))
         }
-        .hover(|s| {
-            s.style_when(
-                move || !chosen.get(),
-                |s| s.bg(rgb(if grid { colors.sheet } else { colors.well() })),
-            )
-        })
+        .hover(|s| s.style_when(move || !chosen.get(), |s| s.bg(rgb(colors.well()))))
         .style_when(chosen, |s| s.bg(rgb(colors.rail)));
         let cell = if self.geometry.stacked {
             cell.flex_col().child(main).child(
