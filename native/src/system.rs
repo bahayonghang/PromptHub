@@ -35,6 +35,11 @@ use prompthub_native::publication::LibraryView;
 use crate::{
     controls::{Panel, action, focus_ref},
     design::Palette,
+    preferences::{
+        index::{CopyText, Item},
+        row,
+    },
+    workbench::rail::Icon,
 };
 
 crate::catalog!(
@@ -222,6 +227,16 @@ pub fn section(panel: Panel) -> AnyElement {
         let cache = session.clone();
         let paths = session.clone();
         let dialog = session.clone();
+        let t = CopyText::for_tag(session.panel.language.get());
+        let group = |title, hint, controls| {
+            row(
+                session.panel.design,
+                Icon::Destination(prompthub_native::routes::Location::System),
+                title,
+                hint,
+                controls,
+            )
+        };
         view()
             .flex_col()
             .flex_none()
@@ -236,38 +251,56 @@ pub fn section(panel: Panel) -> AnyElement {
                         std::env::consts::OS,
                         std::env::consts::ARCH
                     )))
-                    .child(session.button(w.refresh, w.refresh, c, Job::Refresh))
+                    .child(
+                        session
+                            .button(w.refresh, w.refresh, c, Job::Refresh)
+                            .element_ref(&Item::Version.target()),
+                    )
                     .child(session.feedback(w, |job| job == Job::Refresh)),
             )
             .child(
-                group(w.close)
-                    .child(dynamic(move || close.close_choices(w, c)))
-                    .child(session.feedback(w, |job| matches!(job, Job::Close(_)))),
+                group(
+                    w.close,
+                    t.close_hint,
+                    view().child(dynamic(move || close.close_choices(w, c))),
+                )
+                .child(session.feedback(w, |job| matches!(job, Job::Close(_)))),
             )
             .child(
-                group(w.login)
-                    .child(text(w.login_hint).text_color(rgb(c.muted)))
-                    .child(dynamic(move || login.registration(w, c)))
-                    .child(session.feedback(w, |job| matches!(job, Job::Login(_)))),
+                group(
+                    w.login,
+                    w.login_hint,
+                    view().child(dynamic(move || login.registration(w, c))),
+                )
+                .child(session.feedback(w, |job| matches!(job, Job::Login(_)))),
+            )
+            .child(group(
+                w.notifications,
+                t.notify_hint,
+                flow()
+                    .child(
+                        session
+                            .button(w.test, w.test, c, Job::Notify(w.sample))
+                            .element_ref(&Item::Notifications.target()),
+                    )
+                    .child(session.feedback(w, |job| matches!(job, Job::Notify(_)))),
+            ))
+            .child(
+                group(
+                    w.cache,
+                    t.cache_hint,
+                    view().child(dynamic(move || cache.cache_controls(w, c))),
+                )
+                .child(session.feedback(w, |job| matches!(job, Job::Clear(_)))),
             )
             .child(
-                group(w.notifications).child(
-                    flow()
-                        .child(session.button(w.test, w.test, c, Job::Notify(w.sample)))
-                        .child(session.feedback(w, |job| matches!(job, Job::Notify(_)))),
-                ),
+                group(w.paths, t.path_list_hint, view()).child(dynamic(move || {
+                    paths
+                        .paths
+                        .get()
+                        .map(|report| paths.locations(w, c, &report))
+                })),
             )
-            .child(
-                group(w.cache)
-                    .child(dynamic(move || cache.cache_controls(w, c)))
-                    .child(session.feedback(w, |job| matches!(job, Job::Clear(_)))),
-            )
-            .child(group(w.paths).child(dynamic(move || {
-                paths
-                    .paths
-                    .get()
-                    .map(|report| paths.locations(w, c, &report))
-            })))
             .child(dynamic(move || {
                 dialog.confirmation.get()?;
                 let dialog = dialog.clone();
@@ -475,6 +508,7 @@ impl Session {
             .as_deref()
             .and_then(|value| window::parse_close_action(value).ok())
             .unwrap_or(CloseAction::Ask);
+        Item::Close.bind(self.selected);
         self.choices(
             w.close,
             c,
@@ -497,10 +531,16 @@ impl Session {
                 } else {
                     w.failed
                 };
+                Item::Login.unavailable(if code == ErrorCode::CapabilityUnavailable {
+                    w.unavailable
+                } else {
+                    message
+                });
                 return view().child(failure(w, message, code));
             }
             Some(Ok(enabled)) => enabled,
         };
+        Item::Login.bind(self.login_button);
         self.choices(
             w.login,
             c,
@@ -513,7 +553,10 @@ impl Session {
     fn cache_controls(self: &Rc<Self>, w: &'static Words, c: Palette) -> View {
         let bytes = match self.cache.get() {
             None => return view(),
-            Some(Err(code)) => return view().child(failure(w, w.failed, code)),
+            Some(Err(code)) => {
+                Item::Cache.unavailable(w.failed);
+                return view().child(failure(w, w.failed, code));
+            }
             Some(Ok(size)) => size,
         };
         let show = self.clone();
@@ -528,7 +571,7 @@ impl Session {
                 }
             })
             .test_id("cache-clear")
-            .element_ref(&self.clear_button)
+            .element_ref(&Item::Cache.bind(self.clear_button))
             .disabled(move || disabled.busy()),
         )
     }
@@ -588,13 +631,18 @@ impl Session {
         paths: &RuntimePathsReport,
     ) -> View {
         let mut column = view().flex_col().gap_3();
-        for (target, label, path) in [
-            (Target::Data, w.data, &paths.data),
-            (Target::Database, w.database, &paths.database),
-            (Target::Media, w.media, &paths.media),
-            (Target::Rules, w.rule, &paths.rule),
-            (Target::Backup, w.backup, &paths.backup),
-            (Target::Log, w.log, &paths.log),
+        for (target, item, label, path) in [
+            (Target::Data, Item::DataFolder, w.data, &paths.data),
+            (
+                Target::Database,
+                Item::Database,
+                w.database,
+                &paths.database,
+            ),
+            (Target::Media, Item::MediaFolder, w.media, &paths.media),
+            (Target::Rules, Item::RulesFolder, w.rule, &paths.rule),
+            (Target::Backup, Item::BackupsFolder, w.backup, &paths.backup),
+            (Target::Log, Item::Logs, w.log, &paths.log),
         ] {
             let caption = if target == Target::Database {
                 w.reveal
@@ -610,7 +658,10 @@ impl Session {
                     .child(
                         flow()
                             .child(text(label).font_weight(FontWeight::SEMIBOLD))
-                            .child(self.button(caption, format!("{caption}: {label}"), c, job))
+                            .child(
+                                self.button(caption, format!("{caption}: {label}"), c, job)
+                                    .element_ref(&item.target()),
+                            )
                             .child(self.feedback(w, move |active| active == job)),
                     )
                     .child(text(path.clone()).text_color(rgb(c.muted))),
@@ -618,14 +669,6 @@ impl Session {
         }
         column
     }
-}
-
-fn group(title: &'static str) -> View {
-    view().flex_col().flex_none().gap_2().child(
-        text(title)
-            .role(AccessibilityRole::Header)
-            .font_weight(FontWeight::SEMIBOLD),
-    )
 }
 
 fn flow() -> View {

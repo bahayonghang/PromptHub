@@ -3,7 +3,7 @@ use std::{rc::Rc, sync::Arc};
 use nsh_core::{LiveRegion, prelude::*};
 use prompthub_core::commands::settings::settings_list_system_fonts;
 
-use super::{Change, Editor, Stage, Words, flow};
+use super::{Change, Editor, Item, Stage, Words, flow};
 use crate::{
     controls::{action, field, quiet},
     design::{DEFAULT_FONTS, MAX_FONTS, interface_fonts},
@@ -17,6 +17,7 @@ pub(super) struct Picker {
     installed: Signal<Option<Vec<String>>>,
     target: Signal<Option<usize>>,
     query: Signal<String>,
+    search: ElementRef,
     offset: Signal<usize>,
 }
 
@@ -27,6 +28,7 @@ impl Picker {
             installed: signal(None),
             target: signal(None),
             query: signal(String::new()),
+            search: element_ref(),
             offset: signal(0),
         };
         picker.load();
@@ -75,11 +77,10 @@ impl Picker {
         let controls = view()
             .flex_col()
             .gap_4()
-            .child(text(words.font_hint).text_color(move || rgb(design.get().colors.muted)))
             .child(
                 view()
                     .bg(move || rgb(design.get().colors.well()))
-                    .rounded(px(16.))
+                    .rounded(px(6.))
                     .p_3()
                     .child(text(words.font_sample).text_size(px(16.))),
             )
@@ -93,23 +94,33 @@ impl Picker {
                                 .accessibility_live_region(|| LiveRegion::Polite),
                         ),
                     ),
-                    Some(0) => Some(
-                        flow()
-                            .child(text(words.font_error).role(AccessibilityRole::Alert))
-                            .child(action(
-                                words.retry_fonts,
-                                words.retry_fonts,
-                                design,
-                                move || self.load(),
-                            )),
-                    ),
-                    Some(_) => self
-                        .target
-                        .get()
-                        .map(|index| self.results(index, picker.clone(), words)),
+                    Some(0) => {
+                        Item::FontSearch.unavailable(words.font_error);
+                        Some(
+                            flow()
+                                .child(text(words.font_error).role(AccessibilityRole::Alert))
+                                .child(action(
+                                    words.retry_fonts,
+                                    words.retry_fonts,
+                                    design,
+                                    move || self.load(),
+                                )),
+                        )
+                    }
+                    Some(_) => {
+                        Item::FontSearch.resolve(move |_| {
+                            if self.target.get_untracked().is_none() {
+                                self.open(0);
+                            }
+                            Ok(self.search)
+                        });
+                        self.target
+                            .get()
+                            .map(|index| self.results(index, picker.clone(), words))
+                    }
                 }
             }));
-        editor.section(words.fonts, words, controls)
+        editor.section(words.fonts, words.font_hint, words, controls)
     }
 
     fn stack(self, editor: &Rc<Editor>, words: &'static Words) -> View {
@@ -141,7 +152,11 @@ impl Picker {
             )
             .max_w_full()
             .disabled(move || saving.get());
-            let mut actions = flow().child(replace);
+            let mut actions = flow().child(if index == 0 {
+                replace.element_ref(&Item::Fonts.target())
+            } else {
+                replace
+            });
             let edit = |caption: &'static str, target: Option<usize>| {
                 let editor = editor.clone();
                 quiet(caption, format!("{caption}: {label}"), design, move || {
@@ -160,13 +175,22 @@ impl Picker {
                 .disabled(move || saving.get())
             };
             if index > 0 {
-                actions = actions.child(edit(words.earlier, Some(index - 1)));
+                actions = actions.child(
+                    edit(words.earlier, Some(index - 1))
+                        .when(index == 1, |v| v.element_ref(&Item::Earlier.target())),
+                );
             }
             if index + 1 < stack.len() {
-                actions = actions.child(edit(words.later, Some(index + 1)));
+                actions = actions.child(
+                    edit(words.later, Some(index + 1))
+                        .when(index == 0, |v| v.element_ref(&Item::Later.target())),
+                );
             }
             if stack.len() > 1 {
-                actions = actions.child(edit(words.remove, None));
+                actions = actions.child(
+                    edit(words.remove, None)
+                        .when(index == 0, |v| v.element_ref(&Item::RemoveFont.target())),
+                );
             }
             rows = rows.child(
                 view()
@@ -178,12 +202,21 @@ impl Picker {
         }
         let mut controls = flow();
         let count = stack.len();
+        let hints = super::CopyText::for_tag(editor.panel.language.get());
+        if count < 2 {
+            for item in [Item::Earlier, Item::Later, Item::RemoveFont] {
+                item.unavailable(hints.need_font);
+            }
+        }
         if count < MAX_FONTS {
             controls = controls.child(
                 action(words.add, words.add, design, move || self.open(count))
+                    .element_ref(&Item::AddFont.target())
                     .max_w_full()
                     .disabled(move || saving.get()),
             );
+        } else {
+            Item::AddFont.unavailable(words.font_hint);
         }
         let reset_editor = editor.clone();
         let reset = quiet(words.reset, words.reset, design, move || {
@@ -193,7 +226,8 @@ impl Picker {
         })
         .disabled(move || saving.get())
         .max_w_full();
-        rows.child(controls.child(editor.focus_current(words, words.fonts, reset)))
+        let target = Item::ResetFonts.bind(editor.focus_for(words, words.fonts));
+        rows.child(controls.child(reset.element_ref(&target)))
     }
 
     fn results(self, index: usize, editor: Rc<Editor>, words: &'static Words) -> View {
@@ -204,8 +238,10 @@ impl Picker {
             Some(name) => format!("{}: {}", words.replace, display_name(name, words)),
             None => words.add.to_owned(),
         };
-        let search = element_ref();
-        request_animation_frame(move |_| search.focus());
+        let search = self.search;
+        if !Item::locating() {
+            request_animation_frame(move |_| search.focus());
+        }
         view()
             .flex_col()
             .gap_2()

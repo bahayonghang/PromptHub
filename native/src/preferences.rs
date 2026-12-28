@@ -13,11 +13,15 @@ use crate::{
     controls::{FocusMemory, FocusStop, Panel, action, focus_ref, quiet, switch_track},
     design::{ACCENTS, Appearance, Design},
     window::Material,
+    workbench::rail::Icon,
 };
 
 #[cfg(all(test, windows))]
 mod faces;
 mod fonts;
+pub(crate) mod index;
+use index::{CopyText, Item};
+use prompthub_native::routes::Location;
 
 crate::catalog!(
     Words,
@@ -109,6 +113,26 @@ crate::catalog!(
 );
 
 impl Words {
+    fn accents(&self) -> [&'static str; 15] {
+        [
+            self.rosewater,
+            self.flamingo,
+            self.pink,
+            self.mauve,
+            self.red,
+            self.maroon,
+            self.peach,
+            self.yellow,
+            self.green,
+            self.teal,
+            self.sky,
+            self.sapphire,
+            self.blue,
+            self.lavender,
+            self.violet,
+        ]
+    }
+
     fn material(&self, material: Material) -> &'static str {
         match material {
             Material::Mica => self.mica,
@@ -233,28 +257,40 @@ type Status = Signal<Option<(Arc<Change>, Stage)>>;
 // The setting can finish after General has unmounted. Retain only the
 // receipt, never the old controls or their focus targets.
 #[derive(Clone, Copy)]
-pub(crate) struct AutoSaveReceipt(Status);
+pub(crate) struct GeneralReceipts {
+    auto_save: Status,
+    language: Status,
+}
 
-impl AutoSaveReceipt {
+impl GeneralReceipts {
     pub(crate) fn new() -> Self {
-        Self(signal(None))
+        Self {
+            auto_save: signal(None),
+            language: signal(None),
+        }
     }
 
     pub(crate) fn pending_notice(self, panel: Panel) -> Option<View> {
-        if !self
-            .0
-            .with_untracked(|status| matches!(status, Some((_, Stage::Saving | Stage::Failed))))
-        {
-            return None;
-        }
         let words = Words::for_tag(panel.language.get());
-        let editor = Editor::with_status(panel, self.0);
-        Some(
-            flow()
-                .px_4()
-                .child(heading(words.auto_save))
-                .child(editor.feedback(words.auto_save, words)),
-        )
+        let mut notices = None;
+        for (status, title) in [
+            (self.auto_save, words.auto_save),
+            (self.language, words.language),
+        ] {
+            if status.with_untracked(|s| matches!(s, Some((_, Stage::Saving | Stage::Failed)))) {
+                let editor = Editor::with_status(panel.clone(), status);
+                let notice = flow()
+                    .px_4()
+                    .child(heading(title))
+                    .child(editor.feedback(title, words));
+                notices = Some(
+                    notices
+                        .unwrap_or_else(|| view().flex_col().gap_1())
+                        .child(notice),
+                );
+            }
+        }
+        notices
     }
 }
 
@@ -337,16 +373,18 @@ impl Editor {
     fn section(
         self: &Rc<Self>,
         title: &'static str,
+        detail: &'static str,
         words: &'static Words,
         controls: View,
     ) -> View {
-        view()
-            .flex_col()
-            .flex_none()
-            .gap_2()
-            .child(heading(title))
-            .child(controls)
-            .child(self.feedback(title, words))
+        row(
+            self.panel.design,
+            Icon::Destination(Location::Appearance),
+            title,
+            detail,
+            controls,
+        )
+        .child(self.feedback(title, words))
     }
 
     fn feedback(self: &Rc<Self>, title: &'static str, words: &'static Words) -> AnyElement {
@@ -394,27 +432,24 @@ impl Editor {
         .into_element()
     }
 
-    fn focus_current(&self, words: &Words, title: &str, control: View) -> View {
+    fn focus_for(&self, words: &Words, title: &str) -> ElementRef {
         let current = self.status.with_untracked(|s| {
             s.as_ref()
                 .is_some_and(|(change, _)| change.title(words) == title)
         });
-        if current {
-            control.element_ref(&self.focus)
-        } else {
-            control
-        }
+        if current { self.focus } else { focus_ref() }
     }
 
     fn choices(
         self: &Rc<Self>,
-        title: &'static str,
+        (item, title, detail): (Item, &'static str, &'static str),
         words: &'static Words,
         current: &str,
         options: impl IntoIterator<Item = (&'static str, &'static str)>,
         change: fn(&'static str) -> Change,
     ) -> View {
         let saving = self.panel.saving;
+        let mut targets = Vec::new();
         let row = flow().children(options.into_iter().map(|(value, label)| {
             let chosen = current == value;
             let editor = self.clone();
@@ -436,18 +471,28 @@ impl Editor {
                 disabled: saving.get(),
                 ..Default::default()
             });
-            if chosen {
-                self.focus_current(words, title, control)
+            let target = if chosen {
+                self.focus_for(words, title)
             } else {
-                control
-            }
+                focus_ref()
+            };
+            targets.push((label, chosen, target));
+            control.element_ref(&target)
         }));
-        self.section(title, words, row)
+        item.resolve(move |hit| {
+            let choice = targets
+                .iter()
+                .find(|(label, _, _)| *label == hit.detail)
+                .or_else(|| targets.iter().find(|(_, selected, _)| *selected))
+                .expect("Appearance always has a selected value");
+            Ok(choice.2)
+        });
+        self.section(title, detail, words, row)
     }
 
     fn switch(
         self: &Rc<Self>,
-        title: &'static str,
+        (item, icon, title, detail): (Item, Icon, &'static str, &'static str),
         words: &'static Words,
         enabled: bool,
         change: Change,
@@ -463,17 +508,13 @@ impl Editor {
             move || saving.get(),
             move || editor.save(change.clone()),
         );
-        view()
-            .flex_col()
-            .flex_none()
-            .gap_2()
-            .child(
-                flow()
-                    .justify_between()
-                    .child(heading(title))
-                    .child(self.focus_current(words, title, toggle)),
-            )
-            .child(self.feedback(title, words))
+        let toggle = toggle.element_ref(&item.bind(self.focus_for(words, title)));
+        let toggle = if item == Item::AutoSave {
+            toggle.test_id("settings-auto-save")
+        } else {
+            toggle
+        };
+        row(self.panel.design, icon, title, detail, toggle).child(self.feedback(title, words))
     }
 
     fn body(&self) -> View {
@@ -483,17 +524,55 @@ impl Editor {
             .flex_none()
             .min_w(px(0.))
             .max_w(px(980.))
-            .gap(move || {
-                let theme = design.get();
-                px(if theme.compact {
-                    16.
-                } else if theme.comfortable {
-                    32.
-                } else {
-                    24.
-                })
-            })
+            .gap(move || px(if design.get().comfortable { 12. } else { 8. }))
     }
+}
+
+/// Flex wrapping measures the actual control, including the active font.
+/// A wide group takes the next line rather than squeezing the description.
+pub(crate) fn row(
+    design: Memo<Design>,
+    icon: Icon,
+    title: &'static str,
+    detail: &'static str,
+    controls: View,
+) -> View {
+    view()
+        .flex_col()
+        .flex_none()
+        .min_w(px(0.))
+        .min_h(px(64.))
+        .border_1()
+        .border_color(move || rgb(design.get().colors.line))
+        .rounded(px(8.))
+        .px_4()
+        .py_3()
+        .child(
+            flow()
+                .gap_3()
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_3()
+                        .flex_1()
+                        .min_w(move || px((208. * design.get().scale).min(360.)))
+                        .max_w_full()
+                        .child(dynamic(move || icon.draw(design.get().colors.ink)))
+                        .child(
+                            view()
+                                .flex_col()
+                                .flex_1()
+                                .min_w(px(0.))
+                                .gap_1()
+                                .child(heading(title))
+                                .child(
+                                    text(detail).text_color(move || rgb(design.get().colors.muted)),
+                                ),
+                        ),
+                )
+                .child(controls.max_w_full()),
+        )
 }
 
 fn heading(title: &'static str) -> Text {
@@ -567,53 +646,121 @@ fn switch_button(
     .child(switch_track(design, enabled))
 }
 
-pub(crate) fn general(panel: Panel, receipt: AutoSaveReceipt) -> AnyElement {
-    let auto_save = Editor::with_status(panel.clone(), receipt.0);
+fn language_picker(
+    editor: &Rc<Editor>,
+    language: &str,
+    w: &'static Words,
+    hint: &'static str,
+) -> View {
+    let design = editor.panel.design;
+    let saving = editor.panel.saving;
+    let open = signal(false);
+    let options = [
+        ("en", w.en),
+        ("zh", w.zh),
+        ("zh-TW", w.zh_tw),
+        ("ja", w.ja),
+        ("fr", w.fr),
+        ("de", w.de),
+        ("es", w.es),
+    ];
+    let current = options
+        .iter()
+        .position(|(code, _)| *code == language)
+        .expect("normalized locale");
+    let targets = options.map(|_| focus_ref());
+    Item::Language.resolve(move |hit| {
+        open.set(true);
+        Ok(targets[options
+            .iter()
+            .position(|(_, name)| *name == hit.detail)
+            .unwrap_or(current)])
+    });
+    let label = options[current].1;
+    let button = editor.focus_for(w, w.language);
+    let toggle = action(label, w.language, design, move || open.update(|v| *v = !*v))
+        .element_ref(&button)
+        .hint(label)
+        .test_id("settings-language")
+        .flex_row()
+        .gap_2()
+        .accessibility_state(move || AccessibilityState {
+            expanded: Some(open.get()),
+            ..Default::default()
+        })
+        .child(dynamic(move || Icon::Chevron.draw(design.get().colors.ink)));
+    let picker = editor.clone();
+    row(design, Icon::Language, w.language, hint, toggle)
+        .child(dynamic(move || {
+            open.get().then(|| {
+                flow()
+                    .pt_3()
+                    .children(options.into_iter().enumerate().map(|(i, (code, name))| {
+                        let editor = picker.clone();
+                        choice(
+                            name,
+                            format!("{}: {name}", w.language),
+                            design,
+                            current == i,
+                            move || {
+                                if current == i {
+                                    open.set(false);
+                                    button.focus();
+                                } else {
+                                    editor.save(Arc::new(Change::Language(code)));
+                                }
+                            },
+                        )
+                        .element_ref(&targets[i])
+                        .test_id(&format!("settings-language-{code}"))
+                        .disabled(saving)
+                        .accessibility_state(move || AccessibilityState {
+                            selected: current == i,
+                            disabled: saving.get(),
+                            ..Default::default()
+                        })
+                    }))
+            })
+        }))
+        .child(editor.feedback(w.language, w))
+}
+
+pub(crate) fn general(panel: Panel, receipts: GeneralReceipts) -> AnyElement {
+    let auto_save = Editor::with_status(panel.clone(), receipts.auto_save);
+    let language_editor = Editor::with_status(panel.clone(), receipts.language);
     let editor = Editor::new(panel);
     dynamic(move || {
         let language = editor.panel.language.get();
         let words = Words::for_tag(language);
         let saved = editor.panel.settings.get();
-        let design = editor.panel.design;
+        let t = CopyText::for_tag(language);
         editor
             .body()
-            .child(editor.choices(
-                words.language,
-                words,
+            .child(language_picker(
+                &language_editor,
                 language,
-                [
-                    ("en", words.en),
-                    ("zh", words.zh),
-                    ("zh-TW", words.zh_tw),
-                    ("ja", words.ja),
-                    ("fr", words.fr),
-                    ("de", words.de),
-                    ("es", words.es),
-                ],
-                Change::Language,
+                words,
+                t.language_hint,
             ))
             .child(auto_save.switch(
-                words.auto_save,
+                (Item::AutoSave, Icon::Save, words.auto_save, t.auto_hint),
                 words,
                 saved.auto_save,
                 Change::AutoSave(!saved.auto_save),
             ))
-            .child(
-                view()
-                    .flex_col()
-                    .gap_2()
-                    .child(editor.switch(
-                        words.launch,
-                        words,
-                        saved.launch_at_startup.unwrap_or(false),
-                        Change::Launch(!saved.launch_at_startup.unwrap_or(false)),
-                    ))
-                    .child(
-                        text(words.launch_hint).text_color(move || rgb(design.get().colors.muted)),
-                    ),
-            )
             .child(editor.switch(
-                words.minimized,
+                (Item::Launch, Icon::Launch, words.launch, words.launch_hint),
+                words,
+                saved.launch_at_startup.unwrap_or(false),
+                Change::Launch(!saved.launch_at_startup.unwrap_or(false)),
+            ))
+            .child(editor.switch(
+                (
+                    Item::Minimized,
+                    Icon::Minimize,
+                    words.minimized,
+                    t.minimized_hint,
+                ),
                 words,
                 saved.minimize_on_launch.unwrap_or(false),
                 Change::Minimized(!saved.minimize_on_launch.unwrap_or(false)),
@@ -630,6 +777,9 @@ fn reading_controls(
 ) -> View {
     let reading = panel.reading;
     let selected = reading.get();
+    let t = CopyText::for_tag(panel.language.get());
+    Item::Zoom.bind(zoom_target);
+    Item::Contrast.bind(contrast_target);
     let zoom = [100, 125, 150, 200].into_iter().map(|percent| {
         let chosen = selected.percent == percent;
         let item = choice(
@@ -667,14 +817,20 @@ fn reading_controls(
     view()
         .flex_col()
         .gap_3()
-        .child(heading(words.window_zoom))
-        .child(flow().children(zoom))
-        .child(
-            flow()
-                .justify_between()
-                .child(heading(words.window_contrast))
-                .child(switch),
-        )
+        .child(row(
+            panel.design,
+            Icon::Destination(Location::Appearance),
+            words.window_zoom,
+            t.zoom_hint,
+            flow().children(zoom),
+        ))
+        .child(row(
+            panel.design,
+            Icon::Destination(Location::Appearance),
+            words.window_contrast,
+            t.contrast_hint,
+            switch,
+        ))
 }
 
 pub fn appearance(panel: Panel) -> AnyElement {
@@ -702,10 +858,11 @@ fn appearance_choices(editor: &Rc<Editor>, words: &'static Words) -> View {
     let saved = editor.panel.settings.get();
     let design = editor.panel.design;
     let selected = Appearance::from_settings(&saved);
+    let t = CopyText::for_tag(editor.panel.language.get());
     let mut body = editor
         .body()
         .child(editor.choices(
-            words.family,
+            (Item::Family, words.family, t.family_hint),
             words,
             selected.family,
             [
@@ -717,7 +874,7 @@ fn appearance_choices(editor: &Rc<Editor>, words: &'static Words) -> View {
             Change::Family,
         ))
         .child(editor.choices(
-            words.mode,
+            (Item::Mode, words.mode, t.mode_hint),
             words,
             selected.mode,
             [
@@ -729,7 +886,7 @@ fn appearance_choices(editor: &Rc<Editor>, words: &'static Words) -> View {
         ));
     if selected.family == "catppuccin" {
         body = body.child(editor.choices(
-            words.variant,
+            (Item::Variant, words.variant, t.variant_hint),
             words,
             selected.variant,
             [
@@ -742,42 +899,40 @@ fn appearance_choices(editor: &Rc<Editor>, words: &'static Words) -> View {
     }
     if selected.family == "airy-glass" {
         let material = editor.panel.host.material;
-        body = body
-            .child(text(words.fluent_hint).text_color(move || rgb(design.get().colors.muted)))
-            .child(
-                text(move || words.material(material.get()))
-                    .test_id("window-material")
-                    .role(AccessibilityRole::Status)
-                    .accessibility_live_region(|| LiveRegion::Polite)
-                    .text_color(move || {
-                        let colors = design.get().colors;
-                        rgb(if material.get() == Material::Failed {
-                            colors.ink
-                        } else {
-                            colors.muted
-                        })
-                    }),
-            );
+        body = body.child(row(
+            design,
+            Icon::Destination(Location::Appearance),
+            words.native_glass,
+            words.fluent_hint,
+            view()
+                .accessible(true)
+                .focusable(true)
+                .role(AccessibilityRole::Status)
+                .element_ref(&Item::Glass.target())
+                .label(move || words.material(material.get()))
+                .focus_visible(|s| {
+                    s.outline(px(2.))
+                        .outline_color(move || rgb(design.get().colors.focus()))
+                })
+                .child(
+                    text(move || words.material(material.get()))
+                        .test_id("window-material")
+                        .role(AccessibilityRole::Status)
+                        .accessibility_live_region(|| LiveRegion::Polite)
+                        .text_color(move || {
+                            let colors = design.get().colors;
+                            rgb(if material.get() == Material::Failed {
+                                colors.ink
+                            } else {
+                                colors.muted
+                            })
+                        }),
+                ),
+        ));
     } else {
-        let labels = [
-            words.rosewater,
-            words.flamingo,
-            words.pink,
-            words.mauve,
-            words.red,
-            words.maroon,
-            words.peach,
-            words.yellow,
-            words.green,
-            words.teal,
-            words.sky,
-            words.sapphire,
-            words.blue,
-            words.lavender,
-            words.violet,
-        ];
+        let labels = words.accents();
         body = body.child(editor.choices(
-            words.accent,
+            (Item::Accent, words.accent, t.accent_hint),
             words,
             selected.accent,
             ACCENTS.into_iter().map(|c| c.0).zip(labels),
@@ -785,7 +940,7 @@ fn appearance_choices(editor: &Rc<Editor>, words: &'static Words) -> View {
         ));
     }
     body.child(editor.choices(
-        words.size,
+        (Item::Size, words.size, t.size_hint),
         words,
         selected.size,
         [
@@ -797,7 +952,7 @@ fn appearance_choices(editor: &Rc<Editor>, words: &'static Words) -> View {
         Change::Size,
     ))
     .child(editor.choices(
-        words.density,
+        (Item::Density, words.density, t.spacing_hint),
         words,
         selected.density,
         [

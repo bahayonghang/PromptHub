@@ -9,6 +9,7 @@ use prompthub_core::commands::{
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 
 mod dashboard;
+mod settings;
 
 impl Window {
     fn binding(&self, key: &str, repeat: bool) -> Option<u32> {
@@ -29,7 +30,7 @@ impl Window {
         self.render();
     }
 
-    fn type_text(&mut self, name: &str, text: &str, count: u32) {
+    pub(super) fn type_text(&mut self, name: &str, text: &str, count: u32) {
         let id = self.id(name);
         self.core.input_changed(id, text, count);
         assert!(self.core.component_event(
@@ -99,6 +100,7 @@ fn add(state: &AppState, title: &str) -> String {
 }
 
 pub(super) struct Workbench(pub(super) nsh_core::element::Environment);
+pub(super) struct WatchAccess;
 
 fn desktop(os: nsh_core::platform::Os) -> EngineContext {
     EngineContext::default().with(Workbench(nsh_core::element::Environment {

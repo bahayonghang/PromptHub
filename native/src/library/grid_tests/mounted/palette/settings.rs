@@ -1,0 +1,356 @@
+use super::*;
+
+#[test]
+fn settings_search_opens_a_prerequisite_without_changing_the_theme() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let mut window = workbench(state.state.clone());
+    let family = settings_get(&state).unwrap().theme_family;
+    window.press("nav-settings");
+    window.type_text("settings-search", "Dark variant", 1);
+    let result = "settings-result-variant";
+    assert!(window.label(result).contains("Catppuccin"));
+    window.press(result);
+    assert_eq!(window.focus, Some(window.id("settings-prerequisite")));
+    assert!(window.label("settings-prerequisite").contains("Catppuccin"));
+    assert!(
+        window.nodes[&window.id("nav-appearance")]
+            .accessibility
+            .state
+            .selected
+    );
+    assert_eq!(settings_get(&state).unwrap().theme_family, family);
+}
+
+#[test]
+fn settings_search_navigates_committed_text_and_reveals_the_real_control() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let mut window = workbench(state.state.clone());
+    window.press("nav-settings");
+    window.command("mod+f");
+    let input = window.id("settings-search");
+    assert_eq!(window.focus, Some(input));
+    window.compose_at("settings-search", true);
+    window.type_text("settings-search", "no such preference", 1);
+    assert!(window.find("settings-empty").is_none());
+    assert!(window.binding("escape", false).is_none());
+    assert!(window.binding("enter", false).is_none());
+    window.compose_at("settings-search", false);
+    assert!(window.find("settings-empty").is_some());
+    window.press("settings-clear");
+    assert_eq!(window.focus, Some(input));
+    window.type_text("settings-search", "Fluent Blue", 2);
+    window.command("escape");
+    assert!(window.find("settings-results").is_none());
+    assert!(window.find("nav-general").is_some());
+    window.type_text("settings-search", "general", 3);
+    let list = window.core.measure(window.id("settings-results")).unwrap();
+    assert!(
+        (56. ..=192.).contains(&list.frame.size.height.0),
+        "{list:?}"
+    );
+    window.command("down");
+    assert!(
+        window.nodes[&window.id("settings-result-autosave")]
+            .accessibility
+            .state
+            .selected
+    );
+    window.command("up");
+    assert!(
+        window.nodes[&window.id("settings-result-language")]
+            .accessibility
+            .state
+            .selected
+    );
+    window.type_text("settings-search", "color mode", 4);
+    window.command("enter");
+    assert!(
+        window.nodes[&window.focus.unwrap()]
+            .accessibility
+            .label
+            .as_deref()
+            .unwrap()
+            .starts_with("Color mode:")
+    );
+    window.type_text("settings-search", "automatic", 1);
+    window.command("enter");
+    assert_eq!(window.focus, Some(window.id("settings-auto-save")));
+    let original = settings_get(&state).unwrap().auto_save;
+    window.press("settings-auto-save");
+    window.until(|w| w.text.values().any(|s| s == "Saved"));
+    assert_eq!(settings_get(&state).unwrap().auto_save, !original);
+}
+
+#[test]
+fn settings_search_keyboard_reaches_categories_and_nested_controls() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let mut window = workbench(state.state.clone());
+    window.press("nav-settings");
+    let general = window.id("nav-general");
+    window
+        .core
+        .set_states(general, nsh_core::tailwind::state::FOCUSED);
+    window
+        .core
+        .component_event(general, EventKind::Focus, &EventPayload::None);
+    window.render();
+    window.command("down");
+    assert_eq!(window.focus, Some(window.id("nav-appearance")));
+    window.press("nav-appearance");
+    let light = window
+        .nodes
+        .iter()
+        .find(|(_, props)| props.accessibility.label.as_deref() == Some("Color mode: Light"))
+        .unwrap()
+        .0;
+    let light = window.core.measure(*light).unwrap();
+    assert!(
+        light.page.y.0 + light.frame.size.height.0 <= 800.,
+        "{light:?}"
+    );
+    window.type_text("settings-search", "Add font", 1);
+    window.command("enter");
+    assert_eq!(
+        window.nodes[&window.focus.unwrap()]
+            .accessibility
+            .label
+            .as_deref(),
+        Some("Add font")
+    );
+    window.type_text("settings-search", "Secret access key", 2);
+    window.command("enter");
+    assert_eq!(window.focus, Some(window.id("settings-prerequisite")));
+    assert!(window.label("settings-prerequisite").contains("S3"));
+    window.press("nav-back");
+    window.until(|w| w.find("search-input").is_some());
+}
+
+#[test]
+fn settings_search_expands_language_and_rebuilds_hits_after_a_change() {
+    let root = tempfile::tempdir().unwrap();
+    let desktop = startup::open(root.path()).unwrap();
+    let mut window = workbench(desktop.state.clone());
+    window.press("nav-settings");
+    window.type_text("settings-search", "Deutsch", 1);
+    window.command("enter");
+    assert_eq!(window.focus, Some(window.id("settings-language-de")));
+    window.type_text("settings-search", "Dark variant", 2);
+    let old = window.id("settings-result-variant");
+    window.press("settings-language-de");
+    window.until(|w| w.label("nav-general") == "Allgemein");
+    window
+        .core
+        .component_event(old, EventKind::Press, &EventPayload::None);
+    window.render();
+    assert!(
+        window.nodes[&window.id("nav-general")]
+            .accessibility
+            .state
+            .selected
+    );
+    assert!(window.find("settings-prerequisite").is_none());
+    drop(window);
+    drop(desktop);
+    let reopened = startup::open(root.path()).unwrap();
+    assert_eq!(settings_get(&reopened).unwrap().language, "de");
+}
+
+#[test]
+fn settings_search_finds_each_other_category_without_invoking_an_action() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let access = state.authorization_snapshot().unwrap();
+    let mut window = workbench(state.state.clone());
+    window.press("nav-settings");
+    for (query, id, route, target) in [
+        (
+            "master password",
+            "setup",
+            "security",
+            "Set master password",
+        ),
+        ("backup folder", "bundle", "storage", "Export .prompthub"),
+        ("create backup", "create", "backup", "Create backup"),
+        (
+            "absolute path",
+            "destination",
+            "data-path",
+            "New folder (absolute path)",
+        ),
+        (
+            "notifications",
+            "notifications",
+            "system",
+            "Send test notification",
+        ),
+        ("key combination", "keys", "shortcuts", "Key combination"),
+    ] {
+        window.type_text("settings-search", query, 1);
+        window.press(&format!("settings-result-{id}"));
+        assert!(
+            window.nodes[&window.id(&format!("nav-{route}"))]
+                .accessibility
+                .state
+                .selected
+        );
+        window.until(|w| {
+            w.focus
+                .and_then(|id| w.nodes.get(&id))
+                .is_some_and(|p| p.accessibility.label.as_deref() == Some(target))
+        });
+    }
+    window.type_text("settings-search", "channel", 1);
+    window.press("settings-result-channel");
+    window.until(|w| w.find("settings-prerequisite").is_some());
+    assert!(
+        window
+            .label("settings-prerequisite")
+            .contains("trusted update source")
+    );
+    assert_eq!(state.authorization_snapshot().unwrap(), access);
+    assert_eq!(std::fs::read_dir(&state.paths.backup).unwrap().count(), 0);
+}
+
+#[test]
+fn settings_search_discards_old_theme_and_lock_results() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    security_set_master_password("synthetic password".into(), &state).unwrap();
+    let mut window = Window::with_context(
+        state.state.clone(),
+        SearchQuery::default(),
+        desktop(nsh_core::platform::Os::Windows).with(WatchAccess),
+    );
+    window.press("nav-settings");
+    window.press("nav-appearance");
+    window.type_text("settings-search", "Dark variant", 1);
+    let stale = window.id("settings-result-variant");
+    press_label(&mut window, "Theme: Catppuccin");
+    window.until(|w| !w.nodes.contains_key(&stale));
+    window
+        .core
+        .component_event(stale, EventKind::Press, &EventPayload::None);
+    window.render();
+    assert!(window.find("settings-prerequisite").is_none());
+    window.press("settings-result-variant");
+    assert!(
+        window.nodes[&window.focus.unwrap()]
+            .accessibility
+            .label
+            .as_deref()
+            .unwrap()
+            .starts_with("Dark variant:")
+    );
+    window.type_text("settings-search", "Change password", 2);
+    let stale = window.id("settings-result-change");
+    security_lock(&state).unwrap();
+    let locked = state.authorization_snapshot().unwrap();
+    window
+        .core
+        .component_event(stale, EventKind::Press, &EventPayload::None);
+    window.render();
+    assert!(
+        window.nodes[&window.id("nav-appearance")]
+            .accessibility
+            .state
+            .selected
+    );
+    window.until(|w| !w.nodes.contains_key(&stale));
+    window.press("settings-result-change");
+    window.until(|w| w.find("security-unlock").is_some());
+    assert_eq!(window.focus, Some(window.id("settings-prerequisite")));
+    assert_eq!(state.authorization_snapshot().unwrap(), locked);
+}
+
+#[test]
+fn settings_search_keeps_a_failed_language_change_recoverable_on_the_destination() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let mut window = workbench(state.state.clone());
+    window.press("nav-settings");
+    window.press("settings-language");
+    let pool = state.pool.lock().unwrap().clone().unwrap();
+    let mut held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
+    let db = held.pop().unwrap();
+    db.execute_batch("CREATE TEMP TRIGGER fail_language BEFORE INSERT ON settings BEGIN SELECT RAISE(ABORT, 'blocked'); END;").unwrap();
+    window.press("settings-language-fr");
+    window.type_text("settings-search", "Zoom for this window", 1);
+    window.press("settings-result-zoom");
+    let focus = window.focus;
+    drop(db);
+    window.until(|w| {
+        w.text
+            .values()
+            .any(|s| s == "Change not saved. Previous setting still applies.")
+    });
+    assert!(window.text.values().any(|s| s == "Language"));
+    assert_eq!(window.focus, focus);
+    pool.get()
+        .unwrap()
+        .execute_batch("DROP TRIGGER fail_language")
+        .unwrap();
+    press_label(&mut window, "Retry saving this preference");
+    window.until(|w| w.label("nav-appearance") == "Apparence");
+    assert_eq!(settings_get(&state).unwrap().language, "fr");
+}
+
+#[test]
+fn settings_search_uses_rendered_catalogs_and_keeps_controls_in_the_client() {
+    for tag in prompthub_native::locale::LANGUAGES {
+        let root = tempfile::tempdir().unwrap();
+        let state = startup::open(root.path()).unwrap();
+        let mut window = Window::with_context(
+            state.state.clone(),
+            SearchQuery::default(),
+            desktop(nsh_core::platform::Os::Windows).with(tag),
+        );
+        window.press("nav-settings");
+        let search = window.id("settings-search");
+        window.command("mod+f");
+        for width in [720., 760., 761., 800., 1600., 720.] {
+            window.core.set_viewport(size(px(width), px(600.)));
+            window.render();
+            assert_eq!(window.focus, Some(search));
+            assert_eq!(window.id("settings-search"), search);
+            let detail = window.core.measure(window.id("settings-detail")).unwrap();
+            assert!(detail.frame.size.width.0 <= 980.);
+            for id in [
+                "settings-language",
+                "settings-auto-save",
+                "settings-search",
+                "nav-back",
+            ] {
+                let control = window.core.measure(window.id(id)).unwrap();
+                assert!(
+                    control.page.x.0 >= detail.page.x.0
+                        && control.page.x.0 + control.frame.size.width.0 <= width
+                        && control.frame.size.height.0 >= 24.,
+                    "{tag} {width} {id} {control:?}"
+                );
+            }
+        }
+        let labels = crate::preferences::Words::for_tag(tag);
+        for (count, query) in [labels.fluent_hint, labels.solid, labels.native_glass]
+            .into_iter()
+            .enumerate()
+        {
+            window.type_text("settings-search", query, count as u32 + 1);
+            assert!(
+                window.find("settings-result-glass").is_some(),
+                "{tag}: {query}"
+            );
+        }
+        window.press("settings-result-glass");
+        assert_eq!(window.text[&window.id("window-material")], labels.solid);
+        assert_eq!(
+            window.nodes[&window.focus.unwrap()]
+                .accessibility
+                .label
+                .as_deref(),
+            Some(labels.solid)
+        );
+    }
+}

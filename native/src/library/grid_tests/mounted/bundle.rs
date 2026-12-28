@@ -28,7 +28,7 @@ fn storage(state: Arc<AppState>) -> Window {
 fn delayed_auto_save_keeps_the_result_and_retry_on_the_destination() {
     use prompthub_core::commands::settings::settings_get;
 
-    for destination in ["Same page", "Appearance", "Back to library"] {
+    for destination in ["Same page", "Appearance", "Search", "Back to library"] {
         for fail in [false, true] {
             let root = tempfile::tempdir().unwrap();
             let desktop = startup::open(root.path()).unwrap();
@@ -73,6 +73,17 @@ fn delayed_auto_save_keeps_the_result_and_retry_on_the_destination() {
                     .core
                     .component_event(target, EventKind::Focus, &EventPayload::None);
                 window.render();
+            } else if destination == "Search" {
+                window.type_text("settings-search", "Zoom for this window", 1);
+                window.press("settings-result-zoom");
+                assert!(
+                    window.nodes[&window.focus.unwrap()]
+                        .accessibility
+                        .label
+                        .as_deref()
+                        .unwrap()
+                        .starts_with("Zoom for this window:")
+                );
             } else {
                 press_label(&mut window, destination);
             }

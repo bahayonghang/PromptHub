@@ -86,6 +86,7 @@ impl Navigation {
             };
             if launcher.shown.get()
                 || self.password_composing.get()
+                || self.finder.composing.get()
                 || live.composing()
                 || live.modal_active()
             {
@@ -112,6 +113,8 @@ impl Navigation {
             if library {
                 let search = live.search_field;
                 on_key_with("mod+f", modal_keys(), move |_| search.focus());
+            } else if self.current.get().settings_section.is_some() {
+                self.finder.bind(self);
             } else {
                 on_key_with("escape", modal_keys(), move |_| self.return_to_library());
             }
@@ -177,7 +180,7 @@ impl Navigation {
             words.commands,
             launcher.rail,
             move || {
-                if !composing.get_untracked() {
+                if !composing.get_untracked() && !self.finder.composing.get_untracked() {
                     launcher
                         .origin
                         .replace(Some(Invoker::Control(launcher.rail)));

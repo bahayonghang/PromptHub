@@ -15,6 +15,8 @@ use prompthub_native::{
 use crate::{
     controls::{Panel, action},
     editor::Editor,
+    preferences::{index::Item, row},
+    workbench::rail::Icon,
 };
 
 crate::catalog!(
@@ -309,13 +311,35 @@ pub fn section(panel: Panel, editor: Rc<Editor>) -> AnyElement {
                 status,
                 Phase::Saving | Phase::Checking | Phase::Downloading | Phase::Installing
             );
+        if matches!(status, Phase::Error(Failure::Unavailable)) {
+            Item::Channel.unavailable(w.unavailable);
+            Item::Check.unavailable(w.unavailable);
+            return body.child(
+                row(
+                    panel.design,
+                    Icon::Destination(prompthub_native::routes::Location::Updates),
+                    w.check,
+                    w.unavailable,
+                    view(),
+                )
+                .role(AccessibilityRole::Status)
+                .accessibility_live_region(|| LiveRegion::Polite),
+            );
+        }
         if !unavailable {
-            let mut channels = view()
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .gap_2()
-                .child(text(w.channel));
+            let mut channels = view().flex_row().flex_wrap().items_center().gap_2();
+            let targets = [crate::controls::focus_ref(), crate::controls::focus_ref()];
+            Item::Channel.resolve(move |hit| {
+                Ok(
+                    if hit.detail == w.preview
+                        || (hit.detail != w.stable && selected == Channel::Preview)
+                    {
+                        targets[1]
+                    } else {
+                        targets[0]
+                    },
+                )
+            });
             for (choice, label) in [(Channel::Stable, w.stable), (Channel::Preview, w.preview)] {
                 let chosen = choice == selected;
                 let change = session.clone();
@@ -334,6 +358,7 @@ pub fn section(panel: Panel, editor: Rc<Editor>) -> AnyElement {
                             }
                         },
                     )
+                    .element_ref(&targets[usize::from(choice == Channel::Preview)])
                     .disabled(busy)
                     .accessibility_state(AccessibilityState {
                         pressed: Some(if chosen {
@@ -346,7 +371,13 @@ pub fn section(panel: Panel, editor: Rc<Editor>) -> AnyElement {
                     }),
                 );
             }
-            body = body.child(channels);
+            body = body.child(row(
+                panel.design,
+                Icon::Destination(prompthub_native::routes::Location::Updates),
+                w.channel,
+                w.ready,
+                channels,
+            ));
         }
         body = body.child(
             text(move || SharedString::from(phase.with(|s| s.message(w, progress))))
@@ -367,7 +398,8 @@ pub fn section(panel: Panel, editor: Rc<Editor>) -> AnyElement {
                         let job = run.next.take().unwrap_or(Job::Check(selected));
                         run.start(job);
                     })
-                    .test_id("update-action"),
+                    .test_id("update-action")
+                    .element_ref(&Item::Check.target()),
                 ),
             );
         }
