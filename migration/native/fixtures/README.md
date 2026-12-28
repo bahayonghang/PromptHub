@@ -13,6 +13,17 @@ The test invokes `--check`; use the second command alone for its JSON digest rep
 
 Use only a disposable account or VM. Pass that exact fresh base to the isolated desktop as `PROMPTHUB_TEST_APP_DATA_ROOT`; it contains `data/prompthub.db` and `fixture.json` only. Before first launch, match the marker's version, size, schema, seed and `snapshotSha256` to the pinned manifest, and `databaseSha256` to the **closed** file. Reject sidecars, redirects, links or extra files. Use a fresh copy of the same unopened snapshot for each comparator. Never redirect a live library, reuse a capture root as a seed, commit generated files, or publish paths. Dispose of generated roots only after the owner exits. This generator launches neither shell nor helper and produces no timing or UI evidence.
 
+## Separate GPUI v3 fixtures
+
+For the [GPUI foreground recorder](../capture/README.md#gpui-foreground-replay-v3-50--60),
+run `python -B -X utf8 migration/native/fixtures/test_gpui.py` for disposable
+checks or `python -B -X utf8 migration/native/fixtures/gpui.py --size 25`
+for one retained synthetic root. Sizes 0, 25 and 10000 use the frozen
+[plan](../capture/gpui-v3.json), not the legacy manifests. Its `querySteps`
+defines the first ID and stride for each ordered result (`0` means empty).
+The generator checks SQLite and FTS counts, ordered page IDs and the pinned
+logical snapshot before retaining a root. Never reuse a launched root.
+
 ## What is pinned
 
 Each manifest records the full reference commit, command, seed, schema and `generatorSha256`: SHA-256 over the concatenated UTF-8 source of `generate.py`, then `native_fixture.rs`, with LF line endings. For repeated local runs you may set `CARGO_TARGET_DIR` to a dedicated cache in a private temporary directory outside Git. Otherwise the temporary build is discarded.

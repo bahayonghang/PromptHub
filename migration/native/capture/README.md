@@ -48,10 +48,13 @@ every effective power override. Do not change the user's OS settings. No
 `PROMPTHUB_*` or `WEBVIEW2_*` environment variables may be inherited.
 
 Freeze [gpui-v3.json](gpui-v3.json) before either build. The recorder and
-scorer verify its LF-normalized SHA-256. Case tuples are `[target, source,
-expected effect, metric]`; shared deadlines, hold, quotas and exclusions
-apply to every case. Sequences select mode, ordered actions, burst intervals
-and applicability. Compare commit `0e8acee428b132e7e9a87793e4656676342c1ec2`
+scorer verify its LF-normalized SHA-256. Use fresh shards; older v3 drafts
+with a different plan digest or `effects` arrays are not comparable. Case
+tuples are `[target, source, expected effect, metric]`; shared deadlines,
+hold, quotas and exclusions apply to every case. Sequences select mode,
+ordered actions, burst intervals and applicability. Both modes turn Auto-save
+off and on, leave each time and check the value on reopening. Compare commit
+`0e8acee428b132e7e9a87793e4656676342c1ec2`
 to a different candidate SHA within **one** delivery and size at a time.
 Use independently approved, private JSON pins for each side:
 
@@ -85,9 +88,10 @@ if ($LASTEXITCODE) { throw 'Keep failed shard and stop' }
 The generator accepts no data path. It uses core's fresh v8 schema, FTS
 setup and sync triggers in an empty temporary directory, creates one revision
 per prompt and verifies integrity, counts, FTS and ordered first-page IDs.
-`fixture.json` records logical and closed-file SHA-256 and `results`:
-`all` = PH00001 onwards, `favorites` every fifth, `a` every second, `ab`
-every fourth, `abc` none. Use the same Python/SQLite build for both sides.
+`fixture.json` records logical and closed-file SHA-256 and `results`. The
+plan's `querySteps` is the common fixture, observer and scorer contract:
+positive steps select those multiples in ID order, zero selects no rows.
+Use the same Python/SQLite build for both sides.
 Only the development child receives `PROMPTHUB_TEST_APP_DATA_ROOT`.
 Dispose of the root only after product exit. The marker is not a signature.
 Never point these tools at a personal library or reuse an opened database.
@@ -135,13 +139,39 @@ python -B -X utf8 migration/native/capture/gpui_score.py --size $size `
   --output $newReport
 ```
 
-Exit 2 rejects invalid/incomplete evidence, including missing anchors, cadence
-misses, lost/duplicate/wrong effects, timeouts and stale presentations. Keep
-the original failures; do not interpret rejection as a measured percentile.
-Exit 1 records a candidate budget miss. Exit 0 still requires independent
-operator review. A valid comparison retains per-side counts, nearest-rank
-p95, maxima, budget outlier counts and input digests, including baseline
-misses. Neither search echo nor one-step scroll has a new p95 budget.
+This invocation compares **external observations only**. It writes per-side
+counts, nearest-rank p95, maxima, outliers, input digests and `withinBudgets`,
+including baseline misses. Search echo and one-step scroll have no new p95
+budget. Without independent dispatch evidence, `dispatch` is `unverified`,
+`passed` is null and a within-budget candidate exits **3**, not 0. Exit 1
+records a candidate budget miss. Exit 2 rejects invalid inputs, including
+missing anchors, missed cadence, missing results, timeouts, regressions or
+invalid linked events. Preserve the inputs; rejection is not a percentile.
+
+### Linking instrumented events
+
+For a full check, repeat the command with a new output path and append
+`--dispatch-evidence $events`. This private JSON object maps **every** run ID
+on both sides to `{traceSha256, complete, dropped, handlers}`. Use independently
+reviewed product instrumentation, never derived frame counts. `traceSha256`
+is the lowercase SHA-256 of the exact JSONL bytes. `complete` must be true
+and `dropped` zero for the complete lifetime of the trial, including late
+events. Each entry in `handlers` has exactly these fields:
+
+- `input`: the actual QPC tag carried by the activation's SendInput event
+  (release, wheel or key); `target` and `effect`: the semantic handler target
+  and intended effect actually handled, in plan vocabulary.
+- `handled`, `state`, `layout`, `paint`: correlated QPC stamps in that order
+  from activation through the first correct presentation. For a superseded
+  query the handler still runs; link its echo rather than an absent result.
+
+Include every handler invocation for the timed input tags, including probes,
+not untimed setup. Missing, duplicate, wrong-target, disabled, unmatched or
+out-of-order events fail even when the final screen looks right. Exit 0
+requires matching events and candidate budgets, and still requires operator
+review. The scorer checks linkage and consistency, not the authenticity of
+instrumentation. This recorder supplies **no** in-process event source. No
+linked evidence or verified handler counts are bundled.
 
 ### Trace contract and limits
 
@@ -153,37 +183,44 @@ All event times and actual `interval` values are QPC ticks. UTF-8 JSONL:
   window checks), `environment` (machine, power scheme, Windows build,
   CPU count, memory, GPU vendor/device, display, DPI, refresh and .NET).
 - One record per applicable sequence: `index`, `mode`, `client`, `setup`
-  (untimed search focus down/up and clear ticks), `observations` and
+  (untimed search focus down/up and clear, or reverse wheels after single
+  scrolls to restore the measured top row), `observations` and
   `attempts` in plan order. Observations include case name, source, target,
   attempt start (`began`), hit point, control bounds, observed state, viewport,
   first complete row and synthetic anchor when applicable. Bounds use
   screen pixels `{X,Y,Width,Height}`. Keyboard input has point `[0,0]`.
-  Intermediate burst queries use the calibrated single-key readbacks, not
-  per-key UIA polls; their result geometry/state fields are null.
-- Each attempt has `target`, `ready`, `enabled`, `down`, `dispatch` (release,
-  wheel or committed key), `interval` since prior down, `effects`, `frames`,
-  `checked`, `confirmed`, `stale`. Frames are `[LastPresentTime,heldMatch,
-  outcomeMatch,echoMatch]`. The first stable match supplies latency, never
-  the UIA check, GDI confirmation or last frame. Held feedback is separate
-  from settled success. Intermediate clicks have a fixed semantic checkpoint;
-  singles and final results require repeated readbacks 250 ms apart. Changes
-  after a match fail. Only an `a` overtaken by logged `ab` before timeout
-  may lack a result, never its echo. Supersessions do not count as results.
+  Burst deadlines use cumulative plan offsets from the first actual down.
+  Clicks and wheels use single-trial geometry and live hit checks; keys use
+  the verified focused field. No prior result, readback or scoring step gates
+  the next burst input. Intermediate outcomes use calibrated single-trial
+  pixels (including Saved and each successive scroll position); result
+  geometry/state and `checked`/`confirmed` are null, not invented UIA samples.
+- Each attempt has `target`, `ready`, `enabled`, `down`, `activation` (release,
+  wheel or committed key, **not** handler dispatch), `interval` since prior
+  down, `frames`, `checked`, `confirmed`, `until`, `stale`. Frames are
+  `[LastPresentTime,heldMatch,outcomeMatch,echoMatch]`. Every presentation
+  in `[down,until)` belongs to the attempt. `until` is the next actual down,
+  wheel, key, setup input or recording end, including time spent preparing
+  the next target, even across groups. Singles and final results also
+  require two settled readbacks 250 ms apart. The first stable presentation
+  supplies latency, never a UIA check, GDI confirmation or last frame.
+  Held feedback is separate. Changes after a match fail. Only an `a`
+  overtaken by logged `ab` before timeout may lack a result, never its echo.
+  Supersessions do not count as results.
 - End `{complete:true,end}` is mandatory. An interrupted sequence may end
-  instead with `invalid:observation` or `invalid:timeout` and partial stamps.
+  instead with `invalid:observation`, `invalid:timeout` or
+  `invalid:interrupted` and partial stamps.
   Do not concatenate it with a fresh launch. No pixels, provider text,
   credentials, profile paths or private handoff fields belong in a report.
 
-Only the external path is observed. The recorder measures attempted input,
-visible UIA semantics and geometry, and the corresponding composed pixels,
-not internal handler invocations, write counts, worker state or GPUI
-layout/paint timestamps. `effects` counts distinct visible transitions, not
-identical hidden side effects. Use separate, correlated instrumentation for
-attribution. The Auto-save route verifies Saved, the switch and reopening;
+The recorder measures attempted input, visible UIA semantics and geometry,
+and composed pixels. These do not establish internal handler invocations,
+write counts, worker state or GPUI layout/paint timestamps. The Auto-save
+route checks Saved, the switch and reopening;
 it does not inject delayed writes, simulate failure or prove disk durability.
 The classifier requires the specified English controls and geometry, an
 unobstructed hit, stable hover/held readbacks, distinguishable pages and
-no lost DXGI updates (96 client frames maximum per capture interval).
+no lost DXGI updates (96 client frames per attempt, 192 pending maximum).
 It cannot identify arbitrary uncalibrated transient pages or infer which
 component caused a delay. Ambiguous input, changed layouts without semantic
 anchors, missed eligibility and unavailable operator environments remain

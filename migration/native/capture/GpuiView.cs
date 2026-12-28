@@ -65,6 +65,25 @@ sealed class GpuiView(Box client, GpuiNode[] nodes)
         throw new InvalidDataException();
     }
 
+    // A burst reuses measured geometry, not a stale AutomationElement. Verify
+    // the live hit chain without waiting for any previous outcome or readback.
+    internal static void BurstHit(GpuiNode target, int x, int y)
+    {
+        if (Cursor.Position != new Point(x, y)) throw new InvalidDataException();
+        var point = new System.Windows.Point(x, y);
+        for (var e = AutomationElement.FromPoint(point); e != null; e = TreeWalker.RawViewWalker.GetParent(e))
+        {
+            var c = e.Current;
+            if (target.Id.Length == 0 ? c.Name != target.Name : c.AutomationId != target.Id) continue;
+            var r = c.BoundingRectangle;
+            if (!c.IsEnabled || c.IsOffscreen || r.IsEmpty ||
+                new Box(Px(r.X), Px(r.Y), Px(r.Width), Px(r.Height)) != target.Area)
+                throw new InvalidDataException();
+            return;
+        }
+        throw new InvalidDataException();
+    }
+
     internal bool StartupEligible => Find("nav-settings") is { Enabled: true } button && Contains(client, button.Area)
         && Find("command-palette") == null && nodes.Any(n => n.Selected == true && n.Name == "Prompt library");
     internal string State
@@ -92,6 +111,7 @@ sealed class GpuiView(Box client, GpuiNode[] nodes)
     internal Box FirstRow { get; private set; }
     internal string Anchor { get; private set; } = "";
     internal Box Region { get; private set; }
+    internal Box Receipt { get; private set; }
     internal Box Glyph
     {
         get
@@ -119,7 +139,8 @@ sealed class GpuiView(Box client, GpuiNode[] nodes)
         return true;
     }
 
-    static int Step(string state) => state switch { "favorites" => 5, "a" => 2, "ab" => 4, _ => 1 };
+    static int Step(string state) => GpuiRelease.Plan.GetProperty("querySteps")
+        .GetProperty(state is "library" or "grid" ? "all" : state).GetInt32();
     internal void Expect(string expected, int size)
     {
         if (!Matches(expected, size)) throw new InvalidDataException();
@@ -141,6 +162,8 @@ sealed class GpuiView(Box client, GpuiNode[] nodes)
             Target("back");
             Target("appearance");
             Region = state == "appearance" ? Visible(Named("Color mode: Light")).Area : Target("autosave").Area;
+            if (expected.StartsWith("saved-", StringComparison.Ordinal))
+                Receipt = Visible(nodes.SingleOrDefault(n => n.Name == "Saved")).Area;
             return;
         }
         if (tab.Name != "Prompt library" || !Target("nav-settings").Enabled) throw new InvalidDataException();

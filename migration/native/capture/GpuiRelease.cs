@@ -38,7 +38,7 @@ sealed record GpuiPair(string adapter, string profile, string delivery, string s
 
 static class GpuiRelease
 {
-    const string PlanHash = "e70e0658c8115c24a35639178bde515c3fdb40f6af237ec0544270cde9581c91";
+    const string PlanHash = "f70d1060464ce355b418f17b2e67602a680bffb09ed59d4f24fe3a38eed48ca3";
     static readonly JsonSerializerOptions Strict = new() { AllowDuplicateProperties = false,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, RespectRequiredConstructorParameters = true,
         RespectNullableAnnotations = true };
@@ -62,7 +62,9 @@ static class GpuiRelease
         return JsonSerializer.Deserialize<T>(bytes, Strict) ?? throw new InvalidDataException();
     }
 
-    internal static JsonElement Plan()
+    internal static readonly JsonElement Plan = LoadPlan();
+
+    static JsonElement LoadPlan()
     {
         var bytes = Encoding.UTF8.GetBytes(File.ReadAllText(Path.Combine("migration", "native", "capture", "gpui-v3.json"))
             .Replace("\r\n", "\n"));
@@ -103,7 +105,7 @@ static class GpuiRelease
                 Console.IsInputRedirected || !Hex(args[^2], 32) || !Path.IsPathFullyQualified(args[^1]) ||
                 Environment.GetEnvironmentVariables().Keys.Cast<string>().Any(k => k.StartsWith("PROMPTHUB_", StringComparison.OrdinalIgnoreCase)
                     || k.StartsWith("WEBVIEW2_", StringComparison.OrdinalIgnoreCase))) throw new InvalidDataException();
-            var plan = Plan();
+            var plan = Plan;
             var pair = Read<GpuiPair>(args[1]);
             if (installed != (pair.delivery != "development") || installed && (!Hex(pair.installationSha256) || !Hex(args[4])))
                 throw new InvalidDataException();
@@ -156,9 +158,9 @@ static class GpuiRelease
                 databaseSha256, frequency = Stopwatch.Frequency, launch, environment, pair, installed = proof };
             var replay = new GpuiReplay(plan, desktop, input, window, size, output);
             stage = "observation";
-            replay.Run(deadline, header);
+            long end = replay.Run(deadline, header);
             if (Power() != environment.power) throw new InvalidDataException();
-            output.WriteLine(JsonSerializer.Serialize(new { complete = true, end = Stopwatch.GetTimestamp() }));
+            output.WriteLine(JsonSerializer.Serialize(new { complete = true, end }));
             return 0;
         }
         catch (Exception e) when (e is not OutOfMemoryException)

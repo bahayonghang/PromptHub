@@ -11,7 +11,7 @@ import re
 PLAN_BYTES = Path(__file__).with_name('gpui-v3.json').read_bytes().replace(b'\r\n', b'\n')
 PLAN = json.loads(PLAN_BYTES)
 PLAN_SHA = hashlib.sha256(PLAN_BYTES).hexdigest()
-if PLAN_SHA != 'e70e0658c8115c24a35639178bde515c3fdb40f6af237ec0544270cde9581c91':
+if PLAN_SHA != 'f70d1060464ce355b418f17b2e67602a680bffb09ed59d4f24fe3a38eed48ca3':
     raise ValueError('unreviewed GPUI v3 plan')
 
 
@@ -31,33 +31,37 @@ def tick(value):
 
 def trial(name, row, hz, following=None):
     """Score one observed input; a later intentional change cuts the stability window."""
-    fields(row, 'target ready down dispatch interval enabled effects frames checked confirmed stale')
-    target, _, effect, metric = PLAN['cases'][name]
+    fields(row, 'target ready down activation interval enabled frames checked confirmed until stale')
+    target, _, _, metric = PLAN['cases'][name]
     click = metric not in ('search', 'scroll')
     disabled = metric == 'disabled'
     require(row['target'] == target and row['enabled'] is not disabled and type(row['enabled']) is bool,
             'wrong or unavailable target')
-    ready, down, dispatch, checked, confirmed = (tick(row[k]) for k in ('ready', 'down', 'dispatch', 'checked', 'confirmed'))
+    ready, down, activation, until = (tick(row[k]) for k in ('ready', 'down', 'activation', 'until'))
     ms = lambda dt: dt * 1000 / hz
-    require(ready <= down <= dispatch < checked <= confirmed and ms(down - ready) <= PLAN['readyMs'],
+    require(ready <= down <= activation < until and ms(down - ready) <= PLAN['readyMs'],
             'readiness or observation order')
     if click:
-        require(abs(ms(dispatch - down) - PLAN['holdMs']) <= PLAN['toleranceMs'], 'incorrect button hold')
+        require(abs(ms(activation - down) - PLAN['holdMs']) <= PLAN['toleranceMs'], 'incorrect button hold')
     else:
-        require(down == dispatch, 'wrong activation clock')
+        require(down == activation, 'wrong activation clock')
     if following is None:
-        require(ms(confirmed - checked) >= PLAN['confirmMs'], 'missing settled confirmation')
+        checked, confirmed = tick(row['checked']), tick(row['confirmed'])
+        require(activation < checked <= confirmed <= until and ms(confirmed - checked) >= PLAN['confirmMs'],
+                'missing settled confirmation')
     else:
-        require(confirmed <= following['down'], 'observation crossed next input')
+        require(row['checked'] is None and row['confirmed'] is None and until == following['down'],
+                'wrong calibrated observation interval')
+        checked = until
     require(row['stale'] is False and type(row['frames']) is list, 'stale publication')
     clocks = {}
     previous = down - 1
     for frame in row['frames']:
         require(type(frame) is list and len(frame) == 4 and all(type(v) is bool for v in frame[1:]), 'invalid frame')
         stamp, press, result, echo = frame
-        require(previous < tick(stamp) <= confirmed, 'nonmonotone presentation')
+        require(previous < tick(stamp) < until, 'nonmonotone presentation')
         previous = stamp
-        if stamp < dispatch:
+        if stamp < activation:
             require(not result and not echo and not (disabled and press), 'premature activation')
             require(press or 'press' not in clocks, 'press regression')
             if press:
@@ -68,20 +72,18 @@ def trial(name, row, hz, following=None):
                 require(matches or key not in clocks, 'regression after a correct frame')
                 if matches:
                     require(key in clocks or stamp <= checked, 'no match before readback')
-                    clocks.setdefault(key, ms(stamp - dispatch))
+                    clocks.setdefault(key, ms(stamp - activation))
     if disabled:
-        require(row['effects'] == [], 'disabled control fired')
         return {}
     require(not click or 'press' in clocks, 'no held feedback')
     if metric == 'search':
         require('echo' in clocks, 'missing committed echo')
     if name == 'a' and metric not in clocks and following is not None:
-        require(following['target'] == 'search-input' and following['effects'] == ['ab'] and
-                0 < ms(following['dispatch'] - dispatch) < PLAN['timeoutMs'] and row['effects'] == [],
+        require(following['target'] == 'search-input' and 0 < ms(following['activation'] - activation) < PLAN['timeoutMs'],
                 'unproven supersession')
         clocks['superseded'] = 1
     else:
-        require(row['effects'] == [effect] and metric in clocks, 'lost, duplicate or misdirected activation')
+        require(metric in clocks, 'missing visible outcome')
     require(max(clocks.values()) <= PLAN['timeoutMs'], 'presentation timeout')
     return clocks
 
@@ -100,7 +102,9 @@ def sequence(spec, rows, hz):
             require(0 < elapsed <= 150 and abs(elapsed - planned) <= (3 if planned == 30 else PLAN['toleranceMs']),
                     'missed burst cadence')
         if i:
-            require(rows[i-1]['confirmed'] <= row['down'], 'overlapping samples')
+            require(rows[i-1]['until'] == row['down'], 'gap or overlap at next input')
+        if name == 'a' and burst:
+            require(spec['steps'][i+1] == 'ab', 'wrong superseding query')
         following = rows[i+1] if burst and i+1 < len(rows) else None
         stats[name].append(trial(name, row, hz, following))
     return stats
@@ -185,10 +189,10 @@ def rectangle(obj):
 
 
 def observation(name, obs, row, header, calibrated, client):
-    fields(obs, 'name began ready down dispatch target point control source viewport row anchor state')
+    fields(obs, 'name began ready down activation target point control source viewport row anchor state')
     target, source, outcome, metric = PLAN['cases'][name]
     require((obs['name'], obs['source'], obs['target']) == (name, source, target) and
-            all(obs[k] == row[k] for k in ('down', 'dispatch', 'ready')), 'wrong route or event')
+            all(obs[k] == row[k] for k in ('down', 'activation', 'ready')), 'wrong route or event')
     start = header['launch'] if name == 'startup' else tick(obs['began'])
     budget = PLAN['startupMs'] if name == 'startup' else PLAN['readyMs']
     require(header['launch'] <= tick(obs['began']) <= row['ready'] <= row['down'] and
@@ -201,7 +205,7 @@ def observation(name, obs, row, header, calibrated, client):
     require(type(px) is int and type(py) is int and
             ((px, py) == (0, 0) if metric == 'search' else x <= px < right and y <= py < bottom), 'missed hit')
     if calibrated:
-        require(all(obs[k] is None for k in ('state', 'viewport', 'row', 'anchor')), 'unexpected query polling')
+        require(all(obs[k] is None for k in ('state', 'viewport', 'row', 'anchor')), 'unexpected burst polling')
         return
     state = {'abc': 'no-matches', 'down': 'library', 'saved-on': 'general-on', 'saved-off': 'general-off'}.get(outcome, outcome)
     if state == 'library' and header['size'] == 0:
@@ -211,17 +215,45 @@ def observation(name, obs, row, header, calibrated, client):
     if state in ('library', 'grid', 'favorites', 'a', 'ab'):
         require(client[0] <= view[0] <= first[0] < first[2] <= view[2] <= client[2] and
                 client[1] <= view[1] <= first[1] < first[3] <= view[3] <= client[3], 'row outside viewport')
-        expected = {'favorites': 'PH00005', 'a': 'PH00002', 'ab': 'PH00004'}.get(state, 'PH00001')
+        step = PLAN['querySteps']['all' if state in ('library', 'grid') else state]
         if metric == 'scroll':
             require(re.fullmatch('PH[0-9]{5}', obs['anchor']) and
                     1 <= int(obs['anchor'][2:]) <= min(header['size'], 50), 'wrong scroll anchor')
         else:
-            require(obs['anchor'] == expected, 'wrong first row')
+            require(obs['anchor'] == f'PH{step:05}', 'wrong first row')
     else:
         require(view == first == (0, 0, 0, 0) and obs['anchor'] == '', 'unexpected mounted rows')
 
 
-def recording(data, pins, size, stats, approvals):
+def linked_dispatch(proof, trace_sha, lines):
+    """Join independent handler events to SendInput tags, never to visible transition counts."""
+    fields(proof, 'traceSha256 complete dropped handlers')
+    require(proof['traceSha256'] == trace_sha and proof['complete'] is True and
+            type(proof['dropped']) is int and proof['dropped'] == 0 and type(proof['handlers']) is list,
+            'unlinked or incomplete dispatch trace')
+    events = {}
+    for event in proof['handlers']:
+        fields(event, 'input target effect handled state layout paint')
+        tag = tick(event['input'])
+        require(tag not in events, 'duplicate handler')
+        events[tag] = event
+    for group in lines[1:-1]:
+        for obs, row in zip(group['observations'], group['attempts'], strict=True):
+            if not row['enabled']:
+                continue
+            event = events.pop(row['activation'], None)
+            require(event and event['target'] == row['target'] and event['effect'] == PLAN['cases'][obs['name']][2],
+                    'lost or misdirected handler')
+            # Superseded queries still require a handler and the committed echo.
+            first = next((frame[0] for frame in row['frames'] if frame[2]), None)
+            if first is None:
+                first = next((frame[0] for frame in row['frames'] if frame[3]), None)
+            require(first and row['activation'] <= tick(event['handled']) <= tick(event['state']) <=
+                    tick(event['layout']) <= tick(event['paint']) <= first, 'uncorrelated handler or paint')
+    require(not events, 'unexpected or disabled handler')
+
+
+def recording(data, pins, size, stats, approvals, dispatch=None):
     lines = [decode(line) for line in data.splitlines()]
     groups = [s for s in PLAN['sequences'] if size or not s.get('populated')]
     require(len(lines) == len(groups)+2, 'partial or extra records')
@@ -231,7 +263,8 @@ def recording(data, pins, size, stats, approvals):
     client = rectangle(lines[1]['client'])
     require(client[2] - client[0] == 1200 and client[3] - client[1] == 800 and
             client[2] <= env['width'] and client[3] <= env['height'], 'wrong client geometry')
-    previous = header['launch']
+    previous = None
+    calibrated_cases = {}
     for index, (spec, group) in enumerate(zip(groups, lines[1:-1])):
         fields(group, 'index mode client setup observations attempts')
         require(rectangle(group['client']) == client, 'client moved')
@@ -239,24 +272,42 @@ def recording(data, pins, size, stats, approvals):
         require(type(group['index']) is int and group['index'] == index and group['mode'] == spec['mode']
                 and len(observations) == len(spec['steps']) and type(setup) is list, 'incorrect sequence')
         series = sequence(spec, attempts, header['frequency'])
-        require(previous <= attempts[0]['ready'], 'nonmonotone groups')
         search = spec['steps'][0] == 'a'
+        reset_scroll = spec['steps'][0] == 'scroll' and group['mode'] == 'single'
         if search:
-            require(len(setup) == 3 and previous <= tick(setup[0]) < tick(setup[1]) <= attempts[0]['ready']
-                    and tick(setup[2]) >= attempts[-1]['confirmed'], 'missing focus/reset')
+            require(len(setup) == 3 and tick(setup[0]) < tick(setup[1]) <= attempts[0]['ready']
+                    and tick(setup[2]) == attempts[-1]['until'], 'missing focus/reset')
+        elif reset_scroll:
+            require(len(setup) == len(attempts) and setup[0] == attempts[-1]['until'] and
+                    all(tick(a) < tick(b) for a, b in zip(setup, setup[1:])), 'missing scroll reset')
         else:
             require(not setup, 'unexpected setup')
-        previous = setup[-1] if search else attempts[-1]['confirmed']
-        for name, obs, row in zip(spec['steps'], observations, attempts, strict=True):
-            observation(name, obs, row, header, search and group['mode'] == 'burst' and name != 'abc', client)
+        boundary = setup[0] if search else attempts[0]['down']
+        if previous is not None:
+            require(previous == boundary, 'unobserved gap between groups')
+        else:
+            require(header['launch'] <= boundary, 'input before launch')
+        if index and lines[index]['setup']:
+            require(lines[index]['setup'][-1] < boundary, 'overlapping setup')
+        previous = None if setup else attempts[-1]['until']
+        for i, (name, obs, row) in enumerate(zip(spec['steps'], observations, attempts, strict=True)):
+            burst = group['mode'] == 'burst'
+            observation(name, obs, row, header, burst and i+1 < len(attempts), client)
+            key = (name, i if name == 'scroll' else 0)
+            if burst:
+                require(calibrated_cases.get(key) == obs['control'], 'missing or mismatched calibration')
+            else:
+                calibrated_cases[key] = obs['control']
         for name, rows in series.items():
             stats[spec['mode'] + '/' + name].extend(rows)
     fields(lines[-1], 'complete end')
-    require(lines[-1]['complete'] is True and tick(lines[-1]['end']) >= previous, 'incomplete capture')
+    require(lines[-1]['complete'] is True and tick(lines[-1]['end']) == previous, 'incomplete capture')
+    if dispatch is not None:
+        linked_dispatch(dispatch[header['run']], hashlib.sha256(data).hexdigest(), lines)
     return header
 
 
-def compare(size, before, baseline, after, candidate, approvals=None):
+def compare(size, before, baseline, after, candidate, approvals=None, dispatch=None):
     require(baseline['source'] == PLAN['baseline'] != candidate['source'] and
             baseline['delivery'] == candidate['delivery'] and baseline['recorderSha256'] == candidate['recorderSha256'],
             'wrong source, delivery or recorder')
@@ -268,7 +319,7 @@ def compare(size, before, baseline, after, candidate, approvals=None):
         for path in sorted(directory.iterdir()):
             require(path.is_file() and not path.is_symlink() and path.suffix == '.jsonl', 'unexpected capture entry')
             data = path.read_bytes()
-            header = recording(data, pins, size, stats, approvals)
+            header = recording(data, pins, size, stats, approvals, dispatch)
             require(header['run'] not in runs, 'duplicate run')
             runs.add(header['run'])
             traces[header['run']] = hashlib.sha256(data).hexdigest()
@@ -280,33 +331,41 @@ def compare(size, before, baseline, after, candidate, approvals=None):
         metrics = {key: summarize(values) if key != 'single/disabled' else dict(probes=len(values))
                    for key, values in sorted(stats.items())}
         passed = all(not isinstance(m, dict) or m['passed'] is not False for entry in metrics.values() for m in entry.values())
-        report[role] = dict(pair=pins, traces=traces, metrics=metrics, passed=passed)
+        report[role] = dict(pair=pins, traces=traces, metrics=metrics, withinBudgets=passed,
+                            dispatch='linked' if dispatch is not None else 'unverified',
+                            passed=passed if dispatch is not None else None)
     require(len(report['baseline']['traces']) == len(report['candidate']['traces']), 'unpaired launch count')
     if approvals is not None:
         require(set(approvals) == runs and len(set(approvals.values())) == len(runs), 'unmatched receipt set')
+    if dispatch is not None:
+        require(type(dispatch) is dict and set(dispatch) == runs, 'unmatched dispatch set')
     report.update(common)
     return report
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--size', type=int, choices=[0, 25, 10000], required=True)
+    parser.add_argument('--size', type=int, choices=tuple(map(int, PLAN['snapshots'])), required=True)
     for role in ('baseline', 'candidate'):
         parser.add_argument('--'+role, type=Path, nargs=2, metavar=('SHARD_DIR', 'PINS'), required=True)
     parser.add_argument('--installed-receipts', type=Path, help='approved run ID to #60 handoff SHA-256 map')
+    parser.add_argument('--dispatch-evidence', type=Path, help='independent run ID to linked handler trace map')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     try:
         report = compare(args.size, args.baseline[0], decode(args.baseline[1].read_bytes()),
                          args.candidate[0], decode(args.candidate[1].read_bytes()),
-                         decode(args.installed_receipts.read_bytes()) if args.installed_receipts else None)
+                         decode(args.installed_receipts.read_bytes()) if args.installed_receipts else None,
+                         decode(args.dispatch_evidence.read_bytes()) if args.dispatch_evidence else None)
         with args.output.open('x', encoding='utf-8') as out:
             json.dump(report, out, indent=2, allow_nan=False)
             out.write('\n')
     except (ValueError, TypeError, KeyError, IndexError, OverflowError, OSError) as error:
         # Do not print private paths or untrusted provider values.
         parser.error(f'invalid capture or archive ({type(error).__name__}); preserve all inputs')
-    return 0 if report['candidate']['passed'] else 1
+    if not report['candidate']['withinBudgets']:
+        return 1
+    return 0 if report['candidate']['passed'] else 3
 
 
 if __name__ == '__main__':

@@ -1,4 +1,5 @@
 import copy
+import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -7,21 +8,47 @@ import unittest
 import gpui_score as score
 
 
-def sample(target='nav-settings', outcome='general-on', start=1000):
-    return dict(target=target, ready=start-5, down=start, dispatch=start+70, interval=0,
-                enabled=True, effects=[outcome], frames=[[start+10, True, False, False],
+def sample(target='nav-settings', start=1000):
+    return dict(target=target, ready=start-5, down=start, activation=start+70, interval=0,
+                enabled=True, frames=[[start+10, True, False, False],
                 [start+60, True, False, False], [start+90, False, True, False]],
-                checked=start+100, confirmed=start+350, stale=False)
+                checked=start+100, confirmed=start+350, until=start+450, stale=False)
 
 
 class Trial(unittest.TestCase):
+    def test_intermediate_observation_must_cover_every_frame_before_next_down(self):
+        row = sample() | dict(checked=None, confirmed=None, until=1140)
+        following = sample('appearance', 1140)
+        row['frames'][-1][0] = 1130
+        self.assertEqual(score.trial('settings', row, 1000, following), {'press': 10, 'page': 60})
+        for until in (1131, 1141):
+            with self.assertRaises(ValueError):
+                score.trial('settings', row | dict(until=until), 1000, following)
+        row['frames'] += [[1135, False, False, False], [1139, False, True, False]]
+        with self.assertRaises(ValueError):
+            score.trial('settings', row, 1000, following)
+
+    def test_external_frames_cannot_prove_unique_handler_dispatch(self):
+        row = sample()
+        disabled = sample('page-previous', 1450) | dict(enabled=False)
+        lines = [{}, dict(observations=[dict(name='settings'), dict(name='disabled')], attempts=[row, disabled]), {}]
+        event = dict(input=1070, target='nav-settings', effect='general-on', handled=1071, state=1072, layout=1073, paint=1074)
+        proof = dict(traceSha256='a'*64, complete=True, dropped=0, handlers=[event])
+        score.linked_dispatch(proof, 'a'*64, lines)
+        for patch in (dict(traceSha256='b'*64), dict(complete=False), dict(dropped=1), dict(handlers=[]),
+                      dict(handlers=[event, event]), dict(handlers=[event, event | dict(input=1520)]),
+                      dict(handlers=[event | dict(input=1000)]), dict(handlers=[event | dict(target='appearance')]),
+                      dict(handlers=[event | dict(effect='general-off')]), dict(handlers=[event | dict(paint=1091)]),
+                      dict(handlers=[event | dict(handled=1073)])):
+            with self.subTest(patch=patch), self.assertRaises(ValueError):
+                score.linked_dispatch(proof | patch, 'a'*64, lines)
+
     def test_release_is_not_button_down_or_last_frame(self):
         row = sample()
         row['frames'].append([1250, False, True, False])
         self.assertEqual(score.trial('settings', row, 1000), {'press': 10, 'page': 20})
-        for patch in (dict(target='nav-palette'), dict(effects=[]), dict(effects=['general-on'] * 2),
-                      dict(effects=['appearance']), dict(enabled=False), dict(stale=True),
-                      dict(dispatch=1000), dict(ready=1001), dict(confirmed=1150)):
+        for patch in (dict(target='nav-palette'), dict(effects=['general-on']), dict(enabled=False), dict(stale=True),
+                      dict(activation=1000), dict(ready=1001), dict(confirmed=1150)):
             with self.subTest(patch=patch), self.assertRaises(ValueError):
                 score.trial('settings', row | patch, 1000)
 
@@ -31,21 +58,31 @@ class Trial(unittest.TestCase):
                        row['frames'][:1] + [[1020, False, False, False]] + row['frames'][1:],
                        row['frames'][:2] + [[2071, False, True, False]]]:
             with self.subTest(frames=frames), self.assertRaises(ValueError):
-                score.trial('settings', row | dict(frames=frames, checked=2080, confirmed=2340), 1000)
+                score.trial('settings', row | dict(frames=frames, checked=2080, confirmed=2340, until=2400), 1000)
 
 
 def query(term, start, finish, publish=True):
     frames = [[start+12, False, False, True]]
     if publish:
         frames.append([start+55, False, True, True])
-    return dict(target='search-input', ready=start-2, down=start, dispatch=start, interval=0,
-                enabled=True, effects=[term] if publish else [], frames=frames, checked=finish,
-                confirmed=finish if term != 'abc' else finish+250, stale=False)
+    final = term == 'abc'
+    return dict(target='search-input', ready=start-2, down=start, activation=start, interval=0,
+                enabled=True, frames=frames, checked=finish if final else None,
+                confirmed=finish+250 if final else None, until=finish+260 if final else finish, stale=False)
 
 
 class Series(unittest.TestCase):
+    def test_either_toggle_direction_is_measured_in_both_modes_and_reopens(self):
+        for mode in ('single', 'burst'):
+            steps = [name for group in score.PLAN['sequences']
+                     if group['mode'] == mode and not group.get('populated') for name in group['steps']]
+            with self.subTest(mode=mode):
+                off = steps.index('off')
+                self.assertEqual(steps[off:off+5], ['off', 'return-off', 'reopen', 'on', 'return-on'])
+                self.assertIn('settings', steps[off+5:])
+
     def setUp(self):
-        self.rows = [query('a', 1000, 1029, False), query('ab', 1030, 1160), query('abc', 1170, 1250)]
+        self.rows = [query('a', 1000, 1030, False), query('ab', 1030, 1170), query('abc', 1170, 1250)]
         self.rows[1]['interval'] = 30
         self.rows[2]['interval'] = 140
         self.spec = dict(mode='burst', steps=['a', 'ab', 'abc'], intervalsMs=[30, 140])
@@ -55,7 +92,8 @@ class Series(unittest.TestCase):
         self.assertEqual(stats['a'], [{'echo': 12, 'superseded': 1}])
         self.assertEqual(stats['ab'], [{'echo': 12, 'search': 55}])
         for i, patch in [(1, dict(interval=29)), (1, dict(target='search-clear')),
-                         (1, dict(effects=[])), (2, dict(stale=True)), (2, dict(effects=['a']))]:
+                         (1, dict(frames=self.rows[1]['frames'][:1])), (2, dict(stale=True)),
+                         (2, dict(frames=self.rows[2]['frames'][:1]))]:
             rows = copy.deepcopy(self.rows)
             rows[i].update(patch)
             with self.subTest(patch=patch), self.assertRaises(ValueError):
@@ -63,12 +101,12 @@ class Series(unittest.TestCase):
         with self.assertRaises(ValueError):
             score.sequence(self.spec, self.rows[:-1], 1000)
         with self.assertRaises(ValueError):
-            score.trial('a', query('a', 1000, 1010, False) | dict(confirmed=1270), 1000)
+            score.trial('a', query('a', 1000, 1010, False) | dict(checked=1020, confirmed=1270, until=1300), 1000)
 
     def test_cadence_is_measured_not_claimed(self):
-        rows = [sample(), sample('appearance', 'appearance', 1151), sample('back', 'library', 1291)]
+        rows = [sample(), sample('appearance', 1151), sample('back', 1291)]
         for i in (0, 1):
-            rows[i]['confirmed'] = rows[i]['checked']
+            rows[i].update(confirmed=None, checked=None, until=rows[i+1]['down'])
         rows[1]['interval'], rows[2]['interval'] = 151, 140
         spec = dict(mode='burst', steps=['settings', 'appearance', 'back'], intervalsMs=[140, 140])
         with self.assertRaisesRegex(ValueError, 'cadence'):
@@ -86,10 +124,10 @@ class Series(unittest.TestCase):
             score.summarize([dict(echo=10, superseded=1)] * 100)
 
     def test_disabled_probe_firing_is_not_a_success(self):
-        probe = sample('page-previous') | dict(enabled=False, frames=[], effects=[])
+        probe = sample('page-previous') | dict(enabled=False, frames=[])
         self.assertEqual(score.trial('disabled', probe, 1000), {})
         with self.assertRaises(ValueError):
-            score.trial('disabled', probe | dict(effects=['library']), 1000)
+            score.trial('disabled', probe | dict(frames=[[1090, False, True, False]]), 1000)
 
 
 class Identity(unittest.TestCase):
@@ -129,8 +167,8 @@ class Identity(unittest.TestCase):
     def test_measured_client_viewport_and_first_row_must_contain_the_hit_and_expected_result(self):
         def box(x, y, w, h):
             return dict(X=x, Y=y, Width=w, Height=h)
-        row = sample('filter-favorites', 'favorites')
-        obs = dict(name='favorites', began=990, ready=995, down=1000, dispatch=1070, target=row['target'],
+        row = sample('filter-favorites')
+        obs = dict(name='favorites', began=990, ready=995, down=1000, activation=1070, target=row['target'],
                    point=[104, 120], control=box(80, 110, 130, 36), source='library',
                    viewport=box(260, 130, 900, 540), row=box(260, 132, 440, 68), anchor='PH00005', state='favorites')
         for patch in ({}, dict(anchor='PH00001'), dict(point=[50, 65]), dict(row=box(100, 132, 440, 68)),
@@ -156,16 +194,19 @@ class Identity(unittest.TestCase):
                              setup=[], observations=[], attempts=[])
                 for i, name in enumerate(spec['steps']):
                     target, source, outcome, _ = score.PLAN['cases'][name]
-                    row = sample(target, outcome, start)
+                    row = sample(target, start)
                     burst = spec['mode'] == 'burst'
                     row['interval'] = (140 if burst else 450) if i else 0
-                    if burst and i+1 < len(spec['steps']):
-                        row['confirmed'] = row['checked']
+                    calibrated = burst and i+1 < len(spec['steps'])
+                    if calibrated:
+                        row.update(checked=None, confirmed=None, until=start+140)
                     group['attempts'].append(row)
                     group['observations'].append(dict(name=name, began=start-15, ready=row['ready'], down=start,
-                        dispatch=row['dispatch'], target=target, point=[100, 100], control=box(80, 80, 40, 40),
+                        activation=row['activation'], target=target, point=[100, 100], control=box(80, 80, 40, 40),
                         source=source, viewport=box(), row=box(), anchor='',
                         state='empty' if outcome == 'library' else outcome.replace('saved-', 'general-')))
+                    if calibrated:
+                        group['observations'][-1].update(viewport=None, row=None, anchor=None, state=None)
                     start += 140 if burst and i+1 < len(spec['steps']) else 450
                 lines.append(group)
             lines.append(dict(complete=True, end=start))
@@ -178,17 +219,31 @@ class Identity(unittest.TestCase):
         candidate = self.pins | dict(source='f'*40, exeSha256='6'*64)
         with tempfile.TemporaryDirectory() as temp:
             dirs = [Path(temp) / role for role in ('baseline', 'candidate')]
+            evidence = {}
             for j, directory in enumerate(dirs):
                 directory.mkdir()
                 for i in range(100):
                     run = f'{j*100+i:032x}'
                     data = trace(header | dict(pair=[self.pins, candidate][j], run=run))
-                    (directory / f'{i}.jsonl').write_text(''.join(json.dumps(v)+'\n' for v in data), 'utf-8')
+                    shard = ''.join(json.dumps(v)+'\n' for v in data).encode()
+                    (directory / f'{i}.jsonl').write_bytes(shard)
+                    handlers = [dict(input=obs['activation'], target=obs['target'], effect=score.PLAN['cases'][obs['name']][2],
+                                     handled=obs['activation']+1, state=obs['activation']+2,
+                                     layout=obs['activation']+3, paint=obs['activation']+4)
+                                for group in data[1:-1] for obs in group['observations']]
+                    evidence[run] = dict(traceSha256=hashlib.sha256(shard).hexdigest(), complete=True, dropped=0, handlers=handlers)
             def compare():
                 return score.compare(0, dirs[0], self.pins, dirs[1], candidate)
             report = compare()
-            self.assertTrue(report['candidate']['passed'])
+            self.assertTrue(report['candidate']['withinBudgets'])
+            self.assertIsNone(report['candidate']['passed'])
+            self.assertEqual(report['candidate']['dispatch'], 'unverified')
             self.assertEqual(report['baseline']['metrics']['single/startup']['page']['n'], 100)
+            linked = score.compare(0, dirs[0], self.pins, dirs[1], candidate, dispatch=evidence)
+            self.assertTrue(linked['candidate']['passed'])
+            self.assertEqual(linked['baseline']['dispatch'], 'linked')
+            self.assertEqual(linked['candidate']['metrics']['burst/off']['page']['n'], 100)
+            self.assertEqual(linked['candidate']['metrics']['single/on']['page']['n'], 100)
             last = dirs[1] / '99.jsonl'
             lines = last.read_text('utf-8').splitlines()
             for idx, patch in [(0, dict(environment=header['environment'] | dict(power='9'*32))),
