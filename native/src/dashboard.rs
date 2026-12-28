@@ -1,17 +1,22 @@
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, fmt::Write, rc::Rc};
 
-use nsh_core::{LiveRegion, prelude::*};
+use nsh_core::{
+    LiveRegion,
+    element::after_render,
+    keymap::{Key, Keystroke},
+    prelude::*,
+};
 use prompthub_core::{
     commands::dashboard::dashboard_stats,
     error::AppError,
-    models::{DashboardStats, PromptRevisionSource, PromptType},
+    models::{DashboardStats, PromptRevisionSource, PromptType, RECENT_DAILY_DAYS},
     services::dashboard::local_day_label,
 };
 use prompthub_native::{locale::LibraryText, publication::LibraryView};
 
 use crate::{
     controls::{Panel, action, choice_feedback, focus_ref, quiet},
-    design::{Design, Palette},
+    design::Design,
 };
 
 crate::catalog!(
@@ -31,6 +36,7 @@ crate::catalog!(
     past_week,
     measured,
     no_events,
+    coverage,
     types,
     folders,
     tags,
@@ -92,13 +98,13 @@ pub fn section(panel: Panel) -> AnyElement {
         let tag = report.panel.language.get();
         let words = Words::for_tag(tag);
         let library = LibraryText::for_tag(tag);
-        let design = report.panel.design.get();
-        let colors = design.colors;
+        // Bind paint and reflow in place so zoom cannot detach the palette's focus origin.
+        let design = report.panel.design;
         let body = view().flex_col().flex_none().min_w(px(0.)).gap_4();
         report.page.with(|page| match page {
             Page::Loading => body.child(
                 text(words.loading)
-                    .text_color(rgb(colors.muted))
+                    .text_color(move || rgb(design.get().colors.muted))
                     .accessibility_live_region(|| LiveRegion::Polite),
             ),
             Page::Failed(error) => {
@@ -109,14 +115,14 @@ pub fn section(panel: Panel) -> AnyElement {
                 )
                 .child(
                     view().flex_row().child(
-                        action(library.retry, library.retry, colors, move || retry.load())
+                        action(library.retry, library.retry, design, move || retry.load())
                             .test_id("dashboard-retry"),
                     ),
                 )
             }
             Page::Ready(stats) => {
                 let reload = report.clone();
-                let refresh = quiet(words.reload, words.reload, colors, move || reload.load())
+                let refresh = quiet(words.reload, words.reload, design, move || reload.load())
                     .test_id("dashboard-refresh");
                 if stats.totals.prompts == 0 {
                     return body
@@ -124,7 +130,7 @@ pub fn section(panel: Panel) -> AnyElement {
                         .child(view().flex_row().child(refresh));
                 }
                 body.child(summary(stats, words, design, refresh))
-                    .child(tables(report.page, report.selected, words, colors))
+                    .child(tables(report.page, report.selected, words, design))
             }
         })
     })
@@ -158,109 +164,150 @@ impl Report {
     }
 }
 
-fn summary(stats: &DashboardStats, w: &'static Words, design: Design, refresh: View) -> View {
-    let colors = design.colors;
+fn summary(stats: &DashboardStats, w: &'static Words, design: Memo<Design>, refresh: View) -> View {
     let totals = &stats.totals;
-    // Wrap in pairs so the fourth figure never sits alone at intermediate widths.
-    let width = 144. * design.scale;
-    let mut strip = view().flex_row().flex_wrap().gap_4();
-    for pair in [
-        [
-            ("prompts", w.prompts, totals.prompts),
-            ("favorites", w.favorites, totals.favorites),
-        ],
-        [
-            ("versions", w.versions, totals.versions),
-            ("uses", w.lifetime, totals.total_usage),
-        ],
-    ] {
-        let mut group = view()
-            .flex_row()
-            .flex_wrap()
-            .gap_4()
-            .w(px(2. * width + 16.))
-            .max_w_full()
-            .flex_auto();
-        for (key, label, value) in pair {
-            group = group.child(
-                readout(format!("{label}: {value}"), colors)
-                    .test_id(&format!("dashboard-{key}"))
-                    .flex_col()
-                    .justify_between()
-                    .gap_2()
-                    .w(px(width))
-                    .max_w_full()
-                    .flex_auto()
-                    .child(text(label).text_color(rgb(colors.muted)))
-                    .child(
-                        text(value.to_string())
-                            .tabular_nums()
-                            .text_size(px(32.))
-                            .text_color(rgb(colors.output()))
-                            .font_weight(FontWeight::BOLD),
-                    ),
-            );
-        }
-        strip = strip.child(group);
-    }
-    let measured = stats.usage_trend.iter().map(|day| day.count).sum::<u64>();
-    let notice = if measured == 0 {
-        w.no_events.to_owned()
+    // Both date labels come from the same local-day snapshot as the counts.
+    let days = &stats.usage_trend;
+    let range = format!("{} – {}", days[0].day, days[days.len() - 1].day);
+    let measured = days.iter().map(|day| day.count).sum::<u64>();
+    let (label, reading) = if measured == 0 {
+        (w.no_events, format!("{} · {range}", w.no_events))
     } else {
-        format!("{}: {measured}", w.measured)
+        (w.measured, format!("{}: {measured} · {range}", w.measured))
     };
-    view().flex_col().gap_3().child(strip).child(
+    let mut period = readout(reading, design)
+        .test_id("dashboard-period")
+        .accessibility_live_region(|| LiveRegion::Polite)
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .max_w_full()
+        .gap_3();
+    if measured != 0 {
+        period = period.child(
+            text(measured.to_string())
+                .tabular_nums()
+                .text_size(px(36.))
+                .font_weight(FontWeight::NORMAL),
+        );
+    }
+    period = period.child(
         view()
-            .flex_row()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .gap_2()
+            .flex_col()
+            .max_w_full()
+            .gap_1()
+            .child(text(label).font_weight(FontWeight::SEMIBOLD))
             .child(
-                text(notice)
-                    .max_w_full()
+                text(range)
                     .tabular_nums()
-                    .accessibility_live_region(|| LiveRegion::Polite),
-            )
-            .child(refresh),
-    )
+                    .text_color(move || rgb(design.get().colors.muted)),
+            ),
+    );
+    let mut strip = view()
+        .flex_row()
+        .flex_wrap()
+        .gap_4()
+        .border_t_1()
+        .border_color(move || rgb(design.get().colors.line))
+        .pt_3();
+    for (id, label, value) in [
+        ("dashboard-prompts", w.prompts, totals.prompts),
+        ("dashboard-favorites", w.favorites, totals.favorites),
+        ("dashboard-versions", w.versions, totals.versions),
+        ("dashboard-uses", w.lifetime, totals.total_usage),
+    ] {
+        let number = value.to_string();
+        // Reflow whole measures before splitting long localized labels or large totals.
+        let width = (number.len() as f32 * 14.).max(144.);
+        strip = strip.child(
+            readout(format!("{label}: {number}"), design)
+                .test_id(id)
+                .flex_col()
+                .justify_between()
+                .gap_1()
+                .w(move || px(width * design.get().scale))
+                .max_w_full()
+                .flex_auto()
+                .child(text(label).text_color(move || rgb(design.get().colors.muted)))
+                .child(text(number).tabular_nums().text_size(px(20.))),
+        );
+    }
+    view()
+        .flex_col()
+        .gap_3()
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .child(period)
+                .child(refresh),
+        )
+        .child(strip)
 }
 
 fn tables(
     page: Signal<Page>,
     selected: Signal<Section>,
     w: &'static Words,
-    colors: Palette,
+    design: Memo<Design>,
 ) -> View {
     let mut tabs = view()
         .role(AccessibilityRole::Tablist)
         .flex_row()
         .flex_wrap()
         .gap_2();
-    for (section, id, label) in [
-        (Section::Leaders, "leaders", w.leaders),
-        (Section::Trend, "trend", w.trend),
-        (Section::Distribution, "distribution", w.breakdown),
-        (Section::Edits, "edits", w.edits),
-    ] {
+    let choices = [
+        (Section::Leaders, "dashboard-leaders", w.leaders),
+        (Section::Trend, "dashboard-trend", w.trend),
+        (Section::Distribution, "dashboard-distribution", w.breakdown),
+        (Section::Edits, "dashboard-edits", w.edits),
+    ];
+    let targets = choices.map(|(section, _, _)| (section, focus_ref()));
+    let select = move |index: usize| {
+        let (section, target) = targets[index];
+        selected.set(section);
+        after_render(move || target.focus());
+    };
+    for (index, (section, id, label)) in choices.into_iter().enumerate() {
+        let keys = [Key::Left, Key::Right, Key::Home, Key::End];
         tabs = tabs.child(
             view()
-                .element_ref(&focus_ref())
+                .element_ref(&targets[index].1)
                 .accessible(true)
                 .focusable(true)
-                .test_id(&format!("dashboard-{id}"))
+                .test_id(id)
                 .role(AccessibilityRole::Tab)
                 .label(label)
                 .accessibility_state(move || AccessibilityState {
                     selected: selected.get() == section,
                     ..Default::default()
                 })
-                .on_press(move || selected.set(section))
+                .on_press(move || select(index))
+                .capture_keys(KeyCapture::keys(keys.into_iter().map(|key| Keystroke {
+                    key,
+                    modifiers: Default::default(),
+                })))
+                .on_key_down(move |event: &KeyEvent| {
+                    if event.default_prevented && !event.is_composing {
+                        let last = targets.len() - 1;
+                        match event.key.as_str() {
+                            "ArrowLeft" => select(index.saturating_sub(1)),
+                            "ArrowRight" => select((index + 1).min(last)),
+                            "Home" => select(0),
+                            "End" => select(last),
+                            _ => {}
+                        }
+                    }
+                })
                 .max_w_full()
                 .px_3()
                 .py_2()
-                .rounded_full()
+                .rounded(px(4.))
                 .bg(move || {
+                    let colors = design.get().colors;
                     rgb(if selected.get() == section {
                         colors.rail
                     } else {
@@ -269,13 +316,14 @@ fn tables(
                 })
                 .border_b(px(2.))
                 .border_color(move || {
+                    let colors = design.get().colors;
                     rgb(if selected.get() == section {
-                        colors.accent
+                        colors.focus()
                     } else {
                         colors.sheet
                     })
                 })
-                .map(|tab| choice_feedback(tab, colors))
+                .map(|tab| choice_feedback(tab, design))
                 .child(text(label).max_w_full().font_weight(FontWeight::SEMIBOLD)),
         );
     }
@@ -288,7 +336,7 @@ fn tables(
                 let Page::Ready(stats) = page else {
                     return view();
                 };
-                table(stats, selected.get(), w, colors)
+                table(stats, selected.get(), w, design)
             })
         }))
 }
@@ -301,7 +349,8 @@ fn kind(value: PromptType, w: &Words) -> &'static str {
     }
 }
 
-fn table(stats: &DashboardStats, section: Section, w: &Words, colors: Palette) -> View {
+fn table(stats: &DashboardStats, section: Section, w: &Words, design: Memo<Design>) -> View {
+    let muted = move || rgb(design.get().colors.muted);
     let mut list = view().flex_col().gap_2();
     let heading = |name: &'static str| {
         text(name)
@@ -312,37 +361,59 @@ fn table(stats: &DashboardStats, section: Section, w: &Words, colors: Palette) -
     };
     match section {
         Section::Leaders => {
-            let days = &stats.usage_trend[stats.usage_trend.len() - 7..];
+            let days = &stats.usage_trend[stats.usage_trend.len() - RECENT_DAILY_DAYS..];
             list = list.child(
                 text(format!(
                     "{} · {} – {}",
-                    w.past_week, days[0].day, days[6].day
+                    w.past_week,
+                    days[0].day,
+                    days[RECENT_DAILY_DAYS - 1].day
                 ))
-                .text_color(rgb(colors.muted))
+                .text_color(muted)
                 .tabular_nums(),
             );
-            for leader in &stats.usage_top {
-                let daily = leader.recent_daily.map(|n| n.to_string()).join("   ");
-                let detail = format!("{}   ·   {daily}", kind(leader.prompt_type, w));
-                list = list.child(row(
-                    &leader.title,
-                    leader.usage_count.to_string(),
-                    Some(detail),
-                    colors,
-                ));
+            for (index, leader) in stats.usage_top.iter().enumerate() {
+                let kind = kind(leader.prompt_type, w);
+                let lifetime = format!("{}: {}", w.lifetime, leader.usage_count);
+                let mut label = format!("{} · {kind} · {lifetime} · {}", leader.title, w.past_week);
+                let mut daily = format!("{kind} ·");
+                for (day, count) in days.iter().zip(leader.recent_daily) {
+                    write!(label, " · {}: {count}", day.day).unwrap();
+                    write!(daily, "   {count}").unwrap();
+                }
+                list = list.child(
+                    readout(label, design)
+                        .test_id(&format!("dashboard-leader-{index}"))
+                        .flex_col()
+                        .gap_1()
+                        .py_2()
+                        .child(
+                            view()
+                                .flex_row()
+                                .flex_wrap()
+                                .justify_between()
+                                .gap_2()
+                                .child(
+                                    text(leader.title.clone())
+                                        .max_w_full()
+                                        .font_weight(FontWeight::SEMIBOLD),
+                                )
+                                .child(text(lifetime).max_w_full().tabular_nums()),
+                        )
+                        .child(text(daily).tabular_nums().text_color(muted)),
+                );
             }
         }
         Section::Trend => {
-            let peak = stats
-                .usage_trend
-                .iter()
-                .map(|d| d.count)
-                .max()
-                .unwrap_or(0)
-                .max(1);
+            list = list.child(text(w.coverage).text_color(muted));
+            let peak = stats.usage_trend.iter().map(|d| d.count).max().unwrap_or(0);
+            if peak == 0 {
+                return list;
+            }
             for day in stats.usage_trend.iter().rev() {
                 list = list.child(
-                    readout(format!("{} · {}: {}", day.day, w.trend, day.count), colors)
+                    readout(format!("{} · {}: {}", day.day, w.trend, day.count), design)
+                        .test_id(&format!("dashboard-day-{}", day.day))
                         .flex_row()
                         .gap_4()
                         .py_1()
@@ -353,20 +424,16 @@ fn table(stats: &DashboardStats, section: Section, w: &Words, colors: Palette) -
                                 .flex_1()
                                 .min_w(px(0.))
                                 .rounded(px(4.))
-                                .bg(rgb(colors.control()))
+                                .bg(move || rgb(design.get().colors.control()))
                                 .child(
                                     view()
                                         .h(px(8.))
                                         .rounded(px(4.))
                                         .w(relative(day.count as f32 / peak as f32))
-                                        .bg(rgb(colors.output())),
+                                        .bg(move || rgb(design.get().colors.accent)),
                                 ),
                         )
-                        .child(
-                            text(day.count.to_string())
-                                .tabular_nums()
-                                .text_color(rgb(colors.output())),
-                        ),
+                        .child(text(day.count.to_string()).tabular_nums()),
                 );
             }
         }
@@ -377,7 +444,7 @@ fn table(stats: &DashboardStats, section: Section, w: &Words, colors: Palette) -
                     kind(entry.prompt_type, w),
                     entry.count.to_string(),
                     None,
-                    colors,
+                    design,
                 ));
             }
             list = list.child(heading(w.folders));
@@ -390,7 +457,7 @@ fn table(stats: &DashboardStats, section: Section, w: &Words, colors: Palette) -
                 } else {
                     &entry.name
                 };
-                list = list.child(row(title, entry.count.to_string(), None, colors));
+                list = list.child(row(title, entry.count.to_string(), None, design));
             }
             list = list.child(heading(w.tags));
             if stats.tag_distribution.is_empty() {
@@ -402,14 +469,14 @@ fn table(stats: &DashboardStats, section: Section, w: &Words, colors: Palette) -
                 } else {
                     &entry.tag
                 };
-                list = list.child(row(title, entry.count.to_string(), None, colors));
+                list = list.child(row(title, entry.count.to_string(), None, design));
             }
         }
         Section::Edits => {
             if stats.recent_edits.is_empty() {
                 list = list.child(text(w.none));
             }
-            for edit in &stats.recent_edits {
+            for (index, edit) in stats.recent_edits.iter().enumerate() {
                 let source = match edit.source_action {
                     PromptRevisionSource::Create => w.created,
                     PromptRevisionSource::Save => w.saved,
@@ -418,19 +485,22 @@ fn table(stats: &DashboardStats, section: Section, w: &Words, colors: Palette) -
                     PromptRevisionSource::Import => w.imported,
                     PromptRevisionSource::Replace => w.replaced,
                 };
-                list = list.child(row(
-                    &edit.title,
-                    local_day_label(&edit.edited_at),
-                    Some(source.to_owned()),
-                    colors,
-                ));
+                list = list.child(
+                    row(
+                        &edit.title,
+                        local_day_label(&edit.edited_at),
+                        Some(source),
+                        design,
+                    )
+                    .test_id(&format!("dashboard-edit-{index}")),
+                );
             }
         }
     }
     list
 }
 
-fn readout(label: String, colors: Palette) -> View {
+fn readout(label: String, design: Memo<Design>) -> View {
     view()
         .accessible(true)
         .role(AccessibilityRole::Text)
@@ -440,11 +510,11 @@ fn readout(label: String, colors: Palette) -> View {
         .focus_visible(|s| {
             s.outline(px(2.))
                 .outline_offset(px(2.))
-                .outline_color(rgb(colors.accent))
+                .outline_color(move || rgb(design.get().colors.focus()))
         })
 }
 
-fn row(title: &str, value: String, detail: Option<String>, colors: Palette) -> View {
+fn row(title: &str, value: String, detail: Option<&'static str>, design: Memo<Design>) -> View {
     let mut label = format!("{title}: {value}");
     let mut left = view()
         .flex_col()
@@ -454,10 +524,10 @@ fn row(title: &str, value: String, detail: Option<String>, colors: Palette) -> V
         .child(text(title.to_owned()));
     if let Some(detail) = detail {
         label.push_str(" · ");
-        label.push_str(&detail);
-        left = left.child(text(detail).tabular_nums().text_color(rgb(colors.muted)));
+        label.push_str(detail);
+        left = left.child(text(detail).text_color(move || rgb(design.get().colors.muted)));
     }
-    readout(label, colors)
+    readout(label, design)
         .flex_row()
         .gap_4()
         .py_2()
@@ -467,7 +537,6 @@ fn row(title: &str, value: String, detail: Option<String>, colors: Palette) -> V
             text(value)
                 .tabular_nums()
                 .text_right()
-                .text_color(rgb(colors.output()))
                 .font_weight(FontWeight::SEMIBOLD),
         )
 }
