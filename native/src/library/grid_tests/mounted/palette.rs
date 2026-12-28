@@ -102,6 +102,50 @@ fn workbench(state: Arc<AppState>) -> Window {
 }
 
 #[test]
+fn native_glass_landmarks_share_the_full_client_when_shrinking_and_growing() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let mut window = workbench(state.state.clone());
+    for settings in [false, true] {
+        if settings {
+            window.press("nav-settings");
+        }
+        for width in [
+            1200., 800., 761., 760., 759., 720., 759., 760., 761., 800., 1200.,
+        ] {
+            let height = if width == 1200. { 800. } else { 600. };
+            window.core.set_viewport(size(px(width), px(height)));
+            window.render();
+            let rail = window.id("workbench-rail");
+            let content = window.id("workbench-content");
+            assert_eq!(
+                window.nodes[&rail].accessibility.role,
+                AccessibilityRole::Navigation
+            );
+            assert_eq!(
+                window.nodes[&content].accessibility.role,
+                AccessibilityRole::Region
+            );
+            let nav = window.core.measure(rail).unwrap();
+            let work = window.core.measure(content).unwrap();
+            assert_eq!(nav.page.x.0, 0.);
+            assert_eq!(nav.page.y.0, 0.);
+            assert_eq!(work.page.y.0, 0.);
+            assert!(nav.frame.size.width.0 > 0.);
+            assert_eq!(nav.frame.size.height.0, height);
+            assert_eq!(work.frame.size.height.0, height);
+            assert_eq!(nav.frame.size.width.0, work.page.x.0);
+            assert_eq!(work.page.x.0 + work.frame.size.width.0, width);
+            if settings {
+                assert!(window.find("nav-security").is_some());
+            } else {
+                assert!(window.find("search-input").is_some());
+            }
+        }
+    }
+}
+
+#[test]
 fn the_active_editor_tab_keeps_its_selection_wash_under_the_pointer() {
     use nsh_core::tailwind::state::{HOVERED, PRESSED};
 
@@ -164,6 +208,62 @@ fn changing_theme_keeps_the_active_variable_input() {
     let hit = prompt_suggestions("Travel", &state).unwrap().remove(0);
     let saved = prompt_get(hit.id, &state).unwrap();
     assert_eq!(saved.variables[0].default_value.as_deref(), Some("旅人"));
+}
+
+#[test]
+fn native_glass_shows_solid_offscreen_and_restores_the_other_themes_accent() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let mut window = workbench(state.state.clone());
+    window.press("nav-settings");
+    let press = |window: &mut Window, label: &str| {
+        let id = window
+            .nodes
+            .iter()
+            .find_map(|(id, props)| {
+                (props.accessibility.label.as_deref() == Some(label)).then_some(*id)
+            })
+            .unwrap_or_else(|| panic!("missing {label}"));
+        assert!(
+            window
+                .core
+                .component_event(id, EventKind::Press, &EventPayload::None)
+        );
+        window.render();
+    };
+    press(&mut window, "Appearance");
+    let status = window.id("window-material");
+    assert_eq!(
+        window.nodes[&status].accessibility.role,
+        AccessibilityRole::Status
+    );
+    assert!(
+        window
+            .text
+            .values()
+            .any(|s| s == "Window background: solid.")
+    );
+
+    press(&mut window, "Theme: Claude");
+    window.until(|w| w.find("window-material").is_none());
+    press(&mut window, "Accent color: Sapphire");
+    window.until(|w| {
+        w.nodes.values().any(|p| {
+            p.accessibility.label.as_deref() == Some("Accent color: Sapphire")
+                && p.accessibility.state.pressed == Some(Checked::True)
+        })
+    });
+    press(&mut window, "Theme: Native Glass");
+    window.until(|w| w.find("window-material").is_some());
+    let saved = settings_get(&state).unwrap();
+    assert_eq!(saved.theme_family.as_deref(), Some("airy-glass"));
+    assert_eq!(saved.accent_color.as_deref(), Some("Sapphire"));
+    press(&mut window, "Theme: Claude");
+    window.until(|w| w.find("window-material").is_none());
+    assert!(window.nodes.values().any(|p| {
+        p.accessibility.label.as_deref() == Some("Accent color: Sapphire")
+            && p.accessibility.state.pressed == Some(Checked::True)
+    }));
 }
 
 #[test]

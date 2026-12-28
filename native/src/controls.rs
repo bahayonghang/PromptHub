@@ -88,12 +88,12 @@ pub(crate) fn choice_feedback(item: View, theme: impl Colors) -> View {
             s.bg(move || rgb(theme.colors().rail))
                 .outline(px(1.))
                 .outline_offset(px(-1.))
-                .outline_color(move || rgb(theme.colors().accent))
+                .outline_color(move || rgb(theme.colors().focus()))
         })
         .focus_visible(|s| {
             s.outline(px(2.))
                 .outline_offset(px(2.))
-                .outline_color(move || rgb(theme.colors().accent))
+                .outline_color(move || rgb(theme.colors().focus()))
         })
 }
 
@@ -108,11 +108,11 @@ pub(crate) fn switch_track(design: Memo<Design>, enabled: bool) -> View {
         .border_1()
         .border_color(move || {
             let c = design.get().colors;
-            rgb(if enabled { c.accent } else { c.edge() })
+            rgb(if enabled { c.focus() } else { c.edge() })
         })
         .bg(move || {
             let c = design.get().colors;
-            rgb(if enabled { c.accent } else { c.sheet })
+            rgb(if enabled { c.focus() } else { c.sheet })
         })
         .px_1()
         .when(enabled, |track| track.justify_end())
@@ -167,13 +167,13 @@ fn button(
         .justify_center()
         .px_3()
         .py_2()
-        .rounded_full()
+        .rounded(px(6.))
         .focus_visible(|s| {
             s.outline(px(2.))
                 .outline_offset(px(2.))
-                .outline_color(move || rgb(colors.colors().accent))
+                .outline_color(move || rgb(colors.colors().focus()))
         })
-        .style_when(primary, |s| s.bg(move || rgb(colors.colors().accent)))
+        .style_when(primary, |s| s.bg(move || rgb(colors.colors().focus())))
         .hover(|s| {
             if primary {
                 s.underline()
@@ -185,11 +185,11 @@ fn button(
             if primary {
                 s.outline(px(2.))
                     .outline_offset(px(2.))
-                    .outline_color(move || rgb(colors.colors().accent))
+                    .outline_color(move || rgb(colors.colors().focus()))
             } else {
                 s.bg(move || rgb(colors.colors().rail))
                     .outline(px(1.))
-                    .outline_color(move || rgb(colors.colors().accent))
+                    .outline_color(move || rgb(colors.colors().focus()))
             }
         })
         .child(
@@ -216,7 +216,7 @@ pub fn text_input(label: impl Into<SharedString>, colors: impl Colors) -> Input 
         .min_w(px(0.))
         .px_3()
         .py_2()
-        .rounded(px(12.))
+        .rounded(px(6.))
         .text_color(move || rgb(colors.colors().ink))
         .bg(move || rgb(colors.colors().sheet))
         .border_1()
@@ -224,6 +224,6 @@ pub fn text_input(label: impl Into<SharedString>, colors: impl Colors) -> Input 
         .focus(|s| {
             s.outline(px(2.))
                 .outline_offset(px(2.))
-                .outline_color(move || rgb(colors.colors().accent))
+                .outline_color(move || rgb(colors.colors().focus()))
         })
 }

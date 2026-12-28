@@ -116,7 +116,11 @@ The file carries two groups, light and dark. The sections below describe the lig
 
 ## PromptHub desktop adaptation
 
-Four ChatGPT interface attributes guide the desktop workbench:
+The Airy Glass field, Sky tokens, CSS examples and sheet geometry in this
+document apply to **React/Tauri**. The native workbench follows the separate
+contract below. Both desktops share preference identifiers, not paint recipes.
+
+Four ChatGPT interface attributes guide the Tauri workbench:
 
 - Soft blue, translucent pill selection and minimal dividers group sidebar destinations.
 - Rounded controls and quiet list rows keep prompt titles and summaries easy to scan.
@@ -129,19 +133,52 @@ output roles in Airy Glass.
 
 ### Native workbench
 
-**Agreed GPUI redesign, not yet implemented** ([spec #49](https://github.com/bahayonghang/PromptHub/issues/49),
-[window #53](https://github.com/bahayonghang/PromptHub/issues/53)). In GPUI,
-map the default and saved Airy Glass choice to Design Atlas Native Glass
-(Fluent Blue) without rewriting shared preferences. Use one Windows 11 Mica
-backdrop across the title bar and navigation rail, with a distinct content
-surface instead of two floating sheets. Use solid surfaces when accessibility
-settings or platform capabilities require them. Keep the other palettes and
-leave Tauri's Airy Glass appearance unchanged.
+**Design Atlas `style:native-glass`, Fluent Blue** ([window #53](https://github.com/bahayonghang/PromptHub/issues/53)).
+The GPUI default and `airy-glass` select Native Glass. Do not migrate the key
+or overwrite an inactive accent, variant, font stack, size, density or mode.
+PromptHub, Catppuccin and Claude keep their palettes. Use explicit light/dark
+or follow the system. Window zoom and monochrome are local to this window;
+system high contrast takes priority.
+
+Keep the system title bar, sizing frame and caption controls. On Windows 11
+build 22621 or later with transparency and advanced effects enabled, request
+one system Mica backdrop on the **visible** main window. Leave the root and
+navigation clear over it. No gradient, nested blur, floating sheets, outer
+gutters or card shadows. The reading surface meets the full-height rail at a
+one-unit divider. Use a 4-unit spacing rhythm, small control corners and at
+most 8 units on overlays. Menus, dialogs and text wells stay opaque. Use
+immediate press, selection and keyboard focus feedback without idle animation
+or subtree opacity.
+
+The [Rust roles](native/src/design.rs) use the following light / dark pairs.
+Use the opaque composites for reading and for all solid states:
+
+| Role | Light | Dark |
+|---|---|---|
+| Solid window | `#F3F3F3` | `#202020` |
+| Content | `#F9F9F9` | `#292929` |
+| Ink / muted | `#1A1A1A` / `#595959` | `#F3F3F3` / `#B4B4B4` |
+| Selection | `#DBE7F1` | `#334750` |
+| Accent text | `#0054A6` | `#76D4FF` |
+| Focus / primary | `#005FB8` | `#60CDFF` |
+| Divider / control edge | `#E4E4E4` / `#757575` | `#303030` / `#9B9B9B` |
+
+Switch to solid for accessibility, disabled effects, inactive windows or
+unsupported hosts. Report a failed request separately from missing support.
+Check text at 4.5:1 (large text 3:1) and meaningful indicators at 3:1 on
+the actual composite, including hover, press, selection and focus. Decorative
+dividers do not serve as control edges. A successful API call or token check
+does not verify the foreground material.
+
+Start at 1200×800 with a minimum **client** size of 720×600 logical units.
+Measure both navigation layouts against the whole client, never the space
+left after the rail. Use the Navigation and content Region bounds for
+observation, not a nominal rail width.
 
 The planned rail pins identity, primary navigation and bottom utilities around
 independently scrolling folders and tags. Settings replaces it with searchable
-categories. The planned minimum client size is 720×600 logical units. At
-standard density, both rails collapse to accessible icons at a client width
+categories. At standard density, both planned rails collapse to accessible
+icons at a client width
 of 760 or less and expand above 760. Measure the width before laying out the
 rail. [Settings search](https://github.com/bahayonghang/PromptHub/issues/55)
 shows the prerequisite for an unavailable public setting. Selecting it
@@ -151,20 +188,11 @@ Apply the same visual hierarchy to the library, Dashboard, editor, Playground
 and overlays. [Windows acceptance #60](https://github.com/bahayonghang/PromptHub/issues/60)
 requires foreground evidence, not just token checks.
 
-**Current implementation.** Both desktops use the Sky field and two independent sheets for Airy Glass.
-The [native tokens](native/src/design.rs) keep at least 16 logical pixels of
-field around and between navigation and work. The GPUI embed paints static
-gradients, rounded paper, an inner highlight and one soft shadow. It has no
-local backdrop blur: use the solid fallback for paper and overlays, with
-opaque reading surfaces, flat list rows and recessed wells. Do not composite
-text by reducing a subtree's opacity. Paper edges are decorative, never a
-control boundary. Test the actual native fills, not the CSS examples below.
-
-Keep the other three theme families, density and font preferences. System
-high contrast takes precedence over the window's monochrome option and
-removes decorative depth. Window zoom and contrast leave saved font size
-and OS settings unchanged. Use immediate focus, pressed and selection cues
-without continuous motion.
+Check resizing in both directions through 720, 759, 760, 761 and 800 at
+600 high and back to 1200×800 at 100%, 125% and 150% DPI. Check active
+light/dark and solid modes, caption drag, Snap Layouts, restore, minimize,
+close-to-tray and keyboard operation on Windows. These are acceptance checks,
+not results from an offscreen mount.
 
 Keep selection and keyboard focus visible across list/grid changes. At narrow
 widths or larger text sizes, move actions below the title rather than shrinking

@@ -12,6 +12,7 @@ use serde_json::json;
 use crate::{
     controls::{Panel, action, focus_ref, quiet, switch_track},
     design::{ACCENTS, Appearance, Design},
+    window::Material,
 };
 
 #[cfg(all(test, windows))]
@@ -36,7 +37,7 @@ crate::catalog!(
     on,
     off,
     family,
-    airy,
+    native_glass,
     prompt_hub,
     catppuccin,
     claude,
@@ -49,7 +50,11 @@ crate::catalog!(
     macchiato,
     mocha,
     accent,
-    sky_hint,
+    fluent_hint,
+    mica,
+    solid,
+    unsupported,
+    material_failed,
     rosewater,
     flamingo,
     pink,
@@ -102,6 +107,17 @@ crate::catalog!(
     window_zoom,
     window_contrast,
 );
+
+impl Words {
+    fn material(&self, material: Material) -> &'static str {
+        match material {
+            Material::Mica => self.mica,
+            Material::Solid => self.solid,
+            Material::Unsupported => self.unsupported,
+            Material::Failed => self.material_failed,
+        }
+    }
+}
 
 #[derive(Clone, PartialEq)]
 enum Change {
@@ -633,7 +649,7 @@ fn appearance_choices(editor: &Rc<Editor>, words: &'static Words) -> View {
             words,
             selected.family,
             [
-                ("airy-glass", words.airy),
+                ("airy-glass", words.native_glass),
                 ("prompthub", words.prompt_hub),
                 ("catppuccin", words.catppuccin),
                 ("claude", words.claude),
@@ -665,7 +681,23 @@ fn appearance_choices(editor: &Rc<Editor>, words: &'static Words) -> View {
         ));
     }
     if selected.family == "airy-glass" {
-        body = body.child(text(words.sky_hint).text_color(move || rgb(design.get().colors.muted)));
+        let material = editor.panel.host.material;
+        body = body
+            .child(text(words.fluent_hint).text_color(move || rgb(design.get().colors.muted)))
+            .child(
+                text(move || words.material(material.get()))
+                    .test_id("window-material")
+                    .role(AccessibilityRole::Status)
+                    .accessibility_live_region(|| LiveRegion::Polite)
+                    .text_color(move || {
+                        let colors = design.get().colors;
+                        rgb(if material.get() == Material::Failed {
+                            colors.ink
+                        } else {
+                            colors.muted
+                        })
+                    }),
+            );
     } else {
         let labels = [
             words.rosewater,
@@ -733,6 +765,27 @@ mod tests {
     use super::{Change, Words};
 
     #[test]
+    fn native_glass_labels_report_the_effective_material_in_every_language() {
+        use crate::window::Material;
+
+        for tag in prompthub_native::locale::LANGUAGES {
+            let words = Words::for_tag(tag);
+            assert!(words.native_glass.contains("Native Glass"));
+            assert!(words.fluent_hint.contains("Fluent Blue"));
+            assert!(words.material(Material::Mica).contains("Mica"));
+            let solid = words.material(Material::Solid);
+            let failed = words.material(Material::Failed);
+            let unsupported = words.material(Material::Unsupported);
+            assert_ne!(solid, failed);
+            assert_ne!(solid, unsupported);
+            assert_ne!(failed, unsupported);
+            for label in [solid, failed, unsupported] {
+                assert_ne!(label, words.material(Material::Mica));
+            }
+        }
+    }
+
+    #[test]
     fn language_picker_can_be_read_after_switching_to_an_unfamiliar_language() {
         for locale in prompthub_native::locale::LANGUAGES {
             let w = Words::for_tag(locale);
@@ -792,6 +845,13 @@ mod tests {
         assert_eq!(saved.density.as_deref(), Some("Comfortable"));
         assert_eq!(saved.font_scale.as_deref(), Some("Extra Large"));
         assert_eq!(saved.theme, "light");
+        let restored = Change::Family("catppuccin").save(&reopened).unwrap();
+        let appearance = super::Appearance::from_settings(&restored);
+        assert_eq!(appearance.accent, "Sapphire");
+        assert_eq!(appearance.variant, "macchiato");
+        assert_eq!(appearance.mode, "light");
+        assert_eq!(appearance.size, "Extra Large");
+        assert_eq!(appearance.density, "Comfortable");
     }
 
     #[test]
