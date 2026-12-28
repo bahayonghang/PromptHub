@@ -102,6 +102,7 @@ motion:
   press-duration: 120ms
 ---
 <!-- design-atlas: entry=style:airy-glass; source=first-party; license=MIT -->
+<!-- customized: The native workbench uses style:native-glass. Its approved changes are separate from the React/Tauri palette. -->
 <!-- palette: sky; reason: explicit --palette sky -->
 
 ## Overview
@@ -213,6 +214,45 @@ and 6 at 800×600 logical client size. Exclude clipped and offscreen rows.
 These are [reading and focus checks](migration/native/README.md#reading-and-focus-replay-43),
 not measured results. Verify speech and presented frames separately on each
 installed target before [retirement](migration/native/README.md#reversible-retirement-48).
+
+#### GPUI library and modal changes (approved, not yet implemented)
+
+[Spec #61](https://github.com/bahayonghang/PromptHub/issues/61) revises the
+current native rules above. Keep Native Glass, Fluent Blue and the saved
+appearance choices. These changes do not apply to React/Tauri.
+
+- **Main navigation:** Library and Dashboard share a width remembered across
+  restarts. Above 760 logical client units, drag the divider continuously
+  from 184 up to the width that leaves 480 usable units for content. Support
+  keyboard adjustment and reset. Double-click resets to 232. At 760 or less,
+  show the 56-unit icon rail. Temporary limits never overwrite the preferred
+  width. Settings keeps its existing fixed and collapsed widths.
+- **List and Grid:** Use List for scanning and Grid for comparing descriptions.
+  Keep List's two-line text block and whole-row density targets. Separate
+  sorting from batch and view controls. Grid uses one to four columns based
+  on available space, with three at 1200 and two at 800 at default settings.
+  Use tonal separation, consistent gutters, no shadows and aligned footers.
+  Allow two title lines and three description lines. If no description is
+  available, show type, tags and update date without reading the prompt body.
+- **Actions:** Keep compact localized counts and visible, named icons for
+  Favorite, Edit or locked Info, and Copy. Distinguish selection with a
+  leading mark and tint, not a title underline. A single click selects.
+  Edit, double-click and Enter open the editor's Content tab directly.
+  Keep all former Details information in the editor. Only locked prompts
+  open read-only Info with public metadata and unlock guidance. Keep the
+  locked Copy slot disabled. Preserve draft protection and return focus.
+  In batch mode, disable Edit and Info without hiding them. A body click
+  toggles membership immediately. The second click of a double-click on
+  that same item does not toggle it again. Enter toggles once. Favorite
+  and Copy act independently when permitted and never change membership.
+- **Modal panels:** On an active, effects-enabled Windows 11 build 22621+
+  window, frost only the top blocking panel, including the command palette.
+  Blur the application content behind its bounds, tint the panel, dim the
+  exterior and keep input wells solid. Do not stack blur, capture the desktop
+  or retain revoked content. The existing solid-mode rules still apply.
+  Ordinary menus, tooltips, notifications and system file pickers do not change.
+  Verify actual blur against a matched foreground control, not a Mica flag
+  or a darker overlay.
 
 ## Colourway
 
