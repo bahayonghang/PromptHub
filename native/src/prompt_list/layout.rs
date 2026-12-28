@@ -81,6 +81,10 @@ pub(super) struct Position {
 }
 
 impl Position {
+    pub(super) fn layout(self) -> Option<Layout> {
+        self.current.map(|(geometry, _)| geometry.layout)
+    }
+
     pub fn switch(
         &mut self,
         next: Geometry,
@@ -93,26 +97,21 @@ impl Position {
             self.current = Some((next, offset));
             return offset;
         };
-        let offset = match self.previous {
+        let mut offset = match self.previous {
             Some((back, saved)) if back == next && (expected - view.offset).abs() < 1. => saved,
             _ => {
                 let line = view.offset / from.height;
                 let anchor = line.floor() as usize * from.columns;
-                let mapped = ((anchor / next.columns) as f32 + line.fract()) * next.height;
-                // Never jump to a selection the user already scrolled away from.
-                // Keep a visible keyboard cursor in view when the grid is taller.
-                match focus {
-                    Some(i) if from.reveal(view, i) == view.offset => next.reveal(
-                        Viewport {
-                            offset: mapped,
-                            ..view
-                        },
-                        i,
-                    ),
-                    _ => mapped,
-                }
+                ((anchor / next.columns) as f32 + line.fract()) * next.height
             }
         };
+        // Even an exact round trip can have a new keyboard cursor. Preserve
+        // it if visible, but never chase a selection the user scrolled past.
+        if let Some(i) = focus
+            && from.reveal(view, i) == view.offset
+        {
+            offset = next.reveal(Viewport { offset, ..view }, i);
+        }
         let extent = count.div_ceil(next.columns) as f32 * next.height;
         let offset = offset.clamp(0., (extent - view.height).max(0.));
         self.previous = Some((from, view.offset));

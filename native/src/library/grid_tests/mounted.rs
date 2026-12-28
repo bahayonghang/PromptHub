@@ -12,6 +12,7 @@ use prompthub_core::{
 };
 
 mod bundle;
+mod browsing;
 mod palette;
 
 // Mount the production library in NSH, without a desktop window, tray, or
@@ -39,13 +40,14 @@ impl Component for Fixture {
                 }
             });
         }
+        let language = engine_context::<&'static str>().map_or("en", |v| *v);
         let surface = Surface {
             host: window::Host::new(),
             temporary: engine_context::<startup::Mode>()
                 .is_some_and(|mode| *mode == startup::Mode::Temporary),
             session: signal_with(None, SignalEquals::Never),
             settings,
-            language: computed(|| "en"),
+            language: computed(move || language),
             design: system_design(settings, reading),
             selected: signal(None),
             display: signal_with(
