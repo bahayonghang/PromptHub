@@ -36,7 +36,12 @@ fn private_echo_keeps_profile_edits_but_not_a_stream_across_relock() {
     assert_eq!(profile_list(&state).unwrap()[0].name, "Offline");
     window.press("play-setup");
     window.press("play-run");
-    window.until(|w| w.find("play-output").is_some_and(|id| w.text[&id] == body));
+    // The adapter can receive the output node before its first text update.
+    window.until(|w| {
+        w.find("play-output")
+            .and_then(|id| w.text.get(&id))
+            .is_some_and(|text| text == body)
+    });
     assert_eq!(run_list(&state).unwrap()[0].status, "running");
     window.press("editor-lock");
     security_unlock(password.into(), &state).unwrap();
