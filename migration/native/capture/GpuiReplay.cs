@@ -3,6 +3,7 @@ using System.Text.Json;
 sealed class GpuiReplay(JsonElement plan, Desktop desktop, Input input, nint window, int size, StreamWriter output)
 {
     readonly Dictionary<string, GpuiReference> queries = [];
+    readonly Dictionary<(string, int), GpuiAttempt> singles = [];
     Box client;
     static long Now => Stopwatch.GetTimestamp();
     static long Ms(int value) => value * Stopwatch.Frequency / 1000;
@@ -48,85 +49,84 @@ sealed class GpuiReplay(JsonElement plan, Desktop desktop, Input input, nint win
         throw new TimeoutException();
     }
 
-    void Activate(GpuiAttempt a, GpuiView view, long scheduled, long deadline)
+    void Activate(GpuiAttempt a, GpuiView view, long deadline)
     {
         var target = view.Target(a.Target);
         if (target.Enabled == a.Disabled || a.Search && !target.Focused) throw new InvalidDataException();
         a.Control = target;
+        a.Aim = Now;
         if (!a.Search) (a.X, a.Y) = GpuiView.Hit(target, input, true);
         a.Ready = Now;
         if (a.Name != "startup")
         {
             a.Before = GpuiShot.Read(client);
+            if (a.Target == "back" && a.Source is "general-on" or "general-off")
+                Read().Expect(a.Source, size);
             if (a.Click) a.Hover = a.Before.Inspect(p => p.Hash(target.Area));
+            if (!a.Search) GpuiView.Hit(target, input, false);
         }
-        if (scheduled != 0) Until(scheduled);
         if (Now > deadline) throw new TimeoutException();
+        Send(a, false);
+    }
+
+    void Send(GpuiAttempt a, bool burst)
+    {
         if (a.Search)
         {
-            a.Down = a.Dispatch = input.Key(char.ToUpperInvariant(a.Name[^1]));
+            a.Down = a.Activation = input.Key(char.ToUpperInvariant(a.Name[^1]));
             return;
         }
         if (a.Metric == "scroll")
         {
-            a.Down = a.Dispatch = input.Wheel(-120);
+            a.Down = a.Activation = input.Wheel(-120);
             return;
         }
-        if (a.Name != "startup") GpuiView.Hit(target, input, false);
+        var target = a.Control!;
         a.Down = input.Down();
         try
         {
-            Until(a.Down + Ms(38));
-            a.Held = Desktop.Snapshot(target.Area, (_, p) => p.Hash(target.Area));
-            GpuiView.Hit(target, input, false);
+            if (burst)
+            {
+                Until(a.Down + Duration("holdMs") - Ms(5));
+                GpuiView.BurstHit(target, a.X, a.Y);
+            }
+            else
+            {
+                Until(a.Down + Ms(38));
+                a.Held = Desktop.Snapshot(target.Area, (_, p) => p.Hash(target.Area));
+                GpuiView.Hit(target, input, false);
+            }
             Until(a.Down + Duration("holdMs"));
         }
-        finally { a.Dispatch = input.Up(); }
+        finally { a.Activation = input.Up(); }
     }
 
     static bool Moved(GpuiView source, GpuiView destination) =>
         string.CompareOrdinal(destination.Anchor, source.Anchor) > 0 ||
         destination.Anchor == source.Anchor && destination.FirstRow.Y < source.FirstRow.Y;
 
-    void Verify(GpuiAttempt a, GpuiView source, bool intermediate)
+    void Verify(GpuiAttempt a, GpuiView source)
     {
-        long deadline = a.Dispatch + Duration("timeoutMs");
+        long deadline = a.Activation + Duration("timeoutMs");
         GpuiView view;
-        if (intermediate)
-        {
-            // One fixed checkpoint, never an outcome-dependent wait between inputs.
-            Until(a.Dispatch + Ms(a.Click ? 22 : 65));
-            view = Read();
-            view.Expect(a.Outcome, size);
-        }
-        else
-        {
-            do { view = Await(a.Outcome, deadline); }
-            while (a.Metric == "scroll" && !Moved(source, view));
-        }
-        if (a.Metric == "scroll" && !Moved(source, view)) throw new InvalidDataException();
+        do { view = Await(a.Outcome, deadline); }
+        while (a.Metric == "scroll" && !Moved(source, view));
         a.Observed = view;
         var first = GpuiShot.Read(client);
         var reference = GpuiReference.From(first, view, a.Search);
-        a.Checked = a.Confirmed = first.Tick;
+        a.Checked = first.Tick;
         if (a.Disabled && !a.Before!.Inspect(reference.Matches)) throw new InvalidDataException();
-        if (!intermediate)
-        {
-            Until(first.Tick + Duration("confirmMs"));
-            var verify = Read();
-            verify.Expect(a.Outcome, size);
-            var last = GpuiShot.Read(client);
-            if (verify.Region != view.Region || !last.Inspect(reference.Matches) ||
-                a.Search && !last.Inspect(reference.Echo)) throw new InvalidDataException();
-            a.Confirmed = last.Tick;
-        }
-        if (a.Search)
-        {
-            if (queries.TryGetValue(a.Name, out var prior) && (!first.Inspect(prior.Matches) || !first.Inspect(prior.Echo)))
-                throw new InvalidDataException();
-            queries[a.Name] = reference;
-        }
+        Until(first.Tick + Duration("confirmMs"));
+        var verify = Read();
+        verify.Expect(a.Outcome, size);
+        var last = GpuiShot.Read(client);
+        if (verify.Region != view.Region || !last.Inspect(reference.Matches) ||
+            a.Search && !last.Inspect(reference.Echo)) throw new InvalidDataException();
+        a.Confirmed = last.Tick;
+        if (a.Reference is { } prior && (!first.Inspect(prior.Matches) || a.Search && !first.Inspect(prior.Echo)))
+            throw new InvalidDataException();
         a.Reference = reference;
+        if (a.Search) queries[a.Name] = reference;
     }
 
     void Focus(List<long> setup)
@@ -141,38 +141,77 @@ sealed class GpuiReplay(JsonElement plan, Desktop desktop, Input input, nint win
             if (Now > deadline) throw new TimeoutException();
     }
 
-    // Replay committed a/ab/abc against independently calibrated single-key
-    // pages. No UIA polling, screen read or file I/O between the burst keys.
-    void QueryBurst(List<GpuiAttempt> attempts, JsonElement intervals)
+    // All deadlines are anchored to the first actual down. No result callback,
+    // snapshot, tree walk for a page, or scoring work between activations.
+    internal static void Schedule(List<GpuiAttempt> attempts, JsonElement intervals, Action<GpuiAttempt, long> fire)
     {
-        var source = Await("library", Now + Duration("readyMs"));
-        var field = source.Target("search-input");
-        if (!field.Focused || !field.Enabled) throw new InvalidDataException();
+        long offset = 0;
+        for (int i = 0; i < attempts.Count; i++)
+        {
+            if (i > 0) offset += Ms(intervals[i-1].GetInt32());
+            fire(attempts[i], i == 0 ? 0 : attempts[0].Down + offset);
+        }
+    }
+
+    void Burst(List<GpuiAttempt> attempts, JsonElement intervals)
+    {
+        var source = Read();
+        source.Expect(attempts[0].Source, size);
+        var first = source.Target(attempts[0].Target);
+        if (!first.Enabled || attempts[0].Search && !first.Focused) throw new InvalidDataException();
         var before = GpuiShot.Read(client);
         for (int i = 0; i < attempts.Count; i++)
         {
             var a = attempts[i];
-            a.Control = field;
+            var single = singles[(a.Name, a.Metric == "scroll" ? i : 0)];
+            a.Control = single.Control;
+            a.X = single.X;
+            a.Y = single.Y;
             a.Before = before;
-            a.Reference = queries[a.Name];
-            if (i > 0)
-            {
-                var last = attempts[i-1];
-                Until(last.Dispatch + Ms(intervals[i-1].GetInt32()));
-                last.Checked = last.Confirmed = Now;
-            }
-            a.Ready = Now;
-            a.Down = a.Dispatch = input.Key(char.ToUpperInvariant(a.Name[^1]));
+            a.Reference = single.Reference;
+            a.Hover = single.Hover;
+            a.Held = single.Held;
+            a.Unhovered = single.Unhovered;
         }
-        Verify(attempts[^1], source, false);
+        if (first.Area != attempts[0].Control!.Area) throw new InvalidDataException();
+        Schedule(attempts, intervals, (a, due) => {
+            if (!a.Search)
+            {
+                Until(due - Ms(5));
+                a.Aim = Now;
+                input.Move(a.X, a.Y);
+                GpuiView.BurstHit(a.Control!, a.X, a.Y);
+            }
+            Until(due);
+            a.Ready = Now;
+            if (a.Ready > a.Began + Duration("readyMs")) throw new TimeoutException();
+            Send(a, true);
+        });
+        Verify(attempts[^1], source);
     }
 
-    internal void Run(long deadline, object header)
+    void ResetScroll(List<GpuiAttempt> attempts, List<long> setup, GpuiView origin)
+    {
+        var scroll = attempts[^1];
+        foreach (var _ in attempts)
+        {
+            GpuiView.BurstHit(scroll.Control!, scroll.X, scroll.Y);
+            setup.Add(input.Wheel(120));
+        }
+        long deadline = Now + Duration("readyMs");
+        GpuiView top;
+        do { top = Await("list-offset", deadline); }
+        while (top.Anchor != origin.Anchor || top.FirstRow != origin.FirstRow);
+        top.Expect("library", size);
+    }
+
+    internal long Run(long deadline, object header)
     {
         bool wroteHeader = false;
         int index = 0;
         var attempts = new List<GpuiAttempt>();
         var setup = new List<long>();
+        Action? interrupted = null;
         try
         {
             while (!input.Active)
@@ -184,72 +223,87 @@ sealed class GpuiReplay(JsonElement plan, Desktop desktop, Input input, nint win
             if (client is not { Width: 1200, Height: 800 } || client.X < 0 || client.Y < 0 ||
                 client.X + client.Width > desktop.Width || client.Y + client.Height > desktop.Height)
                 throw new InvalidDataException();
+            var frames = new GpuiFrames(client);
+            desktop.Observe(frames.Collect);
+            Action<long, GpuiAttempt?>? pending = null;
+            void Close(long until, GpuiAttempt? next = null)
+            {
+                if (pending == null) return;
+                desktop.Drain(until);
+                pending(until, next);
+                pending = null;
+            }
             foreach (var group in plan.GetProperty("sequences").EnumerateArray())
             {
                 if (size == 0 && group.TryGetProperty("populated", out _)) continue;
                 string mode = group.GetProperty("mode").GetString()!;
                 bool burst = mode == "burst";
-                var intervals = burst ? group.GetProperty("intervalsMs") : default;
-                attempts.Clear();
-                setup.Clear();
+                var steps = group.GetProperty("steps").EnumerateArray().Select(e => e.GetString()!).ToArray();
+                bool search = steps[0] == "a";
+                attempts = [];
+                setup = [];
+                var current = attempts;
+                var inputs = setup;
                 var results = new List<object>();
+                int groupIndex = index++;
+                GpuiView? scrollOrigin = null;
                 GpuiAttempt Attempt(string name)
                 {
                     var c = plan.GetProperty("cases").GetProperty(name);
                     var a = new GpuiAttempt(name, c[0].GetString()!, c[1].GetString()!, c[2].GetString()!, c[3].GetString()!, Now);
-                    attempts.Add(a);
+                    current.Add(a);
                     return a;
                 }
-                var steps = group.GetProperty("steps").EnumerateArray().Select(e => e.GetString()!).ToArray();
-                bool search = steps[0] == "a";
-                if (search) Focus(setup);
-                long previous = 0;
-                var frames = new GpuiFrames(client);
-                if (burst) desktop.Observe(frames.Collect);
-                if (burst && search)
+                void Queue(int i)
+                {
+                    var a = current[i];
+                    Close(a.Down, a);
+                    if (i + 1 == steps.Length)
+                        interrupted = () => {
+                            if (index > groupIndex + 1)
+                                Write(new { index = groupIndex, mode, client, setup = inputs,
+                                    observations = current.Select(entry => entry.Log()), attempts = results, invalid = "interrupted" });
+                        };
+                    pending = (until, next) => {
+                        results.Add(frames.Classify(a, i == 0 ? 0 : current[i-1].Down, queries, until, next));
+                        a.Before = null;
+                        if (i + 1 == steps.Length)
+                        {
+                            Write(new { index = groupIndex, mode, client, setup = inputs,
+                                observations = current.Select(entry => entry.Log()), attempts = results });
+                            interrupted = null;
+                        }
+                    };
+                }
+                if (search)
+                {
+                    Focus(setup);
+                    Close(setup[0]);
+                }
+                if (burst)
                 {
                     foreach (string name in steps) Attempt(name);
-                    QueryBurst(attempts, intervals);
+                    Burst(attempts, group.GetProperty("intervalsMs"));
+                    for (int i = 0; i < attempts.Count; i++) Queue(i);
                 }
                 else for (int i = 0; i < steps.Length; i++)
                 {
                     var a = Attempt(steps[i]);
-                    if (!burst)
-                    {
-                        frames = new(client);
-                        desktop.Observe(frames.Collect);
-                    }
                     bool startup = a.Name == "startup";
-                    var source = startup ? Startup(deadline) : burst && i > 0 ? attempts[i-1].Observed! : Read();
+                    var source = startup ? Startup(deadline) : Read();
                     if (!startup) source.Expect(a.Source, size);
-                    long scheduled = burst && i > 0 ? attempts[i-1].Down + Ms(intervals[i-1].GetInt32()) : 0;
-                    if (burst && i > 0) attempts[i-1].Confirmed = Now;
-                    Activate(a, source, scheduled, startup ? deadline : a.Began + Duration("readyMs"));
-                    Verify(a, source, burst && i + 1 < steps.Length);
-                    if (!burst)
+                    if (i == 0 && a.Metric == "scroll") scrollOrigin = source;
+                    Activate(a, source, startup ? deadline : a.Began + Duration("readyMs"));
+                    Verify(a, source);
+                    if (startup)
                     {
-                        desktop.Finish();
-                        if (startup)
-                        {
-                            // No hover wait before the first eligible down. Compare
-                            // to the independently observed hover on the return.
-                            Write(header);
-                            wroteHeader = true;
-                        }
-                        results.Add(frames.Classify(a, previous, queries));
-                        previous = a.Down;
+                        Write(header);
+                        wroteHeader = true;
                     }
+                    singles.Add((a.Name, a.Metric == "scroll" ? i : 0), a);
+                    Queue(i);
                 }
-                if (burst)
-                {
-                    desktop.Finish();
-                    foreach (var a in attempts)
-                    {
-                        results.Add(frames.Classify(a, previous, queries));
-                        previous = a.Down;
-                    }
-                }
-                if (index == 0)
+                if (groupIndex == 0)
                 {
                     var first = attempts[0];
                     var next = attempts.Single(a => a.Name == "settings");
@@ -260,16 +314,25 @@ sealed class GpuiReplay(JsonElement plan, Desktop desktop, Input input, nint win
                 {
                     if (!Read().Target("search-input").Focused) throw new InvalidDataException();
                     setup.Add(input.Clear());
+                    Close(setup[^1]);
                     Await("library", Now + Duration("readyMs"));
                 }
-                Write(new { index, mode, client, setup, observations = attempts.Select(a => a.Log()), attempts = results });
-                index++;
+                if (scrollOrigin != null)
+                {
+                    ResetScroll(attempts, setup, scrollOrigin);
+                    Close(setup[0]);
+                }
             }
+            long end = Now;
+            desktop.Finish();
+            Close(end);
+            return end;
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
             if (!wroteHeader) Write(header);
-            Write(new { index, client, setup, observations = attempts.Select(a => a.Log()),
+            interrupted?.Invoke();
+            Write(new { index = Math.Max(0, index - 1), client, setup, observations = attempts.Select(a => a.Log()),
                 invalid = error is TimeoutException ? "timeout" : "observation" });
             throw;
         }

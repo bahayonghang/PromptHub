@@ -16,35 +16,89 @@ static class GpuiChecks
         var a = new GpuiAttempt("settings", "nav-settings", "library", "general-on", "page", 1)
         {
             Control = new("nav-settings", "", area, true, false, null, null, null),
-            Ready = 2, Down = 3, Dispatch = 8, Checked = 12, Confirmed = 20,
+            Ready = 2, Down = 3, Activation = 8, Checked = 12, Confirmed = 20,
             Before = Shot(1, 1), Hover = Color(1), Held = Color(2), Reference = new(area, Color(3), default, [])
         };
         var frames = new GpuiFrames(area);
         void Present(long time, byte value) => Shot(time, value).Inspect(p => { frames.Collect(time, p); return true; });
-        System.Text.Json.JsonElement Classify() => System.Text.Json.JsonSerializer.SerializeToElement(
-            frames.Classify(a, 0, new Dictionary<string, GpuiReference>()));
+        System.Text.Json.JsonElement Classify(long until) => System.Text.Json.JsonSerializer.SerializeToElement(
+            frames.Classify(a, 0, new Dictionary<string, GpuiReference>(), until));
         Present(4, 1); // Hover is not press.
         Present(5, 2);
         Present(9, 3);
-        var result = Classify();
+        // A rollback during preparation of the next input is still a regression.
+        Present(21, 1);
+        Present(22, 3);
+        Present(24, 2); // Exactly at the next down: belongs to the next attempt.
+        var result = Classify(24);
         var sequence = result.GetProperty("frames");
-        if (result.GetProperty("stale").GetBoolean() || result.GetProperty("effects").GetArrayLength() != 1 ||
-            sequence[0][1].GetBoolean() || !sequence[1][1].GetBoolean() || !sequence[2][2].GetBoolean())
+        if (!result.GetProperty("stale").GetBoolean() || result.TryGetProperty("effects", out _) ||
+            sequence.GetArrayLength() != 5 || sequence[0][1].GetBoolean() || !sequence[1][1].GetBoolean() ||
+            !sequence[2][2].GetBoolean() || sequence[3][2].GetBoolean() || !sequence[4][2].GetBoolean())
             throw new InvalidDataException();
-        Present(13, 1);
-        Present(14, 3);
-        result = Classify();
-        if (!result.GetProperty("stale").GetBoolean() || result.GetProperty("effects").GetArrayLength() != 2)
+        a.Down = 24;
+        a.Activation = 94;
+        a.Before = Shot(23, 1);
+        a.Checked = a.Confirmed = null;
+        Present(154, 3); // 60 ms after release: past the former 22 ms checkpoint.
+        result = Classify(164);
+        sequence = result.GetProperty("frames");
+        if (result.GetProperty("stale").GetBoolean() || !sequence[0][1].GetBoolean() ||
+            sequence[0][0].GetInt64() != 24 || !sequence[1][2].GetBoolean()) throw new InvalidDataException();
+        a.Down = 164;
+        a.Activation = 234;
+        a.Before = Shot(163, 1);
+        Present(170, 3);
+        if (!Classify(304).GetProperty("stale").GetBoolean()) throw new InvalidDataException();
+
+        // Moving to Back unhovers the switch; a disappearing Saved receipt
+        // must not be mistaken for that harmless change.
+        Box pair = new(0, 0, 2, 1), receipt = new(1, 0, 1, 1);
+        GpuiShot Saved(byte toggle, byte label) => new(1, pair, [toggle, 0, 0, 0, label, 0, 0, 0]);
+        var reference = new GpuiReference(area, Color(3), default, [], receipt, Saved(3, 4).Inspect(p => p.Hash(receipt)));
+        if (!Saved(3, 4).Inspect(reference.Matches) || Saved(3, 5).Inspect(reference.Matches))
             throw new InvalidDataException();
-        var early = new GpuiFrames(area);
-        Shot(6, 3).Inspect(p => { early.Collect(6, p); return true; });
-        if (!System.Text.Json.JsonSerializer.SerializeToElement(early.Classify(a, 0, new Dictionary<string, GpuiReference>()))
-            .GetProperty("stale").GetBoolean()) throw new InvalidDataException();
+        var toggle = new GpuiAttempt("off", "autosave", "general-on", "saved-off", "page", 1)
+        {
+            Control = new("", "Auto-save", area, true, false, null, true, null),
+            Down = 3, Activation = 8, Checked = 10, Confirmed = 20, Reference = reference,
+            Before = Saved(1, 0)
+        };
+        var back = new GpuiAttempt("return-off", "back", "general-off", "library", "page", 21)
+        {
+            Aim = 22, Before = Saved(2, 4), Down = 30, Checked = 40
+        };
+        bool Regressed(byte label)
+        {
+            var history = new GpuiFrames(pair);
+            Saved(3, 4).Inspect(p => { history.Collect(9, p); return true; });
+            Saved(2, label).Inspect(p => { history.Collect(23, p); return true; });
+            return System.Text.Json.JsonSerializer.SerializeToElement(history.Classify(toggle, 0,
+                new Dictionary<string, GpuiReference>(), back.Down, back)).GetProperty("stale").GetBoolean();
+        }
+        if (Regressed(4) || !Regressed(5)) throw new InvalidDataException();
+    }
+
+    static void Cadence()
+    {
+        var cases = new List<GpuiAttempt>();
+        foreach (string name in new[] { "settings", "appearance", "back" })
+        {
+            var c = GpuiRelease.Plan.GetProperty("cases").GetProperty(name);
+            cases.Add(new(name, c[0].GetString()!, c[1].GetString()!, c[2].GetString()!, c[3].GetString()!, 1));
+        }
+        long origin = Stopwatch.Frequency;
+        long step = 140 * origin / 1000;
+        long late = 4 * origin / 1000;
+        GpuiReplay.Schedule(cases, System.Text.Json.JsonSerializer.SerializeToElement(new[] { 140, 140 }),
+            (a, due) => a.Down = due == 0 ? origin : due + (a.Name == "appearance" ? late : 0));
+        if (cases[1].Down != origin + step + late || cases[2].Down != origin + 2 * step)
+            throw new InvalidDataException();
     }
 
     internal static void Run()
     {
-        _ = GpuiRelease.Plan();
+        Cadence();
         Presentations();
         var client = new Box(10, 10, 1200, 800);
         GpuiNode N(string id, string name = "", int x = 300, int y = 40, int w = 120, int h = 30) =>
@@ -84,6 +138,11 @@ static class GpuiChecks
         GpuiNode[] general = [N("", "General") with { Selected = true }, N("", "Appearance"),
             N("", "Back to library"), N("", "Auto-save") with { Toggled = true }];
         new GpuiView(client, general).Expect("general-on", 25);
+        Reject(() => new GpuiView(client, general).Expect("saved-on", 25));
+        var receipt = N("", "Saved", 430, 80);
+        var saved = new GpuiView(client, [.. general, receipt]);
+        saved.Expect("saved-on", 25);
+        if (saved.Receipt != receipt.Area) throw new InvalidDataException();
         Reject(() => new GpuiView(client, general).Expect("appearance", 25));
         Reject(() => new GpuiView(client, general[..^1]).Expect("general-on", 25));
         var pair = new GpuiPair("gpui", "release", "nsis", new('a',40), new('1',64), new('2',64), new('3',64), new('4',64));

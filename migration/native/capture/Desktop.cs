@@ -88,10 +88,16 @@ sealed unsafe class Desktop : IDisposable
 
     // Wait for an acquire started after the last observation to finish, so
     // detaching cannot discard a pending regression or accumulated frame.
+    internal void Drain(long fence)
+    {
+        if (!SpinWait.SpinUntil(() => Volatile.Read(ref drained) > fence, 1000)) throw new InvalidDataException();
+        lock (gate)
+            if (failed) throw new InvalidDataException();
+    }
+
     internal void Finish()
     {
-        long fence = Stopwatch.GetTimestamp();
-        if (!SpinWait.SpinUntil(() => Volatile.Read(ref drained) > fence, 1000)) throw new InvalidDataException();
+        Drain(Stopwatch.GetTimestamp());
         lock (gate)
         {
             if (failed) throw new InvalidDataException();

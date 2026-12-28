@@ -12,7 +12,9 @@ import tempfile
 
 
 STORAGE = Path(__file__).resolve().parents[3] / 'crates/core/src/storage'
-SIZES = (0, 25, 10000)
+PLAN = json.loads((Path(__file__).resolve().parents[1] / 'capture/gpui-v3.json').read_bytes())
+STEPS = PLAN['querySteps']
+SIZES = tuple(map(int, PLAN['snapshots']))
 SEED = 1735689600000
 
 
@@ -35,8 +37,8 @@ def populate(db, size):
     with db:
         db.executemany('''INSERT INTO prompts(id,title,user_prompt,is_favorite,current_version,created_at,updated_at)
                           VALUES(?,?, 'Synthetic', ?, 1, ?, ?)''',
-                       ((f'PH{i:05}', f'PH{i:05} ' + ('a ab' if i % 4 == 0 else 'a' if i % 2 == 0 else 'x'),
-                         i % 5 == 0, SEED - i, SEED - i) for i in range(size, 0, -1)))
+                       ((f'PH{i:05}', f'PH{i:05} ' + ('a ab' if i % STEPS['ab'] == 0 else 'a' if i % STEPS['a'] == 0 else 'x'),
+                         i % STEPS['favorites'] == 0, SEED - i, SEED - i) for i in range(size, 0, -1)))
         db.execute('''INSERT INTO prompt_versions(id,prompt_id,title,user_prompt,is_favorite,version,source_action,created_at)
                       SELECT id||':1',id,title,user_prompt,is_favorite,1,'create',created_at FROM prompts''')
 
@@ -47,7 +49,7 @@ def verify(db, size):
             or db.execute('SELECT count(*) FROM prompt_versions').fetchone() != (size,)):
         raise ValueError('invalid synthetic snapshot')
     results = {}
-    for key, step in [('all', 1), ('favorites', 5), ('a', 2), ('ab', 4), ('abc', 0)]:
+    for key, step in STEPS.items():
         source, args = 'prompts', ()
         if key == 'favorites':
             source += ' WHERE is_favorite=1'
@@ -64,6 +66,8 @@ def verify(db, size):
     for table in ('prompts', 'prompt_versions'):
         for row in db.execute(f'SELECT * FROM {table} ORDER BY id'):
             digest.update(json.dumps(row, separators=(',', ':')).encode() + b'\n')
+    if digest.hexdigest() != PLAN['snapshots'][str(size)]:
+        raise ValueError('synthetic snapshot mismatch')
     return dict(version=3, schema=8, seed=SEED, size=size, snapshotSha256=digest.hexdigest(), results=results)
 
 
