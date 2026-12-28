@@ -263,33 +263,13 @@ impl Session {
                 if !closed {
                     column = column.child(self.button(w.refresh, w.refresh, c, None, || Job::Load));
                 }
-                for item in [
-                    Item::Create,
-                    Item::Refresh,
-                    Item::Restore,
-                    Item::Delete,
-                    Item::Destination,
-                    Item::Preview,
-                    Item::Scan,
-                ] {
-                    item.unavailable(message);
-                }
+                unavailable_actions(message);
                 return column;
             }
             return column.child(announcement(w.working));
         };
         if status.restart_required {
-            for item in [
-                Item::Create,
-                Item::Refresh,
-                Item::Restore,
-                Item::Delete,
-                Item::Destination,
-                Item::Preview,
-                Item::Scan,
-            ] {
-                item.unavailable(w.restart);
-            }
+            unavailable_actions(w.restart);
             column = column.child(announcement(w.restart));
         }
         column = column.child(location(w.active, status.active_path.clone(), c));
@@ -524,6 +504,20 @@ impl Session {
             .child(details)
             .child(buttons);
         host.confirmation(panel, c, cancel)
+    }
+}
+
+fn unavailable_actions(reason: &'static str) {
+    for item in [
+        Item::Create,
+        Item::Refresh,
+        Item::Restore,
+        Item::Delete,
+        Item::Destination,
+        Item::Preview,
+        Item::Scan,
+    ] {
+        item.unavailable(reason);
     }
 }
 
