@@ -1,4 +1,4 @@
-mod bundle;
+pub(crate) mod bundle;
 mod provider;
 
 use std::{rc::Rc, time::Duration};
@@ -13,6 +13,11 @@ use prompthub_core::{
 use crate::{
     controls::{Panel, action, field},
     design::Design,
+    preferences::{
+        index::{CopyText, Item},
+        row,
+    },
+    workbench::rail::Icon,
 };
 use provider::{Draft, Provider, TestOutcome};
 
@@ -96,9 +101,22 @@ pub fn section(panel: Panel, on_import: impl Fn() + 'static) -> AnyElement {
         let colors = design.colors;
         let settings = panel.clone();
         let mut providers = view().flex_row().flex_wrap().gap_2();
-        for (name, provider) in [("WebDAV", Provider::WebDav), ("S3", Provider::S3)] {
+        let buttons = [crate::controls::focus_ref(), crate::controls::focus_ref()];
+        Item::Provider.resolve(move |hit| {
+            Ok(match hit.detail {
+                "S3" => buttons[1],
+                "WebDAV" => buttons[0],
+                _ if selected.get() == Provider::S3 => buttons[1],
+                _ => buttons[0],
+            })
+        });
+        for ((name, provider), target) in [("WebDAV", Provider::WebDav), ("S3", Provider::S3)]
+            .into_iter()
+            .zip(buttons)
+        {
             providers = providers.child(
                 action(name, name, colors, move || selected.set(provider))
+                    .element_ref(&target)
                     .accessibility_state(move || AccessibilityState {
                         pressed: Some(checked(selected.get() == provider)),
                         ..Default::default()
@@ -122,8 +140,13 @@ pub fn section(panel: Panel, on_import: impl Fn() + 'static) -> AnyElement {
                 view()
                     .flex_col()
                     .gap_3()
-                    .child(heading(copy.provider))
-                    .child(providers)
+                    .child(row(
+                        panel.design,
+                        Icon::Destination(prompthub_native::routes::Location::Storage),
+                        copy.provider,
+                        copy.replacement,
+                        providers,
+                    ))
                     .child(dynamic(move || {
                         let form = match selected.get() {
                             Provider::WebDav => webdav,
@@ -139,13 +162,6 @@ pub fn section(panel: Panel, on_import: impl Fn() + 'static) -> AnyElement {
 
 fn checked(value: bool) -> Checked {
     if value { Checked::True } else { Checked::False }
-}
-
-fn heading(title: &'static str) -> impl IntoElement {
-    text(title)
-        .role(AccessibilityRole::Header)
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_size(px(16.))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -243,34 +259,51 @@ impl Form {
         let busy = computed(move || {
             maintenance.get() || saving.get() || self.feedback.get() == Feedback::Testing
         });
-        let line = |label: &'static str, value: Signal<String>, secret: bool| {
+        let line = |item: Item, label: &'static str, value: Signal<String>, secret: bool| {
             view().flex_col().gap_1().child(text(label)).child(
                 field(label, value, colors)
+                    .element_ref(&item.bind(element_ref()))
                     .auto_correct(false)
                     .auto_capitalize(AutoCapitalize::None)
                     .masked(secret)
                     .disabled(busy),
             )
         };
-        let mut fields = view()
-            .flex_col()
-            .gap_3()
-            .child(line(copy.endpoint, self.endpoint, false));
+        let mut fields = view().flex_col().gap_3().child(line(
+            Item::Endpoint,
+            copy.endpoint,
+            self.endpoint,
+            false,
+        ));
+        let hints = CopyText::for_tag(panel.language.get());
         let (identity, secret) = match self.provider {
-            Provider::WebDav => (copy.username, copy.password),
+            Provider::WebDav => {
+                for item in [Item::AccessKey, Item::SecretKey, Item::Region, Item::Bucket] {
+                    item.unavailable(hints.need_s3);
+                }
+                (
+                    (Item::Username, copy.username),
+                    (Item::Secret, copy.password),
+                )
+            }
             Provider::S3 => {
+                Item::Username.unavailable(hints.need_webdav);
+                Item::Secret.unavailable(hints.need_webdav);
                 fields = fields
-                    .child(line(copy.region, self.region, false))
-                    .child(line(copy.bucket, self.bucket, false));
-                (copy.access_key, copy.secret_key)
+                    .child(line(Item::Region, copy.region, self.region, false))
+                    .child(line(Item::Bucket, copy.bucket, self.bucket, false));
+                (
+                    (Item::AccessKey, copy.access_key),
+                    (Item::SecretKey, copy.secret_key),
+                )
             }
         };
         let test = panel.clone();
         let save = panel.clone();
         let settings = panel.settings;
         fields
-            .child(line(identity, self.username, false))
-            .child(line(secret, self.secret, true))
+            .child(line(identity.0, identity.1, self.username, false))
+            .child(line(secret.0, secret.1, self.secret, true))
             .child(
                 text(move || {
                     settings.with(|settings| {
@@ -279,11 +312,7 @@ impl Form {
                                 .sync
                                 .as_ref()
                                 .is_some_and(|s| s.provider == self.provider.key());
-                        SharedString::from(if stored {
-                            copy.stored
-                        } else {
-                            copy.replacement
-                        })
+                        SharedString::from(if stored { copy.stored } else { "" })
                     })
                 })
                 .text_color(rgb(colors.muted)),
@@ -295,10 +324,12 @@ impl Form {
                     .gap_2()
                     .child(
                         action(copy.test, copy.test, colors, move || self.test(&test))
+                            .element_ref(&Item::Test.target())
                             .disabled(busy),
                     )
                     .child(
                         action(copy.save, copy.save, colors, move || self.save(&save))
+                            .element_ref(&Item::Save.target())
                             .disabled(busy),
                     ),
             )
@@ -438,16 +469,17 @@ impl Export {
         let active = computed(move || self.running.with(Option::is_some));
         let empty = computed(move || !self.data.get() && !self.media.get() && !self.rule.get());
         let mut scopes = view().flex_row().flex_wrap().gap_2();
-        for (label, flag) in [
-            (copy.data, self.data),
-            (copy.media, self.media),
-            (copy.rule, self.rule),
+        for (item, label, flag) in [
+            (Item::Data, copy.data, self.data),
+            (Item::Media, copy.media, self.media),
+            (Item::Rule, copy.rule, self.rule),
         ] {
             scopes = scopes.child(
                 action(label, label, colors, move || {
                     flag.update(|checked| *checked = !*checked);
                     self.status.set(Archive::Idle);
                 })
+                .element_ref(&item.target())
                 .role(AccessibilityRole::Checkbox)
                 .accessibility_state(move || AccessibilityState {
                     checked: Some(checked(flag.get())),
@@ -470,9 +502,13 @@ impl Export {
         view()
             .flex_col()
             .gap_3()
-            .child(heading(copy.export_title))
-            .child(text(copy.export_hint).text_color(rgb(colors.muted)))
-            .child(scopes)
+            .child(row(
+                panel.design,
+                Icon::Destination(prompthub_native::routes::Location::Storage),
+                copy.export_title,
+                copy.export_hint,
+                scopes,
+            ))
             .child(
                 view()
                     .flex_row()
@@ -480,6 +516,7 @@ impl Export {
                     .gap_2()
                     .child(
                         action(copy.export, copy.export, colors, move || self.start(&panel))
+                            .element_ref(&Item::Zip.target())
                             .disabled(move || maintenance.get() || empty.get() || active.get()),
                     )
                     .child(

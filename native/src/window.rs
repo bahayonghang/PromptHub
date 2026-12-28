@@ -480,6 +480,13 @@ impl Surface {
     }
 
     pub fn window_controls(self) -> AnyElement {
+        use crate::{
+            preferences::{
+                index::{CopyText, Item},
+                row,
+            },
+            workbench::rail::Icon,
+        };
         let window = desktop::current_window();
         dynamic(move || {
             let colors = self.design.get().colors;
@@ -493,7 +500,12 @@ impl Surface {
                 w.fullscreen
             };
             let maximize = if max { w.restore } else { w.maximize };
-            let mut group = view().flex_col().gap_2().child(
+            let t = CopyText::for_tag(self.language.get());
+            let mut group = row(
+                self.design,
+                Icon::Destination(prompthub_native::routes::Location::System),
+                t.window_title,
+                t.window_hint,
                 view()
                     .flex_row()
                     .flex_wrap()
@@ -502,11 +514,13 @@ impl Surface {
                         action(w.minimize, w.minimize, colors, || {
                             desktop::current_window().minimize()
                         })
-                        .test_id("window-minimize"),
+                        .test_id("window-minimize")
+                        .element_ref(&Item::WindowMin.target()),
                     )
                     .child(
                         action(maximize, maximize, colors, toggle_maximize)
-                            .test_id("window-maximize"),
+                            .test_id("window-maximize")
+                            .element_ref(&Item::WindowMax.target()),
                     )
                     .child(
                         action(fullscreen, fullscreen, colors, move || {
@@ -516,11 +530,13 @@ impl Surface {
                                 WindowMode::FullScreen
                             })
                         })
-                        .test_id("window-fullscreen"),
+                        .test_id("window-fullscreen")
+                        .element_ref(&Item::Fullscreen.target()),
                     )
                     .child(
                         action(w.close, w.close, colors, move || self.close())
-                            .test_id("window-close"),
+                            .test_id("window-close")
+                            .element_ref(&Item::WindowClose.target()),
                     ),
             );
             if !self.host.tray.get() {

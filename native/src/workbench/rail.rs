@@ -12,6 +12,11 @@ pub(crate) enum Icon {
     Create,
     Commands,
     Settings,
+    Language,
+    Save,
+    Launch,
+    Minimize,
+    Chevron,
     Favorites,
     Recent,
     Context,
@@ -20,11 +25,18 @@ pub(crate) enum Icon {
 
 impl Icon {
     // All marks use the same 20-unit canvas and stroke as the prompt star.
-    pub(super) fn draw(self, ink: u32) -> impl IntoElement {
+    pub(crate) fn draw(self, ink: u32) -> impl IntoElement {
         use Location::*;
         let path = match self {
             Self::Hub => "M3 3H17V14H10L5 18V14H3Z M6 7L9 9L6 11 M11 11H14",
             Self::Create => "M10 3V17 M3 10H17",
+            Self::Language => {
+                "M2 10A8 8 0 1 0 18 10A8 8 0 0 0 2 10 M2 10H18 M10 2C5 5 5 15 10 18C15 15 15 5 10 2"
+            }
+            Self::Save => "M3 3H14L17 6V17H3Z M6 3V8H13V3 M6 17V12H14V17",
+            Self::Launch => "M3 4H10 M3 4V17H16V10 M9 11L17 3 M12 3H17V8",
+            Self::Minimize => "M3 3H17V17H3Z M6 13H14",
+            Self::Chevron => "M5 8L10 13L15 8",
             Self::Commands => "M3 4H17V16H3Z M6 8L8 10L6 12 M10 12H14",
             Self::Settings => {
                 "M3 5H7 M11 5H17 M3 10H12 M16 10H17 M3 15H5 M9 15H17 M7 3H11V7H7Z M12 8H16V12H12Z M5 13H9V17H5Z"

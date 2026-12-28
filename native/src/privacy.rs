@@ -17,6 +17,8 @@ use prompthub_core::{
 use crate::{
     controls::{Panel, action, field, focus_ref},
     design::Palette,
+    preferences::{index::Item, row as setting_row},
+    workbench::rail::Icon,
 };
 
 crate::catalog!(
@@ -148,6 +150,17 @@ pub fn section(
         match session.page.get() {
             Page::Waiting => body.child(notice(w.working)),
             Page::Failed => {
+                for item in [
+                    Item::Setup,
+                    Item::Change,
+                    Item::Unlock,
+                    Item::Lock,
+                    Item::Current,
+                    Item::Password,
+                    Item::Confirm,
+                ] {
+                    item.unavailable(w.failed);
+                }
                 let retry = session.retry;
                 body.child(notice(w.failed)).child(
                     action(w.retry, w.retry, c, move || retry.set(())).test_id("security-retry"),
@@ -159,14 +172,10 @@ pub fn section(
                     Mode::Unlock => w.locked,
                     Mode::Change => w.unlocked,
                 };
-                let mut row = view().flex_row().items_center().flex_wrap().gap_3().child(
-                    text(status)
-                        .test_id("security-status")
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .accessibility_live_region(|| LiveRegion::Polite),
-                );
+                let mut row = view().flex_row().items_center().flex_wrap().gap_3();
                 let lock = focus_ref();
                 if mode == Mode::Change {
+                    Item::Lock.bind(lock);
                     let session = session.clone();
                     row = row.child(
                         action(w.lock, w.lock, c, move || {
@@ -176,11 +185,19 @@ pub fn section(
                         .element_ref(&lock),
                     );
                 }
-                body = body
-                    .child(row)
-                    .child(text(w.metadata).text_color(rgb(c.muted)));
+                body = body.child(
+                    setting_row(
+                        session.panel.design,
+                        Icon::Destination(prompthub_native::routes::Location::Security),
+                        status,
+                        w.metadata,
+                        row,
+                    )
+                    .test_id("security-status")
+                    .accessibility_live_region(|| LiveRegion::Polite),
+                );
                 let feedback = session.feedback.get();
-                if mode == Mode::Change && !matches!(feedback, Some(Err(_))) {
+                if mode == Mode::Change && !matches!(feedback, Some(Err(_))) && !Item::locating() {
                     after_render(move || lock.focus());
                 }
                 body.child(session.form(mode, access, w, c, feedback))
@@ -256,12 +273,21 @@ impl Security {
             Err(_) => w.failed,
             Ok(()) => w.changed,
         }));
-        let (caption, id, first, last) = match mode {
-            Mode::Setup => (w.setup, "security-setup", 1, 2),
-            Mode::Unlock => (w.unlock, "security-unlock", 0, 0),
-            Mode::Change => (w.change, "security-change", 0, 2),
+        let (submit_item, caption, id, first, last) = match mode {
+            Mode::Setup => {
+                Item::Current.unavailable(w.unset);
+                Item::Unlock.unavailable(w.unset);
+                (Item::Setup, w.setup, "security-setup", 1, 2)
+            }
+            Mode::Unlock => {
+                Item::Setup.unavailable(w.locked);
+                Item::Password.unavailable(w.locked);
+                Item::Confirm.unavailable(w.locked);
+                (Item::Unlock, w.unlock, "security-unlock", 0, 0)
+            }
+            Mode::Change => (Item::Change, w.change, "security-change", 0, 2),
         };
-        if mode != Mode::Change || matches!(feedback, Some(Err(_))) {
+        if (mode != Mode::Change || matches!(feedback, Some(Err(_)))) && !Item::locating() {
             after_render(move || targets[first].focus());
         }
         let session = self.clone();
@@ -313,7 +339,10 @@ impl Security {
                     field(label, value, c)
                         .masked(true)
                         .test_id(field_id)
-                        .element_ref(&targets[index])
+                        .element_ref(
+                            &[Item::Current, Item::Password, Item::Confirm][index]
+                                .bind(targets[index]),
+                        )
                         .on_composition_change(move |event: &Composition| {
                             composing.set(event.composing)
                         })
@@ -334,6 +363,7 @@ impl Security {
             .child(
                 view().flex_row().child(
                     action(caption, caption, c, submit)
+                        .element_ref(&submit_item.target())
                         .test_id(id)
                         .disabled(composing),
                 ),

@@ -9,7 +9,7 @@ mod panel;
 mod plan;
 #[cfg(windows)]
 mod windows;
-mod words;
+pub(crate) mod words;
 
 #[cfg(target_os = "linux")]
 use linux::Listener;

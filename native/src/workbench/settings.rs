@@ -1,0 +1,468 @@
+use nsh_core::{
+    LiveRegion,
+    element::{Composition, after_render, on_key_with},
+    prelude::*,
+};
+use prompthub_core::state::AuthorizationSnapshot;
+use prompthub_native::routes::{DESTINATIONS, Location, modal_keys};
+
+use super::{Navigation, Session, Surface};
+use crate::{
+    controls::{choice_feedback, focus_ref, quiet, remember_focus, text_input},
+    design::Appearance,
+    preferences::index::{self, CopyText, Hit, Item},
+    window::Material,
+};
+
+#[derive(Clone, Copy, PartialEq)]
+struct Scope {
+    tag: &'static str,
+    family: &'static str,
+    mode: &'static str,
+    material: Material,
+    access: Option<AuthorizationSnapshot>,
+}
+
+impl Scope {
+    fn read(live: &Session) -> Self {
+        let panel = &live.panel;
+        let theme = panel.settings.with(|s| Appearance::from_settings(s));
+        Self {
+            tag: panel.language.get(),
+            family: theme.family,
+            mode: theme.mode,
+            material: panel.host.material.get(),
+            access: live.editor.authorization.get(),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Jump {
+    hit: Hit,
+    scope: Scope,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Finder {
+    field: ElementRef,
+    list: ElementRef,
+    pub(super) composing: Signal<bool>,
+    focused: Signal<bool>,
+    category: Signal<Option<usize>>,
+    categories: Stored<Vec<(Location, ElementRef)>>,
+    query: Signal<String>,
+    selected: Signal<usize>,
+    hits: Signal<Vec<(Jump, ElementRef)>>,
+    generation: Stored<u64>,
+    pending: Signal<Option<Jump>>,
+    explanation: Signal<Option<Jump>>,
+}
+
+impl Finder {
+    pub(super) fn new() -> Self {
+        let field = element_ref();
+        remember_focus(field);
+        let focused = signal(false);
+        field.on_focus_in(move || focused.set(true));
+        field.on_focus_out(move || focused.set(false));
+        let category = signal(None);
+        let categories = stored(
+            DESTINATIONS
+                .iter()
+                .filter(|d| d.settings_section.is_some())
+                .enumerate()
+                .map(|(index, route)| {
+                    let target = focus_ref();
+                    target.on_focus_in(move || category.set(Some(index)));
+                    target.on_focus_out(move || {
+                        if category.get_untracked() == Some(index) {
+                            category.set(None);
+                        }
+                    });
+                    (route.location, target)
+                })
+                .collect(),
+        );
+        Self {
+            field,
+            focused,
+            category,
+            categories,
+            list: element_ref(),
+            composing: signal(false),
+            query: signal(String::new()),
+            selected: signal(0),
+            hits: signal_with(Vec::new(), SignalEquals::Never),
+            generation: stored(0),
+            pending: signal_with(None, SignalEquals::Never),
+            explanation: signal_with(None, SignalEquals::Never),
+        }
+    }
+
+    pub(super) fn category(self, location: Location) -> ElementRef {
+        self.categories.with(|items| {
+            items
+                .iter()
+                .find(|(route, _)| *route == location)
+                .expect("mounted settings category")
+                .1
+        })
+    }
+
+    pub(super) fn reset(self) {
+        self.query.set(String::new());
+        self.composing.set(false);
+        self.focused.set(false);
+        self.category.set(None);
+        self.pending.set(None);
+        self.explanation.set(None);
+    }
+
+    fn clear(self) {
+        if self.composing.get_untracked() {
+            return;
+        }
+        self.reset();
+        self.field.focus();
+    }
+
+    pub(super) fn watch(self, nav: Navigation) {
+        provide_context(nav);
+        // An unrelated write (notably Auto-save) must not change which
+        // result Enter will choose. Only rebuild for the actual search scope.
+        let current = computed(move || nav.session.get().map(|live| Scope::read(&live)));
+        effect(move || {
+            self.selected.set(0);
+            let hits = self.query.with(|query| {
+                if query.trim().is_empty() || self.composing.get() {
+                    return Vec::new();
+                }
+                let Some(scope) = current.get() else {
+                    return Vec::new();
+                };
+                index::matches(
+                    query,
+                    scope.tag,
+                    scope.family,
+                    scope.material,
+                    scope.access.is_some_and(|a| a.is_unlocked()),
+                )
+                .into_iter()
+                .map(|hit| (Jump { hit, scope }, element_ref()))
+                .collect()
+            });
+            // NSH reconciles by position. Retire the native node IDs too:
+            // an old accessibility press must not run a new row's listener.
+            self.generation.replace(self.generation.get() + 1);
+            self.hits.set(hits);
+        });
+        effect(move || {
+            if let Some(jump) = self.explanation.get().or_else(|| self.pending.get())
+                && (!nav.current_match(jump) || self.focused.get() || self.category.get().is_some())
+            {
+                self.explanation.set(None);
+                self.pending.set(None);
+            }
+        });
+    }
+
+    pub(super) fn bind(self, nav: Navigation) {
+        on_key_with("mod+f", modal_keys(), move |_| self.field.focus());
+        if !self.focused.get()
+            && let Some(index) = self.category.get()
+        {
+            self.categories.with(|items| {
+                let last = items.len() - 1;
+                for (key, next) in [
+                    ("up", index.saturating_sub(1)),
+                    ("down", (index + 1).min(last)),
+                    ("home", 0),
+                    ("end", last),
+                ] {
+                    let target = items[next].1;
+                    on_key_with(key, modal_keys(), move |_| target.focus());
+                }
+            });
+        }
+        if self.query.with(String::is_empty) {
+            on_key_with("escape", modal_keys(), move |_| nav.return_to_library());
+            return;
+        }
+        on_key_with("escape", modal_keys(), move |_| self.clear());
+        if !self.focused.get() {
+            return;
+        }
+        for (key, forward) in [("down", true), ("up", false)] {
+            on_key_with(key, modal_keys(), move |_| {
+                let count = self.hits.with_untracked(Vec::len);
+                if count == 0 {
+                    return;
+                }
+                self.selected.update(|index| {
+                    *index = if forward {
+                        (*index + 1).min(count - 1)
+                    } else {
+                        index.saturating_sub(1)
+                    }
+                });
+            });
+        }
+        on_key_with("enter", modal_keys(), move |_| {
+            let hit = self
+                .hits
+                .with_untracked(|hits| hits.get(self.selected.get_untracked()).copied());
+            if let Some((jump, _)) = hit {
+                nav.choose(jump);
+            }
+        });
+    }
+
+    pub(super) fn view(self, nav: Navigation, surface: Surface) -> View {
+        let design = surface.design;
+        let words = CopyText::for_tag(surface.language.get());
+        let field = text_input(words.find, design)
+            .test_id("settings-search")
+            .element_ref(&self.field)
+            .role(AccessibilityRole::Combobox)
+            .accessibility_state(move || AccessibilityState {
+                has_popup: true,
+                expanded: Some(self.hits.with(|v| !v.is_empty())),
+                ..Default::default()
+            })
+            .accessibility_controls(self.list)
+            .accessibility_active_descendant(move || {
+                self.hits
+                    .with(|hits| hits.get(self.selected.get()).map(|(_, target)| *target))
+            })
+            .placeholder(words.find)
+            .placeholder_color(move || rgb(design.get().colors.muted))
+            .value(self.query)
+            .on_change(move |value: &str| {
+                self.focused.set(true);
+                self.query.set(value.to_owned());
+            })
+            .on_composition_change(move |event: &Composition| self.composing.set(event.composing))
+            .on_blur(move || self.composing.set(false))
+            .flex_1();
+        view()
+            .flex_col()
+            .flex_none()
+            .max_w(px(980.))
+            .px_5()
+            .pb_2()
+            .gap_2()
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(field)
+                    .child(dynamic(move || {
+                        (!self.query.with(String::is_empty) && !self.composing.get()).then(|| {
+                            quiet(words.clear, words.clear, design, move || self.clear())
+                                .test_id("settings-clear")
+                        })
+                    })),
+            )
+            .child(dynamic(move || {
+                if self.query.with(|s| s.trim().is_empty()) || self.composing.get() {
+                    return None;
+                }
+                Some(self.hits.with(|hits| {
+                    if hits.is_empty() {
+                        return text(words.empty)
+                            .test_id("settings-empty")
+                            .role(AccessibilityRole::Status)
+                            .accessibility_live_region(|| LiveRegion::Polite)
+                            .into_element();
+                    }
+                    let mut list = scroll()
+                        .key(self.generation.get().to_string())
+                        .element_ref(&self.list)
+                        .test_id("settings-results")
+                        .role(AccessibilityRole::Listbox)
+                        .label(words.find)
+                        .max_h(px(192.));
+                    for (index, &(jump, target)) in hits.iter().enumerate() {
+                        let hit = jump.hit;
+                        let name = format!("{} · {}", (hit.route.title)(surface.copy()), hit.title);
+                        let detail = hit.prerequisite.unwrap_or(hit.detail);
+                        let selected = computed(move || self.selected.get() == index);
+                        let y = stored(px(0.));
+                        effect(move || {
+                            if selected.get() {
+                                after_render(move || self.list.scroll_to_offset(y.get(), false));
+                            }
+                        });
+                        let row = view()
+                            .test_id(
+                                &format!("settings-result-{:?}", hit.item).to_ascii_lowercase(),
+                            )
+                            .element_ref(&target)
+                            .accessible(true)
+                            .role(AccessibilityRole::Option)
+                            .label(format!("{name}. {detail}"))
+                            .accessibility_state(move || AccessibilityState {
+                                selected: selected.get(),
+                                ..Default::default()
+                            })
+                            .on_layout(move |b: &Bounds<Points>| {
+                                y.replace(b.origin.y);
+                            })
+                            .on_press(move || nav.choose(jump))
+                            .flex_col()
+                            .flex_none()
+                            .min_h(px(56.))
+                            .gap_1()
+                            .px_3()
+                            .py_2()
+                            .rounded(px(6.))
+                            .style_when(selected, |s| {
+                                s.bg(move || rgb(design.get().colors.rail))
+                                    .outline(px(2.))
+                                    .outline_offset(px(-2.))
+                                    .outline_color(move || rgb(design.get().colors.focus()))
+                            })
+                            .child(text(name).font_weight(FontWeight::SEMIBOLD))
+                            .child(text(detail).text_color(move || rgb(design.get().colors.muted)));
+                        list = list.child(choice_feedback(row, design));
+                    }
+                    list.into_element()
+                }))
+            }))
+            .child(dynamic(move || {
+                let jump = self.explanation.get()?;
+                let note = jump.hit.prerequisite?;
+                let target = focus_ref();
+                after_render(move || {
+                    if untracked(|| nav.current_match(jump)) {
+                        target.focus();
+                    }
+                });
+                Some(
+                    view()
+                        .test_id("settings-prerequisite")
+                        .element_ref(&target)
+                        .accessible(true)
+                        .focusable(true)
+                        .role(AccessibilityRole::Status)
+                        .label(format!("{}: {note}", jump.hit.title))
+                        .accessibility_live_region(|| LiveRegion::Polite)
+                        .flex_col()
+                        .gap_1()
+                        .px_3()
+                        .py_2()
+                        .rounded(px(6.))
+                        .bg(move || rgb(design.get().colors.rail))
+                        .focus(|s| {
+                            s.outline(px(2.))
+                                .outline_color(move || rgb(design.get().colors.focus()))
+                        })
+                        .child(text(jump.hit.title).font_weight(FontWeight::SEMIBOLD))
+                        .child(text(note)),
+                )
+            }))
+    }
+}
+
+impl Navigation {
+    fn current_match(self, jump: Jump) -> bool {
+        self.session.get().is_some_and(|live| {
+            live.panel.host.active()
+                && !self.palette.shown.get()
+                && !live.modal_active()
+                && jump.scope == Scope::read(&live)
+                && jump.scope.access.is_some()
+                && live.panel.state.authorization_snapshot().ok() == jump.scope.access
+        })
+    }
+
+    fn choose(self, jump: Jump) {
+        let finder = self.finder;
+        if finder.composing.get_untracked()
+            || !untracked(|| self.current_match(jump))
+            || !finder.hits.with_untracked(|hits| {
+                hits.iter()
+                    .any(|(entry, _)| entry.hit.item == jump.hit.item)
+            })
+        {
+            return;
+        }
+        batch(|| {
+            finder.reset();
+            self.navigate(jump.hit.route, false);
+            if jump.hit.prerequisite.is_some() {
+                finder.explanation.set(Some(jump));
+            } else {
+                finder.pending.set(Some(jump));
+            }
+        });
+    }
+}
+
+impl Item {
+    pub(crate) fn locating() -> bool {
+        use_context::<Navigation>().is_some_and(|n| {
+            n.finder.pending.with_untracked(Option::is_some)
+                || n.finder.explanation.with_untracked(Option::is_some)
+                || n.finder.focused.get_untracked()
+        })
+    }
+
+    /// The mounted owner registers the real control. A jump is consumed once,
+    /// even when the section arrives asynchronously or a save remounts it.
+    pub(crate) fn bind(self, target: ElementRef) -> ElementRef {
+        self.resolve(move |_| Ok(target));
+        target
+    }
+
+    pub(crate) fn target(self) -> ElementRef {
+        self.bind(focus_ref())
+    }
+
+    pub(crate) fn unavailable(self, reason: &'static str) {
+        self.resolve(move |_| Err(reason));
+    }
+
+    pub(crate) fn resolve(
+        self,
+        destination: impl Fn(Hit) -> Result<ElementRef, &'static str> + 'static,
+    ) {
+        let Some(nav) = use_context::<Navigation>() else {
+            return;
+        };
+        let finder = nav.finder;
+        effect(move || {
+            let Some(mut jump) = finder.pending.get().filter(|j| j.hit.item == self) else {
+                return;
+            };
+            let target = destination(jump.hit);
+            after_render(move || {
+                if !finder
+                    .pending
+                    .with_untracked(|p| p.is_some_and(|p| p.hit.item == self))
+                {
+                    return;
+                }
+                if !untracked(|| nav.current_match(jump)) {
+                    finder.pending.set(None);
+                    return;
+                }
+                match target {
+                    Ok(target) if target.node().is_some() => {
+                        finder.pending.set(None);
+                        // GPUI Focus (not FocusInPlace) reveals the target in its scroll ancestors.
+                        target.focus();
+                    }
+                    Ok(_) => (),
+                    Err(note) => {
+                        finder.pending.set(None);
+                        jump.hit.prerequisite = Some(note);
+                        finder.explanation.set(Some(jump));
+                    }
+                }
+            });
+        });
+    }
+}

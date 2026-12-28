@@ -1,5 +1,6 @@
 mod palette;
 pub(crate) mod rail;
+mod settings;
 
 use std::rc::Rc;
 
@@ -27,10 +28,16 @@ struct Navigation {
     settings: ElementRef,
     password_composing: Signal<bool>,
     palette: palette::Launcher,
+    finder: settings::Finder,
 }
 
 impl Navigation {
     fn open(self, destination: &'static Destination) {
+        self.finder.reset();
+        self.navigate(destination, true);
+    }
+
+    fn navigate(self, destination: &'static Destination, focus: bool) {
         let previous = self.current.get_untracked().location;
         if previous != destination.location {
             let returning = batch(|| {
@@ -40,7 +47,7 @@ impl Navigation {
                 self.current.set(destination);
                 returning
             });
-            if returning {
+            if returning || !focus {
                 return;
             }
             let target = match destination.location {
@@ -73,11 +80,13 @@ pub fn mount(surface: Surface) -> impl IntoElement {
         back: focus_ref(),
         dashboard: focus_ref(),
         settings: focus_ref(),
+        finder: settings::Finder::new(),
         password_composing: signal(false),
         palette,
     };
+    navigation.finder.watch(navigation);
     navigation.bind_palette(surface);
-    let auto_save = preferences::AutoSaveReceipt::new();
+    let receipts = preferences::GeneralReceipts::new();
     let (sender, mut triggers) = tokio::sync::mpsc::unbounded_channel();
     let bindings = shortcuts::Bindings::new(sender);
     let window = nsh_core::element::desktop::current_window();
@@ -85,6 +94,7 @@ pub fn mount(surface: Surface) -> impl IntoElement {
         surface.host.active()
             && !navigation.palette.shown.get()
             && !navigation.password_composing.get()
+            && !navigation.finder.composing.get()
             && window
                 .state()
                 .is_some_and(|s| s.focused && s.visible && !s.minimized)
@@ -109,7 +119,8 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                 shortcuts::Action::Show => {}
                 _ if live.modal_active()
                     || live.composing()
-                    || navigation.password_composing.get_untracked() =>
+                    || navigation.password_composing.get_untracked()
+                    || navigation.finder.composing.get_untracked() =>
                 {
                     continue;
                 }
@@ -180,10 +191,17 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                                 })),
                         )
                         .child(dynamic(move || {
+                            navigation
+                                .current
+                                .get()
+                                .settings_section
+                                .map(|_| navigation.finder.view(navigation, surface))
+                        }))
+                        .child(dynamic(move || {
                             if navigation.current.get().location == Location::General {
                                 return None;
                             }
-                            auto_save.pending_notice(surface.session.get()?.panel.clone())
+                            receipts.pending_notice(surface.session.get()?.panel.clone())
                         }))
                         .child(dynamic(move || {
                             let Some(session) = surface.session.get() else {
@@ -197,7 +215,7 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                                 // Each section owns its drafts. A palette change must not recreate
                                 // the owner or dispose a pending confirmation or save.
                                 Location::General => {
-                                    untracked(|| preferences::general(panel, auto_save))
+                                    untracked(|| preferences::general(panel, receipts))
                                 }
                                 Location::Appearance => {
                                     untracked(|| preferences::appearance(panel))
@@ -233,13 +251,13 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                             if route.location == Location::Library {
                                 return content;
                             }
-                            scroll()
-                                .flex_1()
-                                .min_h(px(0.))
-                                .min_w(px(0.))
-                                .mb_4()
-                                .child(view().flex_col().px_5().py_2().gap_4().child(content))
-                                .into_element()
+                            let mut pane = scroll().flex_1().min_h(px(0.)).min_w(px(0.)).mb_4();
+                            let mut detail = view().flex_col().px_5().py_2().gap_4();
+                            if route.settings_section.is_some() {
+                                pane = pane.test_id("settings-scroll");
+                                detail = detail.test_id("settings-detail").max_w(px(980.));
+                            }
+                            pane.child(detail.child(content)).into_element()
                         })),
                 ),
         )
@@ -302,6 +320,7 @@ fn header(surface: Surface, navigation: Navigation) -> View {
                     surface.design,
                     move || navigation.return_to_library(),
                 )
+                .test_id("nav-back")
                 .element_ref(&navigation.back),
             );
         }
@@ -419,6 +438,8 @@ fn destination_link(
     let selected = current.location == destination.location;
     let target = if destination.location == Location::Dashboard {
         navigation.dashboard
+    } else if destination.settings_section.is_some() {
+        navigation.finder.category(destination.location)
     } else {
         focus_ref()
     };

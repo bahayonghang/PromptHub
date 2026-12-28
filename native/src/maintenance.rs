@@ -18,6 +18,8 @@ use prompthub_native::publication::LibraryView;
 use crate::{
     controls::{FocusStop, Panel, action, field, focus_ref},
     design::{Design, Palette},
+    preferences::{index::Item, row},
+    workbench::rail::Icon,
 };
 use work::{Job, Notice, Page, Section};
 
@@ -209,10 +211,11 @@ impl Session {
         caption: &'static str,
         label: impl Into<SharedString>,
         colors: Palette,
+        target: Option<Item>,
         job: impl Fn() -> Job + 'static,
     ) -> View {
         let session = self.clone();
-        let button = focus_ref();
+        let button = target.map_or_else(focus_ref, Item::target);
         action(caption, label, colors, move || {
             if !session.panel.host.accepts_dialog_input()
                 || session.loading.get_untracked()
@@ -258,13 +261,35 @@ impl Session {
                     .child(text(message).accessibility_live_region(|| LiveRegion::Assertive))
                     .child(text(format!("{}: {}", error.code_str(), error.message)));
                 if !closed {
-                    column = column.child(self.button(w.refresh, w.refresh, c, || Job::Load));
+                    column = column.child(self.button(w.refresh, w.refresh, c, None, || Job::Load));
+                }
+                for item in [
+                    Item::Create,
+                    Item::Refresh,
+                    Item::Restore,
+                    Item::Delete,
+                    Item::Destination,
+                    Item::Preview,
+                    Item::Scan,
+                ] {
+                    item.unavailable(message);
                 }
                 return column;
             }
             return column.child(announcement(w.working));
         };
         if status.restart_required {
+            for item in [
+                Item::Create,
+                Item::Refresh,
+                Item::Restore,
+                Item::Delete,
+                Item::Destination,
+                Item::Preview,
+                Item::Scan,
+            ] {
+                item.unavailable(w.restart);
+            }
             column = column.child(announcement(w.restart));
         }
         column = column.child(location(w.active, status.active_path.clone(), c));
@@ -278,18 +303,27 @@ impl Session {
             }));
         }
         if self.section == Section::Backup {
-            column = column.child(text(w.backup_hint).text_color(rgb(c.muted)));
+            let mut controls = actions();
             if !status.restart_required {
-                column = column.child(
-                    actions()
-                        .child(self.button(w.create, w.create, c, || Job::Create))
-                        .child(self.button(w.refresh, w.refresh, c, || Job::Load)),
-                );
+                controls = controls
+                    .child(self.button(w.create, w.create, c, Some(Item::Create), || Job::Create))
+                    .child(self.button(w.refresh, w.refresh, c, Some(Item::Refresh), || Job::Load));
+                if backups.is_empty() {
+                    Item::Restore.unavailable(w.empty);
+                    Item::Delete.unavailable(w.empty);
+                }
             }
+            column = column.child(row(
+                self.panel.design,
+                Icon::Destination(prompthub_native::routes::Location::Backup),
+                w.create,
+                w.backup_hint,
+                controls,
+            ));
             if backups.is_empty() {
                 column = column.child(text(w.empty));
             }
-            for entry in backups {
+            for (index, entry) in backups.iter().enumerate() {
                 let mut row = view()
                     .flex_col()
                     .gap_2()
@@ -304,14 +338,16 @@ impl Session {
                     .child(text(entry.id.clone()).text_color(rgb(c.muted)));
                 if !status.restart_required {
                     let mut buttons = actions();
-                    for (caption, kind) in
-                        [(w.restore, Action::Restore), (w.delete, Action::Delete)]
-                    {
+                    for (caption, kind, item) in [
+                        (w.restore, Action::Restore, Item::Restore),
+                        (w.delete, Action::Delete, Item::Delete),
+                    ] {
                         let id = entry.id.clone();
                         buttons = buttons.child(self.button(
                             caption,
                             format!("{caption}: {id}"),
                             c,
+                            (index == 0).then_some(item),
                             move || Job::Backup(id.clone(), kind),
                         ));
                     }
@@ -321,17 +357,24 @@ impl Session {
             }
         } else if !status.restart_required {
             let path = self.path;
-            column = column
-                .child(text(w.path_hint).text_color(rgb(c.muted)))
-                .child(text(w.destination).font_weight(FontWeight::SEMIBOLD))
-                .child(field(w.destination, path, c))
-                .child(
-                    self.button(w.preview, w.preview, c, move || {
+            column = column.child(
+                row(
+                    self.panel.design,
+                    Icon::Destination(prompthub_native::routes::Location::DataPath),
+                    w.destination,
+                    w.path_hint,
+                    self.button(w.preview, w.preview, c, Some(Item::Preview), move || {
                         Job::Inspect(path.get_untracked().into(), false)
-                    })
-                    .self_start(),
-                );
+                    }),
+                )
+                .child(
+                    field(w.destination, path, c)
+                        .element_ref(&Item::Destination.bind(element_ref()))
+                        .mt_2(),
+                ),
+            );
             if !self.panel.data_recovery {
+                Item::Scan.unavailable(w.unavailable);
                 return column.child(text(w.unavailable));
             }
             column = column.child(
@@ -339,7 +382,10 @@ impl Session {
                     .border_t(px(1.))
                     .border_color(rgb(c.line))
                     .pt_3()
-                    .child(self.button(w.scan, w.scan, c, || Job::Scan).self_start()),
+                    .child(
+                        self.button(w.scan, w.scan, c, Some(Item::Scan), || Job::Scan)
+                            .self_start(),
+                    ),
             );
             if let Some(sources) = sources {
                 if sources.is_empty() {
@@ -352,6 +398,7 @@ impl Session {
                             w.preview_recovery,
                             format!("{}: {path}", w.preview_recovery),
                             c,
+                            None,
                             move || Job::Recover(path.clone().into()),
                         )
                         .self_start(),
@@ -431,11 +478,12 @@ impl Session {
                 w.review_overwrite,
                 w.review_overwrite,
                 c,
+                None,
                 move || Job::Inspect(target.clone(), true),
             ));
         }
         if preview.action() != Action::Current {
-            buttons = buttons.child(self.button(caption, label.clone(), c, move || {
+            buttons = buttons.child(self.button(caption, label.clone(), c, None, move || {
                 Job::Confirm(preview.clone())
             }));
         }

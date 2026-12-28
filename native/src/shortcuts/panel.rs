@@ -7,6 +7,8 @@ use super::{Action, Bindings, Feedback, Plan, plan::Binding, words::Words};
 use crate::{
     controls::{Panel, action, field, focus_ref},
     design::Palette,
+    preferences::{index::Item, row},
+    workbench::rail::Icon,
 };
 
 #[derive(Clone, Copy)]
@@ -74,6 +76,16 @@ pub fn section(panel: Panel, bindings: Rc<Bindings>) -> AnyElement {
         let colors = panel.design.get().colors;
         let submit = bindings.clone();
         let list = bindings.clone();
+        let t = crate::preferences::index::CopyText::for_tag(panel.language.get());
+        let group = |title, hint, controls| {
+            row(
+                panel.design,
+                Icon::Destination(prompthub_native::routes::Location::Shortcuts),
+                title,
+                hint,
+                controls,
+            )
+        };
         view()
             .flex_col()
             .flex_none()
@@ -83,29 +95,37 @@ pub fn section(panel: Panel, bindings: Rc<Bindings>) -> AnyElement {
                     .role(AccessibilityRole::Header)
                     .font_weight(FontWeight::SEMIBOLD),
             )
-            .child(text(w.hint).text_color(rgb(colors.muted)))
-            .child(choices(
+            .child(group(
                 w.action,
-                draft.action,
-                [Action::Show, Action::NewPrompt, Action::Dashboard],
-                |value| w.name(value),
-                colors,
-                busy,
+                t.action_hint,
+                choices(
+                    (Item::Action, w.action),
+                    draft.action,
+                    [Action::Show, Action::NewPrompt, Action::Dashboard],
+                    move |value| w.name(value),
+                    colors,
+                    busy,
+                ),
             ))
-            .child(choices(
+            .child(group(
                 w.scope,
-                draft.mode,
-                [ShortcutMode::Local, ShortcutMode::Global],
-                |value| w.mode(value),
-                colors,
-                busy,
+                w.hint,
+                choices(
+                    (Item::Scope, w.scope),
+                    draft.mode,
+                    [ShortcutMode::Local, ShortcutMode::Global],
+                    move |value| w.mode(value),
+                    colors,
+                    busy,
+                ),
             ))
-            .child(
+            .child(group(
+                w.accelerator,
+                t.key_hint,
                 flow()
-                    .child(text(w.accelerator))
                     .child(
                         field(w.accelerator, draft.keys, colors)
-                            .element_ref(&draft.target)
+                            .element_ref(&Item::Keys.bind(draft.target))
                             .placeholder(if cfg!(target_os = "macos") {
                                 "Cmd+Shift+K".to_owned()
                             } else {
@@ -136,7 +156,7 @@ pub fn section(panel: Panel, bindings: Rc<Bindings>) -> AnyElement {
                             .disabled(move || busy.get()),
                         )
                     })),
-            )
+            ))
             .child(dynamic(move || {
                 let message = match feedback.get() {
                     Feedback::Idle => return None,
@@ -156,10 +176,16 @@ pub fn section(panel: Panel, bindings: Rc<Bindings>) -> AnyElement {
             .child(dynamic(move || {
                 let plan = active.get();
                 let count = plan.bindings().len();
+                let title = format!("{}: {count}/{MAX_SHORTCUTS}", w.active);
                 let mut rows = view().flex_col().gap_2().child(
-                    text(format!("{}: {count}/{MAX_SHORTCUTS}", w.active))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .tabular_nums(),
+                    view()
+                        .element_ref(&Item::Active.target())
+                        .accessible(true)
+                        .label(title.clone())
+                        .role(AccessibilityRole::Header)
+                        .focusable(true)
+                        .focus_visible(|s| s.outline(px(2.)).outline_color(rgb(colors.focus())))
+                        .child(text(title).font_weight(FontWeight::SEMIBOLD).tabular_nums()),
                 );
                 for (index, &row) in plan.bindings().iter().enumerate() {
                     let name = format!(
@@ -221,40 +247,51 @@ fn status(message: String) -> impl IntoElement {
 }
 
 fn choices<T: Copy + Eq + 'static>(
-    title: &'static str,
+    (item, title): (Item, &'static str),
     selected: Signal<T>,
     values: impl IntoIterator<Item = T>,
-    label: impl Fn(T) -> &'static str,
+    label: impl Fn(T) -> &'static str + 'static,
     colors: Palette,
     busy: Memo<bool>,
 ) -> View {
-    flow()
-        .child(text(title))
-        .children(values.into_iter().map(|value| {
-            let name = label(value);
-            let chosen = move || selected.get() == value;
-            action(
-                move || {
-                    if chosen() {
-                        format!("● {name}")
-                    } else {
-                        name.to_owned()
-                    }
-                },
-                format!("{title}: {name}"),
-                colors,
-                move || selected.set(value),
-            )
-            .disabled(move || busy.get())
-            .accessibility_state(move || AccessibilityState {
-                pressed: Some(if chosen() {
-                    Checked::True
+    let mut targets = Vec::new();
+    let controls = flow().children(values.into_iter().map(|value| {
+        let target = focus_ref();
+        targets.push((value, target));
+        let name = label(value);
+        let chosen = move || selected.get() == value;
+        action(
+            move || {
+                if chosen() {
+                    format!("● {name}")
                 } else {
-                    Checked::False
-                }),
-                disabled: busy.get(),
-                ..Default::default()
-            })
-            .style_when(chosen, |s| s.bg(rgb(colors.rail)))
-        }))
+                    name.to_owned()
+                }
+            },
+            format!("{title}: {name}"),
+            colors,
+            move || selected.set(value),
+        )
+        .element_ref(&target)
+        .disabled(move || busy.get())
+        .accessibility_state(move || AccessibilityState {
+            pressed: Some(if chosen() {
+                Checked::True
+            } else {
+                Checked::False
+            }),
+            disabled: busy.get(),
+            ..Default::default()
+        })
+        .style_when(chosen, |s| s.bg(rgb(colors.rail)))
+    }));
+    item.resolve(move |hit| {
+        Ok(targets
+            .iter()
+            .find(|(v, _)| label(*v) == hit.detail)
+            .or_else(|| targets.iter().find(|(v, _)| selected.get() == *v))
+            .expect("active shortcut choice")
+            .1)
+    });
+    controls
 }

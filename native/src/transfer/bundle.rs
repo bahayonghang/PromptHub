@@ -15,7 +15,7 @@ use prompthub_core::{
     state::{AccessPhase, AuthorizationSnapshot},
 };
 
-use super::{ExportCancellation, TransferText, checked, heading};
+use super::{ExportCancellation, Icon, Item, TransferText, checked, row};
 use crate::{
     controls::{Panel, action, focus_ref},
     design::{Design, Palette},
@@ -290,9 +290,11 @@ impl Bundle {
         view()
             .flex_col()
             .gap_3()
-            .child(heading(w.title))
-            .child(text(w.hint).text_color(rgb(c.muted)))
-            .child(
+            .child(row(
+                self.panel.design,
+                Icon::Destination(prompthub_native::routes::Location::Storage),
+                w.title,
+                w.hint,
                 view()
                     .flex_row()
                     .flex_wrap()
@@ -300,15 +302,16 @@ impl Bundle {
                     .child(
                         action(w.export, w.export, c, move || export.export())
                             .test_id("bundle-export")
+                            .element_ref(&Item::Bundle.target())
                             .disabled(disabled),
                     )
                     .child(
                         action(w.choose, w.choose, c, move || choose.pick(w))
                             .test_id("bundle-choose")
-                            .element_ref(&self.choose)
+                            .element_ref(&Item::Import.bind(self.choose))
                             .disabled(disabled),
                     ),
-            )
+            ))
             .child(
                 text(move || {
                     page.with(|p| {
