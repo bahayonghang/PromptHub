@@ -636,6 +636,19 @@ impl ListView {
         });
     }
 
+    fn cell_feedback(self, cell: View, row: &Row, chosen: Memo<bool>) -> View {
+        let colors = self.design.colors;
+        cell.test_id(&format!("prompt-cell-{}", row.id))
+            .role(AccessibilityRole::Group)
+            .label(row.title.clone())
+            .border_color(rgb(colors.line))
+            .hover(|s| {
+                s.border_color(rgb(colors.edge()))
+                    .style_when(move || !chosen.get(), |s| s.bg(rgb(colors.well())))
+            })
+            .style_when(chosen, |s| s.bg(rgb(colors.rail)))
+    }
+
     fn cell(self, index: usize, row: &Row, chosen: Memo<bool>) -> View {
         static ROW_KEYS: LazyLock<KeyCapture> = LazyLock::new(|| {
             let copy = Keystroke::parse_with("mod+enter", cfg!(target_os = "macos"))
@@ -750,8 +763,14 @@ impl ListView {
                     });
                 }
             })
+            // Reserve the press edge inside the existing eight-unit inset.
+            // It stays visible alongside keyboard focus in monochrome.
+            .pr_1()
+            .border_r(px(4.))
+            .border_color(AdaptiveColor::TRANSPARENT)
             .active(|s| {
-                s.bg(rgb(colors.rail))
+                s.border_color(rgb(colors.focus()))
+                    .bg(rgb(colors.rail))
                     .outline(px(1.))
                     .outline_offset(px(-1.))
                     .outline_color(rgb(colors.focus()))
@@ -767,7 +786,6 @@ impl ListView {
             .style_when(grid, |s| s.rounded_t(px(6.)))
             .map(|body| crate::workbench::rail::highlight(body, chosen, colors))
             .pl(px(if grid { 12. } else { 16. }))
-            .pr_2()
             .flex_row()
             .items_center()
             .gap_2()

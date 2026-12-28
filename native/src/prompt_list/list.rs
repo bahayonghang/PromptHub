@@ -63,27 +63,12 @@ impl ListView {
                     .truncate(),
             );
         let count = self.usage_count(row, usage).flex_none().w(px(80. * scale));
-        // Reserve the press edge inside the existing eight-unit inset.
-        // It stays visible alongside keyboard focus in monochrome.
-        let main = main
-            .pr_1()
-            .border_r(px(4.))
-            .border_color(AdaptiveColor::TRANSPARENT)
-            .active(|s| s.border_color(rgb(colors.focus())))
-            .child(view().flex_1().min_w(px(0.)).child(reading));
+        let main = main.child(view().flex_1().min_w(px(0.)).child(reading));
         let cell = view()
-            .test_id(&format!("prompt-cell-{}", row.id))
-            .role(AccessibilityRole::Group)
-            .label(row.title.clone())
             .key(row.id.clone())
             .h(px(self.geometry.height))
             .border_b(px(1.))
-            .border_color(rgb(colors.line))
-            .hover(|s| {
-                s.border_color(rgb(colors.edge()))
-                    .style_when(move || !chosen.get(), |s| s.bg(rgb(colors.well())))
-            })
-            .style_when(chosen, |s| s.bg(rgb(colors.rail)));
+            .map(|cell| self.cell_feedback(cell, row, chosen));
         if self.geometry.stacked {
             cell.flex_col().child(main).child(
                 view()

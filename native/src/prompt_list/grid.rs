@@ -93,29 +93,14 @@ impl ListView {
             .child(favorite)
             .child(open)
             .child(copy);
-        // Keep press and hover visible while selected, even when high
-        // contrast maps all surface fills to the same color.
-        let body = body
-            .pr_1()
-            .border_r(px(4.))
-            .border_color(AdaptiveColor::TRANSPARENT)
-            .active(|s| s.border_color(rgb(colors.focus())));
         let cell = view()
-            .test_id(&format!("prompt-cell-{}", row.id))
-            .role(AccessibilityRole::Group)
-            .label(row.title.clone())
             .flex_1()
             .min_h(px(0.))
             .flex_col()
             .rounded(px(6.))
             .border_1()
-            .border_color(rgb(colors.line))
             .bg(rgb(colors.sheet))
-            .hover(|s| {
-                s.border_color(rgb(colors.edge()))
-                    .style_when(move || !chosen.get(), |s| s.bg(rgb(colors.well())))
-            })
-            .style_when(chosen, |s| s.bg(rgb(colors.rail)))
+            .map(|cell| self.cell_feedback(cell, row, chosen))
             .child(body.child(reading))
             .child(footer);
         view()
