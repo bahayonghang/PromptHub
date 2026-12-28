@@ -442,15 +442,29 @@ pub(crate) fn signatures(
     uploaded: &HashSet<(AtlasTextureId, u32)>,
     dynamic: &dyn Fn(AtlasTextureId) -> bool,
 ) -> Option<Vec<Sig>> {
-    // A scroll layer's tiles change under sprites that stay the same.
-    if scene.layers.frames.iter().any(|frame| frame.tile_size != 0) || !scene.surfaces.is_empty() {
+    if scene.layers.frames.iter().any(|frame| frame.tile_size != 0) {
+        return None;
+    }
+    signatures_before(scene, uploaded, dynamic, None)
+}
+
+// PromptHub modification: ignore the editor's own scroll layers, surfaces
+// and rounded clip groups before attempting to compare their contents.
+fn signatures_before(
+    scene: &Scene,
+    uploaded: &HashSet<(AtlasTextureId, u32)>,
+    dynamic: &dyn Fn(AtlasTextureId) -> bool,
+    before: Option<u32>,
+) -> Option<Vec<Sig>> {
+    let visible = |order| before.is_none_or(|limit| order < limit);
+    if scene.surfaces.iter().any(|s| visible(s.order)) {
         return None;
     }
     let fresh = |tile: &AtlasTile| {
         uploaded.contains(&(tile.texture_id, tile.tile_id.0)) || dynamic(tile.texture_id)
     };
     let mut out = Vec::with_capacity(scene.len());
-    for q in &scene.quads {
+    for q in scene.quads.iter().filter(|p| visible(p.order)) {
         let solid = q.background.as_solid();
         let key = Key::new(1)
             .size(&q.bounds)
@@ -474,7 +488,7 @@ pub(crate) fn signatures(
             && w.left.is_zero();
         out.push(s);
     }
-    for s in &scene.shadows {
+    for s in scene.shadows.iter().filter(|p| visible(p.order)) {
         let key = Key::new(2)
             .size(&s.bounds)
             .f(s.blur_radius.0)
@@ -489,7 +503,7 @@ pub(crate) fn signatures(
         let grow = 3.0 * s.blur_radius.0.max(0.0) + 1.0;
         out.push(sig(key, s.order, &s.bounds, &s.content_mask, grow));
     }
-    for u in &scene.underlines {
+    for u in scene.underlines.iter().filter(|p| visible(p.order)) {
         let key = Key::new(3)
             .size(&u.bounds)
             .color(&u.color)
@@ -498,7 +512,7 @@ pub(crate) fn signatures(
             .done();
         out.push(sig(key, u.order, &u.bounds, &u.content_mask, 1.0));
     }
-    for g in &scene.monochrome_sprites {
+    for g in scene.monochrome_sprites.iter().filter(|p| visible(p.order)) {
         let t = &g.transformation;
         let key = Key::new(4)
             .size(&g.bounds)
@@ -511,7 +525,7 @@ pub(crate) fn signatures(
         s.fresh = fresh(&g.tile);
         out.push(s);
     }
-    for g in &scene.subpixel_sprites {
+    for g in scene.subpixel_sprites.iter().filter(|p| visible(p.order)) {
         let t = &g.transformation;
         let key = Key::new(5)
             .size(&g.bounds)
@@ -524,12 +538,17 @@ pub(crate) fn signatures(
         s.fresh = fresh(&g.tile);
         out.push(s);
     }
-    for p in &scene.polychrome_sprites {
+    for p in scene.polychrome_sprites.iter().filter(|p| visible(p.order)) {
         // A rounded clip: a sprite standing for a scene drawn through its
         // rounded bounds. It looks like that scene, seen from the sprite.
         if let Some(group) = crate::fast::rounded_clip::group(scene, p.tile.texture_id) {
             let child = group.content.scene()?;
-            let inner = signatures(child, uploaded, dynamic)?;
+            let inner = if before.is_some() {
+                // All commands inside a pre-modal clip belong to its source.
+                signatures_before(child, uploaded, dynamic, Some(u32::MAX))?
+            } else {
+                signatures(child, uploaded, dynamic)?
+            };
             let (x, y) = (p.bounds.origin.x.0, p.bounds.origin.y.0);
             let mut key = Key::new(8)
                 .size(&p.bounds)
@@ -559,7 +578,16 @@ pub(crate) fn signatures(
             out.push(s);
             continue;
         }
-        let key = Key::new(6)
+        // A layer keeps its texture ID while the tile content changes.
+        // A new content generation must invalidate the captured underlay.
+        let mut key = Key::new(6);
+        if before.is_some()
+            && let Some((layer, _)) = gpui::decode_layer_tile(p.tile.texture_id, p.tile.tile_id)
+        {
+            let frame = scene.layers.frames.iter().find(|f| f.key == layer)?;
+            key = key.u(frame.generation).u(frame.tile_size as u64);
+        }
+        let key = key
             .size(&p.bounds)
             .tile(&p.tile)
             .u((p.grayscale == true.into()) as u64)
@@ -573,6 +601,9 @@ pub(crate) fn signatures(
     for p in &scene.paths {
         // A path is its tiles where they are: one that moved is new.
         let (order, key) = gpui::painted_path_key(p);
+        if !visible(order) {
+            continue;
+        }
         let key = Key::new(7).u(key).done();
         out.push(sig(key, order, &p.painted_bounds(), p.content_mask(), 1.0));
     }
@@ -590,13 +621,11 @@ pub(crate) fn behind(
     let dynamic = |id: AtlasTextureId| {
         id.kind == AtlasTextureKind::Polychrome && crate::fast::dynamic_textures::view(id).is_some()
     };
-    for s in signatures(scene, uploaded, &dynamic)? {
-        if s.order < before {
-            if s.fresh {
-                return None;
-            }
-            (s.order, placed(&s)).hash(&mut hash);
+    for s in signatures_before(scene, uploaded, &dynamic, Some(before))? {
+        if s.fresh {
+            return None;
         }
+        (s.order, placed(&s)).hash(&mut hash);
     }
     Some(hash.finish())
 }

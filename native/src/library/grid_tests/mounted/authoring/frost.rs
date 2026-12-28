@@ -16,6 +16,7 @@ fn editor_window(state: Arc<AppState>) -> (Window, tokio::sync::watch::Sender<bo
 
 #[test]
 fn frost_tracks_only_the_live_form_through_composition_and_reopen() {
+    let _guard = crate::window::frost::FROST_TEST.lock().unwrap();
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
     let id = seed(&state, 1).pop().unwrap();
@@ -23,7 +24,7 @@ fn frost_tracks_only_the_live_form_through_composition_and_reopen() {
     assert!(!requested());
     window.key(&format!("prompt-row-{id}"), "Enter");
     window.until(|w| w.find("editor-title").is_some());
-    assert!(requested());
+    assert!(std::thread::spawn(requested).join().unwrap());
     let input = window.id("editor-title");
     let focused = window.focus;
     window.type_value("editor-title", "Draft");
@@ -65,6 +66,7 @@ fn frost_tracks_only_the_live_form_through_composition_and_reopen() {
 
 #[test]
 fn frost_is_revoked_before_the_editor_observes_a_lock_and_immediate_unlock() {
+    let _guard = crate::window::frost::FROST_TEST.lock().unwrap();
     use prompthub_core::commands::security::security_unlock;
 
     let root = tempfile::tempdir().unwrap();
@@ -99,6 +101,7 @@ fn frost_is_revoked_before_the_editor_observes_a_lock_and_immediate_unlock() {
 
 #[test]
 fn frost_failure_reports_the_opaque_fallback_without_replacing_the_draft() {
+    let _guard = crate::window::frost::FROST_TEST.lock().unwrap();
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
     let (mut window, _effects) = editor_window(state.state.clone());

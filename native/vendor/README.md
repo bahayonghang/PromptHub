@@ -27,14 +27,16 @@ Window Mica cannot read the application's pre-modal layers.
   archive has no separate NOTICE. Do not replace Cargo's cached sources.
 - The native workspace patches only this package. Its Windows renderer
   and platform stay paired with GPUI Fast 0.1.24, without renderer test,
-  benchmark or headless features. Build using `just native-graph` and
-  `just native-build`. Any precompiled shader directory used when building
+  benchmark or headless features. `just native-graph` verifies the Windows
+  D3D11 feature and requires every resolved renderer edge to use this local
+  source. Use `just native-build`. Any precompiled shader directory used when building
   off Windows must come from this same patched shader source.
 
 ## What changed
 
-- `src/gpui_renderer_d3d11.rs` exposes `src/frost.rs`. An eligible top modal
-  owns a short-lived reservation on the drawing thread. The registered scrim
+- `src/gpui_renderer_d3d11.rs` exposes `src/frost.rs`. The workbench's NSH
+  engine thread owns a short-lived lease for its top editor. The GPUI main
+  thread checks the same lease before consuming the scene. The registered scrim
   varies the low RGB bits at nearly the existing dim level. Only its unique
   full-window quad followed by the registered opaque, rounded fill qualifies.
   GPUI can split that fill into an interior and four strips.
@@ -44,13 +46,17 @@ Window Mica cannot read the application's pre-modal layers.
   dimming or drawing controls. Painter order prevents a foreground well
   from entering the sample. The shader resource is unbound after the frame.
 - `src/fast/partial.rs` reuses GPUI's comparison of ordered primitive signatures,
-  including recycled atlas slots. Cache only for the same source, bounds,
-  scaled radius, device, theme and authorization. If the source cannot be
-  compared, resample the rectangle. Revocation or disposal releases the
-  reservation and its textures. There is no asynchronous readback.
+  including recycled atlas slots and scroll layer generations. Ignore
+  surfaces, tiles and groups painted above the scrim. Cache only for the
+  same source, bounds, scaled radius, device, theme and authorization.
+  Resample when the source cannot be compared. Publish the cache and bind
+  the completed view under the same live lease and core authorization guard.
+  Revocation or disposal releases the lease and textures. No pixel readback
+  is needed.
 - `src/shaders.hlsl` filters the quarter-resolution mip with a normalized
   three-by-three binomial kernel. The sheet contributes 86% in light mode
-  and 89% in dark mode. Unpainted application pixels resolve against the
+  and 89% in dark mode. The renderer's active clip mask excludes child
+  scenes with local quad indices. Unpainted application pixels resolve against the
   sheet. Only the existing rounded panel fill samples this texture.
   A missing or ambiguous match or a resource error keeps the solid fill
   and reports the failure to the modal owner.

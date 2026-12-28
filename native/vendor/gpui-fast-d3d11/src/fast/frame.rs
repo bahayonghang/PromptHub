@@ -101,10 +101,7 @@ pub(crate) fn draw_batches(renderer: &mut DirectXRenderer, scene: &Scene) -> Res
         .annotation
         .as_ref()
         .is_some_and(|annotation| unsafe { annotation.GetStatus().as_bool() });
-    let frost = crate::frost::Frame::begin(renderer, scene).unwrap_or_else(|error| {
-        crate::frost::failed(&error);
-        None
-    });
+    let frost = crate::frost::Frame::begin(renderer, scene);
     if frost.is_none() && capturing && scene.layers.frames.is_empty() {
         return Ok(false);
     }
@@ -364,7 +361,7 @@ pub(crate) fn draw_scene_masked(
                         None,
                     )?;
                     if let Err(error) = pass.bind(target.device, device_context) {
-                        crate::frost::failed(&error);
+                        pass.failed(&error);
                     }
                     // SAFETY: reuse the renderer's clamp/linear sampler.
                     unsafe { device_context.PSSetSamplers(0, Some(slice::from_ref(draw.sampler))) };

@@ -590,7 +590,9 @@ float4 quad_fragment(QuadFragmentInput input): SV_Target {
     Quad quad = quads[input.quad_id];
     float4 background =
         background_color(input.background, quad.background, quad.bounds, input.position.xy);
-    if (is_panel(input.quad_id)) {
+    // A rounded child uses its own quad indices. GPUI binds its mask
+    // for the duration of that group and restores the parent on return.
+    if (fast_clip_enabled == 0u && is_panel(input.quad_id)) {
         background = frost(background, (input.position.xy - quad.bounds.origin) / quad.bounds.size);
     }
     bool unrounded = !has_rounded_corners(quad.corner_radii);

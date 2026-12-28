@@ -1,8 +1,9 @@
 // PromptHub addition to gpui-fast-d3d11 0.1.24, Apache-2.0.
-//! A synchronous, window-thread reservation for one modal backdrop.
-use std::{
-    cell::{Cell, RefCell},
-    rc::{Rc, Weak},
+//! The NSH engine owns a lease. GPUI consumes the corresponding scene on its render thread.
+use parking_lot::Mutex;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, AtomicU32, Ordering},
 };
 
 use anyhow::{Context, Result, ensure};
@@ -21,68 +22,74 @@ use windows::Win32::Graphics::{
     Dxgi::Common::DXGI_SAMPLE_DESC,
 };
 
-thread_local! {
-    static CURRENT: RefCell<Weak<Panel>> = const { RefCell::new(Weak::new()) };
-    static NEXT: Cell<u32> = const { Cell::new(0) };
-}
+// PromptHub hosts one workbench. Only its marked scene can consume this lease.
+static CURRENT: Mutex<Option<Arc<Request>>> = Mutex::new(None);
+static NEXT: AtomicU32 = AtomicU32::new(0);
 
-/// The application holds the only strong reference between frames.
-pub struct Panel {
+type Publish = dyn Fn(&mut dyn FnMut()) -> bool + Send + Sync;
+
+struct Request {
     scrim: u32,
     sheet: u32,
-    cache: RefCell<Option<Cache>>,
-    failed: Cell<bool>,
-    on_failure: RefCell<Option<Box<dyn FnOnce()>>>,
-    authorized: Box<dyn Fn() -> bool>,
+    cache: Mutex<Option<Cache>>,
+    failed: AtomicBool,
+    on_failure: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    publish: Box<Publish>,
+}
+
+/// Dropping the NSH owner invalidates even an in-flight frame.
+pub struct Panel(Arc<Request>);
+
+impl Drop for Panel {
+    fn drop(&mut self) {
+        let mut slot = CURRENT.lock();
+        if slot.as_ref().is_some_and(|r| Arc::ptr_eq(r, &self.0)) {
+            slot.take();
+        }
+    }
 }
 
 impl Panel {
-    /// Notify the owner once. The renderer never calls the UI runtime directly.
-    pub fn on_failure(&self, report: impl FnOnce() + 'static) {
-        self.on_failure.replace(Some(Box::new(report)));
-    }
-
     /// A one-shot marker in the low bits of the scrim, in RRGGBBAA order.
     pub fn scrim(&self) -> u32 {
-        self.scrim
+        self.0.scrim
     }
 }
 
-/// Reserve a new generation. Dropping the returned owner releases its GPU data.
-pub fn reserve(sheet: u32, authorized: impl Fn() -> bool + 'static) -> Rc<Panel> {
-    // Reserve one distinct alpha and vary each color channel within four
-    // levels of the usual dim color. The marker carries no security data.
-    let n = NEXT.with(|next| {
-        let n = (next.get() + 1) % 512;
-        next.set(n);
-        n
-    });
+/// Reserve a new generation. The publisher checks the live authorization
+/// and performs the supplied swap atomically with respect to revocation.
+pub fn reserve(
+    sheet: u32,
+    publish: impl Fn(&mut dyn FnMut()) -> bool + Send + Sync + 'static,
+    on_failure: impl FnOnce() + Send + 'static,
+) -> Panel {
+    let n = NEXT.fetch_add(1, Ordering::Relaxed).wrapping_add(1) % 512;
     let scrim = 0x0c223837 + ((n & 7) << 24) + ((n & 56) << 13) + ((n & 448) << 2);
-    let panel = Rc::new(Panel {
+    let request = Arc::new(Request {
         scrim,
         sheet,
-        cache: RefCell::default(),
-        failed: Cell::new(false),
-        on_failure: RefCell::default(),
-        authorized: Box::new(authorized),
+        cache: Mutex::default(),
+        failed: AtomicBool::new(false),
+        on_failure: Mutex::new(Some(Box::new(on_failure))),
+        publish: Box::new(publish),
     });
-    CURRENT.with_borrow_mut(|weak| *weak = Rc::downgrade(&panel));
-    panel
+    *CURRENT.lock() = Some(request.clone());
+    Panel(request)
 }
 
-fn current() -> Option<Rc<Panel>> {
-    let panel = CURRENT.with_borrow(Weak::upgrade)?;
-    if (panel.authorized)() {
+fn current() -> Option<Arc<Request>> {
+    let panel = CURRENT.lock().clone()?;
+    if (panel.publish)(&mut || {}) {
         Some(panel)
     } else {
-        panel.cache.take();
+        panel.cache.lock().take();
         None
     }
 }
 
-/// Whether this window thread currently has an authorized material request.
+/// Whether the workbench currently has an authorized material request.
 pub fn requested() -> bool {
-    current().is_some_and(|p| !p.failed.get())
+    current().is_some_and(|p| !p.failed.load(Ordering::Acquire))
 }
 
 /// The rounded fill following this generation's full-window scrim. GPUI
@@ -93,10 +100,12 @@ pub fn region(scene: &Scene, size: (u32, u32)) -> Result<Option<Range<usize>>> {
     let Some(panel) = current() else {
         return Ok(None);
     };
-    select(&panel, scene, size).inspect_err(failed).map(Some)
+    select(&panel, scene, size)
+        .inspect_err(|error| panel.failed(error))
+        .map(Some)
 }
 
-fn select(panel: &Panel, scene: &Scene, size: (u32, u32)) -> Result<Range<usize>> {
+fn select(panel: &Request, scene: &Scene, size: (u32, u32)) -> Result<Range<usize>> {
     let marker = gpui::rgba(panel.scrim).into();
     let sheet = gpui::rgb(panel.sheet).into();
     let mut hits = scene.quads.iter().enumerate().filter(|(_, q)| {
@@ -219,18 +228,18 @@ fn sample(
 
 pub(crate) struct Frame {
     pub scrim: usize,
-    marker: u32,
+    panel: Arc<Request>,
     target: ID3D11Texture2D,
     source: Option<Source>,
     bounds: Bounds<ScaledPixels>,
 }
 
-pub(crate) fn failed(error: &anyhow::Error) {
-    if let Some(panel) = current() {
-        panel.cache.take();
-        if !panel.failed.replace(true) {
+impl Request {
+    fn failed(&self, error: &anyhow::Error) {
+        self.cache.lock().take();
+        if !self.failed.swap(true, Ordering::AcqRel) {
             eprintln!("Panel frost failed, using opaque surface: {error}");
-            if let Some(report) = panel.on_failure.take() {
+            if let Some(report) = self.on_failure.lock().take() {
                 report();
             }
         }
@@ -238,13 +247,31 @@ pub(crate) fn failed(error: &anyhow::Error) {
 }
 
 impl Frame {
-    pub fn begin(renderer: &crate::D3D11Renderer, scene: &Scene) -> Result<Option<Self>> {
-        if !requested() {
-            return Ok(None);
+    pub fn failed(&self, error: &anyhow::Error) {
+        self.panel.failed(error);
+    }
+
+    pub fn begin(renderer: &crate::D3D11Renderer, scene: &Scene) -> Option<Self> {
+        let panel = current().filter(|p| !p.failed.load(Ordering::Acquire))?;
+        // NSH may have advanced a generation before its updated scene arrives.
+        if !scene
+            .quads
+            .iter()
+            .any(|q| q.background.as_solid() == Some(gpui::rgba(panel.scrim).into()))
+        {
+            return None;
         }
-        let Some(range) = region(scene, (renderer.width, renderer.height))? else {
-            return Ok(None);
-        };
+        Self::prepare(renderer, scene, panel.clone())
+            .inspect_err(|error| panel.failed(error))
+            .ok()
+    }
+
+    fn prepare(
+        renderer: &crate::D3D11Renderer,
+        scene: &Scene,
+        panel: Arc<Request>,
+    ) -> Result<Self> {
+        let range = select(&panel, scene, (renderer.width, renderer.height))?;
         let scrim = range.start - 1;
         let source = renderer
             .atlas
@@ -269,41 +296,45 @@ impl Frame {
                 None,
             )
         };
-        Ok(Some(Self {
-            marker: current().context("frost reservation")?.scrim,
+        Ok(Self {
+            panel,
             scrim,
             target,
             source,
             bounds: scene.quads[range.start].bounds,
-        }))
+        })
     }
 
     pub fn bind(&mut self, device: &ID3D11Device, context: &ID3D11DeviceContext) -> Result<()> {
-        let Some(panel) = current().filter(|p| p.scrim == self.marker) else {
+        let Some(panel) = current().filter(|p| Arc::ptr_eq(p, &self.panel)) else {
             return Ok(());
         };
         let cached = panel
             .cache
+            .lock()
             .take()
             .filter(|c| &c.device == device && Some(&c.source) == self.source.as_ref());
         let view = match cached {
             Some(c) => c.view,
             None => sample(device, context, &self.target, self.bounds)?,
         };
-        // No readback or asynchronous publication. Check the live grant
-        // again before exposing either a newly generated or a reused view.
-        if !(panel.authorized)() {
-            return Ok(());
+        let mut prepared = self.source.take().map(|source| Cache {
+            source,
+            device: device.clone(),
+            view: view.clone(),
+        });
+        // Hold the reservation through publication. All GPU rendering and
+        // allocation completed outside the authorization critical section.
+        let slot = CURRENT.lock();
+        if slot.as_ref().is_some_and(|p| Arc::ptr_eq(p, &panel)) {
+            let mut cache = panel.cache.lock();
+            let resources = [Some(view)];
+            (panel.publish)(&mut || {
+                *cache = prepared.take();
+                // SAFETY: slot 14 is reserved for this pass and unbound on exit.
+                unsafe { context.PSSetShaderResources(14, Some(&resources)) };
+            });
         }
-        if let Some(source) = self.source.take() {
-            panel.cache.replace(Some(Cache {
-                source,
-                device: device.clone(),
-                view: view.clone(),
-            }));
-        }
-        // SAFETY: slot 14 is reserved for this pass and unbound on exit.
-        unsafe { context.PSSetShaderResources(14, Some(&[Some(view)])) };
         Ok(())
     }
 }
