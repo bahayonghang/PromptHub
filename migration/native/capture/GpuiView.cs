@@ -111,7 +111,8 @@ sealed class GpuiView(Box client, GpuiNode[] nodes)
     internal Box FirstRow { get; private set; }
     internal string Anchor { get; private set; } = "";
     internal Box Region { get; private set; }
-    internal Box Receipt { get; private set; }
+    // The second required visual anchor is the result count or save receipt.
+    internal Box Detail { get; private set; }
     internal Box Glyph
     {
         get
@@ -163,7 +164,7 @@ sealed class GpuiView(Box client, GpuiNode[] nodes)
             Target("appearance");
             Region = state == "appearance" ? Visible(Named("Color mode: Light")).Area : Target("autosave").Area;
             if (expected.StartsWith("saved-", StringComparison.Ordinal))
-                Receipt = Visible(nodes.SingleOrDefault(n => n.Name == "Saved")).Area;
+                Detail = Visible(nodes.SingleOrDefault(n => n.Name == "Saved")).Area;
             return;
         }
         if (tab.Name != "Prompt library" || !Target("nav-settings").Enabled) throw new InvalidDataException();
@@ -179,6 +180,7 @@ sealed class GpuiView(Box client, GpuiNode[] nodes)
             Region = Contains(client, status.Area) ? status.Area : action.Area;
             return;
         }
+        Detail = Visible(status).Area;
         var grid = state == "grid";
         var cards = Target("layout-grid");
         var list = Target("layout-list");

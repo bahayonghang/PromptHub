@@ -85,18 +85,14 @@ sealed class GpuiReplay(JsonElement plan, Desktop desktop, Input input, nint win
         a.Down = input.Down();
         try
         {
-            if (burst)
-            {
-                Until(a.Down + Duration("holdMs") - Ms(5));
-                GpuiView.BurstHit(target, a.X, a.Y);
-            }
-            else
-            {
-                Until(a.Down + Ms(38));
-                a.Held = Desktop.Snapshot(target.Area, (_, p) => p.Hash(target.Area));
-                GpuiView.Hit(target, input, false);
-            }
-            Until(a.Down + Duration("holdMs"));
+            long release = a.Down + Duration("holdMs");
+            Until(release - Ms(5));
+            if (burst) GpuiView.BurstHit(target, a.X, a.Y);
+            else GpuiView.Hit(target, input, false);
+            Until(release);
+            // Read the held state at the end of the entire planned hold, without
+            // waiting for a further refresh. Only a matching DXGI frame is timed.
+            if (!burst) a.Held = Desktop.Snapshot(target.Area, (_, p) => p.Hash(target.Area), flush: false);
         }
         finally { a.Activation = input.Up(); }
     }
@@ -115,12 +111,18 @@ sealed class GpuiReplay(JsonElement plan, Desktop desktop, Input input, nint win
         var first = GpuiShot.Read(client);
         var reference = GpuiReference.From(first, view, a.Search);
         a.Checked = first.Tick;
-        if (a.Disabled && !a.Before!.Inspect(reference.Matches)) throw new InvalidDataException();
+        if (a.Disabled)
+        {
+            if (!a.Before!.Inspect(reference.Matches) || !a.Hover.AsSpan().SequenceEqual(a.Held))
+                throw new InvalidDataException();
+            a.ExpectDisabled(view, first);
+        }
         Until(first.Tick + Duration("confirmMs"));
         var verify = Read();
         verify.Expect(a.Outcome, size);
         var last = GpuiShot.Read(client);
-        if (verify.Region != view.Region || !last.Inspect(reference.Matches) ||
+        if (a.Disabled) a.ExpectDisabled(verify, last);
+        if (verify.Region != view.Region || verify.Detail != view.Detail || !last.Inspect(reference.Matches) ||
             a.Search && !last.Inspect(reference.Echo)) throw new InvalidDataException();
         a.Confirmed = last.Tick;
         if (a.Reference is { } prior && (!first.Inspect(prior.Matches) || a.Search && !first.Inspect(prior.Echo)))
@@ -307,7 +309,7 @@ sealed class GpuiReplay(JsonElement plan, Desktop desktop, Input input, nint win
                 {
                     var first = attempts[0];
                     var next = attempts.Single(a => a.Name == "settings");
-                    if (first.Control!.Area != next.Control!.Area || first.Held.AsSpan().SequenceEqual(next.Hover))
+                    if (first.Control!.Area != next.Control!.Area || !GpuiFrames.Pressed(next.Hover, next.Held, first.Held))
                         throw new InvalidDataException();
                 }
                 if (search)

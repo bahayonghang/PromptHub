@@ -79,6 +79,79 @@ static class GpuiChecks
         if (Regressed(4) || !Regressed(5)) throw new InvalidDataException();
     }
 
+    static void ResultAndProbe()
+    {
+        var client = new Box(0, 0, 280, 200);
+        GpuiNode Node(string id, string name, Box box) => new(id, name, box, true, false, null, null, null);
+        var count = Node("search-results", "1 to 25 of 25", new(0, 170, 100, 20));
+        var previous = Node("page-previous", "", new(180, 170, 40, 20)) with { Enabled = false };
+        GpuiView Page(GpuiNode status, GpuiNode button) => new(client, [
+            Node("", "Prompt library", new(0, 0, 20, 20)) with { Selected = true },
+            Node("nav-settings", "", new(20, 0, 20, 20)),
+            Node("search-input", "", new(40, 0, 120, 20)) with { Value = "" },
+            Node("layout-list", "", new(170, 0, 30, 20)) with { Toggled = true },
+            Node("layout-grid", "", new(210, 0, 30, 20)) with { Toggled = false },
+            Node("prompt-list", "", new(0, 30, 270, 130)),
+            Node("prompt-row-PH00001", "PH00001 x", new(0, 30, 240, 50)),
+            Node("prompt-row-PH00002", "PH00002 a", new(0, 80, 240, 50)), status, button
+        ]);
+        var view = Page(count, previous);
+        view.Expect("library", 25);
+        GpuiShot Image(byte total, byte control, byte body = 1)
+        {
+            var data = new byte[client.Width * client.Height * 4];
+            void Mark(Box box, byte color) => data[4 * (box.Y * client.Width + box.X)] = color;
+            Mark(count.Area, total);
+            Mark(previous.Area, control);
+            Mark(view.Region, body);
+            return new(1, client, data);
+        }
+        var correct = Image(25, 1);
+        var reference = GpuiReference.From(correct, view, false);
+        var probe = new GpuiAttempt("disabled", "page-previous", "library", "library", "disabled", 1)
+        {
+            Down = 10, Activation = 80, Control = previous, Before = correct, Reference = reference,
+            Hover = correct.Inspect(p => p.Hash(previous.Area))
+        };
+        System.Text.Json.JsonElement Observe(GpuiAttempt a, params (long Tick, GpuiShot Image)[] sequence)
+        {
+            var frames = new GpuiFrames(client);
+            foreach (var (tick, image) in sequence)
+                image.Inspect(p => { frames.Collect(tick, p); return true; });
+            return System.Text.Json.JsonSerializer.SerializeToElement(frames.Classify(a, 0,
+                new Dictionary<string, GpuiReference>(), 200));
+        }
+        var changed = Image(25, 2);
+        probe.ExpectDisabled(view, correct);
+        Reject(() => probe.ExpectDisabled(Page(count, previous with { Enabled = true }), correct));
+        Reject(() => probe.ExpectDisabled(Page(count, previous with { Area = new(181, 170, 40, 20) }), correct));
+        Reject(() => probe.ExpectDisabled(view, changed));
+        var held = Observe(probe, (15, changed), (25, correct));
+        var after = Observe(probe, (100, changed), (120, correct));
+        if (!held.GetProperty("stale").GetBoolean() || !held.GetProperty("frames")[0][1].GetBoolean() ||
+            !after.GetProperty("stale").GetBoolean() || Observe(probe, (100, correct)).GetProperty("stale").GetBoolean())
+            throw new InvalidDataException("Disabled control changed without a row change");
+
+        var remove = new GpuiAttempt("remove", "remove-favorites", "favorites", "library", "filter", 1)
+        {
+            Down = 10, Activation = 80, Control = previous with { Enabled = true }, Reference = reference,
+            Before = Image(5, 1, 9), Hover = probe.Hover, Held = changed.Inspect(p => p.Hash(previous.Area))
+        };
+        var oldCount = Image(5, 1);
+        var result = Observe(remove, (48, remove.Before), (73, Image(5, 2, 9)),
+            (92, oldCount), (108, correct), (145, oldCount), (151, correct));
+        var sequence = result.GetProperty("frames");
+        if (sequence[0][1].GetBoolean() || !sequence[1][1].GetBoolean() ||
+            sequence[2][2].GetBoolean() || !sequence[3][2].GetBoolean() ||
+            sequence[4][2].GetBoolean() || !result.GetProperty("stale").GetBoolean())
+            throw new InvalidDataException("Late press or count-only regression was missed");
+        remove.Held = remove.Hover;
+        var ambiguous = Observe(remove, (48, remove.Before), (73, Image(5, 2, 9)), (108, correct)).GetProperty("frames");
+        if (ambiguous[0][1].GetBoolean() || ambiguous[1][1].GetBoolean())
+            throw new InvalidDataException("Hover or an unverified change was counted as press");
+        Reject(() => Page(count with { Area = default }, previous).Expect("library", 25));
+    }
+
     static void Cadence()
     {
         var cases = new List<GpuiAttempt>();
@@ -99,6 +172,7 @@ static class GpuiChecks
     internal static void Run()
     {
         Cadence();
+        ResultAndProbe();
         Presentations();
         var client = new Box(10, 10, 1200, 800);
         GpuiNode N(string id, string name = "", int x = 300, int y = 40, int w = 120, int h = 30) =>
@@ -142,7 +216,7 @@ static class GpuiChecks
         var receipt = N("", "Saved", 430, 80);
         var saved = new GpuiView(client, [.. general, receipt]);
         saved.Expect("saved-on", 25);
-        if (saved.Receipt != receipt.Area) throw new InvalidDataException();
+        if (saved.Detail != receipt.Area) throw new InvalidDataException();
         Reject(() => new GpuiView(client, general).Expect("appearance", 25));
         Reject(() => new GpuiView(client, general[..^1]).Expect("general-on", 25));
         var pair = new GpuiPair("gpui", "release", "nsis", new('a',40), new('1',64), new('2',64), new('3',64), new('4',64));
