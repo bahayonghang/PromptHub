@@ -53,6 +53,15 @@ These guides help you **ask the right questions before coding**.
 
 → Read [Code Reuse Thinking Guide](./code-reuse-thinking-guide.md)
 
+### When testing the desktop locally
+
+**User-confirmed default (2026-12-27):** Use the current Windows desktop
+for this and future checks. Exercise core workflows and inspect the main
+screens in the running app. Skip peripheral features and visual edge cases.
+Use synthetic data in a separate test root, not personal libraries, real
+credentials or production installations. Report only what was observed;
+local checks do not establish installer or release qualification.
+
 ### When Verifying AI Cross-Review Results
 
 - [ ] Reviewer claims "user input can be malicious" → Check the actual data source (internal manifest? user config? external API?)
