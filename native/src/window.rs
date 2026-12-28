@@ -20,7 +20,7 @@ use prompthub_native::routes::modal_keys;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::{
-    controls::{Panel, action, focus_ref},
+    controls::{FocusMemory, Panel, action, focus_ref},
     library::Surface,
     tray::{Event, Tray},
 };
@@ -67,6 +67,7 @@ crate::catalog!(
 pub struct Host {
     pub(crate) material: Signal<Material>,
     phase: Signal<Phase>,
+    confirming: Signal<bool>,
     tray: Signal<bool>,
     submitted: Signal<usize>,
     exit_epoch: Stored<u64>,
@@ -98,6 +99,7 @@ impl Host {
         Self {
             material: signal(Material::Solid),
             phase: signal(Phase::Opening(None)),
+            confirming: signal(false),
             tray: signal(false),
             submitted: signal(0),
             exit_epoch: stored(0),
@@ -126,14 +128,58 @@ impl Host {
     }
 
     pub fn active(self) -> bool {
-        self.phase.get() == Phase::Active
+        self.phase.get() == Phase::Active && !self.confirming.get()
     }
 
     pub fn covers_content(self) -> bool {
-        matches!(
-            self.phase.get(),
-            Phase::Ask | Phase::Waiting(_) | Phase::Draining | Phase::Blocked
+        self.confirming.get() || self.phase.get().covers_content()
+    }
+
+    // An asynchronous preview can finish while the OS close prompt is up.
+    // NSH orders dialogs by presentation time, not position in the tree.
+    // Wait to present a new one, but never unmount a form already in use.
+    pub(crate) fn present(self, draw: impl Fn() -> Dialog + 'static) -> AnyElement {
+        if self.accepts_dialog_input() {
+            return draw().into_element();
+        }
+        let presented = std::cell::Cell::new(false);
+        when(
+            move || {
+                if self.phase.get() == Phase::Active {
+                    presented.set(true);
+                }
+                presented.get()
+            },
+            draw,
         )
+        .into_element()
+    }
+
+    pub(crate) fn accepts_dialog_input(self) -> bool {
+        self.phase.get_untracked() == Phase::Active
+    }
+
+    // Settings confirmations are local to their section, but shortcuts are
+    // window-wide. The dialog owner releases the gate even on pane disposal.
+    pub(crate) fn confirmation(
+        self,
+        panel: View,
+        colors: crate::design::Palette,
+        cancel: impl Fn() + Copy + 'static,
+    ) -> Dialog {
+        self.confirming.set(true);
+        cleanup(move || self.confirming.set(false));
+        effect(move || {
+            if self.phase.get() == Phase::Active {
+                on_key_with("escape", modal_keys(), move |_| cancel());
+            }
+        });
+        modal()
+            .animation(ModalAnimation::None)
+            .close_on_escape(false)
+            .close_on_backdrop_press(false)
+            .on_cancel(cancel)
+            .child(crate::design::backdrop(colors).p_5().child(panel))
     }
 
     pub(crate) fn exit_epoch(self) -> u64 {
@@ -158,12 +204,10 @@ impl Host {
 
 impl Surface {
     pub fn install_window(self, saving: Signal<bool>, maintenance: Signal<bool>) {
-        let window = desktop::current_window();
         #[cfg(windows)]
         material::install(self.design, self.host.material);
         #[cfg(not(windows))]
         self.host.material.set(Material::Unsupported);
-        window.on_close_press(move |_| self.close());
         desktop::on_quit_request(move || self.quit());
         #[cfg(target_os = "macos")]
         desktop::on_reopen(move || self.activate());
@@ -315,7 +359,11 @@ impl Surface {
             Quit::Guard => {
                 phase.set(Phase::Active);
                 self.activate();
-                live.unwrap().editor.request_quit();
+                // An explicit exit hands input to the unsaved-work guard.
+                // No pending variable form may open above that decision.
+                let live = live.unwrap();
+                live.copy.revoke();
+                live.editor.request_quit();
             }
             Quit::Wait { restore } => {
                 if restore {
@@ -327,35 +375,60 @@ impl Surface {
     }
 
     pub fn window_dialog(self) -> AnyElement {
+        desktop::current_window().on_close_press(move |_| self.close());
+        let focus = use_context::<FocusMemory>();
         dynamic(move || {
-            if !self.host.covers_content() {
+            let phase = self.host.phase.get();
+            if !phase.covers_content() {
                 return None;
             }
-            let phase = self.host.phase.get();
             let words = Words::for_tag(self.language.get());
-            let colors = self.design.get().colors;
+            let design = self.design;
+            let panel = element_ref();
+            let origin = focus.and_then(|memory| memory.0.get());
+            if let Some(stop) = origin {
+                stop.cancel_press();
+            }
             let (title, dismissible) = match phase {
                 Phase::Ask => (words.heading, true),
                 Phase::Blocked => (words.blocked, true),
                 _ => (words.waiting, false),
             };
             let cancel = move || {
-                if dismissible {
+                if dismissible && self.host.phase.get_untracked() == phase {
+                    if let Some(stop) = origin
+                        && !stop.return_from(panel)
+                        && let Some(live) = self.session.get_untracked()
+                        && !live.modal_active()
+                        && !self.host.confirming.get_untracked()
+                    {
+                        // A refresh can dispose the invoking row. Do not select
+                        // a replacement or restore an obsolete search snapshot.
+                        live.search_field.focus_back(panel);
+                    }
                     self.host.phase.set(Phase::Active);
                 }
             };
-            let mut body = crate::design::overlay(colors)
-                .role(AccessibilityRole::Dialog)
+            let mut body = crate::design::overlay(design)
+                .element_ref(&panel)
+                .role(if dismissible {
+                    AccessibilityRole::AlertDialog
+                } else {
+                    AccessibilityRole::Dialog
+                })
                 .label(title)
                 .test_id("window-dialog")
                 .flex_col()
                 .gap_3()
                 .p_5()
                 .w_full()
-                .max_w(px(496.))
-                .text_color(rgb(colors.ink))
+                .max_w(move || px(496. * design.get().scale.max(1.)))
+                .max_h_full()
+                .text_color(move || rgb(design.get().colors.ink))
                 .child(
                     text(title)
+                        .role(AccessibilityRole::Header)
+                        .text_base()
                         .font_weight(FontWeight::SEMIBOLD)
                         .accessibility_live_region(|| LiveRegion::Polite),
                 );
@@ -364,7 +437,7 @@ impl Surface {
                 let safe = focus_ref();
                 after_render(move || safe.focus());
                 let mut buttons = view().flex_row().flex_wrap().gap_2().justify_end().child(
-                    action(words.cancel, words.cancel, colors, cancel)
+                    action(words.cancel, words.cancel, design, cancel)
                         .test_id("window-cancel")
                         .element_ref(&safe),
                 );
@@ -376,9 +449,14 @@ impl Surface {
                             words.minimize
                         }
                     };
-                    body = body.child(text(words.explain));
+                    body = body.child(
+                        scroll()
+                            .min_h(px(0.))
+                            .flex_shrink_1()
+                            .child(text(words.explain)),
+                    );
                     buttons = buttons.child(
-                        action(label, untracked(label), colors, move || self.park())
+                        action(label, untracked(label), design, move || self.park())
                             .label(label)
                             .test_id("window-park"),
                     );
@@ -386,7 +464,7 @@ impl Surface {
                 let quit = self.copy().quit;
                 body =
                     body.child(buttons.child(
-                        action(quit, quit, colors, move || self.quit()).test_id("window-exit"),
+                        action(quit, quit, design, move || self.quit()).test_id("window-exit"),
                     ));
             }
             Some(
@@ -395,7 +473,7 @@ impl Surface {
                     .close_on_escape(false)
                     .close_on_backdrop_press(false)
                     .on_cancel(cancel)
-                    .child(crate::design::backdrop(colors).p_5().child(body)),
+                    .child(crate::design::backdrop(design).p_5().child(body)),
             )
         })
         .into_element()

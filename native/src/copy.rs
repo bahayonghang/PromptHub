@@ -24,7 +24,7 @@ use prompthub_native::{
 };
 
 use crate::{
-    controls::{Panel, action, field, focus_ref},
+    controls::{FocusStop, Panel, action, field, focus_ref, primary, remember_focus},
     design::Palette,
 };
 use feedback::{Feedback, Outcome, Words};
@@ -39,7 +39,7 @@ pub(crate) struct Clipboard(pub Arc<dyn Fn(String) -> Result<(), AppError> + Sen
 
 struct Attempt {
     id: SharedString,
-    origin: ElementRef,
+    origin: FocusStop,
     request: Arc<Request>,
     lock: Option<Rc<dyn Fn()>>,
 }
@@ -176,9 +176,12 @@ impl CopyFlow {
         expected: Option<AuthorizationSnapshot>,
         lock: Option<Rc<dyn Fn()>>,
     ) {
-        if self.busy.with_untracked(Option::is_some) {
+        if self.busy.with_untracked(Option::is_some) || !untracked(|| self.panel.host.active()) {
             return;
         }
+        let Some(origin) = FocusStop::capture(self.panel.owner, origin) else {
+            return;
+        };
         let id = match &source {
             Source::Saved(id) => SharedString::from(id.clone()),
             Source::Draft(_) => SharedString::from(""),
@@ -220,7 +223,7 @@ impl CopyFlow {
             if !flow.owns(&attempt) {
                 return;
             }
-            if attempt.origin.node().is_none() {
+            if !attempt.origin.mounted() {
                 flow.cancel_request();
                 flow.busy.set(None);
                 return;
@@ -292,22 +295,25 @@ impl CopyFlow {
         let flow = self.clone();
         dynamic(move || {
             let words = Words::for_tag(flow.panel.language.get());
-            let colors = flow.panel.design.get().colors;
+            let design = flow.panel.design;
             if let Some(form) = flow.form.get() {
-                return Some(flow.dialog(form, words, colors).into_element());
+                let flow = flow.clone();
+                return Some(
+                    flow.panel
+                        .host
+                        .present(move || flow.dialog(form.clone(), words)),
+                );
             }
             flow.feedback.message(words).map(|message| {
-                view()
+                crate::design::overlay(design)
                     .test_id("prompt-copy-feedback")
+                    .role(AccessibilityRole::Status)
+                    .pointer_events(PointerEvents::None)
                     .absolute()
                     .bottom(px(16.))
                     .right(px(16.))
                     .max_w(px(400.))
-                    .bg(rgb(colors.sheet))
-                    .text_color(rgb(colors.ink))
-                    .border_1()
-                    .border_color(rgb(colors.muted))
-                    .rounded(px(6.))
+                    .text_color(move || rgb(design.get().colors.ink))
                     .p_3()
                     .child(text(message).accessibility_live_region(|| LiveRegion::Polite))
                     .into_element()
@@ -316,22 +322,24 @@ impl CopyFlow {
         .into_element()
     }
 
-    fn dialog(self: &Rc<Self>, form: Rc<Form>, words: &'static Words, colors: Palette) -> Dialog {
+    fn dialog(self: &Rc<Self>, form: Rc<Form>, words: &'static Words) -> Dialog {
+        let design = self.panel.design;
         let origin = form.attempt.origin;
+        let panel = element_ref();
+        let composing = signal(false);
         let cancel = {
             let flow = self.clone();
             let form = form.clone();
             move || {
-                if !flow.showing(&form) {
+                if !flow.showing(&form) || composing.get_untracked() {
                     return;
                 }
+                origin.return_from(panel);
                 flow.cancel_request();
                 flow.form.set(None);
                 flow.busy.set(None);
-                after_render(move || origin.focus());
             }
         };
-        let composing = signal(false);
         let dismiss = cancel.clone();
         let host = self.panel.host;
         effect(move || {
@@ -347,7 +355,7 @@ impl CopyFlow {
             let flow = self.clone();
             let current = form.clone();
             buttons = buttons.child(
-                action(privacy.lock, privacy.lock, colors, move || {
+                action(privacy.lock, privacy.lock, design, move || {
                     if flow.showing(&current) {
                         if let Some(lock) = &current.attempt.lock {
                             flow.revoke();
@@ -377,7 +385,8 @@ impl CopyFlow {
                 after_render(move || target.focus());
             }
             let active = signal(false);
-            let mut input = field(label.clone(), value, colors)
+            remember_focus(target);
+            let mut input = field(label.clone(), value, design)
                 .on_composition_change(move |event: &Composition| composing.set(event.composing))
                 .on_focus(move || active.set(true))
                 .on_blur(move || {
@@ -412,8 +421,10 @@ impl CopyFlow {
                 for (choice, option) in options.iter().enumerate() {
                     let item = option.clone();
                     choices = choices.child(
-                        action(option.clone(), option.clone(), colors, move || {
-                            value.set(item.clone())
+                        action(option.clone(), option.clone(), design, move || {
+                            if untracked(|| host.active()) && !composing.get_untracked() {
+                                value.set(item.clone());
+                            }
                         })
                         .test_id(&format!("copy-choice-{index}-{choice}")),
                     );
@@ -425,7 +436,7 @@ impl CopyFlow {
         }
         let flow = self.clone();
         let submit = move || {
-            if !flow.showing(&form) {
+            if !flow.showing(&form) || composing.get_untracked() {
                 return;
             }
             for (value, target) in &inputs {
@@ -446,22 +457,23 @@ impl CopyFlow {
             for (variable, (value, _)) in form.fields.iter().zip(&inputs) {
                 values.insert(variable.name.clone(), value.get_untracked());
             }
+            origin.return_from(panel);
             flow.form.set(None);
-            after_render(move || origin.focus());
             flow.run(form.attempt.clone(), values, permit);
         };
-        let panel = crate::design::overlay(colors)
+        let panel = crate::design::overlay(design)
+            .element_ref(&panel)
             .test_id("prompt-copy-fill")
             .role(AccessibilityRole::Dialog)
             .label(words.fill)
             .w_full()
-            .max_w(px(520.))
+            .max_w(move || px(520. * design.get().scale.max(1.)))
             .h_full()
-            .max_h(px(420.))
+            .max_h(move || px(420. * design.get().scale.max(1.)))
             .flex_col()
             .p_5()
             .gap_4()
-            .text_color(rgb(colors.ink))
+            .text_color(move || rgb(design.get().colors.ink))
             .child(
                 text(words.fill)
                     .role(AccessibilityRole::Header)
@@ -477,24 +489,27 @@ impl CopyFlow {
             .child(
                 buttons
                     .child(
-                        action(words.cancel, words.cancel, colors, cancel.clone())
+                        action(words.cancel, words.cancel, design, cancel.clone())
                             .test_id("copy-cancel"),
                     )
                     .child(
-                        action(words.confirm, words.confirm, colors, submit)
+                        primary(words.confirm, words.confirm, design, submit)
                             .test_id("copy-confirm"),
                     ),
             );
         modal()
             .animation(ModalAnimation::None)
             .close_on_escape(false)
+            .close_on_backdrop_press(false)
             .on_cancel(cancel)
-            .child(crate::design::backdrop(colors).p_6().child(panel))
+            .child(crate::design::backdrop(design).p_5().child(panel))
     }
 
     fn showing(&self, form: &Rc<Form>) -> bool {
-        self.form
-            .with_untracked(|current| current.as_ref().is_some_and(|now| Rc::ptr_eq(now, form)))
+        untracked(|| self.panel.host.active())
+            && self.form.with_untracked(|current| {
+                current.as_ref().is_some_and(|now| Rc::ptr_eq(now, form))
+            })
     }
 }
 

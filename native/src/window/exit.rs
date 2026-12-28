@@ -30,6 +30,13 @@ pub(super) enum Quit {
 }
 
 impl Phase {
+    pub(super) fn covers_content(self) -> bool {
+        matches!(
+            self,
+            Self::Ask | Self::Waiting(_) | Self::Draining | Self::Blocked
+        )
+    }
+
     pub(super) fn quit(self, editor_open: bool) -> Quit {
         match self {
             Self::Opening(_) => Quit::Queue,
