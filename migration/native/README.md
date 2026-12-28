@@ -139,6 +139,13 @@ change the clipboard or usage. Use a public Prompt containing `{{topic}}` to
 check empty input, cancellation and a confirmed substitution. After exit,
 check usage events, revision count and update time in the same test library.
 
+In the editor, move between tabs with the arrow keys, Home and End.
+Scroll the draft and navigation separately. Change a Chat message, open
+another tab and return to check the draft, selection and caret. During
+composition, neither Save nor Copy should commit the unfinished input.
+Check History and Playground comparisons side by side in a wide window
+and stacked in a narrow window.
+
 Use Ctrl+N to create a text Prompt and Ctrl+S to save. Reopen it, edit the
 title, press Escape twice and verify that the draft still has the edit.
 Exercise Keep editing, Discard and Save separately, including a rejected
