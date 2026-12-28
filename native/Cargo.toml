@@ -92,6 +92,9 @@ windows = { version = "0.62", default-features = false, features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
+[build-dependencies]
+embed-resource = "=3.0.12"
+
 [dev-dependencies]
 getrandom = "0.4"
 rusqlite = { version = "0.37", features = ["bundled", "hooks"] }

@@ -67,6 +67,18 @@ static RELEASE: [u8; env!("CARGO_PKG_VERSION").len() + 8] =
 
 fn main() -> ExitCode {
     std::hint::black_box(&RELEASE);
+    #[cfg(windows)]
+    {
+        use windows::{Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID, core::HSTRING};
+
+        // Match the Start and desktop links before NSH creates either HWND.
+        let id = HSTRING::from(APPLICATION_ID);
+        // SAFETY: the null-terminated ID remains live through the synchronous call.
+        if let Err(error) = unsafe { SetCurrentProcessExplicitAppUserModelID(&id) } {
+            eprintln!("Cannot set PromptHub taskbar identity: {error}");
+            return ExitCode::FAILURE;
+        }
+    }
     // A fixture executable must never fall through to the user's real library.
     #[cfg(feature = "update-fixture")]
     if prompthub_native::update::Updater::installed().is_err() {

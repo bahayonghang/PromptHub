@@ -20,7 +20,8 @@ def build(dest):
     launcher = "skills/prompthub/scripts/invoke.py"
     for name in ["crates/core", "crates/helper", "native/src", "native/locales", "native/assets"]:
         shutil.copytree(REPO / name, dest / name)
-    shutil.copyfile(REPO / "native/rust-toolchain.toml", dest / "native/rust-toolchain.toml")
+    for name in ["native/rust-toolchain.toml", "native/build.rs"]:
+        shutil.copyfile(REPO / name, dest / name)
     version = tomllib.loads((REPO / "Cargo.toml").read_text("utf-8"))["workspace"]["package"]["version"]
     major, minor, patch = version.split(".")
     newer = f"{major}.{minor}.{int(patch) + 1}"

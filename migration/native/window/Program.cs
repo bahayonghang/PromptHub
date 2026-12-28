@@ -15,9 +15,21 @@ try
         Console.WriteLine("Window validation checks passed (no desktop).");
         return 0;
     }
+    if (args is ["--disposable-icons", var executablePath, var expectedHash])
+    {
+        stage = "foreground icon inspection";
+        Window.RequireDesktop();
+        if (!Path.IsPathFullyQualified(executablePath) ||
+            Path.GetFileName(executablePath) is not ("prompthub-native.exe" or "prompthub.exe"))
+            throw new InvalidDataException();
+        using var image = File.OpenRead(executablePath);
+        if (Convert.ToHexStringLower(SHA256.HashData(image)) != expectedHash) throw new InvalidDataException();
+        Window.ObserveIcons(executablePath);
+        return 0;
+    }
     if (args is not ["--disposable-release", var app, var digest])
     {
-        Console.Error.WriteLine("Expected self-test or --disposable-release EXE SHA256.");
+        Console.Error.WriteLine("Expected self-test, --disposable-icons EXE SHA256 or --disposable-release EXE SHA256.");
         return 64;
     }
 
