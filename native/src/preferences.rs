@@ -377,9 +377,17 @@ impl Editor {
             );
             if stage == Stage::Failed {
                 let retry = editor.clone();
-                row = row.child(action(words.retry, words.retry_label, design, move || {
-                    retry.save(change.clone())
-                }));
+                let saving = editor.panel.saving;
+                row = row.child(
+                    action(words.retry, words.retry_label, design, move || {
+                        retry.save(change.clone())
+                    })
+                    .disabled(move || saving.get())
+                    .accessibility_state(move || AccessibilityState {
+                        disabled: saving.get(),
+                        ..Default::default()
+                    }),
+                );
             }
             Some(row)
         })

@@ -252,6 +252,50 @@ fn native_glass_shows_solid_offscreen_and_restores_the_other_themes_accent() {
 }
 
 #[test]
+fn auto_save_retry_is_unavailable_only_while_another_preference_is_writing() {
+    let root = tempfile::tempdir().unwrap();
+    let desktop = startup::open(root.path()).unwrap();
+    let original = settings_get(&desktop).unwrap().auto_save;
+    let mut window = workbench(desktop.state.clone());
+    window.press("nav-settings");
+    let pool = desktop.pool.lock().unwrap().clone().unwrap();
+    let mut held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
+    let db = held.pop().unwrap();
+    db.execute_batch(
+        "CREATE TEMP TRIGGER deny_save BEFORE INSERT ON settings
+         BEGIN SELECT RAISE(ABORT, 'write failed'); END;",
+    )
+    .unwrap();
+    drop(db);
+    press_label(&mut window, "Auto-save");
+    let retry = "Retry saving this preference";
+    let available = |w: &Window, disabled| {
+        w.nodes.values().any(|props| {
+            props.accessibility.label.as_deref() == Some(retry)
+                && props.accessibility.state.disabled == disabled
+        })
+    };
+    window.until(|w| available(w, false));
+    press_label(&mut window, "Appearance");
+    let db = pool.get().unwrap();
+    db.execute_batch("DROP TRIGGER deny_save").unwrap();
+    press_label(&mut window, "Theme: Claude");
+    assert!(available(&window, true));
+    drop(db);
+    window.until(|w| available(w, false));
+    assert_eq!(settings_get(&desktop).unwrap().auto_save, original);
+    press_label(&mut window, retry);
+    window.until(|w| {
+        w.text.values().any(|t| t == "Saved")
+            && !available(w, false)
+            && !w.text.values().any(|t| t == "Saving…")
+    });
+    let saved = settings_get(&desktop).unwrap();
+    assert_eq!(saved.auto_save, !original);
+    assert_eq!(saved.theme_family.as_deref(), Some("claude"));
+}
+
+#[test]
 fn compact_appearance_keeps_the_zoom_reset_in_view_at_double_size() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
