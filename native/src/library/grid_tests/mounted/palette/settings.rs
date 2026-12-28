@@ -1,4 +1,145 @@
 use super::*;
+use nsh_core::desktop::{WindowMode, WindowState};
+
+#[test]
+fn settings_search_focuses_the_matching_zoom_without_applying_it() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let mut window = workbench(state.state.clone());
+    window.press("nav-settings");
+    window.type_text("settings-search", "150%", 1);
+    window.command("enter");
+    let zoom = &window.nodes[&window.focus.unwrap()].accessibility;
+    assert_eq!(zoom.label.as_deref(), Some("Zoom for this window: 150%"));
+    assert!(!zoom.state.selected);
+    window.type_text("settings-search", "Zoom for this window", 2);
+    window.press("settings-result-zoom");
+    let current = &window.nodes[&window.focus.unwrap()].accessibility;
+    assert_eq!(current.label.as_deref(), Some("Zoom for this window: 100%"));
+    assert!(current.state.selected);
+}
+
+#[test]
+fn settings_search_focuses_the_matching_close_action_without_saving_it() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let before = settings_get(&state).unwrap().close_action;
+    let mut window = workbench(state.state.clone());
+    window.press("nav-settings");
+    window.type_text("settings-search", "Quit", 1);
+    window.press("settings-result-close");
+    window.until(|w| w.find("cache-clear").is_some());
+    let quit = &window.nodes[&window.focus.unwrap()].accessibility;
+    assert_eq!(quit.label.as_deref(), Some("When closing the window: Quit"));
+    assert_eq!(quit.state.pressed, Some(Checked::False));
+    window.type_text("settings-search", "When closing the window", 2);
+    window.command("enter");
+    let current = &window.nodes[&window.focus.unwrap()].accessibility;
+    assert_eq!(
+        current.label.as_deref(),
+        Some("When closing the window: Ask every time")
+    );
+    assert_eq!(current.state.pressed, Some(Checked::True));
+    assert_eq!(settings_get(&state).unwrap().close_action, before);
+}
+
+fn report_mode(window: &mut Window, mode: WindowMode) {
+    let mut state = WindowState::default();
+    state.mode = mode;
+    window.core.set_environment(nsh_core::element::Environment {
+        os: nsh_core::platform::Os::Windows,
+        idiom: nsh_core::platform::Idiom::Desktop,
+        reduce_motion: true,
+        screen_reader: true,
+        window_state: Some(state),
+        ..Default::default()
+    });
+    window.render();
+}
+
+#[test]
+fn settings_search_replaces_stale_window_commands_when_the_mode_changes() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let mut window = workbench(state.state.clone());
+    window.press("nav-settings");
+    window.type_text("settings-search", "Restore window", 1);
+    assert!(window.find("settings-result-windowmax").is_none());
+    window.type_text("settings-search", "Maximize", 2);
+    let stale = window.id("settings-result-windowmax");
+    report_mode(&mut window, WindowMode::Maximized);
+    assert!(window.find("settings-result-windowmax").is_none());
+    window
+        .core
+        .component_event(stale, EventKind::Press, &EventPayload::None);
+    window.render();
+    assert!(
+        window.nodes[&window.id("nav-general")]
+            .accessibility
+            .state
+            .selected
+    );
+    window.type_text("settings-search", "Restore window", 3);
+    window.command("enter");
+    assert_eq!(window.focus, Some(window.id("window-maximize")));
+    assert_eq!(window.label("window-maximize"), "Restore window");
+    window.type_text("settings-search", "Exit full screen", 4);
+    assert!(window.find("settings-result-fullscreen").is_none());
+    report_mode(&mut window, WindowMode::FullScreen);
+    assert!(
+        window
+            .label("settings-result-fullscreen")
+            .contains("Exit full screen")
+    );
+    window.press("settings-result-fullscreen");
+    assert_eq!(window.focus, Some(window.id("window-fullscreen")));
+    assert_eq!(window.label("window-fullscreen"), "Exit full screen");
+    window.type_text("settings-search", "Exit full screen", 5);
+    report_mode(&mut window, WindowMode::Normal);
+    assert!(window.find("settings-result-fullscreen").is_none());
+    assert_eq!(window.label("window-fullscreen"), "Full screen");
+}
+
+#[test]
+fn settings_search_waits_for_the_system_report_unless_focus_moved() {
+    for move_focus in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let state = startup::open(root.path()).unwrap();
+        let mut window = workbench(state.state.clone());
+        window.press("nav-settings");
+        // An in-flight preference write holds back the initial System report.
+        let pool = state.pool.lock().unwrap().clone().unwrap();
+        let held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
+        window.press("settings-auto-save");
+        window.type_text("settings-search", "Database", 1);
+        window.press("settings-result-database");
+        assert!(window.find("cache-clear").is_none());
+        let button = window.id("window-maximize");
+        if move_focus {
+            window
+                .core
+                .set_states(button, nsh_core::tailwind::state::FOCUSED);
+            window
+                .core
+                .component_event(button, EventKind::Focus, &EventPayload::None);
+            window.focus = Some(button);
+            window.render();
+        }
+        drop(held);
+        window.until(|w| w.find("cache-clear").is_some());
+        if move_focus {
+            assert_eq!(window.focus, Some(button));
+        } else {
+            assert_eq!(
+                window.nodes[&window.focus.unwrap()]
+                    .accessibility
+                    .label
+                    .as_deref(),
+                Some("Show in folder: Database")
+            );
+        }
+    }
+}
 
 #[test]
 fn settings_search_opens_a_prerequisite_without_changing_the_theme() {

@@ -1,6 +1,7 @@
 //! Search only catalog strings. Never index a draft, a persisted value, a
 //! rendered accessibility subtree, or a worker's status/error message.
 use crate::window::Material;
+use nsh_core::desktop::WindowMode;
 use prompthub_native::{
     locale::LibraryText,
     routes::{DESTINATIONS, Destination, Location},
@@ -127,6 +128,7 @@ pub(crate) fn matches(
     tag: &str,
     family: &str,
     material: Material,
+    window_mode: WindowMode,
     unlocked: bool,
 ) -> Vec<Hit> {
     use Item::*;
@@ -195,7 +197,7 @@ pub(crate) fn matches(
                     Zoom,
                     w.window_zoom,
                     text.zoom_hint,
-                    &["100%", "125%", "150%", "200%"],
+                    &super::ZOOM_LEVELS.map(|(_, label)| label),
                 );
                 add(Contrast, w.window_contrast, text.contrast_hint, &[]);
                 add(
@@ -305,10 +307,11 @@ pub(crate) fn matches(
             }
             Location::System => {
                 let w = crate::window::Words::for_tag(tag);
+                let (maximize, fullscreen) = w.mode_labels(window_mode);
                 for (item, title) in [
                     (WindowMin, w.minimize),
-                    (WindowMax, w.maximize),
-                    (Fullscreen, w.fullscreen),
+                    (WindowMax, maximize),
+                    (Fullscreen, fullscreen),
                     (WindowClose, w.close),
                 ] {
                     add(item, title, text.window_hint, &[text.window_title]);

@@ -1,5 +1,6 @@
 use nsh_core::{
     LiveRegion,
+    desktop::WindowMode,
     element::{Composition, after_render, on_key_with},
     prelude::*,
 };
@@ -8,10 +9,10 @@ use prompthub_native::routes::{DESTINATIONS, Location, modal_keys};
 
 use super::{Navigation, Session, Surface};
 use crate::{
-    controls::{choice_feedback, focus_ref, quiet, remember_focus, text_input},
+    controls::{FocusMemory, choice_feedback, focus_ref, quiet, remember_focus, text_input},
     design::Appearance,
     preferences::index::{self, CopyText, Hit, Item},
-    window::Material,
+    window::{Material, window_mode},
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -20,11 +21,12 @@ struct Scope {
     family: &'static str,
     mode: &'static str,
     material: Material,
+    window_mode: WindowMode,
     access: Option<AuthorizationSnapshot>,
 }
 
 impl Scope {
-    fn read(live: &Session) -> Self {
+    fn read(live: &Session, window_mode: WindowMode) -> Self {
         let panel = &live.panel;
         let theme = panel.settings.with(|s| Appearance::from_settings(s));
         Self {
@@ -32,6 +34,7 @@ impl Scope {
             family: theme.family,
             mode: theme.mode,
             material: panel.host.material.get(),
+            window_mode,
             access: live.editor.authorization.get(),
         }
     }
@@ -47,6 +50,7 @@ struct Jump {
 pub(super) struct Finder {
     field: ElementRef,
     list: ElementRef,
+    window_mode: Memo<WindowMode>,
     pub(super) composing: Signal<bool>,
     focused: Signal<bool>,
     category: Signal<Option<usize>>,
@@ -90,6 +94,7 @@ impl Finder {
             category,
             categories,
             list: element_ref(),
+            window_mode: window_mode(),
             composing: signal(false),
             query: signal(String::new()),
             selected: signal(0),
@@ -131,7 +136,11 @@ impl Finder {
         provide_context(nav);
         // An unrelated write (notably Auto-save) must not change which
         // result Enter will choose. Only rebuild for the actual search scope.
-        let current = computed(move || nav.session.get().map(|live| Scope::read(&live)));
+        let current = computed(move || {
+            nav.session
+                .get()
+                .map(|live| Scope::read(&live, self.window_mode.get()))
+        });
         effect(move || {
             self.selected.set(0);
             let hits = self.query.with(|query| {
@@ -146,6 +155,7 @@ impl Finder {
                     scope.tag,
                     scope.family,
                     scope.material,
+                    scope.window_mode,
                     scope.access.is_some_and(|a| a.is_unlocked()),
                 )
                 .into_iter()
@@ -156,6 +166,14 @@ impl Finder {
             // an old accessibility press must not run a new row's listener.
             self.generation.replace(self.generation.get() + 1);
             self.hits.set(hits);
+        });
+        // A report may mount the requested control after the user has
+        // already moved to another button. Losing the old focus is normal.
+        let memory = use_context::<FocusMemory>().expect("workbench focus memory");
+        memory.on_focus(move || {
+            if self.pending.with_untracked(Option::is_some) {
+                self.pending.set(None);
+            }
         });
         effect(move || {
             if let Some(jump) = self.explanation.get().or_else(|| self.pending.get())
@@ -372,7 +390,7 @@ impl Navigation {
             live.panel.host.active()
                 && !self.palette.shown.get()
                 && !live.modal_active()
-                && jump.scope == Scope::read(&live)
+                && jump.scope == Scope::read(&live, self.finder.window_mode.get())
                 && jump.scope.access.is_some()
                 && live.panel.state.authorization_snapshot().ok() == jump.scope.access
         })
@@ -419,6 +437,31 @@ impl Item {
 
     pub(crate) fn target(self) -> ElementRef {
         self.bind(focus_ref())
+    }
+
+    /// A label match reveals that option. A group match reveals the selected
+    /// option, whose stable ref also restores focus after an explicit change.
+    pub(crate) fn choice_targets<T: PartialEq, const N: usize>(
+        self,
+        options: &[(T, &'static str); N],
+        current: T,
+        selected: ElementRef,
+    ) -> [ElementRef; N] {
+        let targets = options.each_ref().map(|(value, label)| {
+            let target = if *value == current {
+                selected
+            } else {
+                focus_ref()
+            };
+            (*label, target)
+        });
+        self.resolve(move |hit| {
+            Ok(targets
+                .iter()
+                .find(|(label, _)| *label == hit.detail)
+                .map_or(selected, |(_, target)| *target))
+        });
+        targets.map(|(_, target)| target)
     }
 
     pub(crate) fn unavailable(self, reason: &'static str) {

@@ -466,39 +466,40 @@ impl Session {
         .into_element()
     }
 
-    fn choices(
+    fn choices<const N: usize>(
         self: &Rc<Self>,
-        title: &'static str,
+        (item, title): (Item, &'static str),
         c: Palette,
         current: Job,
         focus: ElementRef,
-        options: impl IntoIterator<Item = (Job, &'static str)>,
+        options: [(Job, &'static str); N],
     ) -> View {
-        flow().children(options.into_iter().map(|(job, name)| {
-            let chosen = current == job;
-            let caption = if chosen {
-                format!("● {name}")
-            } else {
-                name.to_owned()
-            };
-            let session = self.clone();
-            let button = self
-                .button(caption, format!("{title}: {name}"), c, job)
-                .accessibility_state(move || AccessibilityState {
-                    pressed: Some(if chosen {
-                        Checked::True
-                    } else {
-                        Checked::False
-                    }),
-                    disabled: session.busy(),
-                    ..Default::default()
-                });
-            if chosen {
-                button.element_ref(&focus).bg(rgb(c.rail))
-            } else {
-                button
-            }
-        }))
+        let targets = item.choice_targets(&options, current, focus);
+        let buttons = options
+            .into_iter()
+            .zip(targets)
+            .map(|((job, name), target)| {
+                let chosen = current == job;
+                let caption = if chosen {
+                    format!("● {name}")
+                } else {
+                    name.to_owned()
+                };
+                let session = self.clone();
+                self.button(caption, format!("{title}: {name}"), c, job)
+                    .element_ref(&target)
+                    .accessibility_state(move || AccessibilityState {
+                        pressed: Some(if chosen {
+                            Checked::True
+                        } else {
+                            Checked::False
+                        }),
+                        disabled: session.busy(),
+                        ..Default::default()
+                    })
+                    .when(chosen, |button| button.bg(rgb(c.rail)))
+            });
+        flow().children(buttons)
     }
 
     fn close_choices(self: &Rc<Self>, w: &'static Words, c: Palette) -> View {
@@ -508,9 +509,8 @@ impl Session {
             .as_deref()
             .and_then(|value| window::parse_close_action(value).ok())
             .unwrap_or(CloseAction::Ask);
-        Item::Close.bind(self.selected);
         self.choices(
-            w.close,
+            (Item::Close, w.close),
             c,
             Job::Close(current),
             self.selected,
@@ -540,9 +540,8 @@ impl Session {
             }
             Some(Ok(enabled)) => enabled,
         };
-        Item::Login.bind(self.login_button);
         self.choices(
-            w.login,
+            (Item::Login, w.login),
             c,
             Job::Login(enabled),
             self.login_button,

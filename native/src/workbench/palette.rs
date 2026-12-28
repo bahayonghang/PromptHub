@@ -47,7 +47,7 @@ pub(super) struct Launcher {
 
 impl Launcher {
     pub(super) fn new() -> Self {
-        let focus = FocusMemory(stored(None));
+        let focus = FocusMemory::new();
         provide_context(focus);
         Self {
             focus,
