@@ -282,7 +282,7 @@ fn tabbed_row_wins_over_selection_on_return_and_on_a_late_reorder() {
 
 #[test]
 fn late_refresh_after_scrolling_follows_only_a_new_keyboard_target() {
-    for tab in [None, Some(17usize), Some(16)] {
+    for tab in [None, Some(17usize), Some(16), Some(15)] {
         let root = tempfile::tempdir().unwrap();
         let state = startup::open(root.path()).unwrap();
         let (mut window, ids, offset) = filtered(state.state.clone());
@@ -298,6 +298,12 @@ fn late_refresh_after_scrolling_follows_only_a_new_keyboard_target() {
         window.scroll_to("prompt-list", current);
         if let Some(index) = tab {
             window.core.set_states(window.id(&selected), 0);
+            if index == 15 {
+                // Tab away, then Shift+Tab back to the same identity after scrolling.
+                tab_to_row(&mut window, &ids[14]);
+                let other = window.id(&format!("prompt-row-{}", ids[14]));
+                window.core.set_states(other, 0);
+            }
             tab_to_row(&mut window, &ids[index]);
         }
         // Record only focus requests issued by the new projection.
@@ -307,7 +313,7 @@ fn late_refresh_after_scrolling_follows_only_a_new_keyboard_target() {
         window.until(|w| w.id("prompt-list") != old_list);
         assert_eq!(
             window.focus,
-            tab.map(|_| window.id(&format!("prompt-row-{}", ids[17])))
+            tab.map(|i| window.id(&format!("prompt-row-{}", ids[if i == 16 { 17 } else { i }])))
         );
         assert!((window.scroll[&window.id("prompt-list")] - current).abs() < 1.);
         assert!(window.label(&selected).contains("Selected"));
