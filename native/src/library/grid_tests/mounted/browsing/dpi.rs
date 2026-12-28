@@ -1,8 +1,12 @@
 use super::*;
 
 fn focus(w: &mut Window, name: &str) {
+    assert_eq!(w.focus, Some(w.id(name)));
+    tab_to(w, name);
+}
+
+fn tab_to(w: &mut Window, name: &str) {
     let focused = w.id(name);
-    assert_eq!(w.focus, Some(focused));
     w.core
         .set_states(focused, nsh_core::tailwind::state::FOCUSED);
     w.core
@@ -51,6 +55,33 @@ fn resizing_keeps_the_focused_grid_card_and_its_actions_in_view() {
             );
         }
     }
+}
+
+#[test]
+fn reflow_keeps_the_tabbed_action_on_its_prompt_even_after_reverse_tab() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let ids = seed(&state, 25);
+    let (mut w, writes) = counting_window(state.state.clone(), desktop());
+    w.press("layout-grid");
+    w.press(&format!("prompt-card-{}", ids[6]));
+    let copy = format!("prompt-copy-{}", ids[5]);
+    // Shift+Tab from the next card reaches Copy without selecting this card.
+    tab_to(&mut w, &copy);
+    resize(&mut w, 1., 800.);
+    focus(&mut w, &copy);
+    assert!(in_view(&w, "prompt-grid", &copy));
+    w.press("layout-list");
+    focus(&mut w, &copy);
+    w.press("layout-grid");
+    focus(&mut w, &copy);
+    key_input(&mut w, &copy, "enter", KeyState::Down);
+    w.until(|w| w.find("prompt-copy-feedback").is_some());
+    assert_eq!(writes.load(Ordering::SeqCst), 1);
+    let page = fetch_page(by_title(), &state).unwrap();
+    assert_eq!(page.items[5].usage_count, 1);
+    assert_eq!(page.items[6].usage_count, 0);
+    assert!(w.find("editor-title").is_none());
 }
 
 #[test]

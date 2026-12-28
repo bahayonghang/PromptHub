@@ -242,6 +242,7 @@ Check active light/dark and solid modes, caption drag, Snap Layouts, restore,
 minimize, close-to-tray and keyboard operation in the foreground on Windows.
 
 Keep the focused row or card and its actions visible across layout changes.
+When focus is on an action, restore that action on the same prompt.
 If the viewport shrinks, scroll just enough to reveal the previously visible
 keyboard target. If the user already scrolled past a selection, keep their
 reading position. At narrow widths or larger text sizes, move actions below

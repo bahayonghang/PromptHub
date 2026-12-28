@@ -21,7 +21,7 @@ impl ListText {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Action {
+pub(super) enum Action {
     Favorite,
     Edit,
     Info,
@@ -119,7 +119,10 @@ impl ListView {
             }
             label.to_owned()
         });
-        let target = focus_ref();
+        let target = match self.restoring_action {
+            Some((i, key, target)) if (i, key) == (index, action) => target,
+            _ => focus_ref(),
+        };
         let ink = if action == Action::Favorite && starred {
             colors.accent
         } else {
@@ -139,6 +142,12 @@ impl ListView {
         view()
             .test_id(&format!("prompt-{name}-{}", row.id))
             .element_ref(&target)
+            .on_focus(move || {
+                self.remember_cursor(super::Cursor {
+                    index,
+                    action: Some(action),
+                });
+            })
             .accessible(true)
             .role(AccessibilityRole::Button)
             .label(format!("{label}: {}", row.title))

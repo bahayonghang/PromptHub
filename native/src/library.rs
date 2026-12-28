@@ -157,7 +157,7 @@ pub struct Session {
     pub new_button: ElementRef,
     new_focused: Stored<bool>,
     pub details: Signal<Option<SharedString>>,
-    pub(crate) row_cursor: Stored<Option<usize>>,
+    pub(crate) row_cursor: Stored<Option<prompt_list::Cursor>>,
     pub(crate) row_focused_since_scroll: Cell<bool>,
     pub(crate) viewable: Stored<Option<(usize, usize)>>,
     pub viewport: Stored<Viewport>,
@@ -313,6 +313,7 @@ impl Session {
     fn visible_cursor(&self) -> Option<usize> {
         self.row_cursor
             .get()
+            .map(|cursor| cursor.index)
             .filter(|index| {
                 self.surface.display.with_untracked(|screen| {
                     screen

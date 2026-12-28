@@ -183,6 +183,21 @@ impl BodyClicks {
 // Indices address this immutable page only. The selection belongs to the
 // library, and neither its identity nor the dialog belongs to a recycled cell.
 #[derive(Clone, Copy)]
+pub(crate) struct Cursor {
+    pub(crate) index: usize,
+    action: Option<actions::Action>,
+}
+
+impl Cursor {
+    fn body(index: usize) -> Self {
+        Self {
+            index,
+            action: None,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
 struct ListView {
     session: Stored<Rc<Session>>,
     rows: Stored<Vec<Row>>,
@@ -194,7 +209,8 @@ struct ListView {
     targets: Stored<Vec<ElementRef>>,
     visible: Stored<Option<(usize, usize)>>,
     pending_focus: Stored<Option<usize>>,
-    cursor: Stored<Option<usize>>,
+    cursor: Stored<Option<Cursor>>,
+    restoring_action: Option<(usize, actions::Action, ElementRef)>,
     clicks: Stored<BodyClicks>,
     design: Design,
     geometry: Geometry,
@@ -219,7 +235,7 @@ pub fn content(
     position.replace(history);
     if !zoom {
         viewport.replace(resume.map(|r| r.viewport).unwrap_or_default());
-        cursor.replace(resume.and_then(|r| r.index));
+        cursor.replace(resume.and_then(|r| r.index).map(Cursor::body));
     }
     let details = session.details;
     let mode = session.layout;
@@ -251,7 +267,7 @@ pub fn content(
             }
         };
         let focus = if restore {
-            cursor.get().or_else(|| {
+            cursor.get().map(|c| c.index).or_else(|| {
                 selected.with_untracked(|id| {
                     let id = id.as_deref()?;
                     rows.with(|rows| rows.iter().position(|row| row.selected(Some(id))))
@@ -279,6 +295,11 @@ pub fn content(
             targets: stored((0..count).map(|_| element_ref()).collect()),
             visible,
             pending_focus: stored(focus),
+            // Only the requested action needs a stable ref before its virtual
+            // cell mounts. All other buttons keep their cell-local refs.
+            restoring_action: focus.and_then(|index| {
+                Some((index, cursor.get()?.action?, crate::controls::focus_ref()))
+            }),
             clicks: stored(BodyClicks::default()),
             cursor,
             design,
@@ -290,7 +311,7 @@ pub fn content(
         // fit the whole page. Give an already-mounted target focus in the
         // same frame; the viewability callback covers a recycled target.
         if let Some(index) = focus {
-            let target = state.target(index);
+            let target = state.focus_target(index);
             after_render(move || {
                 if state.pending_focus.get() == Some(index) && target.node().is_some() {
                     state.pending_focus.replace(None);
@@ -365,7 +386,7 @@ impl ListView {
                 && items.indices().contains(&index)
             {
                 state.pending_focus.replace(None);
-                state.target(index).focus_in_place();
+                state.focus_target(index).focus_in_place();
             }
         })
         .role(if state.geometry.grid() {
@@ -398,9 +419,13 @@ impl ListView {
                 };
                 // A column change can remount the list before the new height
                 // arrives, briefly clearing focus while the cursor transfers.
-                let focus = initial_focus
-                    .replace(None)
-                    .or_else(|| state.cursor.get().filter(|_| state.list_focused.get()));
+                let focus = initial_focus.replace(None).or_else(|| {
+                    state
+                        .cursor
+                        .get()
+                        .filter(|_| state.list_focused.get())
+                        .map(|c| c.index)
+                });
                 if current.height < previous.height
                     && let Some(index) = focus
                     && state.geometry.reveal(previous, index) == previous.offset
@@ -472,13 +497,23 @@ impl ListView {
         self.targets.with(|targets| targets[index])
     }
 
-    fn remember_cursor(self, index: usize) {
-        self.cursor.replace(Some(index));
+    fn focus_target(self, index: usize) -> ElementRef {
+        if let Some((row, action, target)) = self.restoring_action
+            && row == index
+            && self.cursor.get().and_then(|c| c.action) == Some(action)
+        {
+            return target;
+        }
+        self.target(index)
+    }
+
+    fn remember_cursor(self, cursor: Cursor) {
+        self.cursor.replace(Some(cursor));
         self.session.with(|s| s.row_focused_since_scroll.set(true));
     }
 
     fn select(self, index: usize) {
-        self.remember_cursor(index);
+        self.remember_cursor(Cursor::body(index));
         let id = self.rows.with(|rows| rows[index].id.clone());
         if self
             .selected
@@ -644,7 +679,7 @@ impl ListView {
             .test_id(&format!("{prefix}-{}", row.id))
             .element_ref(&target)
             .on_focus(move || {
-                self.remember_cursor(index);
+                self.remember_cursor(Cursor::body(index));
                 target.set_accessibility_focus();
             })
             .accessible(true)
