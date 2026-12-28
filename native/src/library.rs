@@ -151,6 +151,7 @@ struct Visit {
 
 pub struct Session {
     pub panel: Panel,
+    pub(crate) navigation_width: workbench::NavigationWidth,
     pub copy: Rc<CopyFlow>,
     pub editor: Rc<Editor>,
     pub new_button: ElementRef,
@@ -185,7 +186,7 @@ pub struct Session {
 }
 
 impl Session {
-    fn new(panel: Panel, surface: Surface) -> Rc<Self> {
+    fn new(panel: Panel, surface: Surface, navigation_width: Result<f32, AppError>) -> Rc<Self> {
         let session = surface.session;
         effect(move || {
             if let Some(live) = session.get() {
@@ -218,6 +219,7 @@ impl Session {
         let new_button = focus_ref();
         let new_focused = track_focus(new_button);
         Rc::new(Self {
+            navigation_width: workbench::NavigationWidth::new(navigation_width),
             copy: editor.copy.clone(),
             editor,
             new_button,
@@ -701,11 +703,14 @@ impl Component for Library {
                 let saved = settings_get(&desktop)?;
                 let language = locale::normalize(&saved.language);
                 Words::for_tag(language);
-                Ok::<_, AppError>((desktop, changes, saved, language))
+                // Finish reading before publishing the session. Once the divider
+                // is interactive, no startup read can overwrite the user's choice.
+                let width = workbench::NavigationWidth::read(&desktop);
+                Ok::<_, AppError>((desktop, changes, saved, language, width))
             })
             .await
             .unwrap_or_else(|_| Err(AppError::internal("Startup worker stopped")));
-            let (desktop, mut changes, saved, tray_language) = match opened {
+            let (desktop, mut changes, saved, tray_language, width) = match opened {
                 Ok(opened) => opened,
                 Err(error) => {
                     display.set(Screen::Failed(error));
@@ -732,7 +737,7 @@ impl Component for Library {
                 maintenance_busy,
                 data_recovery: true,
             };
-            let live = Session::new(panel, surface);
+            let live = Session::new(panel, surface, width);
             batch(|| {
                 settings.set(Rc::new(saved));
                 session.set(Some(live.clone()));

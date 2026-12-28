@@ -2,6 +2,9 @@ mod divider;
 mod palette;
 pub(crate) mod rail;
 mod settings;
+mod width;
+
+pub(crate) use width::NavigationWidth;
 
 use std::rc::Rc;
 
@@ -193,6 +196,22 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                                     })
                                 })),
                         )
+                        .child(dynamic(move || {
+                            let error = surface
+                                .session
+                                .get()?
+                                .navigation_width
+                                .error(surface.copy())?;
+                            Some(
+                                text(error)
+                                    .test_id("navigation-width-error")
+                                    .role(AccessibilityRole::Status)
+                                    .label(error)
+                                    .accessibility_live_region(|| nsh_core::LiveRegion::Polite)
+                                    .px_4()
+                                    .pb_2(),
+                            )
+                        }))
                         .child(dynamic(move || {
                             navigation
                                 .current

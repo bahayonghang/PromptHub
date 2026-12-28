@@ -6,8 +6,8 @@ use nsh_core::{
 };
 use prompthub_native::locale::LibraryText;
 
-const DEFAULT: f32 = 232.;
-const MIN: f32 = 184.;
+pub(super) const DEFAULT: f32 = 232.;
+pub(super) const MIN: f32 = 184.;
 const STEP: f32 = 8.;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -22,7 +22,7 @@ struct Drag {
 #[derive(Clone, Copy)]
 pub(super) struct Divider {
     client: Signal<f32>,
-    preferred: Signal<f32>,
+    surface: Surface,
     drag: Signal<Option<Drag>>,
     enabled: Memo<bool>,
     pub dragging: Memo<bool>,
@@ -42,7 +42,7 @@ impl Divider {
         Self {
             client,
             enabled,
-            preferred: signal(DEFAULT),
+            surface,
             drag,
             dragging: computed(move || drag.get().is_some()),
         }
@@ -56,8 +56,21 @@ impl Divider {
     pub fn width(self) -> f32 {
         self.drag
             .get()
-            .map_or_else(|| self.preferred.get(), |drag| drag.width)
+            .map_or_else(
+                || {
+                    self.surface
+                        .session
+                        .with(|live| live.as_ref().map_or(DEFAULT, |s| s.navigation_width.get()))
+                },
+                |drag| drag.width,
+            )
             .min(self.maximum())
+    }
+
+    fn commit(self, width: f32) {
+        if let Some(live) = self.surface.session.get_untracked() {
+            live.navigation_width.save(&live.panel, width);
+        }
     }
 
     pub fn cancel(self) {
@@ -73,7 +86,7 @@ impl Divider {
             batch(|| {
                 self.cancel();
                 if drag.width != drag.start {
-                    self.preferred.set(drag.width);
+                    self.commit(drag.width);
                 }
             });
         } else {
@@ -93,7 +106,7 @@ impl Divider {
             _ => return,
         };
         if next != width || action == "Home" {
-            self.preferred.set(next);
+            self.commit(next);
         }
     }
 

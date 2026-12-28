@@ -73,7 +73,11 @@ impl Component for Fixture {
             maintenance_busy: signal(false),
             data_recovery: true,
         };
-        let live = Session::new(panel, surface);
+        let live = Session::new(
+            panel,
+            surface,
+            workbench::NavigationWidth::read(&fixture.state),
+        );
         live.search.borrow_mut().view.scope(fixture.query.clone());
         live.context
             .counts

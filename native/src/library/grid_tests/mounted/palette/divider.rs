@@ -174,3 +174,96 @@ fn divider_cancels_on_client_resize_and_leaves_escape_to_the_right_view() {
     window.key(DIVIDER, "ArrowRight");
     assert_eq!(width(&window), 232.);
 }
+
+#[test]
+fn divider_preserves_only_the_committed_preference_on_clamp_collapse_and_restart() {
+    use TouchPhase::*;
+    let root = tempfile::tempdir().unwrap();
+    {
+        let state = startup::open(root.path()).unwrap();
+        let path = state.config_path.with_file_name("native-navigation-width");
+        let original = settings_get(&state).unwrap();
+        let mut window = workbench(state.state.clone());
+        pointer(&mut window, Start, 232.);
+        pointer(&mut window, Move, 637.);
+        assert_eq!(width(&window), 637.);
+        assert!(!path.exists());
+        pointer(&mut window, End, 637.);
+        window.key(DIVIDER, "ArrowLeft");
+        window.key(DIVIDER, "ArrowLeft");
+        window.until(|_| std::fs::read_to_string(&path).as_deref().ok() == Some("621"));
+        pointer(&mut window, Start, 621.);
+        pointer(&mut window, Move, 220.);
+        pointer(&mut window, Cancel, 220.);
+        window.press("nav-settings");
+        assert_eq!(width(&window), 232.);
+        window.press("nav-back");
+        assert_eq!(settings_get(&state).unwrap(), original);
+    }
+    for _ in 0..2 {
+        let state = startup::open(root.path()).unwrap();
+        let (send, reading) = tokio::sync::watch::channel(Reading::default());
+        let mut window = Window::with_context(
+            state.state.clone(),
+            by_title(),
+            desktop(nsh_core::platform::Os::Windows).with(reading),
+        );
+        for percent in [100, 200] {
+            send.send(Reading {
+                percent,
+                contrast: false,
+            })
+            .unwrap();
+            for (client, nav) in [
+                (1200., 621.),
+                (800., 319.),
+                (761., 280.),
+                (760., 56.),
+                (759., 56.),
+                (720., 56.),
+                (759., 56.),
+                (760., 56.),
+                (761., 280.),
+                (800., 319.),
+                (1200., 621.),
+            ] {
+                window.core.set_viewport(size(px(client), px(600.)));
+                window.render();
+                assert_eq!(width(&window), nav);
+                let content = window.core.measure(window.id("workbench-content")).unwrap();
+                assert_eq!(content.page.x.0, nav);
+                assert_eq!(content.page.x.0 + content.frame.size.width.0, client);
+                assert!(content.frame.size.width.0 >= 481.);
+                assert_eq!(window.find(DIVIDER).is_some(), client > 760.);
+                let search = window.core.measure(window.id("search-input")).unwrap();
+                assert!(
+                    search.page.x.0 >= nav + 1.
+                        && search.page.x.0 + search.frame.size.width.0 <= client
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn divider_reports_unreadable_and_unwritable_preferences_without_losing_the_session() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let path = state.config_path.with_file_name("native-navigation-width");
+    std::fs::create_dir(&path).unwrap();
+    let mut window = workbench(state.state.clone());
+    assert_eq!(width(&window), 232.);
+    assert_eq!(
+        window.label("navigation-width-error"),
+        "Could not read navigation width. Using the default."
+    );
+    window.key(DIVIDER, "ArrowRight");
+    window.press("nav-settings");
+    window.until(|w| {
+        w.label("navigation-width-error")
+            == "Could not save navigation width. This change applies only to this session."
+    });
+    window.press("nav-back");
+    assert_eq!(width(&window), 240.);
+    assert!(path.is_dir());
+}
