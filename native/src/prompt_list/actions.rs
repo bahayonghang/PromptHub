@@ -30,6 +30,10 @@ pub(super) enum Action {
 }
 
 impl Action {
+    pub(super) fn disabled(self, busy: bool, batch: bool, locked: bool) -> bool {
+        busy || (matches!(self, Self::Edit | Self::Info) && batch) || (self == Self::Copy && locked)
+    }
+
     fn icon(self, ink: u32, filled: bool, status: Option<CopyStatus>) -> impl IntoElement {
         static STAR: LazyLock<Path> = LazyLock::new(|| {
             svg_path(
@@ -132,11 +136,9 @@ impl ListView {
             !nsh_core::input::presses_focused_control(stroke.key, stroke.modifiers)
         })));
         let shortcut = shortcut.map(keystroke_label);
-        let open = matches!(action, Action::Edit | Action::Info);
-        let disabled =
-            move || busy.get() || (open && batch.get()) || (action == Action::Copy && locked);
+        let disabled = move || action.disabled(busy.get(), batch.get(), locked);
         let hint = computed(move || {
-            if open && batch.get() {
+            if matches!(action, Action::Edit | Action::Info) && batch.get() {
                 return words.exit_batch.to_owned();
             }
             if !disabled()

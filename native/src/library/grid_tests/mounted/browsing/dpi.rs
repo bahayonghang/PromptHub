@@ -85,6 +85,66 @@ fn reflow_keeps_the_tabbed_action_on_its_prompt_even_after_reverse_tab() {
 }
 
 #[test]
+fn batch_reflow_falls_back_to_the_same_body_only_for_disabled_actions() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let ids = seed(&state, 3);
+    let mut w = library(state.state.clone(), by_title());
+    let edit = format!("prompt-edit-{}", ids[1]);
+    let card = format!("prompt-card-{}", ids[1]);
+    w.press(&format!("prompt-row-{}", ids[0]));
+    tab_to(&mut w, &edit);
+    w.press("batch-toggle");
+    w.press("layout-grid");
+    assert!(w.nodes[&w.id(&edit)].accessibility.state.disabled);
+    focus(&mut w, &card);
+    key_input(&mut w, &card, "enter", KeyState::Down);
+    key_input(&mut w, &card, "enter", KeyState::Repeat);
+    assert!(w.nodes[&w.id(&card)].accessibility.state.selected);
+    assert!(
+        !w.nodes[&w.id(&format!("prompt-card-{}", ids[0]))]
+            .accessibility
+            .state
+            .selected
+    );
+    assert!(w.find("prompt-editor").is_none());
+    for (name, layout) in [("copy", "layout-list"), ("favorite", "layout-grid")] {
+        let action = format!("prompt-{name}-{}", ids[2]);
+        tab_to(&mut w, &action);
+        w.press(layout);
+        focus(&mut w, &action);
+    }
+}
+
+#[test]
+fn busy_copy_falls_back_on_reflow_without_remounting_again_when_it_cancels() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let id = &seed(&state, 6)[5];
+    let (mut w, writes) = counting_window(state.state.clone(), desktop());
+    w.press("layout-grid");
+    let copy = format!("prompt-copy-{id}");
+    let card = format!("prompt-card-{id}");
+    tab_to(&mut w, &copy);
+    let original = w.id(&copy);
+    let pool = state.pool.lock().unwrap().clone().unwrap();
+    let held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
+    key_input(&mut w, &copy, "enter", KeyState::Down);
+    assert_eq!(w.id(&copy), original);
+    assert!(w.nodes[&original].accessibility.state.disabled);
+    resize(&mut w, 1., 800.);
+    focus(&mut w, &card);
+    let body = w.id(&card);
+    assert!(w.nodes[&w.id(&copy)].accessibility.state.busy);
+    // The request loses its invoker on reflow and must cancel before writing.
+    drop(held);
+    w.until(|w| !w.nodes[&w.id(&copy)].accessibility.state.busy);
+    assert_eq!(writes.load(Ordering::SeqCst), 0);
+    assert_eq!(w.id(&card), body);
+    assert_eq!(w.focus, Some(body));
+}
+
+#[test]
 fn resizing_after_scrolling_does_not_pull_a_previous_selection_back() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();

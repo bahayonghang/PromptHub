@@ -311,8 +311,8 @@ pub fn content(
         // fit the whole page. Give an already-mounted target focus in the
         // same frame; the viewability callback covers a recycled target.
         if let Some(index) = focus {
-            let target = state.focus_target(index);
             after_render(move || {
+                let target = state.focus_target(index);
                 if state.pending_focus.get() == Some(index) && target.node().is_some() {
                     state.pending_focus.replace(None);
                     target.focus_in_place();
@@ -497,12 +497,24 @@ impl ListView {
         self.targets.with(|targets| targets[index])
     }
 
+    fn actions_busy(self) -> bool {
+        self.session
+            .with(|s| s.saving_favorite().get() || s.copy.active())
+    }
+
     fn focus_target(self, index: usize) -> ElementRef {
         if let Some((row, action, target)) = self.restoring_action
             && row == index
             && self.cursor.get().and_then(|c| c.action) == Some(action)
         {
-            return target;
+            // Sample availability at focus delivery. Busy and batch changes
+            // must not remount the virtual list or refocus it by themselves.
+            let busy = untracked(|| self.actions_busy());
+            let batch = self.session.with(|s| s.organize.batch.get_untracked());
+            let locked = self.rows.with(|rows| rows[index].locked);
+            if !action.disabled(busy, batch, locked) {
+                return target;
+            }
         }
         self.target(index)
     }
@@ -684,10 +696,7 @@ impl ListView {
         let initial = row.usage;
         let locked = row.locked;
         let usage = computed(move || self.session.with(|s| s.copy.count(&id, initial)));
-        let busy = computed(move || {
-            self.session
-                .with(|s| s.saving_favorite().get() || s.copy.active())
-        });
+        let busy = computed(move || self.actions_busy());
         let main = view()
             .test_id(&format!("{prefix}-{}", row.id))
             .element_ref(&target)
