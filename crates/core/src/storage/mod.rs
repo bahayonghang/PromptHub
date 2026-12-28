@@ -478,6 +478,35 @@ pub fn create_pool(db_path: impl AsRef<std::path::Path>) -> Result<DbPool, AppEr
     build_pool(manager)
 }
 
+fn existing_manager(path: &std::path::Path) -> SqliteConnectionManager {
+    // r2d2 uses this same manager for replacements and later pool expansion.
+    SqliteConnectionManager::file(path)
+        .with_flags(rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)
+        .with_init(|conn| {
+            // SQLite can silently downgrade READ_WRITE when permissions change.
+            if conn.is_readonly(rusqlite::MAIN_DB)? {
+                return Err(rusqlite::Error::SqliteFailure(
+                    rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_READONLY),
+                    None,
+                ));
+            }
+            // Never allow a newly substituted empty file into fresh-schema setup.
+            conn.prepare("SELECT id FROM prompts LIMIT 0")?;
+            Ok(())
+        })
+}
+
+pub(crate) fn open_existing_pool(path: &std::path::Path) -> Result<DbPool, AppError> {
+    // Fail promptly on withdrawal instead of waiting through r2d2's retry timeout.
+    // Only the manager's flags enforce non-creation across the remaining race.
+    std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)
+        .map_err(|e| AppError::io(format!("cannot reopen selected database: {e}")))?;
+    build_pool(existing_manager(path))
+}
+
 /// Creates an in-memory pool for tests and ephemeral use.
 ///
 /// Uses a shared-cache in-memory database with a single connection so the schema
@@ -1210,6 +1239,26 @@ mod tests {
             folder_id.is_none(),
             "deleting a folder should clear the prompt's folder association"
         );
+    }
+
+    #[test]
+    fn live_launch_reconnect_cannot_replace_a_removed_database() {
+        use r2d2::ManageConnection;
+
+        let root = tempfile::tempdir().unwrap();
+        let db = root.path().join("prompthub.db");
+        let manager = existing_manager(&db);
+        let conn = Connection::open(&db).unwrap();
+        init_schema(&conn).unwrap();
+        drop(conn);
+        let writer = manager.connect().unwrap();
+        writer
+            .execute_batch("CREATE TABLE writable (id INTEGER);")
+            .unwrap();
+        drop(writer);
+        std::fs::remove_file(&db).unwrap();
+        assert!(manager.connect().is_err());
+        assert!(!db.exists());
     }
 
     #[test]

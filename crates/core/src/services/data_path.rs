@@ -249,6 +249,22 @@ pub fn resolve_startup_paths(base: &Path) -> Result<RuntimePaths, AppError> {
     Ok(paths)
 }
 
+/// An explicit live launch requires a writable library even without a pointer.
+pub(crate) fn resolve_existing_startup_paths(base: &Path) -> Result<RuntimePaths, AppError> {
+    let mut paths = resolve_runtime_paths(base);
+    if let Some(selected) = selected_directory(base)? {
+        paths.data = selected;
+    } else if !paths.data.try_exists().map_err(|e| {
+        AppError::io(format!("cannot inspect default directory: {e}"))
+            .with_library_failure(LibraryFailure::DirectoryUnavailable)
+    })? {
+        return Err(AppError::validation("PromptHub database is missing")
+            .with_library_failure(LibraryFailure::MissingDatabase));
+    }
+    validate_usable_directory(&paths.data)?;
+    Ok(paths)
+}
+
 /// Read only the stable pointer. Desktop startup and an offline owner apply
 /// different schema and initialization policies after selecting the same path.
 pub(crate) fn selected_directory(base: &Path) -> Result<Option<PathBuf>, AppError> {

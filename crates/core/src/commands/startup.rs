@@ -54,7 +54,12 @@ impl DesktopClaim {
     }
 
     pub fn into_state(self) -> AppState {
-        owned_state(&self.base, self.owner)
+        owned_state(&self.base, self.owner, false)
+    }
+
+    /// Keep ordinary root ownership, but never initialize a missing library.
+    pub fn into_existing_state(self) -> AppState {
+        owned_state(&self.base, self.owner, true)
     }
 }
 
@@ -85,7 +90,7 @@ pub fn claim_desktop(base: std::path::PathBuf) -> Result<Option<DesktopClaim>, A
 /// Construct state without initializing a database after an invalid selection.
 pub fn state_from_base(base: &std::path::Path) -> AppState {
     match acquire(base) {
-        Ok(owner) => owned_state(base, owner),
+        Ok(owner) => owned_state(base, owner, false),
         Err(error) => {
             let state = AppState::default();
             state.set_init_error(error);
@@ -94,10 +99,23 @@ pub fn state_from_base(base: &std::path::Path) -> AppState {
     }
 }
 
-fn owned_state(base: &std::path::Path, owner: crate::ownership::Ownership) -> AppState {
+fn owned_state(
+    base: &std::path::Path,
+    owner: crate::ownership::Ownership,
+    existing_only: bool,
+) -> AppState {
     let config = data_path::bootstrap_config_path(base);
-    match data_path::resolve_startup_paths(base) {
-        Ok(paths) => AppState::with_root_owner(paths, config, Some(owner)),
+    let selection = if existing_only {
+        data_path::resolve_existing_startup_paths(base)
+    } else {
+        data_path::resolve_startup_paths(base)
+    };
+    match selection {
+        Ok(paths) => {
+            let mut state = AppState::with_root_owner(paths, config, Some(owner));
+            state.existing_only = existing_only;
+            state
+        }
         Err(error) => {
             let state = AppState::with_root_owner(resolve_runtime_paths(base), config, Some(owner));
             state.set_init_error(error);
@@ -115,20 +133,44 @@ fn owned_state(base: &std::path::Path, owner: crate::ownership::Ownership) -> Ap
 /// the schema statements are `CREATE ... IF NOT EXISTS`, any existing database is
 /// left unchanged (Requirement 4.7).
 pub fn initialize_storage(paths: &crate::state::RuntimePaths) -> Result<DbPool, AppError> {
+    initialize_storage_with(paths, false, |_| {})
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Opening {
+    Inspection,
+    Backup,
+    Pool,
+}
+
+fn initialize_storage_with(
+    paths: &crate::state::RuntimePaths,
+    existing_only: bool,
+    mut before_open: impl FnMut(Opening),
+) -> Result<DbPool, AppError> {
     let db_path = data_path::database_path(paths);
-    if db_path.is_file()
-        && std::fs::metadata(&db_path)
-            .map_err(|e| AppError::io(format!("failed to inspect database before migration: {e}")))?
-            .len()
-            > 0
+    if existing_only
+        || (db_path.is_file()
+            && std::fs::metadata(&db_path)
+                .map_err(|e| AppError::io(format!("failed to inspect database: {e}")))?
+                .len()
+                > 0)
     {
         let needs_migration = {
-            let conn = rusqlite::Connection::open(&db_path)
-                .map_err(|e| AppError::io(format!("failed to inspect database version: {e}")))?;
+            before_open(Opening::Inspection);
+            let conn = rusqlite::Connection::open_with_flags(
+                &db_path,
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+            )
+            .map_err(|e| {
+                AppError::io(format!("failed to inspect database version: {e}"))
+                    .with_library_failure(LibraryFailure::DatabaseAccess)
+            })?;
             storage::needs_migration(&conn)?
         };
         if needs_migration {
-            sync::backup_create(&paths.data, &paths.backup).map_err(|error| {
+            before_open(Opening::Backup);
+            sync::backup_before_migration(&paths.data, &paths.backup).map_err(|error| {
                 AppError::io(format!(
                     "schema migration requires a safety backup: {error}"
                 ))
@@ -137,8 +179,13 @@ pub fn initialize_storage(paths: &crate::state::RuntimePaths) -> Result<DbPool, 
         }
     }
 
-    let pool = storage::create_pool(&db_path)
-        .map_err(|error| error.with_library_failure(LibraryFailure::DatabaseAccess))?;
+    before_open(Opening::Pool);
+    let pool = if existing_only {
+        storage::open_existing_pool(&db_path)
+    } else {
+        storage::create_pool(&db_path)
+    }
+    .map_err(|error| error.with_library_failure(LibraryFailure::DatabaseAccess))?;
     {
         let conn = pool
             .get()
@@ -159,10 +206,14 @@ pub fn initialize_storage(paths: &crate::state::RuntimePaths) -> Result<DbPool, 
 /// is recorded on the state for the Frontend (Requirements 4.7, 23.3), and the
 /// same error is returned to the caller for logging.
 pub fn run_startup(state: &AppState) -> Result<(), AppError> {
+    run_startup_with(state, |_| {})
+}
+
+fn run_startup_with(state: &AppState, before_open: impl FnMut(Opening)) -> Result<(), AppError> {
     if let Some(error) = state.init_failure() {
         return Err(error);
     }
-    if let Err(error) = initialize(state) {
+    if let Err(error) = initialize(state, before_open) {
         crate::logging::event_to(
             &state.paths.log,
             crate::logging::Level::Error,
@@ -182,9 +233,9 @@ pub fn run_startup(state: &AppState) -> Result<(), AppError> {
 /// The fallible body of [`run_startup`]: ensure dirs, open pool + schema, install
 /// the pool. Kept separate so the `ready`/`init_error` bookkeeping lives in one
 /// place.
-fn initialize(state: &AppState) -> Result<(), AppError> {
+fn initialize(state: &AppState, before_open: impl FnMut(Opening)) -> Result<(), AppError> {
     data_path::ensure_directories(&state.paths)?;
-    let pool = initialize_storage(&state.paths)?;
+    let pool = initialize_storage_with(&state.paths, state.existing_only, before_open)?;
     state.set_pool(pool)?;
     Ok(())
 }
@@ -193,6 +244,88 @@ fn initialize(state: &AppState) -> Result<(), AppError> {
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    fn existing_state(base: &std::path::Path) -> AppState {
+        claim_desktop(base.to_owned())
+            .unwrap()
+            .unwrap()
+            .into_existing_state()
+    }
+
+    #[test]
+    fn live_launch_never_bootstraps_but_ordinary_first_run_still_can() {
+        let root = TempDir::new().unwrap();
+        let state = existing_state(root.path());
+        let error = run_startup(&state).unwrap_err();
+        assert_eq!(error.library_failure, Some(LibraryFailure::MissingDatabase));
+        assert!(!state.is_ready());
+        assert!(!database_path(&state.paths).exists());
+        assert!(!state.config_path.exists());
+        drop(state);
+
+        let state = state_from_base(root.path());
+        run_startup(&state).unwrap();
+        assert!(state.is_ready());
+        assert!(database_path(&state.paths).is_file());
+        assert!(!state.config_path.exists());
+    }
+
+    #[test]
+    fn live_launch_withdrawal_never_recreates_a_validated_database() {
+        for redirected in [false, true] {
+            for boundary in [Opening::Inspection, Opening::Backup, Opening::Pool] {
+                let root = TempDir::new().unwrap();
+                let selected = TempDir::new().unwrap();
+                let default = root.path().join("data");
+                std::fs::create_dir(&default).unwrap();
+                let pointer = data_path::bootstrap_config_path(root.path());
+                let data = if redirected {
+                    let config = serde_json::json!({
+                        "dataPath": selected.path(), "updatedAt": "fixture"
+                    });
+                    std::fs::write(&pointer, config.to_string()).unwrap();
+                    selected.path()
+                } else {
+                    default.as_path()
+                };
+                let original = std::fs::read(&pointer).ok();
+                let db = data.join(data_path::DATABASE_FILE_NAME);
+                let conn = rusqlite::Connection::open(&db).unwrap();
+                storage::init_schema(&conn).unwrap();
+                if boundary == Opening::Backup {
+                    conn.execute_batch("DROP TABLE prompt_usage_events; PRAGMA user_version = 7;")
+                        .unwrap();
+                }
+                drop(conn);
+
+                let state = existing_state(root.path());
+                assert!(state.init_failure().is_none());
+                let error = run_startup_with(&state, |step| {
+                    if step == boundary {
+                        assert!(crate::ownership::try_acquire(root.path())
+                            .unwrap()
+                            .is_none());
+                        std::fs::remove_file(&db).unwrap();
+                    }
+                })
+                .unwrap_err();
+                let reason = if boundary == Opening::Backup {
+                    LibraryFailure::Backup
+                } else {
+                    LibraryFailure::DatabaseAccess
+                };
+                assert_eq!(error.library_failure, Some(reason));
+                assert_eq!(state.init_failure().unwrap().library_failure, Some(reason));
+                assert!(!state.is_ready());
+                assert!(state.pool.lock().unwrap().is_none());
+                assert!(!db.exists());
+                assert!(!default.join(data_path::DATABASE_FILE_NAME).exists());
+                assert_eq!(std::fs::read(&pointer).ok(), original);
+                assert_eq!(pointer.exists(), redirected);
+                assert!(sync::backup_list(&state.paths.backup).unwrap().is_empty());
+            }
+        }
+    }
 
     #[test]
     fn initialize_storage_creates_database_and_schema() {

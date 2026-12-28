@@ -968,15 +968,20 @@ pub(crate) fn snapshot_data_directory(data_dir: &Path, dest: &Path) -> Result<()
         return Ok(());
     }
 
-    let db_path = data_dir.join(DATABASE_FILE_NAME);
-    if db_path.is_file() {
-        let conn =
-            Connection::open_with_flags(&db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
-                .map_err(|e| AppError::io(format!("failed to open database for backup: {e}")))?;
-        conn.busy_timeout(Duration::from_millis(5_000))
-            .map_err(|e| AppError::io(format!("failed to set backup busy timeout: {e}")))?;
-        snapshot_database(&conn, &dest.join(DATABASE_FILE_NAME))?;
+    if data_dir.join(DATABASE_FILE_NAME).is_file() {
+        snapshot_library(data_dir, dest)
+    } else {
+        copy_non_database_entries(data_dir, dest)
     }
+}
+
+fn snapshot_library(data_dir: &Path, dest: &Path) -> Result<(), AppError> {
+    let db = data_dir.join(DATABASE_FILE_NAME);
+    let conn = Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|e| AppError::io(format!("failed to open database for backup: {e}")))?;
+    conn.busy_timeout(Duration::from_millis(5_000))
+        .map_err(|e| AppError::io(format!("failed to set backup busy timeout: {e}")))?;
+    snapshot_database(&conn, &dest.join(DATABASE_FILE_NAME))?;
     copy_non_database_entries(data_dir, dest)
 }
 
@@ -1049,6 +1054,21 @@ pub(crate) fn backup_directory(root: &Path, id: &str) -> Result<PathBuf, AppErro
 /// snapshot directory (`{backup_root}/{id}`) holds that tree plus a manifest.
 /// Existing backups are left unchanged.
 pub fn backup_create(data_dir: &Path, backup_root: &Path) -> Result<BackupEntry, AppError> {
+    create_backup(backup_root, |dest| snapshot_data_directory(data_dir, dest))
+}
+
+/// A directory-only snapshot cannot protect a schema migration.
+pub(crate) fn backup_before_migration(
+    data_dir: &Path,
+    backup_root: &Path,
+) -> Result<BackupEntry, AppError> {
+    create_backup(backup_root, |dest| snapshot_library(data_dir, dest))
+}
+
+fn create_backup(
+    backup_root: &Path,
+    snapshot: impl FnOnce(&Path) -> Result<(), AppError>,
+) -> Result<BackupEntry, AppError> {
     let now = now_millis();
     let created_at = millis_to_iso8601(now);
     // Timestamp-prefixed id sorts chronologically; the uuid suffix guarantees
@@ -1062,7 +1082,7 @@ pub fn backup_create(data_dir: &Path, backup_root: &Path) -> Result<BackupEntry,
     }
 
     let data_snapshot = backup_dir.join("data");
-    if let Err(error) = snapshot_data_directory(data_dir, &data_snapshot) {
+    if let Err(error) = snapshot(&data_snapshot) {
         let _ = fs::remove_dir_all(&backup_dir);
         return Err(error);
     }
