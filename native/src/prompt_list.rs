@@ -171,7 +171,7 @@ struct ListView {
     session: Stored<Rc<Session>>,
     rows: Stored<Vec<Row>>,
     selected: Signal<Option<String>>,
-    details: Signal<Option<usize>>,
+    details: Signal<Option<SharedString>>,
     list: ElementRef,
     targets: Stored<Vec<ElementRef>>,
     visible: Stored<Option<(usize, usize)>>,
@@ -202,8 +202,10 @@ pub fn content(
     let list = element_ref();
     let list_focused = track_focus(list);
     let rows = stored(page.items.iter().map(Row::from).collect::<Vec<_>>());
+    let cursor = session.row_cursor;
+    cursor.replace(resume.and_then(|r| r.index));
+    let visible = session.viewable;
     let session = stored(session);
-    let cursor = stored(resume.and_then(|r| r.index));
     let words = ListText::for_tag(language);
     let library = LibraryText::for_tag(language);
     // The projection and its owner outlive the particular cell arrangement.
@@ -234,6 +236,7 @@ pub fn content(
         viewport.replace(current);
         let focus =
             focus.filter(|i| current.height == 0. || geometry.reveal(current, *i) == offset);
+        visible.replace(None);
         let state = ListView {
             details,
             session,
@@ -241,7 +244,7 @@ pub fn content(
             selected,
             list,
             targets: stored((0..count).map(|_| element_ref()).collect()),
-            visible: stored(None),
+            visible,
             pending_focus: stored(focus),
             cursor,
             design,
@@ -351,10 +354,13 @@ impl ListView {
             })
             .child(prompts)
             .child(dynamic(move || {
-                state
-                    .details
-                    .get()
-                    .map(|index| state.rows.with(|rows| state.dialog(index, &rows[index])))
+                let id = state.details.get()?;
+                state.rows.with(|rows| {
+                    rows.iter()
+                        .enumerate()
+                        .find(|(_, row)| row.id == id)
+                        .map(|(index, row)| state.dialog(index, row))
+                })
             }))
             .into_element()
     }
@@ -431,7 +437,8 @@ impl ListView {
             return;
         }
         self.select(index);
-        self.details.set(Some(index));
+        self.details
+            .set(Some(self.rows.with(|rows| rows[index].id.clone())));
     }
 
     fn edit(self, index: usize) {

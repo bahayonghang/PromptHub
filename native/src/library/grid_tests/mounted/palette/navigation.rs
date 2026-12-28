@@ -137,6 +137,94 @@ fn late_return_does_not_reverse_scrolling_or_pull_focus_out_of_search() {
 }
 
 #[test]
+fn detail_opened_while_returning_follows_its_prompt_when_the_page_shrinks() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let ids = seed(&state, 3);
+    let mut window = Window::with_context(
+        state.state.clone(),
+        by_title(),
+        desktop(nsh_core::platform::Os::Windows),
+    );
+    let last = &ids[2];
+    window.press(&format!("prompt-row-{last}"));
+    window.press("nav-dashboard");
+    prompt_delete(ids[0].clone(), &state).unwrap();
+    let pool = state.pool.lock().unwrap().clone().unwrap();
+    let held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
+    window.press("nav-library");
+    window.press(&format!("prompt-details-{last}"));
+    drop(held);
+    window.until(|w| w.titles("prompt-row-").len() == 2);
+    assert!(window.find(&format!("prompt-info-{last}")).is_some());
+    press_label(&mut window, "Close");
+    assert_eq!(window.focus, Some(window.id(&format!("prompt-row-{last}"))));
+}
+
+#[test]
+fn tabbed_row_wins_over_selection_on_return_and_on_a_late_reorder() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let (mut window, ids, _) = filtered(state.state.clone());
+    let selected = format!("prompt-row-{}", ids[15]);
+    let tab_to = |window: &mut Window, index: usize| {
+        let row = window.id(&format!("prompt-row-{}", ids[index]));
+        window
+            .core
+            .set_states(row, nsh_core::tailwind::state::FOCUSED);
+        window
+            .core
+            .component_event(row, EventKind::Focus, &EventPayload::None);
+        window.render();
+    };
+    tab_to(&mut window, 16);
+    window.press("nav-settings");
+    prompt_delete(ids[14].clone(), &state).unwrap();
+    let pool = state.pool.lock().unwrap().clone().unwrap();
+    let held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
+    window.command("escape");
+    assert_eq!(
+        window.focus,
+        Some(window.id(&format!("prompt-row-{}", ids[16])))
+    );
+    tab_to(&mut window, 17);
+    let old_list = window.id("prompt-list");
+    drop(held);
+    window.until(|w| w.id("prompt-list") != old_list);
+    assert_eq!(
+        window.focus,
+        Some(window.id(&format!("prompt-row-{}", ids[17])))
+    );
+    assert!(window.label(&selected).contains("Selected"));
+}
+
+#[test]
+fn back_preserves_a_scrolled_past_selection_and_an_explicit_batch() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let (mut window, ids, offset) = filtered(state.state.clone());
+    window.press("batch-toggle");
+    for id in &ids[15..17] {
+        window.press(&format!("prompt-row-{id}"));
+    }
+    let top = offset / 6.;
+    window.scroll_to("prompt-list", top);
+    window.press("nav-dashboard");
+    window.press("nav-library");
+    let list = window.id("prompt-list");
+    assert!((window.scroll[&list] - top).abs() < 1.);
+    assert_eq!(window.label("batch-count"), "Selected: 2");
+    window.scroll_to("prompt-list", offset);
+    for id in &ids[15..17] {
+        assert!(
+            window
+                .label(&format!("prompt-row-{id}"))
+                .contains("Selected")
+        );
+    }
+}
+
+#[test]
 fn commands_supersede_the_away_page_and_cancel_returns_only_to_the_launcher() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
