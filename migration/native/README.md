@@ -115,7 +115,7 @@ and counts with `python -B -X utf8 migration/native/window/search_pages.py --lay
 These walks establish correctness only. They are not timing samples.
 
 Repeat away from the first page with filters and a selection. Toggle a favorite
-by pointer and from the keyboard without opening details. Check the sidebar
+by pointer and from the keyboard without opening an editor or Info. Check the sidebar
 count, membership and surviving selection, including removal of the only item
 on the last Favorites page. Never change the sealed reference database.
 
@@ -123,21 +123,35 @@ on the last Favorites page. Never change the sealed reference database.
 
 Use the opt-in Release pair from `just native-check`, not the pinned comparator.
 Start with an isolated v1 sample of 25. In the library, Tab to a row, press
-End, move back to a locked title and Tab to its Details action. Check the
+End, move back to a locked title and Tab to its Info action. Check the
 reader's spoken text separately from UIA selection and the visible focus
-ring. Enter opens the editor for an unlocked text Prompt and details for
-a locked row. Escape returns to the same row. Check Home, Down and Enter
+ring. In both List and Grid, a single body click or accessibility selection
+must focus and select immediately. Enter, Edit or a same-body double-click
+opens Content once. A locked Prompt opens only read-only Info with public
+metadata and unlock guidance. Escape returns to the invoker or a surviving
+neighbor. Check Home, Down and Enter
 after recycling. Count only whole rows at offset zero, excluding
 window chrome and clipped cells. Check that opening and leaving Settings
 keeps the folder scope until explicitly cleared.
 
 On Windows, copy a disposable row with the Copy button, then with Ctrl+Enter
 on the row. Compare the actual clipboard with the expected text without
-logging either value. Open Details to check usage. Repeat with the clipboard
+logging either value. Check the live count and the exact usage in the
+editor's Metadata tab. Verify the update timestamp and revision stay
+unchanged. Repeat with the clipboard
 held open by another process and with a locked row. Neither attempt should
 change the clipboard or usage. Use a public Prompt containing `{{topic}}` to
 check empty input, cancellation and a confirmed substitution. After exit,
 check usage events, revision count and update time in the same test library.
+
+In batch mode, capture the selected synthetic IDs immediately after a click,
+a same-body double-click, quick clicks on two IDs and non-repeating Enter.
+The second click of a double-click on the same body must leave membership
+unchanged. Keep Edit and Info visible and disabled. Check that Favorite
+and Copy preserve membership and that blocked actions never write. Record
+the selected IDs, open target, copy outcome and usage before and after each
+case separately for List and Grid. Check the same gestures on a recycled
+cell and after a drag. Do not include titles, clipboard data or raw trees.
 
 In the editor, move between tabs with the arrow keys, Home and End.
 Scroll the draft and navigation separately. Change a Chat message, open
@@ -342,7 +356,7 @@ Do not enable the screen reader during timing runs.
    first/last visible IDs, then repeat at 100/125/150/200%, both light and
    dark, increased and OS contrast, with and without reduced motion. Distinguish
    window zoom from OS scaling. Verify the last page, rail and batch actions
-   remain reachable and the full long CJK title can be recovered in Details.
+   remain reachable and the full long CJK title is available in the editor or locked Info.
 2. Pair Windows UIA with Narrator, macOS Accessibility Inspector with VoiceOver,
    or Linux AT-SPI (Accerciser) with Orca. Verify actual speech and focus,
    not just node existence. Tab through the current location and search.
@@ -351,7 +365,7 @@ Do not enable the screen reader during timing runs.
    result set, clear, filter by Favorites and page forward/back on the large
    set. Compare ordered IDs against the fixture, not the number of mounted nodes.
 3. Select a mixed-script row. Change to Grid, navigate to an adjacent item,
-   open Details, dismiss, and verify spoken focus, selection and scroll offset.
+   open Content, cancel, and verify spoken focus, selection and scroll offset.
    Switch back, edit and cancel; then copy with the shortcut and the adjacent
    row's button. Only the intended public owner should gain an event and use;
    check clipboard contents in the disposable account. Repeat with a locked

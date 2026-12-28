@@ -1,4 +1,4 @@
-details=Details
+info=Info
 close=Close
 kind=Type
 text_kind=Text
@@ -12,4 +12,8 @@ pinned=Pinned
 favorite=Favorite
 private=Private
 locked=Locked
-row_help=Use the arrow keys to select a prompt. Press Enter for details.
+row_help=Press Enter to edit.
+info_help=Press Enter for Info.
+unlock=Unlock under Settings > Security to edit or copy this prompt.
+compact=×{n}
+exit_batch=Exit batch mode to open this prompt.

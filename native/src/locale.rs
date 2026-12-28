@@ -132,6 +132,10 @@ catalog!(
     clear_folder,
     return_library,
     settings_label,
+    navigation_width,
+    resize_help,
+    navigation_read_failed,
+    navigation_save_failed,
 );
 
 fn valid_range(template: &str) -> bool {

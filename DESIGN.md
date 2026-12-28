@@ -191,9 +191,18 @@ observation, not a nominal rail width.
 
 The library rail pins identity, primary navigation and bottom utilities around
 independently scrolling folders and tags. Settings replaces these with its
-categories. At standard density, both rails use 56 logical units for accessible
-icons at a client width of 760 or less and 232 units for icons and labels
-above 760. Measure the width before laying out the rail.
+categories. At a client width of 760 or less, both rails use 56 logical units for accessible icons. Above 760, Settings
+keeps its fixed 232-unit category rail.
+
+[Library and Dashboard](https://github.com/bahayonghang/PromptHub/issues/62)
+share a preferred width of 232 logical units by default. Above 760, drag
+continuously from 184 to the width that leaves 480 usable units for content.
+The one-unit divider is the left border of the content Region. Its 12-unit
+hit area overlays the boundary. Show hover, horizontal resize and keyboard
+focus feedback. Left and Right adjust by 8 units. Home or a double-click
+resets to 232. Escape or interrupted capture cancels the gesture.
+Save committed widths locally for the next session. Temporary limits and
+automatic collapse leave the preference intact.
 
 Back restores an authorized library visit once. An explicit Favorites or View
 command takes precedence. Dismissing an overlay returns focus to its opener
@@ -219,8 +228,23 @@ not results from an offscreen mount.
 
 Keep selection and keyboard focus visible across list/grid changes. At narrow
 widths or larger text sizes, move actions below the title rather than shrinking
-the text. Keep the full title available in Details. Do not publish a search
-during IME composition or expose locked content through accessible labels.
+the text. Measure List rows and Grid bands independently. Do not publish a
+search during IME composition or expose protected text in accessible labels.
+
+[Library actions #63](https://github.com/bahayonghang/PromptHub/issues/63)
+share compact localized usage counts, a leading selection mark and tint,
+and persistent, named Favorite, Edit or locked Info, and Copy icons.
+A single body click selects and focuses. Edit, a same-body double-click
+and Enter open Content directly. Keep the full title and description,
+types, tags, status, precise update time, usage and revision in the editor.
+For locked prompts, show only public metadata and unlock guidance in
+read-only Info. Keep Copy visible and disabled. Preserve draft protection
+and return focus to the invoker or a surviving neighbor.
+
+In batch mode, disable Edit and Info without hiding them. A body click
+toggles membership immediately. Ignore the second click of a double-click
+on the same body. Enter toggles once per press. Favorite and Copy act
+independently when permitted and never toggle membership.
 
 At default density, check for at least 10 complete list rows at 1200×800
 and 6 at 800×600 logical client size. Exclude clipped and offscreen rows.
@@ -234,12 +258,6 @@ installed target before [retirement](migration/native/README.md#reversible-retir
 current native rules above. Keep Native Glass, Fluent Blue and the saved
 appearance choices. These changes do not apply to React/Tauri.
 
-- **Main navigation:** Library and Dashboard share a width remembered across
-  restarts. Above 760 logical client units, drag the divider continuously
-  from 184 up to the width that leaves 480 usable units for content. Support
-  keyboard adjustment and reset. Double-click resets to 232. At 760 or less,
-  show the 56-unit icon rail. Temporary limits never overwrite the preferred
-  width. Settings keeps its existing fixed and collapsed widths.
 - **List and Grid:** Use List for scanning and Grid for comparing descriptions.
   Keep List's two-line text block and whole-row density targets. Separate
   sorting from batch and view controls. Grid uses one to four columns based
@@ -247,17 +265,6 @@ appearance choices. These changes do not apply to React/Tauri.
   Use tonal separation, consistent gutters, no shadows and aligned footers.
   Allow two title lines and three description lines. If no description is
   available, show type, tags and update date without reading the prompt body.
-- **Actions:** Keep compact localized counts and visible, named icons for
-  Favorite, Edit or locked Info, and Copy. Distinguish selection with a
-  leading mark and tint, not a title underline. A single click selects.
-  Edit, double-click and Enter open the editor's Content tab directly.
-  Keep all former Details information in the editor. Only locked prompts
-  open read-only Info with public metadata and unlock guidance. Keep the
-  locked Copy slot disabled. Preserve draft protection and return focus.
-  In batch mode, disable Edit and Info without hiding them. A body click
-  toggles membership immediately. The second click of a double-click on
-  that same item does not toggle it again. Enter toggles once. Favorite
-  and Copy act independently when permitted and never change membership.
 - **Other modal panels:** Extend the editor material to the remaining
   blocking panels, including the command palette. Apply it only to the top
   panel. Never stack blur, capture the desktop or retain revoked content.

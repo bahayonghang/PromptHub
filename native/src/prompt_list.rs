@@ -1,3 +1,4 @@
+mod actions;
 mod layout;
 
 pub(crate) use layout::Layout;
@@ -6,21 +7,22 @@ use std::{fmt::Write, rc::Rc, sync::LazyLock};
 
 use nsh_core::{
     element::{after_render, modal},
-    keymap::{Key, Keystroke},
+    keymap::{Key, Keystroke, Modifiers},
     prelude::*,
 };
 use prompthub_core::models::{PromptListItem, PromptPage, PromptType};
 use prompthub_native::locale::LibraryText;
 
 use crate::{
-    controls::{primary, quiet, track_focus},
+    controls::{quiet, track_focus},
     design::{Design, overlay},
     library::Session,
 };
 
 crate::catalog!(
-    ListText, "list", details, close, kind, text_kind, image_kind, video_kind, updated, uses,
-    revision, tags, pinned, favorite, private, locked, row_help,
+    ListText, "list", info, close, kind, text_kind, image_kind, video_kind, updated, uses,
+    revision, tags, pinned, favorite, private, locked, row_help, info_help, unlock, compact,
+    exit_batch,
 );
 
 // Only public metadata and an authorized description cross into the cell
@@ -164,6 +166,22 @@ fn first_line(value: &str) -> &str {
         .unwrap()
 }
 
+// The adapter counts clicks by pointer location. A virtualized list must
+// additionally require the same mounted body and the same selection mode.
+#[derive(Clone, Copy, Default)]
+struct BodyClicks {
+    first: Option<(usize, nsh_core::NodeId, bool)>,
+    down: Option<Point<Points>>,
+}
+
+impl BodyClicks {
+    fn moved(self, point: Point<Points>) -> bool {
+        self.down.is_some_and(|start| {
+            (start.x.0 - point.x.0).abs() > 4. || (start.y.0 - point.y.0).abs() > 4.
+        })
+    }
+}
+
 // Indices address this immutable page only. The selection belongs to the
 // library, and neither its identity nor the dialog belongs to a recycled cell.
 #[derive(Clone, Copy)]
@@ -172,11 +190,13 @@ struct ListView {
     rows: Stored<Vec<Row>>,
     selected: Signal<Option<String>>,
     details: Signal<Option<SharedString>>,
+    info_invoker: Stored<Option<ElementRef>>,
     list: ElementRef,
     targets: Stored<Vec<ElementRef>>,
     visible: Stored<Option<(usize, usize)>>,
     pending_focus: Stored<Option<usize>>,
     cursor: Stored<Option<usize>>,
+    clicks: Stored<BodyClicks>,
     design: Design,
     geometry: Geometry,
     words: &'static ListText,
@@ -243,9 +263,11 @@ pub fn content(
             rows,
             selected,
             list,
+            info_invoker: stored(None),
             targets: stored((0..count).map(|_| element_ref()).collect()),
             visible,
             pending_focus: stored(focus),
+            clicks: stored(BodyClicks::default()),
             cursor,
             design,
             geometry,
@@ -310,6 +332,7 @@ impl ListView {
             let previous = viewport.get();
             let offset = event.offset.y.0;
             if offset != previous.offset {
+                state.clicks.replace(BodyClicks::default());
                 state
                     .session
                     .with(|s| s.row_focused_since_scroll.set(false));
@@ -362,24 +385,12 @@ impl ListView {
                 state.rows.with(|rows| {
                     rows.iter()
                         .enumerate()
-                        .find(|(_, row)| row.id == id)
+                        .find(|(_, row)| row.locked && row.id == id)
                         .map(|(index, row)| state.dialog(index, row))
                 })
             }))
             .into_element()
     }
-}
-
-fn row_height(design: Design) -> f32 {
-    let inset = if design.compact {
-        8.
-    } else if design.comfortable {
-        16.
-    } else {
-        12.
-    };
-    // The title and summary use NSH's 24- and 20-point lines.
-    (44. * design.scale / 4.).ceil() * 4. + inset
 }
 
 fn navigation_keys() -> impl Iterator<Item = Key> {
@@ -392,6 +403,20 @@ fn navigation_keys() -> impl Iterator<Item = Key> {
         Key::PageDown,
     ]
     .into_iter()
+}
+
+// NSH also turns Shift+Enter and Shift+Space into Press, which loses
+// repeat and composition state. Handle all four strokes before that fallback.
+fn activation_keys() -> impl Iterator<Item = Keystroke> {
+    [Key::Enter, Key::Char(' ')].into_iter().flat_map(|key| {
+        [false, true].map(|shift| Keystroke {
+            key,
+            modifiers: Modifiers {
+                shift,
+                ..Default::default()
+            },
+        })
+    })
 }
 
 fn capture(keys: impl Iterator<Item = Key>) -> KeyCapture {
@@ -422,7 +447,15 @@ impl ListView {
         }
     }
 
+    fn current(self, index: usize) -> bool {
+        self.rows
+            .with(|rows| self.session.with(|s| s.accepts_row(index, &rows[index].id)))
+    }
+
     fn activate(self, index: usize) {
+        if !self.current(index) {
+            return;
+        }
         self.select(index);
         // UIA Select does not carry the pointer's implicit keyboard focus.
         // The next arrow, edit or copy must belong to the selected cell.
@@ -438,41 +471,32 @@ impl ListView {
         });
     }
 
-    fn open(self, index: usize) {
-        if self
-            .session
-            .with(|s| s.copy.active() || s.favorite_pending())
+    fn open(self, index: usize, origin: ElementRef) {
+        if !self.current(index)
+            || self
+                .session
+                .with(|s| s.organize.batch.get_untracked() || s.favorite_pending())
         {
             return;
         }
         self.select(index);
-        self.details
-            .set(Some(self.rows.with(|rows| rows[index].id.clone())));
-    }
-
-    fn edit(self, index: usize) {
-        if self
-            .session
-            .with(|s| s.copy.active() || s.editor.active() || s.favorite_pending())
-        {
-            return;
-        }
         if !self.rows.with(|rows| rows[index].editable()) {
-            return self.open(index);
+            self.info_invoker.replace(Some(origin));
+            self.details
+                .set(Some(self.rows.with(|rows| rows[index].id.clone())));
+            return;
         }
         let ids = self
             .rows
             .with(|rows| rows.iter().map(|row| row.id.clone()).collect());
-        self.select(index);
-        self.details.set(None);
-        self.session
-            .with(|live| live.edit(index, ids, self.target(index)));
+        self.session.with(|live| live.edit(index, ids, origin));
     }
 
     fn navigate(self, index: usize, event: &KeyEvent) {
-        if !event.default_prevented || event.is_composing {
+        if !event.default_prevented || event.is_composing || !self.current(index) {
             return;
         }
+        self.clicks.replace(BodyClicks::default());
         let (first, last) = self.visible.get().unwrap_or((index, index));
         let end = self.rows.with(|rows| rows.len() - 1);
         let target = match event.key.as_str() {
@@ -484,22 +508,15 @@ impl ListView {
                 return;
             }
             "Enter" if !event.repeat && event.modifiers.holds_shortcut() => {
-                if self.session.with(|s| s.favorite_pending()) {
-                    return;
-                }
-                let (id, locked) = self.rows.with(|rows| {
-                    let row = &rows[index];
-                    (row.id.clone(), row.locked)
-                });
-                self.session
-                    .with(|s| s.copy.start(id, locked, self.target(index)));
-                return;
+                return self.copy(index, self.target(index));
             }
+            " " if !event.repeat => return self.activate(index),
             "Enter" if !event.repeat => {
-                if self.session.with(|s| s.organize.batch.get_untracked()) {
+                if event.modifiers.shift || self.session.with(|s| s.organize.batch.get_untracked())
+                {
                     return self.activate(index);
                 }
-                return self.edit(index);
+                return self.open(index, self.target(index));
             }
             key => match self.geometry.destination(key, index, end, (first, last)) {
                 Some(target) => target,
@@ -520,7 +537,22 @@ impl ListView {
         }
     }
 
+    fn copy(self, index: usize, target: ElementRef) {
+        if !self.current(index) || self.session.with(|s| s.favorite_pending()) {
+            return;
+        }
+        self.rows.with(|rows| {
+            let row = &rows[index];
+            self.session
+                .with(|s| s.copy.start(row.id.clone(), row.locked, target));
+        });
+    }
+
     fn favorite(self, index: usize) {
+        if !self.current(index) {
+            return;
+        }
+        self.clicks.replace(BodyClicks::default());
         self.rows.with(|rows| {
             let row = &rows[index];
             self.session
@@ -534,11 +566,12 @@ impl ListView {
                 .expect("copy shortcut");
             KeyCapture::keys(
                 navigation_keys()
-                    .chain([Key::Enter, Key::Char('f'), Key::Left, Key::Right])
+                    .chain([Key::Char('f'), Key::Left, Key::Right])
                     .map(|key| Keystroke {
                         key,
                         modifiers: Default::default(),
                     })
+                    .chain(activation_keys())
                     .chain([copy]),
             )
         });
@@ -548,12 +581,24 @@ impl ListView {
         crate::controls::remember_focus(target);
         let grid = self.geometry.grid();
         let prefix = if grid { "prompt-card" } else { "prompt-row" };
-        let help = self.session.with(|s| s.grid_words().shortcut);
+        let help = self.session.with(|s| {
+            format!(
+                "{} {} · {}",
+                s.grid_words().shortcut,
+                s.copy.words().copy,
+                nsh_core::element::key_label("mod+enter")
+            )
+        });
         let batch = self.session.with(|s| s.organize.batch);
         let batch_help = self.session.with(|s| s.organization_words().toggle_help);
         let id = row.id.clone();
         let initial = row.usage;
+        let locked = row.locked;
         let usage = computed(move || self.session.with(|s| s.copy.count(&id, initial)));
+        let busy = computed(move || {
+            self.session
+                .with(|s| s.saving_favorite().get() || s.copy.active())
+        });
         let main = view()
             .test_id(&format!("{prefix}-{}", row.id))
             .element_ref(&target)
@@ -569,12 +614,22 @@ impl ListView {
                     .with(|rows| rows[index].name(words, selected, self.library.selected))
             })
             .hint(move || {
+                if busy.get() {
+                    return format!("{}: {}", words.uses, usage.get());
+                }
                 let primary = if batch.get() {
                     batch_help
+                } else if locked {
+                    words.info_help
                 } else {
                     words.row_help
                 };
-                format!("{}: {} · {primary} {help}", words.uses, usage.get())
+                let count = format!("{}: {} · {primary}", words.uses, usage.get());
+                if locked {
+                    count
+                } else {
+                    format!("{count} {help}")
+                }
             })
             .accessibility_state(move || AccessibilityState {
                 selected: chosen.get(),
@@ -583,7 +638,38 @@ impl ListView {
             .focusable(true)
             .capture_keys(ROW_KEYS.clone())
             .on_key_down(move |event: &KeyEvent| self.navigate(index, event))
-            .on_press(move || self.activate(index))
+            .on_press_down(move |e: &PressEvent| {
+                self.clicks.replace(BodyClicks {
+                    down: Some(e.page_position),
+                    first: self.clicks.get().first.filter(|_| e.clicks == 2),
+                });
+            })
+            .on_mouse_move(move |e: &MouseEvent| {
+                if self.clicks.get().moved(e.page_position) {
+                    self.clicks.replace(BodyClicks::default());
+                }
+            })
+            .on_press(move |e: &PressEvent| {
+                let previous = self.clicks.replace(BodyClicks::default());
+                if e.clicks == 0 {
+                    return self.activate(index);
+                }
+                if previous.down.is_none() || previous.moved(e.page_position) {
+                    return;
+                }
+                let Some(node) = target.node() else { return };
+                let body = (index, node, batch.get_untracked());
+                if e.clicks == 2 && previous.first == Some(body) {
+                    return self.open(index, target);
+                }
+                self.activate(index);
+                if e.clicks == 1 {
+                    self.clicks.replace(BodyClicks {
+                        first: Some(body),
+                        down: None,
+                    });
+                }
+            })
             .active(|s| {
                 s.bg(rgb(colors.rail))
                     .outline(px(1.))
@@ -599,6 +685,7 @@ impl ListView {
             .min_w(px(0.))
             .overflow_hidden()
             .style_when(grid, |s| s.rounded_t(px(6.)))
+            .map(|body| crate::workbench::rail::highlight(body, chosen, colors))
             .pl(px(if grid { 12. } else { 16. }))
             .pr_2()
             .flex_row()
@@ -633,8 +720,7 @@ impl ListView {
                         text(row.title.clone())
                             .truncate()
                             .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .style_when(chosen, |s| s.text_color(rgb(colors.accent)).underline()),
+                            .font_weight(FontWeight::SEMIBOLD),
                     )
                     .child(
                         view()
@@ -645,34 +731,14 @@ impl ListView {
                             .text_color(rgb(colors.muted))
                             .child(text(row.subtitle(words)).min_w(px(0.)).flex_1().truncate())
                             .child(
-                                text(move || format!("{}: {}", words.uses, usage.get()))
+                                text(move || words.count(usage.get()))
+                                    .test_id(&format!("prompt-usage-{}", row.id))
                                     .tabular_nums()
                                     .flex_none(),
                             ),
                     ),
             );
-        let details = quiet(
-            words.details,
-            format!("{}: {}", words.details, row.title),
-            colors,
-            move || self.open(index),
-        )
-        .test_id(&format!("prompt-details-{}", row.id))
-        .flex_none()
-        .px_2();
-        let favorite = self.session.with(|s| {
-            s.favorite_button(&row.id, &row.title, row.favorite, row.locked, move || {
-                self.favorite(index)
-            })
-        });
-        let copy = self.session.with(|s| {
-            let busy = s.saving_favorite();
-            let locked = row.locked;
-            s.copy
-                .button(row.id.clone(), row.title.clone(), locked, colors)
-                .px_2()
-                .disabled(move || locked || busy.get())
-        });
+        let [favorite, open, copy] = self.actions(index, row, busy);
         // Keep the gutter inside the virtual band. The list and the first
         // card share a 16-point title inset without moving the scroll anchor.
         let cell = if grid {
@@ -712,7 +778,7 @@ impl ListView {
                                 .text_color(rgb(colors.muted))
                             })),
                     )
-                    .child(details)
+                    .child(open)
                     .child(copy),
             )
         } else {
@@ -722,7 +788,7 @@ impl ListView {
                 .pr(px(16.))
                 .child(main.h_full())
                 .child(favorite)
-                .child(details)
+                .child(open)
                 .child(copy)
         };
         let slot = if grid { view().p_1().child(cell) } else { cell };
@@ -733,9 +799,13 @@ impl ListView {
         let colors = self.design.colors;
         let words = self.words;
         let close = move || {
-            let target = self.target(index);
+            let origin = self
+                .info_invoker
+                .replace(None)
+                .unwrap_or(self.target(index));
             self.details.set(None);
-            after_render(move || target.focus());
+            self.session
+                .with(|s| crate::return_point::Invoker::Control(origin).restore(s.search_field));
         };
         let usage = self
             .session
@@ -756,7 +826,7 @@ impl ListView {
                     .map(|name| text(format!("{}: {name}", words.kind)))
             }));
         }
-        let mut fields = scroll()
+        let fields = scroll()
             .element_ref(&body)
             .flex_1()
             .min_h(px(0.))
@@ -767,24 +837,13 @@ impl ListView {
                     .text_lg()
                     .font_weight(FontWeight::SEMIBOLD),
             )
-            .child(metadata);
-        if let Some(description) = &row.description {
-            fields = fields.child(text(description.clone()).flex_none().text_base().mt_4());
-        }
-        let mut commands = view()
-            .flex_row()
-            .flex_none()
-            .flex_wrap()
-            .justify_end()
-            .gap_2();
-        if row.editable() {
-            let edit = self.session.with(|s| s.editor.edit_label());
-            commands = commands.child(primary(edit, edit, colors, move || self.edit(index)));
-        }
+            .child(metadata)
+            .child(text(words.unlock).text_base().mt_4());
+        let commands = view().flex_row().flex_none().justify_end();
         let panel = overlay(colors)
             .test_id(&format!("prompt-info-{}", row.id))
             .role(AccessibilityRole::Dialog)
-            .label(format!("{}: {}", words.details, row.title))
+            .label(format!("{}: {}", words.info, row.title))
             .capture_keys(capture(navigation_keys()))
             .on_key_down(move |event: &KeyEvent| {
                 if !event.default_prevented || event.is_composing {

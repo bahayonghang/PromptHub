@@ -46,6 +46,30 @@ impl Form {
     pub(super) fn metadata(self, editor: Rc<Editor>) -> View {
         let d = self.draft;
         let l = self.l;
+        let words = crate::prompt_list::ListText::for_tag(editor.panel.language.get());
+        let copy = editor.copy.clone();
+        let session = editor.session.borrow();
+        let record = session.record;
+        let version = session.version;
+        drop(session);
+        let receipt = dynamic(move || {
+            let record = record.get()?;
+            let usage = copy.count(&record.id, record.usage);
+            Some(
+                text(format!(
+                    "{}: {}\n{}: {} · {}: {}",
+                    words.updated,
+                    record.updated,
+                    words.uses,
+                    usage,
+                    words.revision,
+                    version.get(),
+                ))
+                .test_id("editor-record")
+                .tabular_nums()
+                .text_sm(),
+            )
+        });
         let mut flags = row();
         for (id, name, flag) in [
             ("editor-pin", l.pin, d.pinned),
@@ -109,6 +133,7 @@ impl Form {
             })
         });
         column()
+            .child(receipt)
             .child(flags)
             .child(self.field("editor-description", self.w.description, d.description, 72.))
             .child(self.field("editor-notes", l.notes, d.notes, 100.))

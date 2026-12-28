@@ -15,26 +15,56 @@ pub(super) struct Geometry {
     pub stacked: bool,
 }
 
+fn density_padding(design: Design) -> f32 {
+    if design.compact {
+        8.
+    } else if design.comfortable {
+        16.
+    } else {
+        12.
+    }
+}
+
+fn line_block(points: f32, design: Design) -> f32 {
+    (points * design.scale / 4.).ceil() * 4.
+}
+
+fn list_row(design: Design, stacked: bool) -> f32 {
+    // Title + summary. A folded row reserves a button and one bottom inset.
+    let text = line_block(24. + 20., design) + density_padding(design);
+    if stacked {
+        text + super::actions::BUTTON + 4.
+    } else {
+        text
+    }
+}
+
+fn grid_band(design: Design) -> f32 {
+    // The footer also carries a type name, which can outgrow the icons.
+    // The two four-unit gutters are inside the virtualized band.
+    let preview = line_block(24. + 20., design) + density_padding(design);
+    let footer = line_block(20., design).max(super::actions::BUTTON);
+    preview + footer + 8.
+}
+
 impl Geometry {
     pub fn new(layout: Layout, design: Design, width: f32) -> Self {
-        let row = super::row_height(design);
-        let columns = match layout {
-            Layout::List => 1,
-            Layout::Grid => ((width / (280. * design.scale)).floor() as usize).clamp(1, 5),
-        };
-        // Keep a readable title beside localized actions, or move the actions
-        // below it. A folded list still has one column and list semantics.
-        let stacked = layout == Layout::Grid || (width > 0. && width < 400. * design.scale);
-        let height = if stacked {
-            row + (20. * design.scale / 4.).ceil() * 4. + 24.
-        } else {
-            row
-        };
-        Self {
-            layout,
-            columns,
-            height,
-            stacked,
+        match layout {
+            Layout::List => {
+                let stacked = width > 0. && width < 400. * design.scale;
+                Self {
+                    layout,
+                    columns: 1,
+                    height: list_row(design, stacked),
+                    stacked,
+                }
+            }
+            Layout::Grid => Self {
+                layout,
+                columns: ((width / (280. * design.scale)).floor() as usize).clamp(1, 5),
+                height: grid_band(design),
+                stacked: true,
+            },
         }
     }
 
@@ -71,12 +101,12 @@ impl Geometry {
     }
 }
 
-/// One page, in immutable result order. A row starts with its first card;
-/// an odd list index or a clamped final grid band cannot be reconstructed
-/// from the grid offset alone. Retain the inverse until the user scrolls.
+/// Within this immutable page an index identifies the same prompt through
+/// every reflow. Keep that index and the fraction scrolled into its band.
+/// The first card of an intermediate band can be a different prompt.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Position {
-    previous: Option<(Geometry, f32)>,
+    anchor: Option<(usize, f32)>,
     current: Option<(Geometry, f32)>,
 }
 
@@ -97,14 +127,14 @@ impl Position {
             self.current = Some((next, offset));
             return offset;
         };
-        let mut offset = match self.previous {
-            Some((back, saved)) if back == next && (expected - view.offset).abs() < 1. => saved,
-            _ => {
-                let line = view.offset / from.height;
-                let anchor = line.floor() as usize * from.columns;
-                ((anchor / next.columns) as f32 + line.fract()) * next.height
-            }
-        };
+        if (expected - view.offset).abs() >= 1. {
+            self.anchor = None;
+        }
+        let (index, fraction) = *self.anchor.get_or_insert_with(|| {
+            let line = view.offset / from.height;
+            (line.floor() as usize * from.columns, line.fract())
+        });
+        let mut offset = ((index / next.columns) as f32 + fraction) * next.height;
         // Even an exact round trip can have a new keyboard cursor. Preserve
         // it if visible, but never chase a selection the user scrolled past.
         if let Some(i) = focus
@@ -114,7 +144,6 @@ impl Position {
         }
         let extent = count.div_ceil(next.columns) as f32 * next.height;
         let offset = offset.clamp(0., (extent - view.height).max(0.));
-        self.previous = Some((from, view.offset));
         self.current = Some((next, offset));
         offset
     }
@@ -139,9 +168,7 @@ fn enlarging_a_narrow_list_reserves_the_action_band_without_changing_arrow_keys(
     };
     let wide = Geometry::new(Layout::List, design, 936.);
     let narrow = Geometry::new(Layout::List, design, 536.);
-    let card = Geometry::new(Layout::Grid, design, 536.);
     assert!(narrow.height > wide.height);
-    assert_eq!(narrow.height, card.height);
     assert_eq!(narrow.destination("ArrowRight", 4, 24, (3, 5)), None);
     assert_eq!(narrow.destination("ArrowDown", 4, 24, (3, 5)), Some(5));
     let mut position = Position::default();

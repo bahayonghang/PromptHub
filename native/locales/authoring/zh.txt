@@ -1,5 +1,5 @@
 definition=内容
-metadata=详情
+metadata=元数据
 media=媒体
 variables=变量
 references=引用

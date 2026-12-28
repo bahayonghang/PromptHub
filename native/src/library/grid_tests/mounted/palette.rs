@@ -1,3 +1,4 @@
+mod divider;
 mod navigation;
 
 use super::*;
@@ -18,7 +19,7 @@ impl Window {
             .fired()
     }
 
-    fn command(&mut self, key: &str) {
+    pub(super) fn command(&mut self, key: &str) {
         let id = self
             .binding(key, false)
             .unwrap_or_else(|| panic!("unbound {key}"));

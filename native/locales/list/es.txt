@@ -1,4 +1,4 @@
-details=Detalles
+info=Información
 close=Cerrar
 kind=Tipo
 text_kind=Texto
@@ -12,4 +12,8 @@ pinned=Fijado
 favorite=Favorito
 private=Privado
 locked=Bloqueado
-row_help=Selecciona una instrucción con las flechas. Pulsa Intro para ver los detalles.
+row_help=Pulsa Intro para editar.
+info_help=Pulsa Intro para ver la información.
+unlock=Desbloquea la biblioteca en Configuración > Seguridad para editar o copiar este prompt.
+compact=×{n}
+exit_batch=Sal del modo por lotes para abrir este prompt.

@@ -1,5 +1,5 @@
-definition=定義
-metadata=詳細
+definition=内容
+metadata=メタデータ
 media=メディア
 variables=変数
 references=参照

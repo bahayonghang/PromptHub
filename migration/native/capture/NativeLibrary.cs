@@ -286,14 +286,19 @@ sealed class NativeLibrary : Library
         {
             string id = Result.pageIds[i];
             var band = new Rect(viewport.Left, Bounds(options[i]).Top, viewport.Width, pitch);
-            var details = Button("prompt-details-" + id);
+            bool locked = int.Parse(id.AsSpan(2)) % 11 == 0;
+            // Older candidates used one Details control for both states.
+            string openId = (locked ? "prompt-show-info-" : "prompt-edit-") + id;
+            var openButton = elements.Single(e => e.Cached.ControlType == ControlType.Button &&
+                (e.Cached.AutomationId == openId || e.Cached.AutomationId == "prompt-details-" + id));
             var copyButton = Button("prompt-copy-" + id);
             var star = Button("prompt-favorite-" + id);
-            bool open = Actionable(details, band) && Actionable(options[i], band);
+            bool open = Actionable(openButton, band) && Actionable(options[i], band);
             bool copy = Actionable(copyButton, band), favorite = Actionable(star, band);
-            bool locked = int.Parse(id.AsSpan(2)) % 11 == 0;
+            bool unlockLabel = copyButton.Cached.Name == "Unlock to copy" ||
+                copyButton.Cached.Name.StartsWith("Unlock to copy: " + id + " ", StringComparison.Ordinal);
             if (!open || !favorite || copy == locked || !Visible(copyButton) || !band.Contains(Bounds(copyButton)) ||
-                copyButton.Cached.IsEnabled == locked || (copyButton.Cached.Name == "Unlock to copy") != locked)
+                copyButton.Cached.IsEnabled == locked || unlockLabel != locked)
                 throw new InvalidDataException();
             rows.Add(new { id, open, copy, favorite });
         }

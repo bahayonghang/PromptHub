@@ -1,5 +1,5 @@
-definition=Definition
-metadata=Details
+definition=Content
+metadata=Metadata
 media=Media
 variables=Variables
 references=References

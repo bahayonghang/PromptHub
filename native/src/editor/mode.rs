@@ -1,4 +1,4 @@
-use std::{io::Write, rc::Rc};
+use std::rc::Rc;
 
 use nsh_core::prelude::*;
 use prompthub_core::{commands::ensure_ready, error::AppError, state::AppState};
@@ -21,16 +21,12 @@ fn read(state: &AppState) -> Result<bool, AppError> {
 }
 
 fn write(state: &AppState, chat: bool) -> Result<(), AppError> {
-    ensure_ready(state)?;
-    let _lease = state.admit(true)?;
-    let path = state.config_path.with_file_name(FILE);
-    let failure = |_| AppError::io("could not save editor mode");
-    let mut temp = tempfile::NamedTempFile::new_in(path.parent().unwrap()).map_err(failure)?;
-    temp.write_all(if chat { b"chat" } else { b"text" })
-        .map_err(failure)?;
-    temp.as_file().sync_all().map_err(failure)?;
-    temp.persist(path).map_err(|e| failure(e.error))?;
-    Ok(())
+    crate::preferences::local::write(
+        state,
+        FILE,
+        if chat { b"chat" } else { b"text" },
+        "could not save editor mode",
+    )
 }
 
 #[derive(Clone, Copy)]

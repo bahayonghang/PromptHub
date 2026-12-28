@@ -39,3 +39,7 @@ locked=Locked
 retry=Retry
 selected=Selected
 range={first} to {last} of {total}
+navigation_width=Navigation width
+resize_help=Use the left and right arrow keys to resize. Press Home to reset.
+navigation_read_failed=Could not read navigation width. Using the default.
+navigation_save_failed=Could not save navigation width. This change applies only to this session.

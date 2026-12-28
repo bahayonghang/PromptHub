@@ -167,12 +167,20 @@ impl Job {
     }
 }
 
+#[derive(Clone, PartialEq)]
+pub struct Record {
+    pub id: String,
+    pub updated: String,
+    pub usage: i64,
+}
+
 pub struct Session {
     pub screen: Signal<Screen>,
     pub status: Signal<Status>,
     pub layer: Signal<Layer>,
     pub existing: Signal<bool>,
     pub version: Signal<i64>,
+    pub record: Signal<Option<Record>>,
     pub draft: Draft,
     pub chat: Signal<bool>,
     pub values: Signal<HashMap<String, String>>,
@@ -204,6 +212,7 @@ impl Session {
             layer: signal(Layer::None),
             existing: signal(false),
             version: signal(0),
+            record: signal(None),
             draft: Draft::new(),
             chat: signal(false),
             preferred_chat: false,
@@ -322,6 +331,7 @@ impl Session {
         self.id = None;
         self.existing.set(false);
         self.version.set(0);
+        self.record.set(None);
         self.chat.set(false);
         self.values.set(HashMap::new());
         self.saved = Snapshot::default();
@@ -683,6 +693,11 @@ impl Session {
             }
             self.access = private.then_some(access);
             self.version.set(prompt.current_version);
+            self.record.set(Some(Record {
+                id: prompt.id.clone(),
+                updated: prompt.updated_at.clone(),
+                usage: prompt.usage_count,
+            }));
             if status == Status::Snapshotting {
                 // Only the version pointer changed. Keep the history pane,
                 // editor controls and preview overrides mounted.
