@@ -27,9 +27,13 @@ sealed class GpuiReplay(JsonElement plan, Desktop? desktop, Input input, nint wi
     // UIA can retire a cached descendant between FindAll and IsOffscreen
     // during a page swap. Discard that sample, never replay an input or
     // extend the original deadline. Stable reads and hit checks stay strict.
-    internal static GpuiView? Transition(Func<GpuiView> read)
+    internal static GpuiView? Transition(Func<GpuiView> read, long deadline)
     {
-        try { return read(); }
+        try
+        {
+            var view = read();
+            return Now < deadline ? view : null;
+        }
         catch (System.Runtime.InteropServices.COMException error)
             when (error.HResult == unchecked((int)0x80040201)) { return null; } // UIA_E_ELEMENTNOTAVAILABLE
         catch (System.Windows.Automation.ElementNotAvailableException) { return null; }
@@ -42,7 +46,7 @@ sealed class GpuiReplay(JsonElement plan, Desktop? desktop, Input input, nint wi
         Func<GpuiView> read = Read;
         while (Now < deadline)
         {
-            var view = Transition(read);
+            var view = Transition(read, deadline);
             if (view == null) continue;
             last = view;
             reads++;
