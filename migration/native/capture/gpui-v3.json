@@ -1,0 +1,57 @@
+{
+  "version": 3,
+  "method": "gpui-uia-sendinput-dxgi-v3",
+  "baseline": "0e8acee428b132e7e9a87793e4656676342c1ec2",
+  "snapshots": {
+    "0": "55ffdadbbb99c15cfe85e39bb167dc8c314aaa804556ee637c61825d4fe05c91",
+    "25": "5b5d6fc64b8cf8b95078142b1e79d60f68d051feed4c9fca8195998906fa4980",
+    "10000": "1c388c1a90afef6b4e1a94b97f01e0bcb2e7118cde269cc4d2f52ed2ab9fbc8b"
+  },
+  "quota": 100,
+  "budgetsMs": {"press": 50, "page": 100, "filter": 150, "search": 200},
+  "readiness": "Foreground, same process, visible semantic source and target, client-contained unobstructed hit. Enabled except disabled probe. Startup at first eligible nav-settings; no General click.",
+  "startupMs": 15000, "readyMs": 1000, "timeoutMs": 1000, "confirmMs": 250,
+  "holdMs": 70, "toleranceMs": 10,
+  "exclusions": {
+    "startup": "First activation only; one per fresh process, no burst or warmup.",
+    "populated": "Empty libraries have no layout, pager or scrollable rows. Repeated zero-result searches and favorite scopes cannot identify distinct settled pages.",
+    "setup": "Search focus and clear are verified untimed setup. Disabled probe must leave state unchanged; never count it as an activation.",
+    "search": "Only burst a may be superseded by ab before deadline; ab and abc must publish. Echo is independent and has no p95 budget."
+  },
+  "cases": {
+    "startup": ["nav-settings", "startup", "general-on", "page"],
+    "settings": ["nav-settings", "library", "general-on", "page"],
+    "reopen": ["nav-settings", "library", "general-off", "page"],
+    "appearance": ["appearance", "general-on", "appearance", "page"],
+    "back": ["back", "appearance", "library", "page"],
+    "off": ["autosave", "general-on", "saved-off", "page"],
+    "on": ["autosave", "general-off", "saved-on", "page"],
+    "return-off": ["back", "general-off", "library", "page"],
+    "return-on": ["back", "general-on", "library", "page"],
+    "open": ["nav-palette", "library", "palette", "page"],
+    "close": ["palette-close", "palette", "library", "page"],
+    "grid": ["layout-grid", "library", "grid", "page"],
+    "list": ["layout-list", "grid", "library", "page"],
+    "favorites": ["filter-favorites", "library", "favorites", "filter"],
+    "remove": ["remove-favorites", "favorites", "library", "filter"],
+    "disabled": ["page-previous", "library", "library", "disabled"],
+    "a": ["search-input", "library", "a", "search"],
+    "ab": ["search-input", "a", "ab", "search"],
+    "abc": ["search-input", "ab", "abc", "search"],
+    "scroll": ["prompt-list", "list-offset", "down", "scroll"]
+  },
+  "sequences": [
+    {"mode":"single", "steps":["startup","appearance","back","settings","off","return-off","reopen","return-off","open","close"]},
+    {"mode":"burst", "steps":["reopen","on","return-on"], "intervalsMs":[140,140]},
+    {"mode":"burst", "steps":["settings","appearance","back"], "intervalsMs":[140,140]},
+    {"mode":"burst", "steps":["open","close","open","close"], "intervalsMs":[140,140,140]},
+    {"mode":"single", "populated":true, "steps":["disabled","grid","list","favorites","remove"]},
+    {"mode":"burst", "populated":true, "steps":["grid","list","grid","list"], "intervalsMs":[140,140,140]},
+    {"mode":"burst", "populated":true, "steps":["favorites","remove","favorites","remove"], "intervalsMs":[140,140,140]},
+    {"mode":"single", "populated":true, "steps":["a","ab","abc"]},
+    {"mode":"burst", "populated":true, "steps":["a","ab","abc"], "intervalsMs":[30,140]},
+    {"mode":"burst", "populated":true, "steps":["a","ab","abc"], "intervalsMs":[140,140]},
+    {"mode":"single", "populated":true, "steps":["scroll"]},
+    {"mode":"burst", "populated":true, "steps":["scroll","scroll","scroll"], "intervalsMs":[140,140]}
+  ]
+}

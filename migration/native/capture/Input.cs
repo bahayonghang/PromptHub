@@ -52,6 +52,8 @@ sealed class Input(nint window, int processId)
         return (width, height, refresh, kb / 1024);
     }
 
+    internal bool Active => GetForegroundWindow() == window;
+
     internal void Foreground()
     {
         if (window == 0 || GetForegroundWindow() != window || GetDpiForWindow(window) != 96 ||
@@ -161,11 +163,23 @@ sealed class Input(nint window, int processId)
         return Send(new() { MouseFlags = 2 }, new() { MouseFlags = 4 });
     }
 
+    internal long Down() => Send(new Event { MouseFlags = 2 });
+
+    // Always balance an injected down, including when a foreground or hit
+    // check failed mid-hold. A changed foreground still invalidates the trial.
+    internal long Up()
+    {
+        long stamp = Stopwatch.GetTimestamp();
+        if (SendInput(1, [new Event { MouseFlags = 4, MouseTag = stamp }], 40) != 1) throw new InvalidDataException();
+        Foreground();
+        return stamp;
+    }
+
     internal long Wheel(int delta) => Send(new Event { MouseFlags = 0x800, Wheel = delta });
 
     internal long Key(ushort key) => Send(new() { Type = 1, Key = key }, new() { Type = 1, Key = key, KeyFlags = 2 });
 
-    internal void Clear() => Send(new() { Type = 1, Key = 17 }, new() { Type = 1, Key = 65 },
+    internal long Clear() => Send(new() { Type = 1, Key = 17 }, new() { Type = 1, Key = 65 },
         new() { Type = 1, Key = 65, KeyFlags = 2 }, new() { Type = 1, Key = 17, KeyFlags = 2 },
         new() { Type = 1, Key = 8 }, new() { Type = 1, Key = 8, KeyFlags = 2 });
 

@@ -2,14 +2,21 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-if (args is ["self-test"]) return PixelChecks.Run();
+if (args is ["self-test"])
+{
+    GpuiChecks.Run();
+    return PixelChecks.Run();
+}
+if (args is ["--gpui-v3" or "--gpui-v3-installed", ..]) return GpuiRelease.Run(args, SingleLink);
 NativeRelease? native = null;
 if (args is ["--disposable-native", _, _, var helperSha, var candidate, var pin, _, _, _])
     native = new(helperSha, candidate, pin);
 else if (args is not ["--disposable-release", _, _, _, _, _])
 {
     Console.Error.WriteLine("Expected self-test, --disposable-release EXE SHA256 FIXTURE_ROOT MACHINE_ID NEW_JSONL or " +
-        "--disposable-native EXE SHA256 HELPER_SHA256 BUILD REFERENCE FIXTURE_ROOT MACHINE_ID NEW_JSONL");
+        "--disposable-native EXE SHA256 HELPER_SHA256 BUILD REFERENCE FIXTURE_ROOT MACHINE_ID NEW_JSONL; " +
+        "--gpui-v3 PINS EXE FIXTURE_ROOT MACHINE_ID NEW_JSONL; " +
+        "--gpui-v3-installed PINS INSTALL HANDOFF HANDOFF_SHA256 MACHINE_ID NEW_JSONL");
     return 64;
 }
 string app = args[1], digest = args[2], fixture = args[^3], machine = args[^2], destination = args[^1];
