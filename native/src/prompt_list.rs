@@ -402,8 +402,13 @@ impl ListView {
         self.targets.with(|targets| targets[index])
     }
 
-    fn select(self, index: usize) {
+    fn remember_cursor(self, index: usize) {
         self.cursor.replace(Some(index));
+        self.session.with(|s| s.row_focused_since_scroll.set(true));
+    }
+
+    fn select(self, index: usize) {
+        self.remember_cursor(index);
         let id = self.rows.with(|rows| rows[index].id.clone());
         if self
             .selected
@@ -549,7 +554,7 @@ impl ListView {
             .test_id(&format!("{prefix}-{}", row.id))
             .element_ref(&target)
             .on_focus(move || {
-                self.cursor.replace(Some(index));
+                self.remember_cursor(index);
                 target.set_accessibility_focus();
             })
             .accessible(true)

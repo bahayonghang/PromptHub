@@ -157,6 +157,7 @@ pub struct Session {
     new_focused: Stored<bool>,
     pub details: Signal<Option<SharedString>>,
     pub(crate) row_cursor: Stored<Option<usize>>,
+    pub(crate) row_focused_since_scroll: Cell<bool>,
     pub(crate) viewable: Stored<Option<(usize, usize)>>,
     pub viewport: Stored<Viewport>,
     pub resume: Stored<Option<Resume>>,
@@ -223,6 +224,7 @@ impl Session {
             new_focused,
             details,
             row_cursor: stored(None),
+            row_focused_since_scroll: Cell::new(false),
             viewable: stored(None),
             viewport: stored(Viewport::default()),
             resume: stored(None),
@@ -514,6 +516,7 @@ impl Session {
         }
         let visit = visit.filter(|_| display.with_untracked(|screen| screen.results().is_some()));
         if let Some(visit) = visit {
+            self.row_focused_since_scroll.set(false);
             resume.replace(Some(Resume {
                 index: visit.resume.index.filter(|_| !visit.search),
                 viewport: visit.resume.viewport,
@@ -626,14 +629,11 @@ impl Session {
             self.details.set(None);
             self.visible.get() && !self.panel.host.covers_content() && !self.modal_active()
         } else {
-            // Scrolling cancels the old return target, not a subsequent Tab.
-            // A visit restored to search starts with no row cursor, even
-            // when the page still has a selection.
-            let cursor = self.row_cursor.get();
-            let moved = cursor.is_some() && (visit.search || cursor != visit.resume.index);
+            // A new focus event wins even when Shift+Tab returns to the
+            // original row. Scrolling alone must not revive the old target.
             let unchanged =
                 !visit.search && (viewport.offset - visit.resume.viewport.offset).abs() < 1.;
-            (moved || unchanged) && self.can_restore(memory)
+            (self.row_focused_since_scroll.get() || unchanged) && self.can_restore(memory)
         };
         if page.items.is_empty() {
             if restore {
