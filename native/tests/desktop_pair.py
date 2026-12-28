@@ -125,7 +125,8 @@ def main(args):
         def host(kind, root):
             if kind == 'legacy':
                 return Host(stack, args.legacy_test, 'tests::desktop_probe', cwd, root)
-            return Host(stack, args.native_test, 'desktop_probe', cwd, root)
+            test = 'existing_library_probe' if kind == 'live' else 'desktop_probe'
+            return Host(stack, args.native_test, test, cwd, root)
 
         def start(kind, root=None):
             instance = host(kind, root or base)
@@ -175,8 +176,10 @@ def main(args):
             other.finish()
             owner.send('activation')
             owner.expect('activated')
+            owner.send('activation')
+            owner.expect('quiet')
 
-        native = start('native')
+        native = start('live')
         reject_mismatch()
         created = examples('online')
         native.send('private')
@@ -236,11 +239,11 @@ def main(args):
         native.stop(check_released)
         reject_mismatch()
         legacy = start('legacy')
-        contend(legacy, 'native')
+        contend(legacy, 'live')
         assert invoke('get', {'id': created}) == current
         assert invoke('tags.add', {'id': created, 'tags': ['legacy']})['currentVersion'] == 6
         legacy.close()
-        recovered = start('native')
+        recovered = start('live')
         recovered.send('browse')
         recovered.expect(f'visible:{created}:{hidden}:true')
         check_visibility()
@@ -285,10 +288,29 @@ def main(args):
         assert invoke('get', {'id': created}) == final
         replace['expectedVersion'] = 10
         assert invoke('tags.set', replace)['currentVersion'] == 11
-        assert invoke('get', {'id': created}) == dict(final, tags=['replacement'], currentVersion=11)
-        recovered.close()
-        start('legacy').stop()
+        expected = dict(final, tags=['replacement'], currentVersion=11)
+        assert invoke('get', {'id': created}) == expected
+        recovered.stop()
+        legacy = start('legacy')
+        assert invoke('get', {'id': created}) == expected
+        legacy.stop()
         assert not (base / 'data/prompthub.db').exists()
+
+        # Repeat both orders without a redirect, using the same helper and app root.
+        base = stage / 'default'
+        base.mkdir()
+        legacy = start('legacy')
+        first = invoke('create', samples[1]['request']['input'])
+        contend(legacy, 'live')
+        legacy.stop()
+        for _ in range(2):
+            live = start('live')
+            assert invoke('status')['mode'] == 'online'
+            assert invoke('get', {'id': first['id']})['id'] == first['id']
+            contend(live, 'legacy')
+            live.stop()
+        assert not (base / 'data/data-path.json').exists()
+        assert invoke('status')['mode'] == 'offline'
 
         # Use a fresh library so published counts and offsets remain exact.
         base = stage / 'simultaneous'

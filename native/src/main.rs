@@ -89,12 +89,13 @@ fn main() -> ExitCode {
         eprintln!("PromptHub: {message}");
         return ExitCode::FAILURE;
     }
-    let (base, launch) = match startup::claim() {
+    let mode = startup::Mode::from_process();
+    let (base, launch) = match mode.claim() {
         Ok(Some(claim)) => (
             Some(claim.base().to_path_buf()),
-            startup::Launch::new(claim),
+            startup::Launch::for_mode(claim, mode),
         ),
-        Ok(None) => return ExitCode::SUCCESS,
+        Ok(None) => return mode.activated(),
         // The update supervisor waits for its child to exit before rollback.
         Err(error)
             if error.library_failure == Some(LibraryFailure::Owned)

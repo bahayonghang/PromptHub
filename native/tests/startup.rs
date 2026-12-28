@@ -4,13 +4,13 @@ use std::path::{Path, PathBuf};
 use prompthub_core::commands::evaluation::run_get;
 use prompthub_core::commands::prompt::{prompt_create, prompt_search};
 use prompthub_core::commands::sync::sync_backup_list;
-use prompthub_core::error::ErrorCode;
+use prompthub_core::error::{AppError, ErrorCode};
 use prompthub_core::models::SearchQuery;
 use prompthub_core::services::data_path::{DATABASE_FILE_NAME, bootstrap_config_path};
 use prompthub_core::services::prompt::PromptCreate;
 use prompthub_core::storage::{self, CURRENT_SCHEMA_VERSION};
 use prompthub_native::locale::LibraryText;
-use prompthub_native::startup::{Launch, open};
+use prompthub_native::startup::{Desktop, Launch, Mode, open};
 use rusqlite::{Connection, OpenFlags};
 use tempfile::TempDir;
 
@@ -20,14 +20,27 @@ mod probe;
 #[test]
 #[ignore = "driven by desktop_pair.py with an isolated application root"]
 fn desktop_probe() {
+    serve_owner(Mode::Ordinary);
+}
+
+#[test]
+#[ignore = "desktop_pair.py supplies a disposable root instead of the real profile"]
+fn existing_library_probe() {
+    assert!(std::env::var_os("PROMPTHUB_TEST_APP_DATA_ROOT").is_some());
+    serve_owner(Mode::Live);
+}
+
+fn serve_owner(mode: Mode) {
     use prompthub_native::startup;
     if !probe::should_start(&startup::base().unwrap()) {
         return;
     }
     let Some(claim) = startup::claim().unwrap() else {
+        let expected = if mode == Mode::Live { 73 } else { 0 };
+        assert_eq!(mode.activated(), std::process::ExitCode::from(expected));
         return probe::report("activated");
     };
-    let launch = startup::Launch::new(claim);
+    let launch = Launch::for_mode(claim, mode);
     let desktop = launch.open().unwrap();
     let mut events = desktop.activations();
     probe::serve(
@@ -43,6 +56,34 @@ fn desktop_probe() {
     assert!(events.has_changed().is_err());
     drop(desktop);
     probe::released();
+}
+
+#[test]
+fn live_launch_rejects_an_inherited_test_root_before_claiming_it() {
+    const CHILD: &str = "PROMPTHUB_LIVE_GUARD_PROBE";
+    if std::env::var_os(CHILD).is_some() {
+        assert!(std::env::var_os("PROMPTHUB_TEST_APP_DATA_ROOT").is_some());
+        let error = Mode::Live.claim().err().expect("test root accepted");
+        assert_eq!(error.code, ErrorCode::Validation);
+        assert!(error.message.contains("PROMPTHUB_TEST_APP_DATA_ROOT"));
+        return;
+    }
+    let root = TempDir::new().unwrap();
+    let missing = root.path().join("missing");
+    for path in [root.path(), missing.as_path()] {
+        let result = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "live_launch_rejects_an_inherited_test_root_before_claiming_it",
+            ])
+            .env(CHILD, "1")
+            .env("PROMPTHUB_TEST_APP_DATA_ROOT", path)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+    }
+    assert!(!missing.exists());
+    assert!(!root.path().join("data").exists());
 }
 
 #[test]
@@ -110,13 +151,111 @@ fn missing_pointer_opens_an_empty_library_and_saved_titles_survive_restart() {
     assert_eq!(page.items[0].title, "Travel notes");
 }
 
+fn open_existing(base: &Path) -> Result<std::sync::Arc<Desktop>, AppError> {
+    let claim = prompthub_core::commands::startup::claim_desktop(base.into())?.unwrap();
+    Launch::for_mode(claim, Mode::Live).open()
+}
+
 fn assert_failure(base: &Path, code: ErrorCode, reason: &str, summary: &str) {
-    let error = open(base).err().expect("startup should fail");
-    assert_eq!(error.code, code, "{error}");
-    assert!(error.message.contains(reason), "{error}");
+    let check = |error: AppError| {
+        assert_eq!(error.code, code, "{error}");
+        assert!(error.message.contains(reason), "{error}");
+        let message = LibraryText::for_tag("en").failure_message(&error);
+        assert!(message.contains(summary), "{message}");
+        assert!(!message.contains(base.to_string_lossy().as_ref()));
+    };
+    check(open(base).err().expect("ordinary startup should fail"));
+    if code != ErrorCode::Conflict {
+        check(open_existing(base).err().expect("live startup should fail"));
+    }
+}
+
+#[test]
+fn live_launch_missing_default_is_visible_and_never_creates_a_database() {
+    let root = TempDir::new().unwrap();
+    let error = open_existing(root.path())
+        .err()
+        .expect("unexpected first run");
     let message = LibraryText::for_tag("en").failure_message(&error);
-    assert!(message.contains(summary), "{message}");
-    assert!(!message.contains(base.to_string_lossy().as_ref()));
+    assert!(message.contains("The selected database is missing"));
+    assert!(!message.contains(root.path().to_string_lossy().as_ref()));
+    assert!(!root.path().join("data").exists());
+}
+
+#[cfg(windows)]
+#[test]
+fn live_launch_denied_write_access_does_not_replace_or_fall_back() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    for redirected in [false, true] {
+        let root = TempDir::new().unwrap();
+        let selected = TempDir::new().unwrap();
+        let default = root.path().join("data/prompthub.db");
+        let db = if redirected {
+            select_library(root.path(), selected.path())
+        } else {
+            fs::create_dir(default.parent().unwrap()).unwrap();
+            default.clone()
+        };
+        seed_v7(&db);
+        let pointer = bootstrap_config_path(root.path());
+        let original = fs::read(&pointer).ok();
+        let bytes = fs::read(&db).unwrap();
+        // Permit inspection but deny all write handles until startup has failed.
+        let guard = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&db)
+            .unwrap();
+        let error = open_existing(root.path()).err().expect("not writable");
+        assert!(
+            LibraryText::for_tag("en")
+                .failure_message(&error)
+                .contains("read and write access")
+        );
+        drop(guard);
+        assert!(fs::read(db).unwrap() == bytes);
+        assert_eq!(fs::read(pointer).ok(), original);
+        assert_eq!(default.exists(), !redirected);
+    }
+}
+
+#[test]
+fn live_launch_reopens_the_same_writable_library_twice() {
+    for redirected in [false, true] {
+        let root = TempDir::new().unwrap();
+        let selected = TempDir::new().unwrap();
+        let base = if redirected {
+            selected.path()
+        } else {
+            root.path()
+        };
+        let seed = open(base).unwrap();
+        let data = seed.paths.data.clone();
+        drop(seed);
+        if redirected {
+            select_library(root.path(), &data);
+        }
+        let pointer = bootstrap_config_path(root.path());
+        let original = fs::read(&pointer).ok();
+        let first = open_existing(root.path()).unwrap();
+        assert_eq!(first.paths.data, data);
+        let created = prompt_create(
+            PromptCreate {
+                title: "Synthetic revision".into(),
+                user_prompt: "Synthetic body".into(),
+                ..Default::default()
+            },
+            &first,
+        )
+        .unwrap();
+        drop(first);
+        let second = open_existing(root.path()).unwrap();
+        let page = prompt_search(SearchQuery::default(), &second).unwrap();
+        assert_eq!(page.items[0].id, created.id);
+        assert_eq!(fs::read(pointer).ok(), original);
+        assert_eq!(root.path().join("data/prompthub.db").exists(), !redirected);
+    }
 }
 
 #[test]
@@ -177,11 +316,10 @@ fn failed_claim_cannot_open_the_library_even_after_the_owner_exits() {
         .open()
         .err()
         .expect("must not retry the failed claim");
-    assert!(
-        LibraryText::for_tag("en")
-            .failure_message(&error)
-            .contains("Another process")
-    );
+    let reason = LibraryText::for_tag("en").failure_message(&error);
+    assert!(reason.contains("Another process"));
+    assert!(reason.contains("Could not activate"));
+    assert!(reason.contains("tray"));
     assert!(!root.path().join("data").exists());
     launch.shutdown();
     drop(open(root.path()).unwrap());
@@ -216,8 +354,12 @@ fn missing_pointer_does_not_turn_a_foreign_default_database_into_a_library() {
     let db = root.path().join("data/prompthub.db");
     foreign_database(&db);
     let original = fs::read(&db).unwrap();
-    let error = open(root.path()).err().expect("foreign database accepted");
-    assert_eq!(error.code, ErrorCode::Validation);
+    assert_failure(
+        root.path(),
+        ErrorCode::Validation,
+        "not a supported PromptHub library",
+        "not a PromptHub library",
+    );
     assert!(fs::read(&db).unwrap() == original);
     let conn = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
     let extra_tables: u32 = conn
@@ -312,7 +454,7 @@ fn selected_library_is_backed_up_before_upgrade_and_ready_for_search_and_run_his
     let selected = TempDir::new().unwrap();
     let db = select_library(root.path(), selected.path());
     seed_v7(&db);
-    let state = open(root.path()).unwrap();
+    let state = open_existing(root.path()).unwrap();
     let backups = sync_backup_list(&state).unwrap();
     let snapshot = root.path().join("backup").join(&backups[0].id);
     assert_eq!(version(&snapshot.join("data/prompthub.db")), 7);

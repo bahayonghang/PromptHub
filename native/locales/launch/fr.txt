@@ -1,0 +1,2 @@
+temporary=Bibliothèque temporaire · Ouvrir la bibliothèque Tauri : just dev-live
+empty=Chaque lancement avec just dev crée une bibliothèque. Les sessions précédentes restent dans les dossiers indiqués au démarrage.

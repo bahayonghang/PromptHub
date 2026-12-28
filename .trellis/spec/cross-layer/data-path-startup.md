@@ -20,6 +20,9 @@ schema changes, or error codes are added.
   selection before database initialization.
 - `state_from_base(base: &Path) -> AppState` records selection failure;
   `run_startup(&AppState)` preserves that failure and keeps readiness false.
+- `DesktopClaim::into_existing_state()` requires an existing writable library.
+  The claim owns the root before selection, and `run_startup` retains this
+  policy through deferred initialization and pool creation.
 - `AppState::admit(write: bool) -> Result<OperationLease, AppError>` admits
   one complete operation. Hold the lease through every await and final write.
 - `AppState::begin_handoff(timeout: Duration) -> Result<HandoffLease, AppError>`
@@ -55,6 +58,30 @@ selects the default layout. Only an absent default database permits creation.
 Validate an existing default file read-only before opening a pool, just as for
 an explicit selection. An invalid or unreadable pointer must not initialize a
 replacement default database. Preserve the structured startup error.
+
+### Development launch modes
+
+`just dev`, `just gpui-dev` and `just gdev` select a fresh, retained temporary
+root even if the parent supplied one. Show the temporary session and
+`just dev-live` in every locale. An empty unfiltered library explains isolation;
+a filtered result with no matches offers reset, not first-use instructions.
+
+`just dev-live` warns about writes and upgrades, rejects an inherited test data
+root and uses the ordinary Tauri application identity and matching helper.
+Acquire the shared owner before reading the stable pointer. Apply the same
+identity, integrity and write checks at both default and redirected locations.
+Do not create, switch or fall back to another library. Open version inspection
+and backup sources read-only. A directory-only backup cannot authorize an
+upgrade. Every writable pool connection, including reconnects and rollback
+reopens, must omit `SQLITE_OPEN_CREATE` and reject read-only fallback.
+An existence check does not enforce this policy. Ordinary installed first run
+can still create an absent default database when no pointer exists.
+
+An acknowledged live activation returns status 73 to the launcher, which
+reports success and explains how to quit the owner, including its tray.
+Failed activation is an error, never permission to try another writer.
+Show the active location only in local data-directory settings. Keep paths,
+database contents and unredacted screenshots out of shared evidence.
 
 ### Local desktop helper
 
@@ -202,6 +229,17 @@ Admission states are `Running`, `Quiescing`, `PendingRestart`, and `FailedClosed
   fixed-root overlap; repeated return-to-default; read-only target rejection;
   snapshot, promotion, and pointer faults; exact target/pointer restoration and
   retained recovery paths after rollback failure.
+- Launch: withdraw validated default and redirected fixtures before version
+  inspection, safety backup and pool creation. Require a visible failure,
+  closed readiness, unchanged pointer (including absence) and no replacement.
+  Exercise reconnect after withdrawal, ordinary first run, both activation
+  orders and online/offline helper routing. Use the [cross-shell replay](../../../migration/native/README.md#cross-shell-helper-replay-22-migration-checkout-only)
+  for isolated process tests, not as proof of a real launcher or window.
+- In a disposable Windows account only, unset both test overrides, seed
+  synthetic default and redirected libraries through Tauri, and exercise the
+  actual recipes twice per selection. Compare IDs, revisions, folders, tags,
+  settings, media and locked privacy state. Edit in GPUI, quit fully and check
+  the same revision in Tauri. Repeat contention and error cases separately.
 - Frontend: existing settings-store restart and error behavior stays compatible.
 - Run `just ci` and `just legacy-ci` for shared startup changes. Fixture
   tests do not establish native restart, crash/power-loss durability,

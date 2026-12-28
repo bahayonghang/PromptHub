@@ -165,7 +165,7 @@ fn replace_checked<T>(
             } else {
                 match data_path::validate_database_directory(&state.paths.data)
                     .and_then(|_| {
-                        crate::storage::create_pool(data_path::database_path(&state.paths))
+                        crate::storage::open_existing_pool(&data_path::database_path(&state.paths))
                     })
                     .and_then(|pool| state.set_pool(pool))
                 {
