@@ -13,7 +13,7 @@ static class GpuiChecks
         Box area = new(0, 0, 1, 1);
         GpuiShot Shot(long time, byte value) => new(time, area, [value, 0, 0, 0]);
         byte[] Color(byte value) => Shot(1, value).Inspect(p => p.Hash(area));
-        var a = new GpuiAttempt("settings", "nav-settings", "library", "general-on", "page", 1)
+        var a = new GpuiAttempt("settings", 1)
         {
             Control = new("nav-settings", "", area, true, false, null, null, null),
             Ready = 2, Down = 3, Activation = 8, Checked = 12, Confirmed = 20,
@@ -58,13 +58,13 @@ static class GpuiChecks
         var reference = new GpuiReference(area, Color(3), default, [], receipt, Saved(3, 4).Inspect(p => p.Hash(receipt)));
         if (!Saved(3, 4).Inspect(reference.Matches) || Saved(3, 5).Inspect(reference.Matches))
             throw new InvalidDataException();
-        var toggle = new GpuiAttempt("off", "autosave", "general-on", "saved-off", "page", 1)
+        var toggle = new GpuiAttempt("off", 1)
         {
             Control = new("", "Auto-save", area, true, false, null, true, null),
             Down = 3, Activation = 8, Checked = 10, Confirmed = 20, Reference = reference,
             Before = Saved(1, 0)
         };
-        var back = new GpuiAttempt("return-off", "back", "general-off", "library", "page", 21)
+        var back = new GpuiAttempt("return-off", 21)
         {
             Aim = 22, Before = Saved(2, 4), Down = 30, Checked = 40
         };
@@ -108,7 +108,7 @@ static class GpuiChecks
         }
         var correct = Image(25, 1);
         var reference = GpuiReference.From(correct, view, false);
-        var probe = new GpuiAttempt("disabled", "page-previous", "library", "library", "disabled", 1)
+        var probe = new GpuiAttempt("disabled", 1)
         {
             Down = 10, Activation = 80, Control = previous, Before = correct, Reference = reference,
             Hover = correct.Inspect(p => p.Hash(previous.Area))
@@ -132,7 +132,7 @@ static class GpuiChecks
             !after.GetProperty("stale").GetBoolean() || Observe(probe, (100, correct)).GetProperty("stale").GetBoolean())
             throw new InvalidDataException("Disabled control changed without a row change");
 
-        var remove = new GpuiAttempt("remove", "remove-favorites", "favorites", "library", "filter", 1)
+        var remove = new GpuiAttempt("remove", 1)
         {
             Down = 10, Activation = 80, Control = previous with { Enabled = true }, Reference = reference,
             Before = Image(5, 1, 9), Hover = probe.Hover, Held = changed.Inspect(p => p.Hash(previous.Area))
@@ -156,10 +156,7 @@ static class GpuiChecks
     {
         var cases = new List<GpuiAttempt>();
         foreach (string name in new[] { "settings", "appearance", "back" })
-        {
-            var c = GpuiRelease.Plan.GetProperty("cases").GetProperty(name);
-            cases.Add(new(name, c[0].GetString()!, c[1].GetString()!, c[2].GetString()!, c[3].GetString()!, 1));
-        }
+            cases.Add(new(name, 1));
         long origin = Stopwatch.Frequency;
         long step = 140 * origin / 1000;
         long late = 4 * origin / 1000;

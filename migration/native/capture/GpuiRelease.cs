@@ -160,7 +160,7 @@ static class GpuiRelease
             string? method = local ? "gpui-core-readback-v1" : plan.GetProperty("method").GetString();
             var header = new { version = 3, method, run, planSha256 = PlanHash, size, snapshotSha256,
                 databaseSha256, frequency = Stopwatch.Frequency, launch, environment, pair, installed = proof };
-            var replay = new GpuiReplay(plan, desktop, input, window, size, output);
+            var replay = new GpuiReplay(desktop, input, window, size, output);
             stage = "observation";
             long end = replay.Run(deadline, header, display.width, display.height, dpi);
             if (Power() != environment.power) throw new InvalidDataException();

@@ -22,10 +22,21 @@ sealed record GpuiReference(Box Region, byte[] Body, Box Glyph, byte[] Text, Box
     internal bool Echo(Pixels p) => Text.Length != 0 && Pixels.SameGlyph(p.Crop(Glyph), Text, Glyph.Width);
 }
 
-sealed class GpuiAttempt(string name, string target, string source, string outcome, string metric, long began)
+sealed class GpuiAttempt
 {
-    internal readonly string Name = name, Target = target, Source = source, Outcome = outcome, Metric = metric;
-    internal readonly long Began = began;
+    internal readonly string Name, Target, Source, Outcome, Metric;
+    internal readonly long Began;
+
+    internal GpuiAttempt(string name, long began)
+    {
+        Name = name;
+        Began = began;
+        var step = GpuiRelease.Plan.GetProperty("cases").GetProperty(name);
+        Target = step[0].GetString()!;
+        Source = step[1].GetString()!;
+        Outcome = step[2].GetString()!;
+        Metric = step[3].GetString()!;
+    }
     internal long Ready, Down, Activation, Aim;
     internal long? Checked, Confirmed;
     internal int X, Y;
