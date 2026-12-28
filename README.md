@@ -168,6 +168,8 @@ subprocess.run(["native/target/release/prompthub-native.exe", "--dev-temporary"]
 
 The library supports paged search, list and grid views, favorites and batch editing. Folders and tags scroll separately from the main navigation. Back restores your place in the library unless you changed views, lost access or the prompt disappeared.
 
+Use Grid to compare descriptions in up to four columns. Prompts without a description show their available type, update date and tags. Zooming or resizing the window changes how many cards fit across the pane. The count and actions stay at the bottom of each card.
+
 Drag the divider to resize navigation in the library and Dashboard. Press Escape to cancel a drag. Tab to the divider and use Left or Right to adjust it. Home or a double-click restores the default width. The native desktop remembers the width locally across restarts. At 760 logical pixels or narrower, navigation switches to icons and restores your choice when space permits. Settings keeps its own fixed layout.
 
 Dashboard separates lifetime totals from local-day activity. Use the command palette to find a prompt or switch views.

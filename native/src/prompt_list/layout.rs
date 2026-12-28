@@ -13,6 +13,7 @@ pub(super) struct Geometry {
     pub columns: usize,
     pub height: f32,
     pub stacked: bool,
+    pub lines: (u32, u32),
 }
 
 fn density_padding(design: Design) -> f32 {
@@ -39,12 +40,14 @@ fn list_row(design: Design, stacked: bool) -> f32 {
     }
 }
 
-fn grid_band(design: Design) -> f32 {
-    // The footer also carries a type name, which can outgrow the icons.
-    // The two four-unit gutters are inside the virtualized band.
-    let preview = line_block(24. + 20., design) + density_padding(design);
+pub(super) const GRID_GUTTER: f32 = 16.;
+
+fn grid_band(design: Design, (title, preview): (u32, u32)) -> f32 {
+    // Reserve the same lines we let NSH draw and a four-unit gap.
+    // The outer 16 units leave an eight-unit inset on each side of the band.
+    let preview = line_block(title as f32 * 24. + preview as f32 * 20., design) + 4.;
     let footer = line_block(20., design).max(super::actions::BUTTON);
-    preview + footer + 8.
+    preview + footer + density_padding(design) + 12. + GRID_GUTTER
 }
 
 impl Geometry {
@@ -57,15 +60,33 @@ impl Geometry {
                     columns: 1,
                     height: list_row(design, stacked),
                     stacked,
+                    lines: (1, 1),
                 }
             }
             Layout::Grid => Self {
                 layout,
-                columns: ((width / (280. * design.scale)).floor() as usize).clamp(1, 5),
-                height: grid_band(design),
+                columns: ((width / (256. * design.scale + GRID_GUTTER)).floor() as usize)
+                    .clamp(1, 4),
+                height: grid_band(design, (2, 3)),
+                lines: (2, 3),
                 stacked: true,
             },
         }
+    }
+
+    pub fn fit(mut self, design: Design, available: f32) -> Self {
+        // A tall localized toolbar can leave less than one band at large
+        // text sizes. Give up lines before reducing text or hiding actions.
+        if self.grid() && available > 0. {
+            for lines in [(2, 2), (1, 2), (1, 1)] {
+                if self.height <= available {
+                    break;
+                }
+                self.lines = lines;
+                self.height = grid_band(design, lines);
+            }
+        }
+        self
     }
 
     pub fn grid(self) -> bool {
@@ -105,17 +126,30 @@ impl Geometry {
 /// every reflow. Keep that index and the fraction scrolled into its band.
 /// The first card of an intermediate band can be a different prompt.
 #[derive(Clone, Copy, Default)]
-pub(super) struct Position {
+pub(crate) struct Position {
+    scale: f32,
     anchor: Option<(usize, f32)>,
     current: Option<(Geometry, f32)>,
 }
 
 impl Position {
+    // Changing text size remounts the toolbar and list. Keep the previous
+    // geometry only for that reflow of the same page. A fresh read, explicit
+    // resume or navigation owns its own viewport and cursor.
+    pub(super) fn remount(&mut self, scale: f32, resume: bool) -> bool {
+        let zoom = self.current.is_some() && self.scale != scale && !resume;
+        if !zoom {
+            *self = Self::default();
+        }
+        self.scale = scale;
+        zoom
+    }
+
     pub(super) fn layout(self) -> Option<Layout> {
         self.current.map(|(geometry, _)| geometry.layout)
     }
 
-    pub fn switch(
+    pub(super) fn switch(
         &mut self,
         next: Geometry,
         view: Viewport,

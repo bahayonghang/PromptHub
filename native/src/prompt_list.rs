@@ -1,8 +1,9 @@
 mod actions;
+mod grid;
 mod layout;
 
-pub(crate) use layout::Layout;
-use layout::{Geometry, Position};
+use layout::Geometry;
+pub(crate) use layout::{Layout, Position};
 use std::{fmt::Write, rc::Rc, sync::LazyLock};
 
 use nsh_core::{
@@ -213,17 +214,27 @@ pub fn content(
     let count = page.items.len();
     let resume = session.resume.replace(None);
     let viewport = session.viewport;
-    viewport.replace(resume.map(|r| r.viewport).unwrap_or_default());
+    let cursor = session.row_cursor;
+    let position = session.reading_position;
+    let mut history = position.get();
+    let zoom = history.remount(design.scale, resume.is_some());
+    position.replace(history);
+    if !zoom {
+        viewport.replace(resume.map(|r| r.viewport).unwrap_or_default());
+        cursor.replace(resume.and_then(|r| r.index));
+    }
     let details = session.details;
     let mode = session.layout;
     let width = session.pane_width;
-    let geometry = computed(move || Geometry::new(mode.get(), design, width.get()));
-    let position = stored(Position::default());
+    let available = signal(viewport.get().height);
+    let geometry = computed(move || {
+        Geometry::new(mode.get(), design, width.get()).fit(design, available.get())
+    });
+    let zoom_focus = stored(zoom && session.row_focused_since_scroll.get());
     let list = element_ref();
     let list_focused = track_focus(list);
     let rows = stored(page.items.iter().map(Row::from).collect::<Vec<_>>());
-    let cursor = session.row_cursor;
-    cursor.replace(resume.and_then(|r| r.index));
+
     let visible = session.viewable;
     let session = stored(session);
     let words = ListText::for_tag(language);
@@ -237,7 +248,9 @@ pub fn content(
         // stealing focus. A resize must also leave other controls alone.
         let restore = match history.layout() {
             None => resume.is_none_or(|r| r.index.is_some()),
-            Some(layout) => layout != geometry.layout || list_focused.get(),
+            Some(layout) => {
+                zoom_focus.replace(false) || layout != geometry.layout || list_focused.get()
+            }
         };
         let focus = if restore {
             cursor.get().or_else(|| {
@@ -286,7 +299,7 @@ pub fn content(
                 }
             });
         }
-        state.mount(count, viewport, offset)
+        state.mount(count, viewport, offset, available)
     })
     .into_element()
 }
@@ -297,6 +310,7 @@ impl ListView {
         count: usize,
         viewport: Stored<crate::return_point::Viewport>,
         offset: f32,
+        available: Signal<f32>,
     ) -> AnyElement {
         let state = self;
         let selected = self.selected;
@@ -354,7 +368,11 @@ impl ListView {
                 state.target(index).focus_in_place();
             }
         })
-        .role(AccessibilityRole::Listbox)
+        .role(if state.geometry.grid() {
+            AccessibilityRole::Grid
+        } else {
+            AccessibilityRole::Listbox
+        })
         .label(state.library.titles)
         .test_id(if state.geometry.grid() {
             "prompt-grid"
@@ -366,13 +384,18 @@ impl ListView {
         view()
             .flex_1()
             .min_h(px(0.))
-            .bg(rgb(state.design.colors.sheet))
+            .bg(rgb(if state.geometry.grid() {
+                state.design.colors.window()
+            } else {
+                state.design.colors.sheet
+            }))
             .text_color(rgb(state.design.colors.ink))
             .on_layout(move |bounds: &Bounds<Points>| {
                 viewport.replace(crate::return_point::Viewport {
                     height: bounds.size.height.0,
                     ..viewport.get()
                 });
+                available.set(bounds.size.height.0);
             })
             .key(if state.geometry.grid() {
                 "grid-cells"
@@ -607,7 +630,11 @@ impl ListView {
                 target.set_accessibility_focus();
             })
             .accessible(true)
-            .role(AccessibilityRole::Option)
+            .role(if grid {
+                AccessibilityRole::Cell
+            } else {
+                AccessibilityRole::Option
+            })
             .label(move || {
                 let selected = chosen.get();
                 self.rows
@@ -710,49 +737,44 @@ impl ListView {
                                 .text_color(rgb(colors.on_accent())),
                         )
                 })
-            }))
-            .child(
-                view()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .flex_col()
-                    .child(
-                        text(row.title.clone())
-                            .truncate()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD),
-                    )
-                    .child(
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .text_sm()
-                            .text_color(rgb(colors.muted))
-                            .child(text(row.subtitle(words)).min_w(px(0.)).flex_1().truncate())
-                            .child(
-                                text(move || words.count(usage.get()))
-                                    .test_id(&format!("prompt-usage-{}", row.id))
-                                    .tabular_nums()
-                                    .flex_none(),
-                            ),
-                    ),
-            );
-        let [favorite, open, copy] = self.actions(index, row, busy);
-        // Keep the gutter inside the virtual band. The list and the first
-        // card share a 16-point title inset without moving the scroll anchor.
-        let cell = if grid {
+            }));
+        let actions = self.actions(index, row, busy);
+        if grid {
+            return self.grid_card(row, main, chosen, usage, actions);
+        }
+        let main = main.child(
             view()
                 .flex_1()
-                .min_h(px(0.))
-                .rounded(px(6.))
-                .border_1()
-                .border_color(rgb(colors.line))
-        } else {
-            view().border_b(px(1.)).border_color(rgb(colors.line))
-        }
-        .hover(|s| s.style_when(move || !chosen.get(), |s| s.bg(rgb(colors.well()))))
-        .style_when(chosen, |s| s.bg(rgb(colors.rail)));
+                .min_w(px(0.))
+                .flex_col()
+                .child(
+                    text(row.title.clone())
+                        .truncate()
+                        .text_base()
+                        .font_weight(FontWeight::SEMIBOLD),
+                )
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .text_sm()
+                        .text_color(rgb(colors.muted))
+                        .child(text(row.subtitle(words)).min_w(px(0.)).flex_1().truncate())
+                        .child(
+                            text(move || words.count(usage.get()))
+                                .test_id(&format!("prompt-usage-{}", row.id))
+                                .tabular_nums()
+                                .flex_none(),
+                        ),
+                ),
+        );
+        let [favorite, open, copy] = actions;
+        let cell = view()
+            .border_b(px(1.))
+            .border_color(rgb(colors.line))
+            .hover(|s| s.style_when(move || !chosen.get(), |s| s.bg(rgb(colors.well()))))
+            .style_when(chosen, |s| s.bg(rgb(colors.rail)));
         let cell = if self.geometry.stacked {
             cell.flex_col().child(main).child(
                 view()
@@ -791,8 +813,7 @@ impl ListView {
                 .child(open)
                 .child(copy)
         };
-        let slot = if grid { view().p_1().child(cell) } else { cell };
-        slot.key(row.id.clone()).h(px(height))
+        cell.key(row.id.clone()).h(px(height))
     }
 
     fn dialog(self, index: usize, row: &Row) -> Dialog {

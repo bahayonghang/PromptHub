@@ -161,6 +161,7 @@ pub struct Session {
     pub(crate) row_focused_since_scroll: Cell<bool>,
     pub(crate) viewable: Stored<Option<(usize, usize)>>,
     pub viewport: Stored<Viewport>,
+    pub(crate) reading_position: Stored<prompt_list::Position>,
     pub resume: Stored<Option<Resume>>,
     pub(crate) layout: Signal<prompt_list::Layout>,
     pub(crate) pane_width: Signal<f32>,
@@ -231,6 +232,7 @@ impl Session {
             row_focused_since_scroll: Cell::new(false),
             viewable: stored(None),
             viewport: stored(Viewport::default()),
+            reading_position: stored(Default::default()),
             resume: stored(None),
             layout: signal(prompt_list::Layout::List),
             pane_width: signal(0.),
@@ -388,6 +390,7 @@ impl Session {
     fn leave_page(&self) {
         self.cancel_timer();
         self.resume.replace(None);
+        self.reading_position.replace(Default::default());
         self.context.invalidate();
         self.context_open.set(false);
         self.organize.dismiss();
@@ -582,6 +585,7 @@ impl Session {
                 viewport: visit.resume.viewport,
             }));
         } else {
+            self.reading_position.replace(Default::default());
             display.set(Screen::Loading);
         }
         let state = state.clone();

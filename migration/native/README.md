@@ -114,6 +114,15 @@ anchor before the next action. Validate the recorded layout, anchor, order
 and counts with `python -B -X utf8 migration/native/window/search_pages.py --layout <record.json>`.
 These walks establish correctness only. They are not timing samples.
 
+For the native Grid, record expected and observed IDs in each complete
+horizontal band. Use the ordered fixture page and an independently specified
+column count. With the default rail, density and text size, expect three
+columns at 1200×800 and two at 800×600. Exercise one column with enlarged
+text and four in a wide window. Check title and preview bounds, count, and
+all three footer actions inside each card. A short final band must match
+the remaining page IDs. Verify a missing neighbor or clipped Copy fails
+the observation. Keep these checks separate from sealed timing runs.
+
 Repeat away from the first page with filters and a selection. Toggle a favorite
 by pointer and from the keyboard without opening an editor or Info. Check the sidebar
 count, membership and surviving selection, including removal of the only item
