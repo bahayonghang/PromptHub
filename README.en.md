@@ -153,7 +153,9 @@ To reopen a retained session, quit fully and use the exact folder printed at lau
 
 If another desktop owns the library, `just dev-live` activates it once. Quit the owner completely, including the tray, before switching. A failed activation does not start another writer. Check the selected location locally in Settings → Data directory. Keep all locations private.
 
-The candidate supports paged search, list and grid views, favorites, batch editing, the command palette, text and Chat prompts, private revisions and Playground evaluations. Dashboard shows local-day usage. Settings includes seven languages, appearance, storage, backups and platform-dependent system controls. There is no Rules workspace or separate media browser.
+The library supports paged search, list and grid views, favorites and batch editing. Folders and tags scroll separately from the main navigation. At 760 logical pixels or narrower, the rail switches to icons. Back restores your place in the library unless you changed views, lost access or the prompt disappeared.
+
+Dashboard separates lifetime totals from local-day activity. The command palette, text and Chat prompts, private revisions and Playground evaluations are available. Settings includes seven languages, appearance, storage, backups and platform-dependent system controls. There is no Rules workspace or separate media browser.
 
 Run these developer commands from the repository root with rustup (native Rust 1.100.1, helper 1.90.0), `just` and Python. Leave `RUSTUP_TOOLCHAIN` and `CARGO_TARGET_DIR` unset so each workspace uses its own toolchain and build outputs. Use a new absolute `OUTPUT` directory outside the checkout for each build. `RUNTIME` is the pinned Linux Type 2 AppImage runtime.
 

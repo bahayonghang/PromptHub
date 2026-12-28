@@ -175,14 +175,20 @@ Measure both navigation layouts against the whole client, never the space
 left after the rail. Use the Navigation and content Region bounds for
 observation, not a nominal rail width.
 
-The planned rail pins identity, primary navigation and bottom utilities around
-independently scrolling folders and tags. Settings replaces it with searchable
-categories. At standard density, both planned rails collapse to accessible
-icons at a client width
-of 760 or less and expand above 760. Measure the width before laying out the
-rail. [Settings search](https://github.com/bahayonghang/PromptHub/issues/55)
-shows the prerequisite for an unavailable public setting. Selecting it
-focuses the explanation without changing a preference or unlocking anything.
+The library rail pins identity, primary navigation and bottom utilities around
+independently scrolling folders and tags. Settings replaces these with its
+categories. At standard density, both rails use 56 logical units for accessible
+icons at a client width of 760 or less and 232 units for icons and labels
+above 760. Measure the width before laying out the rail.
+
+Back restores an authorized library visit once. An explicit Favorites or View
+command takes precedence. Dismissing an overlay returns focus to its opener
+or a valid successor, not a recycled row. A late read must not undo a newer
+scroll or focus change.
+
+[Settings search](https://github.com/bahayonghang/PromptHub/issues/55) must
+show the prerequisite for an unavailable public setting. Selecting it should
+focus the explanation without changing a preference or unlocking anything.
 
 Apply the same visual hierarchy to the library, Dashboard, editor, Playground
 and overlays. [Windows acceptance #60](https://github.com/bahayonghang/PromptHub/issues/60)
