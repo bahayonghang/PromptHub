@@ -1,10 +1,6 @@
-use std::{cell::Cell, rc::Rc, sync::LazyLock};
+use std::{cell::Cell, rc::Rc};
 
-use nsh_core::{
-    Checked, LiveRegion,
-    canvas::{Path, svg_path},
-    prelude::*,
-};
+use nsh_core::{Checked, LiveRegion, prelude::*};
 use prompthub_core::{
     commands::prompt::prompt_favorite_at, models::SortField, services::prompt::FavoriteChange,
 };
@@ -218,72 +214,6 @@ impl Session {
             Some(status)
         })
         .into_element()
-    }
-
-    pub(crate) fn favorite_button(
-        &self,
-        id: &str,
-        title: &str,
-        favorite: bool,
-        locked: bool,
-        press: impl Fn() + 'static,
-    ) -> View {
-        static STAR: LazyLock<Path> = LazyLock::new(|| {
-            svg_path(
-                "M10 1.8 L12.6 7 L18.4 7.8 L14.2 12 L15.2 17.8 L10 15 L4.8 17.8 L5.8 12 L1.6 7.8 L7.4 7 Z",
-            )
-        });
-        let colors = self.panel.design.get().colors;
-        let words = self.grid_words();
-        let label = if locked {
-            words.unlock
-        } else if favorite {
-            words.remove
-        } else {
-            words.add
-        };
-        let busy = self.favorites.busy;
-        let ink = rgb(if favorite {
-            colors.accent
-        } else {
-            colors.muted
-        });
-        let star = Painter::new()
-            .stroke_color(ink)
-            .line_width(1.5)
-            .stroke_path(&STAR);
-        let star = if favorite {
-            star.fill_color(ink)
-                .fill_path(&STAR, nsh_core::canvas::FillRule::NonZero)
-        } else {
-            star
-        };
-        view()
-            .test_id(&format!("prompt-favorite-{id}"))
-            .element_ref(&focus_ref())
-            .accessible(true)
-            .role(AccessibilityRole::Button)
-            .label(format!("{label}: {title}"))
-            .accessibility_state(move || AccessibilityState {
-                pressed: Some(if favorite {
-                    Checked::True
-                } else {
-                    Checked::False
-                }),
-                busy: busy.get(),
-                ..Default::default()
-            })
-            .focusable(true)
-            .disabled(busy)
-            .disabled_style(|s| s.bg(rgb(colors.well())))
-            .on_press(press)
-            .flex_none()
-            .size(px(36.))
-            .items_center()
-            .justify_center()
-            .rounded(px(6.))
-            .map(|star| choice_feedback(star, colors))
-            .child(canvas(star).size(px(20.)))
     }
 
     pub(super) fn layouts(&self, colors: Palette) -> View {

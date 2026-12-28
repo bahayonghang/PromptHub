@@ -15,3 +15,5 @@ locked=已锁定
 row_help=按 Enter 编辑。
 info_help=按 Enter 查看信息。
 unlock=在“设置 > 安全”中解锁后即可编辑或复制该提示词。
+compact={n} 次
+exit_batch=退出批量模式后即可打开此提示词。

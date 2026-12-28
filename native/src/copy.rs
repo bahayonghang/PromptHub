@@ -23,10 +23,7 @@ use prompthub_native::{
     routes::modal_keys,
 };
 
-use crate::{
-    controls::{FocusStop, Panel, action, field, focus_ref, primary, remember_focus},
-    design::Palette,
-};
+use crate::controls::{FocusStop, Panel, action, field, primary, remember_focus};
 use feedback::{Feedback, Outcome, Words};
 use work::{Payload, Receipt, Request, Step, Values};
 
@@ -107,41 +104,8 @@ impl CopyFlow {
         });
     }
 
-    pub fn button(
-        self: &Rc<Self>,
-        id: SharedString,
-        title: SharedString,
-        locked: bool,
-        colors: Palette,
-    ) -> View {
-        let words = Words::for_tag(self.panel.language.get());
-        let label: SharedString = if locked {
-            words.locked.into()
-        } else {
-            format!("{}: {title}", words.copy).into()
-        };
-        let busy = self.busy;
-        let feedback = self.feedback;
-        let target = id.clone();
-        let caption = move || -> SharedString {
-            if busy.with(|current| current.as_ref() == Some(&target)) {
-                return words.waiting.into();
-            }
-            feedback.caption(target.as_str(), words).into()
-        };
-        let test_id = format!("prompt-copy-{id}");
-        let origin = focus_ref();
-        let flow = self.clone();
-        action(caption, label, colors, move || {
-            flow.start(id.clone(), locked, origin)
-        })
-        .test_id(&test_id)
-        .element_ref(&origin)
-        .flex_none()
-        .w(px(24. + 72. * self.panel.design.get().scale))
-        .border(px(0.))
-        .disabled(locked)
-        .disabled_style(|s| s.bg(rgb(colors.rail)))
+    pub(crate) fn words(&self) -> &'static Words {
+        Words::for_tag(self.panel.language.get())
     }
 
     pub fn start(self: &Rc<Self>, id: SharedString, locked: bool, origin: ElementRef) {

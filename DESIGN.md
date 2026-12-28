@@ -206,8 +206,23 @@ not results from an offscreen mount.
 
 Keep selection and keyboard focus visible across list/grid changes. At narrow
 widths or larger text sizes, move actions below the title rather than shrinking
-the text. Keep the full title available in Details. Do not publish a search
-during IME composition or expose locked content through accessible labels.
+the text. Measure List rows and Grid bands independently. Do not publish a
+search during IME composition or expose protected text in accessible labels.
+
+[Library actions #63](https://github.com/bahayonghang/PromptHub/issues/63)
+share compact localized usage counts, a leading selection mark and tint,
+and persistent, named Favorite, Edit or locked Info, and Copy icons.
+A single body click selects and focuses. Edit, a same-body double-click
+and Enter open Content directly. Keep the full title and description,
+types, tags, status, precise update time, usage and revision in the editor.
+For locked prompts, show only public metadata and unlock guidance in
+read-only Info. Keep Copy visible and disabled. Preserve draft protection
+and return focus to the invoker or a surviving neighbor.
+
+In batch mode, disable Edit and Info without hiding them. A body click
+toggles membership immediately. Ignore the second click of a double-click
+on the same body. Enter toggles once per press. Favorite and Copy act
+independently when permitted and never toggle membership.
 
 At default density, check for at least 10 complete list rows at 1200×800
 and 6 at 800×600 logical client size. Exclude clipped and offscreen rows.
@@ -234,17 +249,6 @@ appearance choices. These changes do not apply to React/Tauri.
   Use tonal separation, consistent gutters, no shadows and aligned footers.
   Allow two title lines and three description lines. If no description is
   available, show type, tags and update date without reading the prompt body.
-- **Actions:** Keep compact localized counts and visible, named icons for
-  Favorite, Edit or locked Info, and Copy. Distinguish selection with a
-  leading mark and tint, not a title underline. A single click selects.
-  Edit, double-click and Enter open the editor's Content tab directly.
-  Keep all former Details information in the editor. Only locked prompts
-  open read-only Info with public metadata and unlock guidance. Keep the
-  locked Copy slot disabled. Preserve draft protection and return focus.
-  In batch mode, disable Edit and Info without hiding them. A body click
-  toggles membership immediately. The second click of a double-click on
-  that same item does not toggle it again. Enter toggles once. Favorite
-  and Copy act independently when permitted and never change membership.
 - **Modal panels:** On an active, effects-enabled Windows 11 build 22621+
   window, frost only the top blocking panel, including the command palette.
   Blur the application content behind its bounds, tint the panel, dim the

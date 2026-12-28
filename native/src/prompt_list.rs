@@ -1,3 +1,4 @@
+mod actions;
 mod layout;
 
 pub(crate) use layout::Layout;
@@ -20,7 +21,8 @@ use crate::{
 
 crate::catalog!(
     ListText, "list", info, close, kind, text_kind, image_kind, video_kind, updated, uses,
-    revision, tags, pinned, favorite, private, locked, row_help, info_help, unlock,
+    revision, tags, pinned, favorite, private, locked, row_help, info_help, unlock, compact,
+    exit_batch,
 );
 
 // Only public metadata and an authorized description cross into the cell
@@ -330,6 +332,7 @@ impl ListView {
             let previous = viewport.get();
             let offset = event.offset.y.0;
             if offset != previous.offset {
+                state.clicks.replace(BodyClicks::default());
                 state
                     .session
                     .with(|s| s.row_focused_since_scroll.set(false));
@@ -388,18 +391,6 @@ impl ListView {
             }))
             .into_element()
     }
-}
-
-fn row_height(design: Design) -> f32 {
-    let inset = if design.compact {
-        8.
-    } else if design.comfortable {
-        16.
-    } else {
-        12.
-    };
-    // The title and summary use NSH's 24- and 20-point lines.
-    (44. * design.scale / 4.).ceil() * 4. + inset
 }
 
 fn navigation_keys() -> impl Iterator<Item = Key> {
@@ -503,16 +494,7 @@ impl ListView {
                 return;
             }
             "Enter" if !event.repeat && event.modifiers.holds_shortcut() => {
-                if self.session.with(|s| s.favorite_pending()) {
-                    return;
-                }
-                let (id, locked) = self.rows.with(|rows| {
-                    let row = &rows[index];
-                    (row.id.clone(), row.locked)
-                });
-                self.session
-                    .with(|s| s.copy.start(id, locked, self.target(index)));
-                return;
+                return self.copy(index, self.target(index));
             }
             "Enter" if !event.repeat => {
                 if self.session.with(|s| s.organize.batch.get_untracked()) {
@@ -537,6 +519,17 @@ impl ListView {
             self.list
                 .scroll_to_index(target as u32, Percentage(edge), px(0.), false);
         }
+    }
+
+    fn copy(self, index: usize, target: ElementRef) {
+        if !self.current(index) || self.session.with(|s| s.favorite_pending()) {
+            return;
+        }
+        self.rows.with(|rows| {
+            let row = &rows[index];
+            self.session
+                .with(|s| s.copy.start(row.id.clone(), row.locked, target));
+        });
     }
 
     fn favorite(self, index: usize) {
@@ -571,13 +564,24 @@ impl ListView {
         crate::controls::remember_focus(target);
         let grid = self.geometry.grid();
         let prefix = if grid { "prompt-card" } else { "prompt-row" };
-        let help = self.session.with(|s| s.grid_words().shortcut);
+        let help = self.session.with(|s| {
+            format!(
+                "{} {} · {}",
+                s.grid_words().shortcut,
+                s.copy.words().copy,
+                nsh_core::element::key_label("mod+enter")
+            )
+        });
         let batch = self.session.with(|s| s.organize.batch);
         let batch_help = self.session.with(|s| s.organization_words().toggle_help);
         let id = row.id.clone();
         let initial = row.usage;
         let locked = row.locked;
         let usage = computed(move || self.session.with(|s| s.copy.count(&id, initial)));
+        let busy = computed(move || {
+            self.session
+                .with(|s| s.saving_favorite().get() || s.copy.active())
+        });
         let main = view()
             .test_id(&format!("{prefix}-{}", row.id))
             .element_ref(&target)
@@ -593,6 +597,9 @@ impl ListView {
                     .with(|rows| rows[index].name(words, selected, self.library.selected))
             })
             .hint(move || {
+                if busy.get() {
+                    return format!("{}: {}", words.uses, usage.get());
+                }
                 let primary = if batch.get() {
                     batch_help
                 } else if locked {
@@ -661,6 +668,7 @@ impl ListView {
             .min_w(px(0.))
             .overflow_hidden()
             .style_when(grid, |s| s.rounded_t(px(6.)))
+            .map(|body| crate::workbench::rail::highlight(body, chosen, colors))
             .pl(px(if grid { 12. } else { 16. }))
             .pr_2()
             .flex_row()
@@ -695,8 +703,7 @@ impl ListView {
                         text(row.title.clone())
                             .truncate()
                             .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .style_when(chosen, |s| s.text_color(rgb(colors.accent)).underline()),
+                            .font_weight(FontWeight::SEMIBOLD),
                     )
                     .child(
                         view()
@@ -707,51 +714,14 @@ impl ListView {
                             .text_color(rgb(colors.muted))
                             .child(text(row.subtitle(words)).min_w(px(0.)).flex_1().truncate())
                             .child(
-                                text(move || format!("{}: {}", words.uses, usage.get()))
+                                text(move || words.count(usage.get()))
+                                    .test_id(&format!("prompt-usage-{}", row.id))
                                     .tabular_nums()
                                     .flex_none(),
                             ),
                     ),
             );
-        let (action, caption) = if row.locked {
-            ("show-info", words.info)
-        } else {
-            ("edit", self.session.with(|s| s.editor.edit_label()))
-        };
-        let invoker = crate::controls::focus_ref();
-        let open = quiet(
-            caption,
-            format!("{caption}: {}", row.title),
-            colors,
-            move || self.open(index, invoker),
-        )
-        .element_ref(&invoker)
-        .disabled(batch)
-        .accessibility_state(move || AccessibilityState {
-            disabled: batch.get(),
-            ..Default::default()
-        })
-        .disabled_style(|s| s.bg(rgb(colors.well())))
-        .test_id(&format!("prompt-{action}-{}", row.id))
-        .flex_none()
-        .px_2();
-        let favorite = self.session.with(|s| {
-            s.favorite_button(&row.id, &row.title, row.favorite, row.locked, move || {
-                self.favorite(index)
-            })
-        });
-        let copy = self.session.with(|s| {
-            let busy = s.saving_favorite();
-            let locked = row.locked;
-            s.copy
-                .button(row.id.clone(), row.title.clone(), locked, colors)
-                .px_2()
-                .disabled(move || locked || busy.get())
-                .accessibility_state(move || AccessibilityState {
-                    disabled: locked || busy.get(),
-                    ..Default::default()
-                })
-        });
+        let [favorite, open, copy] = self.actions(index, row, busy);
         // Keep the gutter inside the virtual band. The list and the first
         // card share a 16-point title inset without moving the scroll anchor.
         let cell = if grid {

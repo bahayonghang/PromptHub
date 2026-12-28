@@ -179,6 +179,11 @@ fn narrow_enlarged_views_keep_actions_and_the_full_title_available_in_every_loca
             let viewport = format!("prompt-{view}");
             for action in ["favorite", "edit", "copy"] {
                 let name = format!("prompt-{action}-{first}");
+                let attrs = &window.nodes[&window.id(&name)].accessibility;
+                assert!(attrs.label.as_ref().unwrap().contains("Atlas 00"));
+                assert!(!attrs.hint.as_deref().unwrap_or_default().is_empty());
+                let bounds = window.core.measure(window.id(&name)).unwrap().frame.size;
+                assert_eq!(bounds.height, bounds.width);
                 assert!(
                     in_view(&window, &viewport, &name),
                     "{language}, {view}, {name}: {:?} in {:?}",
@@ -191,6 +196,16 @@ fn narrow_enlarged_views_keep_actions_and_the_full_title_available_in_every_loca
         window.until(|w| w.find("editor-title").is_some());
         let title = format!("Atlas 00 · {}", "跨语言".repeat(20));
         assert_eq!(window.text[&window.id("editor-title")], title);
+        let content = match language {
+            "zh" => "内容",
+            "zh-TW" => "內容",
+            "ja" => "内容",
+            "fr" => "Contenu",
+            "de" => "Inhalt",
+            "es" => "Contenido",
+            _ => "Content",
+        };
+        assert_eq!(window.label("editor-definition"), content);
     }
 }
 
@@ -233,7 +248,10 @@ fn populated_workbench_shows_complete_rows_and_usage_in_both_views() {
                 &format!("prompt-{action}-{first}")
             ));
         }
-        assert!(window.text.values().any(|value| value == "Uses: 0"));
+        assert_eq!(
+            window.text[&window.id(&format!("prompt-usage-{first}"))],
+            "×0"
+        );
         if prefix == "row" {
             window.press("layout-grid");
         }
@@ -275,9 +293,11 @@ fn edit_opens_content_once_and_cancel_returns_to_the_exact_invoker() {
 
 fn click(w: &mut Window, name: &str, clicks: u32, dx: f32) {
     let id = w.id(name);
-    let mut press = nsh_core::PressEvent::default();
-    press.clicks = clicks;
-    press.page_position = w.core.measure(id).unwrap().page;
+    let mut press = nsh_core::PressEvent {
+        clicks,
+        page_position: w.core.measure(id).unwrap().page,
+        ..Default::default()
+    };
     for kind in [EventKind::PressDown, EventKind::PressUp, EventKind::Press] {
         w.core
             .component_event(id, kind, &EventPayload::Press(press));
@@ -395,6 +415,17 @@ fn batch_gestures_toggle_exact_ids_once_without_opening_or_redirecting_copy() {
         enter(&mut w, &first, false, false, true);
         w.until(|w| w.find("prompt-copy-feedback").is_some());
         check(&w, [false, true]);
+        let usage = format!("prompt-usage-{}", ids[0]);
+        let expected = before.items[0].usage_count + 1;
+        assert_eq!(w.text[&w.id(&usage)], format!("×{expected}"));
+        assert!(
+            w.nodes[&w.id(&first)]
+                .accessibility
+                .hint
+                .as_deref()
+                .unwrap()
+                .contains(&format!("Uses: {expected}"))
+        );
         let after = fetch_page(by_title(), &state).unwrap();
         assert_eq!(writes.load(Ordering::SeqCst), 1);
         assert_eq!(after.items[0].usage_count, before.items[0].usage_count + 1);
@@ -533,5 +564,124 @@ fn a_late_page_and_its_actions_cannot_restore_an_earlier_authorization() {
         w.until(|w| w.find(&row).is_some());
         assert_ne!(w.focus, Some(w.id(&row)));
         assert!(!w.nodes[&w.id(&row)].accessibility.state.selected);
+    }
+}
+
+#[test]
+fn enlarged_list_rows_and_grid_bands_place_their_own_actions_before_the_next_item() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let ids = seed(&state, 7);
+    let (send, reading) = tokio::sync::watch::channel(Reading::default());
+    let mut w = Window::with_context(state.state.clone(), by_title(), desktop().with(reading));
+    w.core.set_viewport(size(px(800.), px(600.)));
+    send.send(Reading {
+        percent: 200,
+        contrast: false,
+    })
+    .unwrap();
+    w.render();
+    for (prefix, expected) in [("row", 140.), ("card", 148.)] {
+        if prefix == "card" {
+            w.press("layout-grid");
+        }
+        let measure = |role: &str, index: usize| {
+            w.core
+                .measure(w.id(&format!("prompt-{role}-{}", ids[index])))
+                .unwrap()
+        };
+        let first = measure(prefix, 0);
+        let next = measure(prefix, 1);
+        assert_eq!(next.page.y - first.page.y, px(expected), "{prefix}");
+        for action in ["favorite", "edit", "copy"] {
+            let button = measure(action, 0);
+            assert!(button.page.y >= first.page.y + first.frame.size.height);
+            assert!(button.page.y + button.frame.size.height <= next.page.y);
+        }
+    }
+}
+
+#[test]
+fn recycled_clicks_busy_buttons_and_key_repeats_never_launch_a_second_operation() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let ids = seed(&state, 50);
+    let pool = state.pool.lock().unwrap().clone().unwrap();
+    for (prefix, list) in [("row", "prompt-list"), ("card", "prompt-grid")] {
+        let writes = Arc::new(AtomicUsize::new(0));
+        let count = writes.clone();
+        let (send, reading) = tokio::sync::watch::channel(Reading::default());
+        let mut w = Window::with_context(
+            state.state.clone(),
+            by_title(),
+            desktop()
+                .with(reading)
+                .with(crate::copy::Clipboard(Arc::new(move |_| {
+                    count.fetch_add(1, Ordering::SeqCst);
+                    Ok(())
+                }))),
+        );
+        w.core.set_viewport(size(px(800.), px(600.)));
+        w.render();
+        if prefix == "card" {
+            w.press("layout-grid");
+        }
+        let first = format!("prompt-{prefix}-{}", ids[0]);
+        let last = format!("prompt-{prefix}-{}", ids[49]);
+        let original = w.id(&first);
+        click(&mut w, &first, 1, 0.);
+        send.send(Reading {
+            percent: 150,
+            contrast: false,
+        })
+        .unwrap();
+        w.render();
+        assert_ne!(w.id(&first), original);
+        click(&mut w, &first, 2, 0.);
+        assert!(w.find("prompt-editor").is_none());
+        click(&mut w, &first, 1, 0.);
+        let (_, content, frame, _) = w.core.scroll_listener(w.id(list)).unwrap();
+        w.scroll_to(list, content.height.0 - frame.height.0);
+        assert!(w.find(&last).is_some());
+        click(&mut w, &last, 2, 0.);
+        assert!(w.label(&last).contains("Selected"));
+        enter(&mut w, &last, true, false, false);
+        enter(&mut w, &last, false, true, false);
+        assert!(w.find("prompt-editor").is_none());
+        let edit = format!("prompt-edit-{}", ids[49]);
+        let copy = format!("prompt-copy-{}", ids[49]);
+        let favorite = format!("prompt-favorite-{}", ids[49]);
+        let old = w.nodes[&w.id(&favorite)].accessibility.state.pressed;
+        let held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
+        click(&mut w, &last, 1, 0.);
+        click(&mut w, &copy, 1, 0.);
+        assert!(
+            !w.nodes[&w.id(&last)]
+                .accessibility
+                .hint
+                .as_deref()
+                .unwrap()
+                .contains("Press F")
+        );
+        w.press(&edit);
+        w.press(&favorite);
+        w.press(&copy);
+        w.key(&last, "Enter");
+        assert!(w.find("prompt-editor").is_none());
+        drop(held);
+        w.until(|w| w.find("prompt-copy-feedback").is_some());
+        assert_eq!(writes.load(Ordering::SeqCst), 1);
+        assert_eq!(w.nodes[&w.id(&favorite)].accessibility.state.pressed, old);
+        click(&mut w, &last, 2, 0.);
+        assert!(w.find("prompt-editor").is_none());
+        let held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
+        w.key(&last, "f");
+        w.press(&copy);
+        w.press(&edit);
+        assert!(w.find("prompt-editor").is_none());
+        drop(held);
+        w.until(|w| w.nodes[&w.id(&favorite)].accessibility.state.pressed != old);
+        assert_eq!(writes.load(Ordering::SeqCst), 1);
     }
 }

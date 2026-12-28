@@ -15,3 +15,5 @@ locked=Verrouillé
 row_help=Appuyez sur Entrée pour modifier.
 info_help=Appuyez sur Entrée pour afficher les informations.
 unlock=Déverrouillez la bibliothèque dans Paramètres > Sécurité pour modifier ou copier ce prompt.
+compact=× {n}
+exit_batch=Quittez la sélection multiple pour ouvrir ce prompt.
