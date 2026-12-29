@@ -405,11 +405,10 @@ impl ListView {
         view()
             .flex_1()
             .min_h(px(0.))
-            .bg(rgb(if state.geometry.grid() {
-                state.design.colors.window()
-            } else {
-                state.design.colors.sheet
-            }))
+            .when(state.geometry.grid(), |viewport| {
+                let material = state.session.with(|s| s.panel.host.material);
+                viewport.bg(move || material.get().background(state.design.colors.window()))
+            })
             .text_color(rgb(state.design.colors.ink))
             .on_layout(move |bounds: &Bounds<Points>| {
                 let previous = viewport.get();

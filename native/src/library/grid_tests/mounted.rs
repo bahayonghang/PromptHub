@@ -58,6 +58,16 @@ impl Component for Fixture {
                 SignalEquals::Never,
             ),
         };
+        if let Some(receiver) = engine_context::<tokio::sync::watch::Receiver<window::Material>>() {
+            let mut updates = (*receiver).clone();
+            let material = surface.host.material;
+            material.set(*updates.borrow_and_update());
+            spawn(async move {
+                while updates.changed().await.is_ok() {
+                    material.set(*updates.borrow_and_update());
+                }
+            });
+        }
         #[cfg(windows)]
         if let Some(receiver) = engine_context::<tokio::sync::watch::Receiver<bool>>() {
             let mut effects = (*receiver).clone();
@@ -176,8 +186,7 @@ struct Window {
     scroll: HashMap<NodeId, f32>,
     applied: HashMap<NodeId, u32>,
     text: HashMap<NodeId, String>,
-    #[cfg(windows)]
-    translucent: HashMap<NodeId, u32>,
+    fills: HashMap<NodeId, u32>,
     wake: mpsc::Receiver<()>,
     _runtime: tokio::runtime::Runtime,
 }
@@ -220,8 +229,7 @@ impl Window {
             scroll: HashMap::new(),
             applied: HashMap::new(),
             text: HashMap::new(),
-            #[cfg(windows)]
-            translucent: HashMap::new(),
+            fills: HashMap::new(),
             wake,
             _runtime: runtime,
         };
@@ -268,13 +276,8 @@ impl Window {
                         *self.scroll.entry(id).or_default() += dy.0;
                         *self.applied.entry(id).or_default() += 1;
                     }
-                    #[cfg(windows)]
                     MountItem::ViewStyle { id, style } => {
-                        self.translucent.remove(&id);
-                        let color = style.background_color;
-                        if (1..255).contains(&(color.0 & 255)) {
-                            self.translucent.insert(id, color.0);
-                        }
+                        self.fills.insert(id, style.background_color.0);
                     }
                     MountItem::ViewProps { id, props } => {
                         self.nodes.insert(id, props);
@@ -286,8 +289,7 @@ impl Window {
                         self.applied.remove(&id);
                         self.nodes.remove(&id);
                         self.text.remove(&id);
-                        #[cfg(windows)]
-                        self.translucent.remove(&id);
+                        self.fills.remove(&id);
                     }
                     MountItem::Command {
                         id,

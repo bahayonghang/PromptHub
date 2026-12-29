@@ -18,9 +18,9 @@ fn mounted(state: Arc<AppState>) -> (Window, tokio::sync::watch::Sender<bool>) {
 // The renderer probe alone cannot detect an extra ordinary dimming layer.
 fn single_scrim(w: &Window) -> NodeId {
     let masks: Vec<_> = w
-        .translucent
-        .keys()
-        .copied()
+        .fills
+        .iter()
+        .filter_map(|(&id, fill)| (1..255).contains(&(fill & 255)).then_some(id))
         .filter(|id| {
             w.core
                 .measure(*id)

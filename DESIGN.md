@@ -22,9 +22,6 @@ the corresponding pending rule.
 - Use static Kubai Line functional icons.
   Embed Kubai's MIT license and applicable third-party notices in the desktop
   app. Make them readable offline under General & System, in version information.
-- Use one system Acrylic backdrop for eligible Windows Native Glass windows.
-  Let it show through the Library and Settings reading tint. Keep text wells
-  opaque, preserve dialog-local frost and verify the solid accessibility path.
 - Group Settings into General & System (including updates), Appearance,
   Security, Data & Backups and Commands. Fit complete groups in two columns
   when space permits. Keep search jumps and destructive confirmations distinct.
@@ -43,9 +40,14 @@ required interaction and visual evidence is complete.
 ## Current desktop
 
 Keep the system title bar, sizing frame and caption controls. On Windows 11
-build 22621 or later with transparency and advanced effects enabled, request
-one system Mica backdrop on the **visible** main window. Leave the root and
-navigation clear over it. No gradient, nested blur, floating sheets, outer
+build 22621 or later with composition, transparency and advanced effects
+enabled, request one [system Acrylic backdrop](https://github.com/bahayonghang/PromptHub/issues/74)
+on the active **visible** Native Glass window outside high contrast. Keep
+the root clear. Use a neutral rail tint at 76% light / 78% dark opacity
+and a protective reading tint at 82% / 83%. The header, List, Grid, empty
+states and all Settings destinations
+share that reading surface without a second page fill. Keep the native
+caption and dialog-local filter separate. No gradient, nested blur, floating sheets, outer
 gutters or card shadows. The reading surface meets the full-height rail at a
 one-unit divider. Use a 4-unit spacing rhythm, small control corners and at
 most 8 units on overlays. Menus and text wells stay opaque.
@@ -79,20 +81,22 @@ pickers unchanged. Never capture the desktop or retain revoked content.
 Verify blur against a matched foreground control.
 
 The [Rust roles](native/src/design.rs) use the following light / dark pairs.
-Use the opaque composites for reading and for all solid states:
+Use these opaque composites for solid states and opaque text wells:
 
 | Role | Light | Dark |
 |---|---|---|
 | Solid window | `#F3F3F3` | `#202020` |
 | Content | `#F9F9F9` | `#292929` |
-| Ink / muted | `#1A1A1A` / `#595959` | `#F3F3F3` / `#B4B4B4` |
+| Ink / muted | `#1A1A1A` / `#464646` | `#F3F3F3` / `#C8C8C8` |
 | Selection | `#DBE7F1` | `#334750` |
-| Accent text | `#0054A6` | `#76D4FF` |
+| Accent text | `#004584` | `#76D4FF` |
+| Output | `#155224` | `#8DDB99` |
 | Focus / primary | `#005FB8` | `#60CDFF` |
-| Divider / control edge | `#E4E4E4` / `#757575` | `#303030` / `#9B9B9B` |
+| Divider / control edge | `#E4E4E4` / `#606060` | `#303030` / `#A5A5A5` |
 
 Switch to solid for accessibility, disabled effects, inactive windows or
-unsupported hosts. Report a failed request separately from missing support.
+unsupported hosts. In Appearance distinguish unavailable support from a failed
+request. Recheck every restriction before restoring Acrylic.
 Check text at 4.5:1 (large text 3:1) and meaningful indicators at 3:1 on
 the actual composite, including hover, press, selection and focus. Decorative
 dividers do not serve as control edges. A successful API call or token check
@@ -191,8 +195,8 @@ as needed. At larger text sizes, keep batch commands in view with named
 icons and localized tooltips.
 
 [Grid #66](https://github.com/bahayonghang/PromptHub/issues/66) compares
-authorized previews on neutral, shadowless cards. Use the active content
-color over the solid window color, a fine divider and six-unit corners.
+authorized previews on neutral, shadowless cards. Keep the reading tint
+visible in Acrylic, with a fine divider and six-unit corners.
 Reserve 256 units at the current text scale plus a 16-unit gutter per
 column. Fit one to four columns to the measured pane. At default settings
 expect three at 1200 and two at 800 logical client width. A single column

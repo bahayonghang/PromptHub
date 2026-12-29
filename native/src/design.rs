@@ -12,7 +12,8 @@ use std::rc::Rc;
 use nsh_core::prelude::*;
 use prompthub_core::models::Settings;
 
-/// Reading and interaction fills are opaque composites, including over Mica.
+/// The workbench tints only the navigation and reading surfaces.
+/// Control wells and foreground ink stay opaque, even over Acrylic.
 #[derive(Clone, Copy, PartialEq)]
 pub struct Palette {
     pub sheet: u32,
@@ -82,8 +83,8 @@ impl Palette {
 
     pub fn edge(self) -> u32 {
         match self {
-            LIGHT => 0x757575,
-            DARK => 0x9b9b9b,
+            LIGHT => 0x606060,
+            DARK => 0xa5a5a5,
             _ => self.muted,
         }
     }
@@ -99,9 +100,9 @@ impl Palette {
 
     pub fn output(self) -> u32 {
         if self == LIGHT {
-            0x317a45
+            0x155224
         } else if self == DARK {
-            0x7cd18f
+            0x8ddb99
         } else {
             self.accent
         }
@@ -132,15 +133,15 @@ const LIGHT: Palette = Palette {
     sheet: 0xf9f9f9,
     rail: 0xdbe7f1,
     ink: 0x1a1a1a,
-    muted: 0x595959,
-    accent: 0x0054a6,
+    muted: 0x464646,
+    accent: 0x004584,
     line: 0xe4e4e4,
 };
 const DARK: Palette = Palette {
     sheet: 0x292929,
     rail: 0x334750,
     ink: 0xf3f3f3,
-    muted: 0xb4b4b4,
+    muted: 0xc8c8c8,
     accent: 0x76d4ff,
     line: 0x303030,
 };
@@ -756,6 +757,64 @@ mod tests {
             let expected = format!("\"Studio Sans\", \"Studio CJK\", \"Segoe UI\", \"{face}\"");
             assert!(list.starts_with(&expected), "{list}");
         }
+    }
+
+    #[test]
+    fn native_glass_composites_text_and_indicators_over_the_painted_surface() {
+        use crate::window::Material;
+
+        // Round-trip through the adapter's packed channels before blending.
+        let paint = |base: u32, fill: Rgba| u32::from(rgb(base).blend(rgba(u32::from(fill)))) >> 8;
+        let mut worst = [f64::INFINITY; 2];
+        for palette in [LIGHT, DARK] {
+            for material in [Material::Acrylic, Material::Solid] {
+                for tint in [material.navigation(palette), material.reading(palette)] {
+                    // Extremes bound a single channel. Include alternating
+                    // saturated and neutral pixels, not a mean wallpaper.
+                    for pixel in [
+                        0xffffff, 0, 0xff0055, 0x00ffaa, 0x120023, 0xfcf8df, 0x0044ff, 0xffee00,
+                    ] {
+                        let surface = paint(pixel, tint);
+                        for state in [
+                            rgba(0),
+                            rgb(palette.well()),
+                            rgb(palette.control()),
+                            rgb(palette.rail),
+                        ] {
+                            let paper = paint(surface, state);
+                            let mut check = |foreground, indicator: bool| {
+                                let a = luminance(paper);
+                                let ink = paint(paper, rgb(foreground));
+                                let b = luminance(ink);
+                                let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+                                let i = usize::from(indicator);
+                                worst[i] = worst[i].min(ratio);
+                                assert!(
+                                    ratio >= if indicator { 3. } else { 4.5 },
+                                    "{material:?} #{ink:06x} on #{paper:06x}: {ratio:.3}:1"
+                                );
+                            };
+                            for ink in
+                                [palette.ink, palette.muted, palette.accent, palette.output()]
+                            {
+                                check(ink, false);
+                            }
+                            for mark in [palette.focus(), palette.edge(), palette.accent] {
+                                check(mark, true);
+                            }
+                        }
+                        for swatch in [palette.focus(), palette.accent] {
+                            let fill = paint(surface, rgb(swatch));
+                            let check = paint(fill, rgb(palette.on_accent()));
+                            let a = luminance(fill);
+                            let b = luminance(check);
+                            assert!((a.max(b) + 0.05) / (a.min(b) + 0.05) >= 4.5);
+                        }
+                    }
+                }
+            }
+        }
+        eprintln!("Minimum text / indicator contrast: {worst:.3?}");
     }
 
     #[test]

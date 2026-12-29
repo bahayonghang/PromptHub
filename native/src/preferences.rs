@@ -56,8 +56,12 @@ crate::catalog!(
     mocha,
     accent,
     fluent_hint,
-    mica,
+    acrylic,
     solid,
+    material_inactive,
+    material_contrast,
+    material_transparency,
+    material_effects,
     unsupported,
     material_failed,
     rosewater,
@@ -136,8 +140,12 @@ impl Words {
 
     fn material(&self, material: Material) -> &'static str {
         match material {
-            Material::Mica => self.mica,
+            Material::Acrylic => self.acrylic,
             Material::Solid => self.solid,
+            Material::Inactive => self.material_inactive,
+            Material::HighContrast => self.material_contrast,
+            Material::TransparencyOff => self.material_transparency,
+            Material::EffectsOff => self.material_effects,
             Material::Unsupported => self.unsupported,
             Material::Failed => self.material_failed,
         }
@@ -989,15 +997,22 @@ mod tests {
             let words = Words::for_tag(tag);
             assert!(words.native_glass.contains("Native Glass"));
             assert!(words.fluent_hint.contains("Fluent Blue"));
-            assert!(words.material(Material::Mica).contains("Mica"));
-            let solid = words.material(Material::Solid);
-            let failed = words.material(Material::Failed);
-            let unsupported = words.material(Material::Unsupported);
-            assert_ne!(solid, failed);
-            assert_ne!(solid, unsupported);
-            assert_ne!(failed, unsupported);
-            for label in [solid, failed, unsupported] {
-                assert_ne!(label, words.material(Material::Mica));
+            assert!(words.material(Material::Acrylic).contains("Acrylic"));
+            let mut labels = std::collections::HashSet::new();
+            for material in [
+                Material::Acrylic,
+                Material::Solid,
+                Material::Inactive,
+                Material::HighContrast,
+                Material::TransparencyOff,
+                Material::EffectsOff,
+                Material::Unsupported,
+                Material::Failed,
+            ] {
+                assert!(
+                    labels.insert(words.material(material)),
+                    "{tag}: {material:?}"
+                );
             }
         }
     }

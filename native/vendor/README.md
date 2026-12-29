@@ -5,7 +5,7 @@ PromptHub uses the crates.io release of [GPUI Fast](https://github.com/longbridg
 `nsh-platform-gpui/src/decor.rs` explicitly skips backdrop filters. In
 `gpui-fast/src/window.rs`, `render_to_image` needs test support,
 `rendered_scene` needs benchmark support and `paint_surface` is Apple-only.
-Window Mica cannot read the application's pre-modal layers.
+System Acrylic backs the window; it cannot read the application's pre-modal layers.
 
 ## Provenance and reproduction
 

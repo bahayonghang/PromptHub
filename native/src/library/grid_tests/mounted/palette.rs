@@ -357,6 +357,82 @@ fn changing_theme_keeps_the_active_variable_input() {
 }
 
 #[test]
+fn native_glass_reaches_the_list_cards_and_settings_without_replacing_input_owners() {
+    use crate::window::Material;
+
+    fn check_surfaces(w: &Window) {
+        let rail = w.id("workbench-rail");
+        let content = w.id("workbench-content");
+        let tint = |id| w.fills.get(&id).copied().unwrap_or_default() & 255;
+        assert!(0 < tint(rail) && tint(rail) < tint(content) && tint(content) < 255);
+        // A wrapper under either pane, including the root, header and
+        // virtual viewport, must not add another full-area coat.
+        for (&id, &fill) in &w.fills {
+            if id == content || id == rail || fill & 255 == 0 {
+                continue;
+            }
+            if let Some(bounds) = w.core.measure(id) {
+                let size = bounds.frame.size;
+                assert!(
+                    size.width.0 < 900. || size.height.0 < 44.,
+                    "extra coat {fill:08x} at {bounds:?}"
+                );
+            }
+        }
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let ids = seed(&state, 3);
+    let clock = Clock::manual(std::time::SystemTime::now());
+    let _clock = clock.enter();
+    let (send, receiver) = tokio::sync::watch::channel(Material::Acrylic);
+    let context = desktop(nsh_core::platform::Os::Windows).with(receiver);
+    let mut w = Window::with_context(state.state.clone(), by_title(), context);
+    check_surfaces(&w);
+    let search = w.id("search-input");
+    assert_eq!(w.fills[&search] & 255, 255);
+    w.press("layout-grid");
+    check_surfaces(&w);
+    let card = w.id(&format!("prompt-cell-{}", ids[1]));
+    assert!(w.fills.get(&card).is_none_or(|fill| fill & 255 < 255));
+    send.send(Material::Failed).unwrap();
+    w.until(|w| w.fills[&w.id("workbench-content")] & 255 == 255);
+    assert_eq!(w.fills[&w.id("workbench-rail")] & 255, 255);
+    assert_eq!(w.fills[&card] & 255, 255);
+    assert_eq!(w.id("search-input"), search);
+    send.send(Material::Acrylic).unwrap();
+    w.until(|w| w.fills[&card] & 255 < 255);
+    w.type_text("search-input", "absent", 1);
+    w.dispatch_search(&clock);
+    w.until(|w| w.text.values().any(|s| s.contains("No prompts found")));
+    check_surfaces(&w);
+    w.press("nav-settings");
+    check_surfaces(&w);
+    press_label(&mut w, "Appearance");
+    check_surfaces(&w);
+    let status = w.id("window-material");
+    assert!(w.text[&status].contains("Acrylic requested"));
+    for (state, reason) in [
+        (Material::Failed, "could not"),
+        (Material::HighContrast, "high contrast"),
+        (Material::TransparencyOff, "transparency"),
+        (Material::EffectsOff, "advanced effects"),
+        (Material::Inactive, "inactive"),
+        (Material::Unsupported, "not support"),
+    ] {
+        send.send(state).unwrap();
+        w.until(|w| w.text[&status].contains(reason));
+        assert_eq!(w.fills[&w.id("workbench-content")] & 255, 255);
+        assert_eq!(w.fills[&w.id("workbench-rail")] & 255, 255);
+    }
+    send.send(Material::Acrylic).unwrap();
+    w.until(|w| w.text[&status].contains("Acrylic requested"));
+    assert_eq!(w.id("window-material"), status);
+    check_surfaces(&w);
+}
+
+#[test]
 fn native_glass_shows_solid_offscreen_and_restores_the_other_themes_accent() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();

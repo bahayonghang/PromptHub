@@ -3,10 +3,11 @@ use ::windows::{
     UI::ViewManagement::{AccessibilitySettings, UISettings},
     Wdk::System::SystemServices::RtlGetVersion,
     Win32::{
-        Foundation::{ERROR_FILE_NOT_FOUND, HWND},
+        Foundation::{E_FAIL, E_HANDLE, ERROR_FILE_NOT_FOUND, HWND},
         Graphics::Dwm::{
-            DWMSBT_MAINWINDOW, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
-            DwmIsCompositionEnabled, DwmSetWindowAttribute,
+            DWMSBT_AUTO, DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE,
+            DWMWA_USE_IMMERSIVE_DARK_MODE, DwmGetWindowAttribute, DwmIsCompositionEnabled,
+            DwmSetWindowAttribute,
         },
         System::{
             Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW},
@@ -57,10 +58,14 @@ fn transparency_enabled() -> Result<bool> {
     Ok(value != 0)
 }
 
-fn request_mica(hwnd: HWND) -> Result<()> {
-    // GPUI Fast discards the DWM HRESULT for Mica. Check the same
-    // request on this HWND before letting the adapter expose its alpha.
-    let backdrop = DWMSBT_MAINWINDOW;
+fn visible_window() -> Result<HWND> {
+    visible_main_hwnd().ok_or_else(|| Error::new(E_HANDLE, "Visible PromptHub window not found"))
+}
+
+fn request_acrylic(hwnd: HWND) -> Result<()> {
+    // GPUI Fast only logs a failed backdrop request. Require acceptance
+    // on this HWND before opening the client to the system backing.
+    let backdrop = DWMSBT_TRANSIENTWINDOW;
     // SAFETY: DWM copies the typed scalar during the call.
     unsafe {
         DwmSetWindowAttribute(
@@ -72,6 +77,24 @@ fn request_mica(hwnd: HWND) -> Result<()> {
     }
 }
 
+fn verify_acrylic() -> Result<()> {
+    let hwnd = visible_window()?;
+    let mut backdrop = DWMSBT_AUTO;
+    // SAFETY: DWM fills one typed backdrop value during this call.
+    unsafe {
+        DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_SYSTEMBACKDROP_TYPE,
+            (&raw mut backdrop).cast(),
+            size_of_val(&backdrop) as u32,
+        )?;
+    }
+    if backdrop != DWMSBT_TRANSIENTWINDOW {
+        return Err(Error::new(E_FAIL, "Window did not retain system Acrylic"));
+    }
+    Ok(())
+}
+
 struct System {
     build: u32,
     access: AccessibilitySettings,
@@ -80,16 +103,11 @@ struct System {
 
 impl System {
     fn apply(&self, colors: Palette, active: bool) -> Result<(Material, bool)> {
-        let hwnd = visible_main_hwnd().ok_or_else(|| {
-            Error::new(
-                ::windows::Win32::Foundation::E_HANDLE,
-                "Visible PromptHub window not found",
-            )
-        })?;
+        let hwnd = visible_window()?;
         let dark = BOOL::from(colors.sheet < colors.ink);
         // SAFETY: the process-owned visible HWND is queried synchronously.
         // The non-composition GPUI swap chain ignores alpha, so it cannot
-        // expose a backdrop even on a Windows build which accepts Mica.
+        // expose a backdrop even on a Windows build which accepts Acrylic.
         let composited = unsafe {
             DwmSetWindowAttribute(
                 hwnd,
@@ -105,16 +123,27 @@ impl System {
             composited,
             native_glass: colors.native_glass(),
             active,
-            high_contrast: self.access.HighContrast()?,
+            high_contrast: self.access.HighContrast()? || colors.high_contrast(),
             transparency: transparency_enabled()?,
             effects: self.ui.AdvancedEffectsEnabled()?,
         };
-        Ok((request.resolve(|| request_mica(hwnd))?, request.frost()))
+        Ok((request.resolve(|| request_acrylic(hwnd))?, request.frost()))
     }
 
     fn observe(&self) -> Result<Signal<()>> {
         let changed = signal_with((), SignalEquals::Never);
         let (sender, mut events) = tokio::sync::watch::channel(());
+        let contrast = sender.clone();
+        let token = self
+            .access
+            .HighContrastChanged(&TypedEventHandler::new(move |_, _| {
+                contrast.send_replace(());
+                Ok(())
+            }))?;
+        let access = self.access.clone();
+        cleanup(move || {
+            let _ = access.RemoveHighContrastChanged(token);
+        });
         let effects = sender.clone();
         let token = self
             .ui
@@ -162,6 +191,15 @@ pub(in crate::window) fn install(
     }
 }
 
+fn publish(window: &desktop::WindowRef, material: Signal<Material>, next: Material) {
+    if let Some(backdrop) = material.get_untracked().transition(next) {
+        let mut patch = WindowAttributes::default();
+        patch.backdrop = Some(backdrop);
+        window.set(patch);
+    }
+    material.set(next);
+}
+
 fn bind(design: Memo<Design>, material: Signal<Material>, frost: Signal<bool>) -> Result<()> {
     let build = build_number()?;
     if build < 22621 {
@@ -177,29 +215,33 @@ fn bind(design: Memo<Design>, material: Signal<Material>, frost: Signal<bool>) -
     let window = desktop::current_window();
     let observed = window.clone();
     let activation = computed(move || {
-        observed
-            .state()
-            .and_then(|s| (s.visible && !s.minimized).then_some(s.focused))
+        observed.state().and_then(|s| {
+            (s.visible && !s.minimized).then_some((s.focused, s.display, s.scale_factor))
+        })
     });
     let colors = computed(move || design.get().colors);
     effect(move || {
         changed.get();
         let (next, eligible) = match activation.get() {
-            None => (Material::Solid, false),
-            Some(active) => system
+            None => (Material::Inactive, false),
+            Some((active, ..)) => system
                 .apply(colors.get(), active)
                 .unwrap_or_else(|error| (failed(error), false)),
         };
-        if let Some(backdrop) = material.get_untracked().transition(next) {
-            // Backdrop::Window both disables NSH's full-window fill and
-            // selects GPUI's MicaBackdrop (transparent D3D clear). None
-            // restores opaque paint and clears the previous DWM backdrop.
-            let mut patch = WindowAttributes::default();
-            patch.backdrop = Some(backdrop);
-            window.set(patch);
-        }
         frost.set(eligible);
-        material.set(next);
+        publish(&window, material, next);
+        if next == Material::Acrylic {
+            // NSH dispatches the GPUI patch after commit. Read back the
+            // configuration on the next frame, not just our own write.
+            // This can revoke a request, never grant or restore one.
+            let window = window.clone();
+            let check = request_animation_frame(move |_| {
+                if let Err(error) = verify_acrylic() {
+                    publish(&window, material, failed(error));
+                }
+            });
+            cleanup(move || check.cancel());
+        }
     });
     Ok(())
 }

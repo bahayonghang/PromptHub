@@ -274,6 +274,37 @@ DPI, theme, effects, input options and digest, steps, expected and actual
 outcomes, failures and gaps. Link child run IDs in the redacted summary.
 Leave missing core checks unverified.
 
+### Windows workbench material (#74, #79)
+
+Use preconfigured, isolated Windows 11 22621+ sessions with effects on and
+off. Do not change personal OS settings. Note build, composition, DPI, theme,
+activation, restrictions and Appearance's reported material separately from
+what is visible. Keep the active client stationary. Test light and dark
+Native Glass in List, Grid and each Settings destination, including empty and
+loading states. Repeat with opaque output and check other palettes unchanged.
+
+Place a synthetic window behind the client with broad dark and bright blocks
+and fine alternating stripes. Move only its edge between two known positions
+inside each unobstructed sample strip. Fix strip coordinates relative to the
+client, away from text, controls, shadows and pane edges. Sample the rail,
+reading area and clear card interior separately. Use the known synthetic
+pattern for the sharp reference and composite the same tint over it offline.
+Take repeated client-only observations at each position, including an opaque
+control. Do not capture the desktop or retain pixels. Record repeat variation,
+mean color change, edge midpoint and 10–90% luminance transition width. The
+transition must follow the shift and broaden beyond repeat noise against
+both sharp and tint-only references. The solid control must not follow it.
+An edge visible only around the pane, or a successful API call, is not a pass.
+
+Measure actual foreground/background contrast on both sides and over stripes:
+4.5:1 for normal and muted text, 3:1 for large text and meaningful marks.
+Check hover, press, selected text, checks, keyboard focus, sharp icons, opaque
+inputs and menus, and the separate topmost dialog filter. Record these apart
+from software palette calculations. Deactivate, then reactivate with and
+without a remaining restriction. Require immediate opaque output while blocked
+and restoration only when eligible. Verify caption drag, Snap, resize, taskbar
+and close behavior. Mark unavailable scenes unverified.
+
 ### Editor material (#64)
 
 Use a disposable Windows Release window. Record the commit, binary hash,

@@ -74,6 +74,8 @@ Switch editor tabs with the arrow keys without losing the draft. History compare
 
 In Settings, press Ctrl+F to search all nine categories in the current language. Use the arrow keys and Enter to go to a control. Search looks at public labels and descriptions, not your values. If a setting is unavailable, the result explains what it needs without changing anything. Escape clears the search before returning to the library.
 
+On eligible Windows 11 systems, Native Glass requests system Acrylic behind navigation and the reading pane. Check Appearance for the effective material and restrictions. Inactive windows, high contrast, disabled effects and unsupported systems use solid surfaces.
+
 On active Windows 11 build 22621 or later, the top dialog or command palette can blur the workbench beneath it. Text fields and covered dialogs stay solid. Turning off transparency or advanced effects, enabling high contrast or leaving the window switches to a solid panel. Other platforms use solid panels. See the [Windows renderer patch and license](native/vendor/README.md).
 
 The native desktop supports seven languages. System controls depend on your platform. There is no Rules workspace or separate media browser.

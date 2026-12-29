@@ -178,7 +178,13 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                         .test_id("workbench-content")
                         .role(AccessibilityRole::Region)
                         .label(move || (navigation.current.get().title)(surface.copy()))
-                        .bg(move || rgb(surface.design.get().colors.sheet))
+                        .bg(move || {
+                            surface
+                                .host
+                                .material
+                                .get()
+                                .reading(surface.design.get().colors)
+                        })
                         .border_l_1()
                         .border_color(move || rgb(surface.design.get().colors.line))
                         .flex_1()
@@ -378,8 +384,10 @@ fn rail(
 ) -> View {
     let colors = theme.colors;
     let compact = navigation.compact;
+    let material = session.panel.host.material;
     let mut rail = view()
         .test_id("workbench-rail")
+        .bg(move || material.get().navigation(colors))
         .role(AccessibilityRole::Navigation)
         .label(if current.settings_section.is_some() {
             copy.settings

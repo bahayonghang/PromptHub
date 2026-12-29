@@ -93,13 +93,14 @@ impl ListView {
             .child(favorite)
             .child(open)
             .child(copy);
+        let material = self.session.with(|s| s.panel.host.material);
         let cell = view()
             .flex_1()
             .min_h(px(0.))
             .flex_col()
             .rounded(px(6.))
             .border_1()
-            .bg(rgb(colors.sheet))
+            .bg(move || material.get().background(colors.sheet))
             .map(|cell| self.cell_feedback(cell, row, chosen))
             .child(body.child(reading))
             .child(footer);
