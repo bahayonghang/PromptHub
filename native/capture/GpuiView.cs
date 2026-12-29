@@ -55,8 +55,12 @@ sealed partial class GpuiView(Box client, GpuiNode[] nodes, bool baseline = fals
     GpuiNode? Named(string name) => nodes.SingleOrDefault(n => n.Name == name &&
         (n.Selected != null || n.Toggled != null || n.Element == null || n.Element.Cached.ControlType == ControlType.Button));
     GpuiNode Visible(GpuiNode? n) => n != null && Contains(client, n.Area) ? n : throw new InvalidDataException();
+    bool GeneralSelected => workbench
+        ? Find("nav-general") is { Name: "General & System", Selected: true } tab && Contains(client, tab.Area)
+        : nodes.Any(n => n.Selected == true && n.Name == "General");
+    GpuiNode? AutoSave => workbench ? Find("settings-auto-save") : Named("Auto-save");
     internal GpuiNode Target(string id) => Visible(id switch {
-        "appearance" => Named("Appearance"), "autosave" => Named("Auto-save"), "back" => Named("Back to library"),
+        "appearance" => Named("Appearance"), "autosave" => AutoSave, "back" => Named("Back to library"),
         "prompt-list" => new GpuiNode(id, "", Viewport, true, false, null, null, null, Find(id)?.Element),
         _ => Find(id)
     });
@@ -103,16 +107,20 @@ sealed partial class GpuiView(Box client, GpuiNode[] nodes, bool baseline = fals
         && Find("command-palette") == null && nodes.Any(n => n.Selected == true && n.Name == "Prompt library");
     internal object Diagnostic => new {
         state = State, library = Find("nav-settings") != null,
-        general = nodes.Any(n => n.Name == "General" && n.Selected == true),
-        toggle = Named("Auto-save")?.Toggled, count = nodes.Length
+        general = GeneralSelected, toggle = AutoSave?.Toggled, count = nodes.Length
     };
     internal string State
     {
         get
         {
             if (Find("command-palette") != null) return "palette";
-            if (nodes.Any(n => n.Selected == true && n.Name == "General"))
-                return Named("Auto-save")?.Toggled switch { true => "general-on", false => "general-off", _ => "unknown" };
+            if (GeneralSelected)
+            {
+                var toggle = AutoSave;
+                if (workbench && (toggle is not { Name: "Auto-save", Enabled: true } || !Contains(client, toggle.Area)))
+                    return "unknown";
+                return toggle?.Toggled switch { true => "general-on", false => "general-off", _ => "unknown" };
+            }
             if (nodes.Any(n => n.Selected == true && n.Name == "Appearance")) return "appearance";
             if (Find("search-retry") != null) return "failure";
             var status = Find("search-results")?.Name;
@@ -143,13 +151,29 @@ sealed partial class GpuiView(Box client, GpuiNode[] nodes, bool baseline = fals
         }
     }
 
-    internal bool Matches(string expected, int size)
+    internal bool Matches(string expected, int size) => Matches(expected, size, out _);
+
+    bool Matches(string expected, int size, out GpuiNode? receipt)
     {
+        receipt = null;
         string state = expected switch {
             "library" when size == 0 => "empty", "abc" => "no-matches", "list-offset" or "down" => "library",
             "saved-on" => "general-on", "saved-off" => "general-off", _ => expected
         };
         if (State != state) return false;
+        if (workbench && state is "general-on" or "general-off")
+        {
+            // A receipt for the next click must not already be present in its source.
+            string id = state == "general-on" ? "autosave-saved-on" : "autosave-saved-off";
+            foreach (var node in nodes)
+            {
+                if (node.Id is not ("autosave-saved-on" or "autosave-saved-off")) continue;
+                if (node.Id != id || receipt != null || node.Name != "Saved" || !Contains(client, node.Area))
+                    return false;
+                receipt = node;
+            }
+            return expected == state || receipt != null;
+        }
         if (expected.StartsWith("saved-", StringComparison.Ordinal))
             return nodes.Any(n => n.Name == "Saved") && Target("autosave").Enabled;
         if (state is "a" or "ab" or "library" or "favorites" or "grid")
@@ -164,7 +188,7 @@ sealed partial class GpuiView(Box client, GpuiNode[] nodes, bool baseline = fals
         .GetProperty(state is "library" or "grid" ? "all" : state).GetInt32();
     internal void Expect(string expected, int size)
     {
-        if (!Matches(expected, size)) throw new InvalidDataException();
+        if (!Matches(expected, size, out var receipt)) throw new InvalidDataException();
         string state = State;
         if (state == "palette")
         {
@@ -184,7 +208,7 @@ sealed partial class GpuiView(Box client, GpuiNode[] nodes, bool baseline = fals
             Target("appearance");
             Region = state == "appearance" ? Visible(Named("Color mode: Light")).Area : Target("autosave").Area;
             if (expected.StartsWith("saved-", StringComparison.Ordinal))
-                Detail = Visible(nodes.SingleOrDefault(n => n.Name == "Saved")).Area;
+                Detail = Visible(workbench ? receipt : nodes.SingleOrDefault(n => n.Name == "Saved")).Area;
             return;
         }
         if (tab.Name != "Prompt library" || !Target("nav-settings").Enabled) throw new InvalidDataException();

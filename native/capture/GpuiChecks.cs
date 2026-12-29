@@ -284,6 +284,53 @@ static class GpuiChecks
             n with { Area = n.Area with { X = 850 } } : n).ToArray()).MeasureBands(viewport, ids, false, 1));
     }
 
+    static void WorkbenchGeneral()
+    {
+        Box client = new(0, 0, 1200, 800);
+        GpuiNode N(string id, string name, int x, int y) =>
+            new(id, name, new(x, y, 180, 32), true, false, null, null, null);
+        var general = N("nav-general", "General & System", 16, 72) with { Selected = true };
+        var appearance = N("nav-appearance", "Appearance", 16, 112) with { Selected = false };
+        var back = N("", "Back to library", 248, 16);
+        var toggle = N("settings-auto-save", "Auto-save", 600, 168);
+        GpuiView Page(GpuiNode tab, params GpuiNode[] controls) =>
+            new(client, [tab, appearance, back, .. controls], workbench: true);
+
+        foreach (bool on in new[] { false, true })
+        {
+            var control = toggle with { Toggled = on };
+            var receipt = N(on ? "autosave-saved-on" : "autosave-saved-off", "Saved", 600, 204);
+            var stale = receipt with { Id = on ? "autosave-saved-off" : "autosave-saved-on" };
+            string opened = on ? "general-on" : "general-off";
+            string saved = on ? "saved-on" : "saved-off";
+            Page(general, control).Expect(opened, 25);
+            var outcome = Page(general, control, receipt, N("", "Saved", 600, 420));
+            outcome.Expect(saved, 25);
+            if (outcome.Region != control.Area || outcome.Detail != receipt.Area)
+                throw new InvalidDataException("Auto-save and its receipt must both anchor the readback");
+
+            Reject(() => Page(general with { Name = "General" }, control).Expect(opened, 25));
+            Reject(() => Page(general with { Id = "nav-system" }, control).Expect(opened, 25));
+            Reject(() => Page(general with { Selected = false }, control, receipt,
+                N("nav-security", "Security", 16, 152) with { Selected = true }).Expect(saved, 25));
+            Reject(() => Page(general).Expect(opened, 25));
+            Reject(() => Page(general, control with { Name = "Start minimized" }).Expect(opened, 25));
+            Reject(() => Page(general, control with { Id = "" }).Expect(opened, 25));
+            Reject(() => Page(general, control with { Enabled = false }).Expect(opened, 25));
+            Reject(() => Page(general, control with { Area = new(1190, 168, 180, 32) }).Expect(opened, 25));
+            Reject(() => Page(general, control with { Toggled = null }).Expect(opened, 25));
+            Reject(() => Page(general, control with { Toggled = !on }, receipt).Expect(saved, 25));
+            Reject(() => Page(general, control).Expect(saved, 25));
+            Reject(() => Page(general, control, receipt with { Id = "" }).Expect(saved, 25));
+            Reject(() => Page(general, control, stale).Expect(opened, 25));
+            Reject(() => Page(general, control, stale).Expect(saved, 25));
+            Reject(() => Page(general, control, stale, receipt).Expect(saved, 25));
+            Reject(() => Page(general, control, receipt with { Name = "Saving…" }).Expect(saved, 25));
+            Reject(() => Page(general, control, receipt with { Area = default }).Expect(saved, 25));
+            Reject(() => new GpuiView(client, [general, appearance, back, control, receipt]).Expect(saved, 25));
+        }
+    }
+
     static void Cadence()
     {
         var cases = new List<GpuiAttempt>();
@@ -332,6 +379,7 @@ static class GpuiChecks
         DiagnosticDpi();
         LiveBounds();
         ReadingBands();
+        WorkbenchGeneral();
         Cadence();
         ResultAndProbe();
         Presentations();
