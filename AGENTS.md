@@ -50,11 +50,11 @@ Managed by mini-trellis. Edits outside this block are preserved.
 
 ## What this repo is
 
-PromptHub Desktop manages prompts, versions and platform rules locally. Tauri 2
-remains the default desktop. Its React frontend in `src/` calls `src-tauri/`
-through the Runtime Bridge (`src/runtime`). The opt-in Rust desktop in `native/`
-uses NSH on GPUI Fast and calls core directly. Both hosts and `crates/helper/`
-share `crates/core/`. `ref/PromptHub` is the read-only Electron reference.
+PromptHub Desktop manages prompts, versions and platform rules locally. The Rust
+desktop in `native/` uses NSH on GPUI Fast and calls core directly. The React
+frontend in `src/` calls `src-tauri/` through the Runtime Bridge
+(`src/runtime`). Both hosts and `crates/helper/` share `crates/core/`.
+`ref/PromptHub` is the read-only Electron reference.
 
 ## Navigation
 
@@ -107,9 +107,6 @@ for one backend test.
 - Never edit `ref/PromptHub/**`. It is a read-only reference implementation.
 - Never hand-edit generated output: `dist/`, `target/`, `native/target/**`,
   `src-tauri/target/` or `src-tauri/gen/schemas/`.
-- Keep Tauri as the default and retain its gates until all three platforms
-  qualify and all six archived rollback sets have been verified externally.
-  See `migration/native/README.md` for the installed checks and rollback limits.
 - Treat `.trellis/workspace/**` as session and journal state. Use the Trellis
   scripts for task lifecycle changes.
 - Outbound requests (AI calls, media download, sync) must pass the backend SSRF
