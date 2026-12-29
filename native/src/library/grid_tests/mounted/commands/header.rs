@@ -97,8 +97,11 @@ fn back_leads_each_title_and_refresh_follows_search_in_every_language() {
             ("nav-dashboard", copy.dashboard),
             ("nav-settings", copy.general),
             ("nav-appearance", copy.appearance),
+            ("nav-security", copy.security),
+            ("nav-data-backups", copy.data_backups),
+            ("nav-commands", copy.commands),
         ] {
-            if nav != "nav-appearance" {
+            if matches!(nav, "nav-dashboard" | "nav-settings") {
                 let refresh = w.id("search-refresh");
                 assert_eq!(w.label("search-refresh"), copy.refresh_label);
                 assert!(w.nodes[&refresh].focus_stop(true));
@@ -126,7 +129,14 @@ fn back_leads_each_title_and_refresh_follows_search_in_every_language() {
             }
             w.press(nav);
             let back = w.id("nav-back");
-            assert_eq!(w.focus, Some(back));
+            match nav {
+                "nav-security" => {
+                    w.until(|w| w.find("security-new").is_some());
+                    assert_eq!(w.focus, Some(w.id("security-new")));
+                }
+                "nav-commands" => assert_eq!(w.focus, Some(w.id("commands-input"))),
+                _ => assert_eq!(w.focus, Some(back)),
+            }
             assert_eq!(w.label("nav-back"), copy.return_library);
             assert!(w.nodes[&back].focus_stop(true));
             assert!(w.find("search-refresh").is_none());
@@ -148,7 +158,7 @@ fn back_leads_each_title_and_refresh_follows_search_in_every_language() {
                 assert!(heading.page.x + heading.frame.size.width <= px(width - 4.));
                 assert!(button.frame.size.height >= px(36.));
             }
-            if nav != "nav-settings" {
+            if matches!(nav, "nav-dashboard" | "nav-commands") {
                 w.press("nav-back");
                 assert!(w.find("search-input").is_some());
                 assert!(w.find("nav-back").is_none());

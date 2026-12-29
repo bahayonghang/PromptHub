@@ -15,10 +15,10 @@ use prompthub_core::{
     state::{AccessPhase, AuthorizationSnapshot},
 };
 
-use super::{ExportCancellation, Icon, Item, TransferText, checked, row};
+use super::{ExportCancellation, Item, TransferText, checked};
 use crate::{
     controls::{Panel, action, focus_ref},
-    design::{Design, Palette},
+    design::Design,
 };
 
 crate::catalog!(
@@ -52,6 +52,7 @@ crate::catalog!(
     key,
     picker_error,
     policy,
+    need_preview,
     skip,
     duplicate,
     replace,
@@ -262,12 +263,22 @@ impl Bundle {
         {
             self.page.set(Page::Failed(Failure::Stale));
             self.return_focus();
+        } else if self
+            .page
+            .with_untracked(|p| matches!(p, Page::Imported(..) | Page::Exported(_)))
+        {
+            self.page.set(Page::Idle);
         }
     }
 
     fn return_focus(&self) {
         let choose = self.choose;
         after_render(move || choose.focus());
+    }
+
+    pub(super) fn active(&self) -> Memo<bool> {
+        let page = self.page;
+        computed(move || page.with(Page::active))
     }
 
     fn busy(&self) -> bool {
@@ -277,24 +288,26 @@ impl Bundle {
             || self.panel.state.access_phase() != AccessPhase::Running
     }
 
-    pub(super) fn controls(self: &Rc<Self>, design: Design, copy: &'static TransferText) -> View {
+    pub(super) fn controls(self: &Rc<Self>, c: Memo<Design>, copy: &'static TransferText) -> View {
         let w = Words::for_tag(self.panel.language.get());
-        let c = design.colors;
         let page = self.page;
         let live = self.clone();
         let busy = computed(move || live.busy());
         let disabled = computed(move || busy.get() || page.with(Page::active));
+        let blocker = super::write_blocker(&self.panel);
+        let reason = move || {
+            blocker
+                .get()
+                .or_else(|| disabled.get().then_some(w.blocked))
+        };
         let export = self.clone();
         let choose = self.clone();
         let review = self.clone();
         view()
             .flex_col()
             .gap_3()
-            .child(row(
-                self.panel.design,
-                Icon::Destination(prompthub_native::routes::Location::Storage),
-                w.title,
-                w.hint,
+            .child(text(w.hint).text_color(move || rgb(c.get().colors.muted)))
+            .child(
                 view()
                     .flex_row()
                     .flex_wrap()
@@ -302,16 +315,16 @@ impl Bundle {
                     .child(
                         action(w.export, w.export, c, move || export.export())
                             .test_id("bundle-export")
-                            .element_ref(&Item::Bundle.target())
+                            .element_ref(&super::destination(Item::Bundle, focus_ref(), reason))
                             .disabled(disabled),
                     )
                     .child(
                         action(w.choose, w.choose, c, move || choose.pick(w))
                             .test_id("bundle-choose")
-                            .element_ref(&Item::Import.bind(self.choose))
+                            .element_ref(&super::destination(Item::Import, self.choose, reason))
                             .disabled(disabled),
                     ),
-            ))
+            )
             .child(
                 text(move || {
                     page.with(|p| {
@@ -331,13 +344,19 @@ impl Bundle {
             .child(dynamic(move || {
                 page.with(|p| match p {
                     Page::Review(r) => Some(review.confirmation(r, w, copy.active, c, busy)),
-                    _ => None,
+                    _ => {
+                        Item::ImportPolicy
+                            .resolve(move |_| Err(blocker.get().unwrap_or(w.need_preview)));
+                        None
+                    }
                 })
             }))
     }
 
     fn admission(&self) -> Option<AuthorizationSnapshot> {
-        if untracked(|| self.busy()) || self.page.with_untracked(Page::active) {
+        if untracked(|| self.busy() || self.panel.host.covers_content())
+            || self.page.with_untracked(Page::active)
+        {
             return None;
         }
         match self.panel.state.authorization_snapshot() {
@@ -397,7 +416,7 @@ impl Bundle {
         review: &Review,
         w: &'static Words,
         active: &'static str,
-        c: Palette,
+        c: Memo<Design>,
         busy: Memo<bool>,
     ) -> View {
         let blocked = review.blocked(w);
@@ -424,16 +443,39 @@ impl Bundle {
                 .element_ref(&safe),
         );
         let first = if let Some(reason) = blocked {
+            Item::ImportPolicy.unavailable(reason);
             body = body.child(text(reason).accessibility_live_region(|| LiveRegion::Polite));
             safe
         } else {
-            let first = focus_ref();
+            let [first, duplicate, replace] = [focus_ref(), focus_ref(), focus_ref()];
             let selected = signal_with(Policy::Skip, SignalEquals::Never);
+            Item::ImportPolicy.resolve(move |hit| {
+                Ok(
+                    if hit.detail == w.duplicate || hit.detail == w.duplicate_hint {
+                        duplicate
+                    } else if hit.detail == w.replace || hit.detail == w.replace_hint {
+                        replace
+                    } else if hit.detail == w.skip || hit.detail == w.skip_hint {
+                        first
+                    } else {
+                        match selected.get() {
+                            Policy::Skip => first,
+                            Policy::Duplicate => duplicate,
+                            Policy::Replace => replace,
+                        }
+                    },
+                )
+            });
             let mut choices = view().flex_row().flex_wrap().gap_2();
-            for (id, label, policy) in [
-                ("bundle-skip", w.skip, Policy::Skip),
-                ("bundle-duplicate", w.duplicate, Policy::Duplicate),
-                ("bundle-replace", w.replace, Policy::Replace),
+            for (id, label, policy, target) in [
+                ("bundle-skip", w.skip, Policy::Skip, first),
+                (
+                    "bundle-duplicate",
+                    w.duplicate,
+                    Policy::Duplicate,
+                    duplicate,
+                ),
+                ("bundle-replace", w.replace, Policy::Replace, replace),
             ] {
                 let current = move || {
                     std::mem::discriminant(&selected.get()) == std::mem::discriminant(&policy)
@@ -451,11 +493,7 @@ impl Bundle {
                         pressed: Some(checked(current())),
                         ..Default::default()
                     });
-                choices = choices.child(if matches!(policy, Policy::Skip) {
-                    choice.element_ref(&first)
-                } else {
-                    choice
-                });
+                choices = choices.child(choice.element_ref(&target));
             }
             body = body
                 .child(text(w.policy).font_weight(FontWeight::SEMIBOLD))
@@ -470,7 +508,7 @@ impl Bundle {
                     })
                     .accessibility_live_region(|| LiveRegion::Polite),
                 )
-                .child(text(w.safety).text_color(rgb(c.muted)));
+                .child(text(w.safety).text_color(move || rgb(c.get().colors.muted)));
             let live = self.clone();
             let confirm = computed(move || {
                 let policy = match selected.get() {
@@ -514,7 +552,7 @@ impl Bundle {
     }
 
     fn apply(self: &Rc<Self>, policy: Policy) {
-        if untracked(|| self.busy()) {
+        if untracked(|| self.busy() || self.panel.host.covers_content()) {
             return;
         }
         let Some((epoch, prepared)) = self.page.with_untracked(|page| match page {
@@ -524,6 +562,11 @@ impl Bundle {
             return;
         };
         let state = self.panel.state.clone();
+        if state.authorization_snapshot().ok() != Some(epoch) {
+            self.page.set(Page::Failed(Failure::Stale));
+            self.return_focus();
+            return;
+        }
         self.write(epoch, Page::Importing, move || {
             let counts = Counts::new(&prepared);
             match apply_bundle(prepared, policy, &state) {
@@ -534,7 +577,7 @@ impl Bundle {
     }
 
     // The application owner must release the maintenance gate and refresh a
-    // visible library even when navigation disposed the original Storage pane.
+    // visible library even when navigation disposed the Data & Backups page.
     fn write(
         self: &Rc<Self>,
         epoch: AuthorizationSnapshot,

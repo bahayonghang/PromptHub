@@ -26,6 +26,7 @@ invalid=No se puede mostrar la vista previa. Elige un archivo .prompthub válido
 key=Los datos privados requieren la clave original. Desbloquea la biblioteca con esa clave y vuelve a revisar el archivo.
 picker_error=No se pudo abrir el selector de archivos. Vuelve a intentarlo.
 policy=Si hay conflictos de prompts
+need_preview=Revisa primero un archivo .prompthub para elegir cómo resolver los conflictos.
 skip=Omitir
 duplicate=Duplicar
 replace=Reemplazar

@@ -37,6 +37,10 @@ log roots remain under the platform application-data base.
 - Settings uses `commands::data_path::maintenance::Preview::{path,backup,recovery}`
   and `Preview::confirm(&self, state: &AppState, recovery_available: bool)`.
   A preview is an in-process handle, not a path supplied again on confirmation.
+  Data & Backups may present only one actionable maintenance confirmation.
+  A competing or obsolete result cannot replace its target, release its
+  input guard or reopen the decision after cancellation. Leaving the page
+  or losing authorization invalidates pending previews, not submitted work.
 - A local ZIP export has its own cancellation handle and operation lease.
   Keep admission through final publication or partial-file cleanup. Dropping
   a Settings pane must not release another export's lease.
@@ -99,8 +103,8 @@ An acknowledged `--existing-library` activation returns status 73 to the
 launcher, which reports success and explains how to quit the owner, including
 its tray. The second process does not open the library.
 Failed activation is an error, never permission to try another writer.
-Keep full paths in local Settings (Data directory and System), not startup
-diagnostics or shared evidence. Exclude database contents and unredacted
+Keep full paths in local Settings (Data & Backups and General & System),
+not startup diagnostics or shared evidence. Exclude database contents and unredacted
 screenshots from shared evidence.
 
 ### Local desktop helper

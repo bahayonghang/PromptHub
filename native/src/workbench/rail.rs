@@ -61,6 +61,8 @@ pub(crate) enum Icon {
     Back,
     Refresh,
     Manage,
+    Backup,
+    DataFolder,
     Destination(Location),
 }
 
@@ -104,9 +106,9 @@ impl Icon {
             Self::Destination(Dashboard) => line::chart_bar(),
             Self::Destination(General) => line::layout_dashboard(),
             Self::Destination(Appearance) => line::palette(),
-            Self::Destination(Storage) => line::database(),
-            Self::Destination(Backup) => line::history(),
-            Self::Destination(DataPath) => line::folder_open(),
+            Self::Destination(DataBackups) => line::database(),
+            Self::Backup => line::history(),
+            Self::DataFolder => line::folder_open(),
             Self::Monitor => line::monitor(),
             Self::Keyboard => line::keyboard(),
             Self::Download => line::download(),

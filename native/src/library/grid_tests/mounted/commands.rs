@@ -165,7 +165,7 @@ fn native_glass_landmarks_share_the_full_client_when_shrinking_and_growing() {
                 if width <= 760. { 56. } else { 232. }
             );
             for id in if settings {
-                ["nav-commands", "nav-security", "nav-storage"]
+                ["nav-commands", "nav-security", "nav-data-backups"]
             } else {
                 ["nav-commands", "nav-dashboard", "nav-settings"]
             } {
@@ -2146,7 +2146,7 @@ fn overlay_preview_owns_settings_keys_until_the_last_cancel() {
     let state = startup::open(root.path()).unwrap();
     let mut window = workbench(state.state.clone());
     window.press("nav-settings");
-    press_label(&mut window, "Data directory");
+    window.press("nav-data-backups");
     window.until(|w| {
         w.nodes
             .values()

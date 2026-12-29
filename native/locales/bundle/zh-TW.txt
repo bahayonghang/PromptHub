@@ -26,6 +26,7 @@ invalid=無法預覽。請選擇有效的 .prompthub 檔案（v1 或 v2）。
 key=私人資料需要原始金鑰。請用相符的金鑰解鎖提示詞庫後重新預覽。
 picker_error=無法開啟檔案選擇器，請重試。
 policy=提示詞衝突時
+need_preview=請先預覽 .prompthub 檔案，再選擇衝突處理方式。
 skip=略過
 duplicate=建立副本
 replace=取代

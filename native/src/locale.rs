@@ -126,7 +126,7 @@ catalog!(
     style,
     appearance,
     security,
-    storage,
+    data_backups,
     backup,
     data_path,
     system,

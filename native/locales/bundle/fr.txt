@@ -26,6 +26,7 @@ invalid=Aperçu indisponible. Choisissez un fichier .prompthub valide (v1 ou v2)
 key=Les données privées nécessitent la clé d’origine. Déverrouillez la bibliothèque avec cette clé et vérifiez à nouveau le fichier.
 picker_error=Impossible d’ouvrir le sélecteur de fichiers. Réessayez.
 policy=En cas de conflit de prompts
+need_preview=Vérifiez d’abord un fichier .prompthub pour choisir comment résoudre les conflits.
 skip=Ignorer
 duplicate=Dupliquer
 replace=Remplacer

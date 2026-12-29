@@ -26,6 +26,7 @@ invalid=Cannot preview this file. Choose a valid .prompthub file (v1 or v2).
 key=Private data requires the original key. Unlock the library with the matching key and preview again.
 picker_error=Cannot open the file picker. Try again.
 policy=When prompts conflict
+need_preview=Preview a .prompthub file first to choose how to handle conflicts.
 skip=Skip
 duplicate=Duplicate
 replace=Replace

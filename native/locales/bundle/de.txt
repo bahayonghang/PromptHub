@@ -26,6 +26,7 @@ invalid=Keine Vorschau möglich. Gültige .prompthub-Datei wählen (v1 oder v2).
 key=Private Daten erfordern den ursprünglichen Schlüssel. Bibliothek damit entsperren und Vorschau erneut öffnen.
 picker_error=Dateiauswahl nicht verfügbar. Erneut versuchen.
 policy=Bei Prompt-Konflikten
+need_preview=Prüfen Sie zuerst eine .prompthub-Datei, um die Konfliktlösung auszuwählen.
 skip=Überspringen
 duplicate=Duplizieren
 replace=Ersetzen

@@ -8,17 +8,10 @@ PromptHub, Catppuccin and Claude keep their palettes. Use explicit light/dark
 or follow the system. Window zoom and monochrome are local to this window;
 system high contrast takes priority.
 
-## Approved workbench changes (pending)
+## Workbench acceptance
 
-[Spec #69](https://github.com/bahayonghang/PromptHub/issues/69) records the
-approved target, not implemented behavior. The baseline below still describes
-the existing desktop. As each slice lands, update its baseline and remove
-the corresponding pending rule.
-
-- Combine transfer, backups and data directory in Data & Backups.
-  Keep search jumps and destructive confirmations distinct.
-
-Feature issues own their automated checks and replay instructions. The
+The feature issues under [spec #69](https://github.com/bahayonghang/PromptHub/issues/69)
+own their automated checks and replay instructions. The
 [attended Windows replay](https://github.com/bahayonghang/PromptHub/issues/79)
 owns foreground acceptance. Keep it and the parent spec open until the
 required interaction and visual evidence is complete.
@@ -138,6 +131,9 @@ command takes precedence. Dismissing an overlay returns focus to its opener
 or a valid successor, not a recycled row. A late read must not undo a newer
 scroll or focus change.
 
+Keep the five Settings destinations in reading and keyboard order:
+General & System, Appearance, Security, Data & Backups, Commands.
+
 [General & System](https://github.com/bahayonghang/PromptHub/issues/75)
 opens first. Group language and Auto-save, startup and window behavior,
 system tools and locations, and version information with updates and offline
@@ -150,6 +146,15 @@ text scale. Otherwise stack them in reading order. Align controls within
 each group and move them below the label and description before clipping.
 Bound short and sensitive forms. Preserve focus, composition, scroll, drafts,
 pending requests and feedback through reflow. Do not cover the reading tint.
+
+[Data & Backups](https://github.com/bahayonghang/PromptHub/issues/76)
+groups portable import and export, ZIP contents, provider-specific connection
+settings, backup management and data directory operations. Leave space for
+long paths, errors and previews. A search hit is not consent to open a picker,
+change provider, test a connection or write. Bind each confirmation to its
+own preview and target. A competing, dismissed or revoked result cannot take
+focus, replace the target or authorize a write. Handing off the directory
+keeps the current session read-only until restart.
 
 Search localized names, options and descriptions across all destinations,
 including collapsed sections. Never index saved values, secrets or status

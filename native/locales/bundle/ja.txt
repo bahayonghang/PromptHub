@@ -26,6 +26,7 @@ invalid=プレビューできません。有効な .prompthub ファイル（v1 
 key=非公開データには元の鍵が必要です。同じ鍵でライブラリを解除して、もう一度プレビューしてください。
 picker_error=ファイル選択画面を開けません。再試行してください。
 policy=プロンプトが競合する場合
+need_preview=先に .prompthub ファイルをプレビューしてから、競合時の処理を選んでください。
 skip=スキップ
 duplicate=複製
 replace=置換

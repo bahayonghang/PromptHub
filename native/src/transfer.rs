@@ -8,16 +8,17 @@ use prompthub_core::{
     commands::sync::{ExportCancellation, begin_export},
     error::ErrorCode,
     services::sync::ExportScope,
+    state::AccessPhase,
 };
 
 use crate::{
-    controls::{Panel, action, field},
+    controls::{Panel, action, focus_ref, text_input},
     design::Design,
+    maintenance,
     preferences::{
+        group, groups,
         index::{CopyText, Item},
-        row,
     },
-    workbench::rail::Icon,
 };
 use provider::{Draft, Provider, TestOutcome};
 
@@ -86,6 +87,9 @@ pub fn section(panel: Panel, on_import: impl Fn() + 'static) -> AnyElement {
             while let Ok(epoch) = changes.changed().await {
                 batch(|| {
                     preview.revoke(epoch);
+                    if export.running.with_untracked(Option::is_none) {
+                        export.status.set(Archive::Idle);
+                    }
                     for form in [webdav, s3] {
                         form.secret.set(String::new());
                         form.probe.set(None);
@@ -95,69 +99,104 @@ pub fn section(panel: Panel, on_import: impl Fn() + 'static) -> AnyElement {
             }
         });
     }
-    dynamic(move || {
-        let copy = TransferText::for_tag(panel.language.get());
-        let design = panel.design.get();
-        let colors = design.colors;
-        let settings = panel.clone();
-        let mut providers = view().flex_row().flex_wrap().gap_2();
-        let buttons = [crate::controls::focus_ref(), crate::controls::focus_ref()];
-        Item::Provider.resolve(move |hit| {
-            Ok(match hit.detail {
-                "S3" => buttons[1],
-                "WebDAV" => buttons[0],
-                _ if selected.get() == Provider::S3 => buttons[1],
-                _ => buttons[0],
-            })
-        });
-        for ((name, provider), target) in [("WebDAV", Provider::WebDav), ("S3", Provider::S3)]
-            .into_iter()
-            .zip(buttons)
-        {
-            providers = providers.child(
-                action(name, name, colors, move || selected.set(provider))
-                    .element_ref(&target)
-                    .accessibility_state(move || AccessibilityState {
-                        pressed: Some(checked(selected.get() == provider)),
-                        ..Default::default()
-                    })
-                    .flex_row()
-                    .gap_2()
-                    .child(dynamic(move || {
-                        if selected.get() == provider {
-                            text(copy.active).into_element()
-                        } else {
-                            view().into_element()
-                        }
-                    })),
-            );
+    let design = panel.design;
+    let language = panel.language;
+    let copy = move || TransferText::for_tag(language.get());
+    let (backups, directory) = maintenance::groups(panel.clone(), bundle.active());
+    let portable = group(design, move || bundle::Words::for_tag(language.get()).title)
+        .test_id("data-portable")
+        .child(dynamic(move || bundle.controls(design, copy())));
+    let zip_panel = panel.clone();
+    let zip = group(design, move || copy().export_title)
+        .test_id("data-zip")
+        .child(dynamic(move || export.controls(&zip_panel, copy(), design)));
+    let remote = group(design, move || copy().provider)
+        .test_id("data-remote")
+        .child(dynamic(move || {
+            let copy = copy();
+            let settings = panel.clone();
+            let mut providers = view().flex_row().flex_wrap().gap_2();
+            let buttons = [focus_ref(), focus_ref()];
+            Item::Provider.resolve(move |hit| {
+                Ok(match hit.detail {
+                    "S3" => buttons[1],
+                    "WebDAV" => buttons[0],
+                    _ if selected.get() == Provider::S3 => buttons[1],
+                    _ => buttons[0],
+                })
+            });
+            for ((name, provider), target) in [("WebDAV", Provider::WebDav), ("S3", Provider::S3)]
+                .into_iter()
+                .zip(buttons)
+            {
+                providers = providers.child(
+                    action(name, name, design, move || selected.set(provider))
+                        .test_id(match provider {
+                            Provider::WebDav => "remote-webdav",
+                            Provider::S3 => "remote-s3",
+                        })
+                        .element_ref(&target)
+                        .accessibility_state(move || AccessibilityState {
+                            pressed: Some(checked(selected.get() == provider)),
+                            ..Default::default()
+                        })
+                        .flex_row()
+                        .gap_2()
+                        .child(dynamic(move || {
+                            if selected.get() == provider {
+                                text(copy.active).into_element()
+                            } else {
+                                view().into_element()
+                            }
+                        })),
+                );
+            }
+            view()
+                .flex_col()
+                .gap_3()
+                .child(text(copy.replacement).text_color(move || rgb(design.get().colors.muted)))
+                .child(providers)
+                .child(dynamic(move || {
+                    let form = match selected.get() {
+                        Provider::WebDav => webdav,
+                        Provider::S3 => s3,
+                    };
+                    form.fields(&settings, copy, design)
+                }))
+        }));
+    view()
+        .flex_col()
+        .gap_6()
+        .child(groups(design, [portable, zip, remote, backups]))
+        .child(directory)
+        .into_element()
+}
+
+fn write_blocker(panel: &Panel) -> Memo<Option<&'static str>> {
+    let state = panel.state.clone();
+    let maintenance = panel.maintenance_busy;
+    let language = panel.language;
+    computed(move || {
+        let w = maintenance::Words::for_tag(language.get());
+        if maintenance.get() {
+            return Some(w.working);
         }
-        view()
-            .flex_col()
-            .gap_6()
-            .child(bundle.controls(design, copy))
-            .child(
-                view()
-                    .flex_col()
-                    .gap_3()
-                    .child(row(
-                        panel.design,
-                        Icon::Destination(prompthub_native::routes::Location::Storage),
-                        copy.provider,
-                        copy.replacement,
-                        providers,
-                    ))
-                    .child(dynamic(move || {
-                        let form = match selected.get() {
-                            Provider::WebDav => webdav,
-                            Provider::S3 => s3,
-                        };
-                        form.fields(&settings, copy, design)
-                    })),
-            )
-            .child(export.controls(&panel, copy, design))
+        match state.access_phase() {
+            AccessPhase::Running => None,
+            AccessPhase::Quiescing => Some(w.working),
+            AccessPhase::PendingRestart => Some(w.restart),
+            AccessPhase::FailedClosed => Some(w.closed),
+        }
     })
-    .into_element()
+}
+
+fn destination(
+    item: Item,
+    target: ElementRef,
+    reason: impl Fn() -> Option<&'static str> + 'static,
+) -> ElementRef {
+    item.resolve(move |_| reason().map_or(Ok(target), Err));
+    target
 }
 
 fn checked(value: bool) -> Checked {
@@ -213,7 +252,7 @@ struct Form {
 
 impl Form {
     fn new(draft: Draft) -> Self {
-        let form = Self {
+        Self {
             owner: Owner::current(),
             provider: draft.provider,
             endpoint: signal(draft.endpoint),
@@ -223,22 +262,7 @@ impl Form {
             bucket: signal(draft.bucket),
             probe: signal_with(None, SignalEquals::Never),
             feedback: signal(Feedback::Idle),
-        };
-        // Results belong to exactly the tested inputs. Track without cloning a secret.
-        effect(move || {
-            for value in [
-                form.endpoint,
-                form.username,
-                form.secret,
-                form.region,
-                form.bucket,
-            ] {
-                value.with(|_| ());
-            }
-            form.probe.set(None);
-            form.feedback.set(Feedback::Idle);
-        });
-        form
+        }
     }
 
     fn draft(self) -> Draft {
@@ -252,17 +276,40 @@ impl Form {
         }
     }
 
-    fn fields(self, panel: &Panel, copy: &'static TransferText, design: Design) -> View {
-        let colors = design.colors;
+    fn fields(self, panel: &Panel, copy: &'static TransferText, colors: Memo<Design>) -> View {
         let saving = panel.saving;
         let maintenance = panel.maintenance_busy;
         let busy = computed(move || {
             maintenance.get() || saving.get() || self.feedback.get() == Feedback::Testing
         });
+        let blocker = write_blocker(panel);
+        let access = panel.host.authorization;
+        let save_reason = move || {
+            blocker.get().or_else(|| {
+                if busy.get() {
+                    Some(copy.conflict)
+                } else if self.secret.with(|s| !s.is_empty())
+                    && !access.get().is_some_and(|a| a.is_unlocked())
+                {
+                    Some(copy.locked)
+                } else {
+                    None
+                }
+            })
+        };
         let line = |item: Item, label: &'static str, value: Signal<String>, secret: bool| {
             view().flex_col().gap_1().child(text(label)).child(
-                field(label, value, colors)
-                    .element_ref(&item.bind(element_ref()))
+                text_input(label, colors)
+                    .value(value)
+                    .on_change(move |next: &str| {
+                        self.probe.set(None);
+                        self.feedback.set(Feedback::Idle);
+                        value.set(next.to_owned());
+                    })
+                    .test_id(&format!("remote-{item:?}").to_ascii_lowercase())
+                    .element_ref(&destination(item, element_ref(), move || {
+                        busy.get().then_some(copy.conflict)
+                    }))
                     .auto_correct(false)
                     .auto_capitalize(AutoCapitalize::None)
                     .masked(secret)
@@ -315,7 +362,7 @@ impl Form {
                         SharedString::from(if stored { copy.stored } else { "" })
                     })
                 })
-                .text_color(rgb(colors.muted)),
+                .text_color(move || rgb(colors.get().colors.muted)),
             )
             .child(
                 view()
@@ -324,17 +371,22 @@ impl Form {
                     .gap_2()
                     .child(
                         action(copy.test, copy.test, colors, move || self.test(&test))
-                            .element_ref(&Item::Test.target())
+                            .test_id("remote-test")
+                            .element_ref(&destination(Item::Test, focus_ref(), move || {
+                                busy.get().then_some(copy.conflict)
+                            }))
                             .disabled(busy),
                     )
                     .child(
                         action(copy.save, copy.save, colors, move || self.save(&save))
-                            .element_ref(&Item::Save.target())
-                            .disabled(busy),
+                            .test_id("remote-save")
+                            .element_ref(&destination(Item::Save, focus_ref(), save_reason))
+                            .disabled(move || busy.get() || blocker.get().is_some()),
                     ),
             )
             .child(
                 text(move || SharedString::from(self.feedback.get().message(copy)))
+                    .test_id("remote-status")
                     .role(AccessibilityRole::Status)
                     .accessibility_live_region(|| LiveRegion::Polite),
             )
@@ -342,6 +394,8 @@ impl Form {
 
     fn test(self, panel: &Panel) {
         if panel.maintenance_busy.get_untracked()
+            || !untracked(|| panel.host.active())
+            || panel.saving.get_untracked()
             || matches!(
                 self.feedback.get_untracked(),
                 Feedback::Testing | Feedback::Saving
@@ -394,32 +448,54 @@ impl Form {
     fn save(self, panel: &Panel) {
         let saving = panel.saving;
         if saving.get_untracked()
+            || !untracked(|| panel.host.active())
             || panel.maintenance_busy.get_untracked()
+            || panel.state.access_phase() != AccessPhase::Running
             || self.feedback.get_untracked() == Feedback::Testing
         {
             return;
         }
         let settings = panel.settings;
         let state = panel.state.clone();
+        let Ok(epoch) = state.authorization_snapshot() else {
+            self.feedback.set(Feedback::Rejected(ErrorCode::Internal));
+            return;
+        };
+        if !epoch.is_unlocked() && self.secret.with_untracked(|s| !s.is_empty()) {
+            self.feedback.set(Feedback::Rejected(ErrorCode::Locked));
+            return;
+        }
         let draft = self.draft();
         saving.set(true);
         self.feedback.set(Feedback::Saving);
         panel.owner.run(|| {
             spawn(async move {
-                let result = blocking(move || draft.save(&state))
+                let worker = state.clone();
+                let result = blocking(move || draft.save(&worker))
                     .await
                     .map_err(|_| ErrorCode::Internal)
                     .and_then(|result| result.map_err(|error| error.code));
                 let feedback = match result {
                     Ok(saved) => {
                         settings.set(Rc::new(saved));
-                        self.secret.try_set(String::new());
                         Feedback::Saved
                     }
                     Err(code) => Feedback::Rejected(code),
                 };
-                self.feedback.try_set(feedback);
-                saving.set(false);
+                batch(|| {
+                    if self.owner.is_live() {
+                        let delivered = state.publish_if_current(epoch, || {
+                            if feedback == Feedback::Saved {
+                                self.secret.set(String::new());
+                            }
+                            self.feedback.set(feedback);
+                        });
+                        if let Err(error) = delivered {
+                            self.feedback.set(Feedback::Rejected(error.code));
+                        }
+                    }
+                    saving.set(false);
+                });
             });
         });
     }
@@ -464,8 +540,7 @@ impl Export {
         export
     }
 
-    fn controls(self, panel: &Panel, copy: &'static TransferText, design: Design) -> View {
-        let colors = design.colors;
+    fn controls(self, panel: &Panel, copy: &'static TransferText, colors: Memo<Design>) -> View {
         let active = computed(move || self.running.with(Option::is_some));
         let empty = computed(move || !self.data.get() && !self.media.get() && !self.rule.get());
         let mut scopes = view().flex_row().flex_wrap().gap_2();
@@ -497,18 +572,22 @@ impl Export {
                 })),
             );
         }
+        let blocker = write_blocker(panel);
         let panel = panel.clone();
-        let maintenance = panel.maintenance_busy;
+        let reason = move || {
+            blocker.get().or_else(|| {
+                if empty.get() {
+                    Some(copy.choose)
+                } else {
+                    active.get().then_some(copy.exporting)
+                }
+            })
+        };
         view()
             .flex_col()
             .gap_3()
-            .child(row(
-                panel.design,
-                Icon::Destination(prompthub_native::routes::Location::Storage),
-                copy.export_title,
-                copy.export_hint,
-                scopes,
-            ))
+            .child(text(copy.export_hint).text_color(move || rgb(colors.get().colors.muted)))
+            .child(scopes)
             .child(
                 view()
                     .flex_row()
@@ -516,8 +595,9 @@ impl Export {
                     .gap_2()
                     .child(
                         action(copy.export, copy.export, colors, move || self.start(&panel))
-                            .element_ref(&Item::Zip.target())
-                            .disabled(move || maintenance.get() || empty.get() || active.get()),
+                            .test_id("zip-export")
+                            .element_ref(&destination(Item::Zip, focus_ref(), reason))
+                            .disabled(move || reason().is_some()),
                     )
                     .child(
                         action(copy.cancel, copy.cancel, colors, move || {
@@ -561,11 +641,18 @@ impl Export {
             rule: self.rule.get_untracked(),
         };
         if panel.maintenance_busy.get_untracked()
+            || !untracked(|| panel.host.active())
+            || panel.state.access_phase() != AccessPhase::Running
             || scope == ExportScope::default()
             || self.running.with_untracked(Option::is_some)
         {
             return;
         }
+        let state = panel.state.clone();
+        let Ok(epoch) = state.authorization_snapshot() else {
+            self.status.set(Archive::Failed);
+            return;
+        };
         let job = match begin_export(scope, &panel.state, &panel.runtime) {
             Ok(job) => job,
             Err(error) => {
@@ -579,16 +666,22 @@ impl Export {
         };
         self.running.set(Some(job.cancellation()));
         self.status.set(Archive::Writing);
-        self.owner.run(|| {
-            spawn(async move {
-                let status = match blocking(move || job.run()).await {
-                    Ok(Ok(result)) if result.canceled => Archive::Cancelled,
-                    Ok(Ok(result)) => result.file_path.map_or(Archive::Failed, Archive::Saved),
-                    _ => Archive::Failed,
-                };
-                self.status.set(status);
-                self.running.set(None);
-            });
+        panel.submit(async move {
+            let status = match blocking(move || job.run()).await {
+                Ok(Ok(result)) if result.canceled => Archive::Cancelled,
+                Ok(Ok(result)) => result.file_path.map_or(Archive::Failed, Archive::Saved),
+                _ => Archive::Failed,
+            };
+            if self.owner.is_live() {
+                batch(|| {
+                    match state.publish_if_current(epoch, || self.status.set(status)) {
+                        Ok(true) => {}
+                        Ok(false) => self.status.set(Archive::Idle),
+                        Err(_) => self.status.set(Archive::Failed),
+                    }
+                    self.running.set(None);
+                });
+            }
         });
     }
 }

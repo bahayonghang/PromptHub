@@ -21,7 +21,7 @@ use crate::{
     dashboard,
     design::{self, Design, Palette},
     library::{Session, Surface},
-    maintenance, preferences, privacy, shortcuts, transfer,
+    preferences, privacy, shortcuts, transfer,
 };
 
 #[derive(Clone, Copy)]
@@ -285,12 +285,10 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                                         navigation.password_composing,
                                     )
                                 }),
-                                Location::Storage => untracked(|| {
+                                Location::DataBackups => untracked(|| {
                                     let live = session.clone();
                                     transfer::section(panel, move || live.refresh(false))
                                 }),
-                                Location::Backup => untracked(|| maintenance::backup(panel)),
-                                Location::DataPath => untracked(|| maintenance::data_path(panel)),
                                 Location::Commands => untracked(|| {
                                     navigation.commands_page(&session, bindings.clone())
                                 }),
@@ -523,9 +521,7 @@ fn destination_link(
         Location::General => "nav-general",
         Location::Appearance => "nav-appearance",
         Location::Security => "nav-security",
-        Location::Storage => "nav-storage",
-        Location::Backup => "nav-backup",
-        Location::DataPath => "nav-data-path",
+        Location::DataBackups => "nav-data-backups",
         Location::Commands => "nav-commands",
     };
     let mut entry = rail::item(

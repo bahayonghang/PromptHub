@@ -14,6 +14,7 @@ use prompthub_core::{
 mod browsing;
 mod bundle;
 mod commands;
+mod data;
 
 // Mount the production library in NSH, without a desktop window, tray, or
 // system clipboard. Inspect the same frame and accessibility operations
@@ -29,6 +30,9 @@ impl Component for Fixture {
 
     fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
         let fixture = engine_context::<Fixture>().unwrap();
+        if let Some(delay) = engine_context::<crate::maintenance::HoldPreview>() {
+            provide_context(crate::maintenance::HoldPreview(delay.0.clone()));
+        }
         let page = fetch_page(fixture.query.clone(), &fixture.state).unwrap();
         let settings = signal(Rc::new(settings_get(&fixture.state).unwrap()));
         let reading = signal(Reading::default());
@@ -110,6 +114,9 @@ impl Component for Fixture {
             maintenance_busy: signal(false),
             data_recovery: true,
         };
+        if let Some(submissions) = engine_context::<data::Submissions>() {
+            submissions.observe(&panel);
+        }
         // As in startup, install the workbench's focus context before
         // constructing session-owned controls such as the filter close.
         let mounted = engine_context::<commands::Workbench>()
@@ -341,6 +348,7 @@ impl Window {
         panic!("NSH library did not settle");
     }
 
+    #[track_caller]
     fn until(&mut self, ready: impl Fn(&Self) -> bool) {
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         while !ready(self) {

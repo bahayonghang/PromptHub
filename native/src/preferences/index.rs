@@ -70,6 +70,7 @@ pub(crate) enum Item {
     Confirm,
     Bundle,
     Import,
+    ImportPolicy,
     Provider,
     Endpoint,
     Username,
@@ -174,6 +175,11 @@ pub(crate) fn matches(
                 Zoom | Contrast | Fonts | AddFont | FontSearch | ResetFonts | Earlier | Later
                 | RemoveFont => Some(copy.reading),
                 Family | Mode | Variant | Accent | Glass | Size | Density => Some(copy.style),
+                Create | Refresh | Restore | Delete => Some(copy.backup),
+                Destination | Preview | Scan => Some(copy.data_path),
+                Bundle | Import | ImportPolicy => {
+                    Some(crate::transfer::bundle::Words::for_tag(tag).title)
+                }
                 _ => None,
             };
             let option = options.iter().copied().find(|s| matches(s));
@@ -320,16 +326,16 @@ pub(crate) fn matches(
                 add(Password, w.new_password, w.length, &[]);
                 add(Confirm, w.confirm, w.length, &[]);
             }
-            Location::Storage => {
+            Location::DataBackups => {
                 let b = crate::transfer::bundle::Words::for_tag(tag);
                 let w = crate::transfer::TransferText::for_tag(tag);
                 add(Bundle, b.title, b.hint, &[b.export]);
+                add(Import, b.choose, b.hint, &[]);
                 add(
-                    Import,
-                    b.choose,
-                    b.hint,
+                    ImportPolicy,
+                    b.policy,
+                    b.need_preview,
                     &[
-                        b.policy,
                         b.skip,
                         b.duplicate,
                         b.replace,
@@ -356,22 +362,25 @@ pub(crate) fn matches(
                 for (item, title) in [(Data, w.data), (Media, w.media), (Rule, w.rule)] {
                     add(item, title, w.export_title, &[]);
                 }
-            }
-            Location::Backup => {
                 let w = crate::maintenance::Words::for_tag(tag);
                 add(Create, w.create, w.backup_hint, &[]);
                 add(Refresh, w.refresh, copy.backup, &[]);
                 add(Restore, w.restore, w.replace_note, &[]);
                 add(Delete, w.delete, w.delete_note, &[]);
-            }
-            Location::DataPath => {
-                let w = crate::maintenance::Words::for_tag(tag);
                 add(Destination, w.destination, w.path_hint, &[w.active, w.next]);
                 add(
                     Preview,
                     w.preview,
                     w.path_hint,
-                    &[w.migrate, w.switch_to, w.overwrite],
+                    &[
+                        w.migrate,
+                        w.switch_to,
+                        w.review_overwrite,
+                        w.overwrite,
+                        w.copy_note,
+                        w.switch_note,
+                        w.overwrite_note,
+                    ],
                 );
                 add(Scan, w.scan, w.preview_recovery, &[w.recover]);
             }

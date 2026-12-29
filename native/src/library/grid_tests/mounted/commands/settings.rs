@@ -365,20 +365,34 @@ fn settings_search_keyboard_reaches_categories_and_nested_controls() {
     let state = startup::open(root.path()).unwrap();
     let mut window = workbench(state.state.clone());
     window.press("nav-settings");
-    let general = window.id("nav-general");
-    window
-        .core
-        .set_states(general, nsh_core::tailwind::state::FOCUSED);
-    window
-        .core
-        .component_event(general, EventKind::Focus, &EventPayload::None);
-    window.render();
-    window.command("end");
-    assert_eq!(window.focus, Some(window.id("nav-commands")));
-    window.command("home");
-    assert_eq!(window.focus, Some(general));
-    window.command("down");
-    assert_eq!(window.focus, Some(window.id("nav-appearance")));
+    let mut current = window.id("nav-general");
+    for (key, target) in [
+        ("end", "nav-commands"),
+        ("home", "nav-general"),
+        ("down", "nav-appearance"),
+        ("down", "nav-security"),
+        ("down", "nav-data-backups"),
+        ("down", "nav-commands"),
+        ("home", "nav-general"),
+        ("down", "nav-appearance"),
+    ] {
+        // The mounted host records Focus requests without a platform
+        // focus manager. Deliver each transition before the next key.
+        window
+            .core
+            .set_states(current, nsh_core::tailwind::state::FOCUSED);
+        window
+            .core
+            .component_event(current, EventKind::Focus, &EventPayload::None);
+        window.render();
+        window.command(key);
+        window.core.set_states(current, 0);
+        window
+            .core
+            .component_event(current, EventKind::Blur, &EventPayload::None);
+        current = window.id(target);
+        assert_eq!(window.focus, Some(current));
+    }
     window.press("nav-appearance");
     let light = window
         .nodes
@@ -452,12 +466,17 @@ fn settings_search_finds_each_other_category_without_invoking_an_action() {
             "security",
             "Set master password",
         ),
-        ("backup folder", "bundle", "storage", "Export .prompthub"),
-        ("create backup", "create", "backup", "Create backup"),
+        (
+            "backup folder",
+            "bundle",
+            "data-backups",
+            "Export .prompthub",
+        ),
+        ("create backup", "create", "data-backups", "Create backup"),
         (
             "absolute path",
             "destination",
-            "data-path",
+            "data-backups",
             "New folder (absolute path)",
         ),
         (

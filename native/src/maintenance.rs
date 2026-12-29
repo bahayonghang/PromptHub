@@ -11,17 +11,22 @@ use nsh_core::{
 use prompthub_core::{
     commands::data_path::maintenance::{Action, Preview},
     error::{AppError, ErrorCode},
-    state::AccessPhase,
+    state::{AccessPhase, AuthorizationSnapshot},
 };
 use prompthub_native::publication::LibraryView;
 
 use crate::{
-    controls::{FocusStop, Panel, action, field, focus_ref},
-    design::{Design, Palette},
-    preferences::{index::Item, row},
+    controls::{FocusStop, Panel, action, focus_ref},
+    design::Design,
+    preferences::{group, index::Item, row},
     workbench::rail::Icon,
 };
 use work::{Job, Notice, Page, Section};
+
+// Mounted tests can release real worker results in either order.
+#[cfg(test)]
+#[derive(Clone)]
+pub(crate) struct HoldPreview(pub std::sync::mpsc::Sender<tokio::sync::oneshot::Sender<()>>);
 
 crate::catalog!(
     Words,
@@ -63,12 +68,82 @@ crate::catalog!(
     invalid,
 );
 
-pub fn backup(panel: Panel) -> AnyElement {
-    mount(panel, Section::Backup)
+// Backup and directory reads are independent. Only the first valid preview
+// in a round can acquire the dialog. Advancing *on presentation* also retires
+// contenders that finish after Cancel, or during an overwrite inspection.
+#[derive(Clone, Copy)]
+struct Reviews {
+    round: Stored<u64>,
+    active: Signal<Option<Rc<Review>>>,
+    dialog: ElementRef,
+    transfer: Memo<bool>,
 }
 
-pub fn data_path(panel: Panel) -> AnyElement {
-    mount(panel, Section::Path)
+struct Review {
+    session: Rc<Session>,
+    preview: Arc<Preview>,
+    access: AuthorizationSnapshot,
+}
+
+impl Reviews {
+    fn retire_pending(self) {
+        self.round.replace(self.round.get() + 1);
+    }
+
+    fn available(self) -> bool {
+        !self.transfer.get() && self.active.with(Option::is_none)
+    }
+
+    fn dismiss(self) {
+        if let Some(review) = self.active.get_untracked() {
+            let session = &review.session;
+            if let Some(stop) = session.origin.replace(None)
+                && session.panel.host.accepts_dialog_input()
+                && self.dialog.node().is_some()
+            {
+                stop.return_from(self.dialog);
+            }
+            self.active.set(None);
+        }
+    }
+}
+
+pub(crate) fn groups(panel: Panel, transfer: Memo<bool>) -> (View, View) {
+    let reviews = Reviews {
+        round: stored(0),
+        active: signal_with(None, SignalEquals::Never),
+        dialog: element_ref(),
+        transfer,
+    };
+    let language = panel.language;
+    let host = panel.host;
+    let busy = panel.maintenance_busy;
+    effect(move || {
+        if busy.get() || transfer.get() {
+            reviews.retire_pending();
+        }
+    });
+    effect(move || {
+        let access = host.authorization.get();
+        if let Some(review) = reviews.active.get()
+            && Some(review.access) != access
+        {
+            reviews.dismiss();
+        }
+    });
+    let copy = move || prompthub_native::locale::LibraryText::for_tag(language.get());
+    let backups = group(panel.design, move || copy().backup)
+        .test_id("data-backups")
+        .child(mount(panel.clone(), Section::Backup, reviews));
+    let directory = group(panel.design, move || copy().data_path)
+        .test_id("data-directory")
+        .child(mount(panel, Section::Path, reviews))
+        .child(dynamic(move || {
+            let review = reviews.active.get()?;
+            let words = Words::for_tag(language.get());
+            Some(host.present(move || review.confirmation(words)))
+        }));
+    (backups, directory)
 }
 
 struct Session {
@@ -77,66 +152,70 @@ struct Session {
     owner: Owner,
     page: Signal<Page>,
     path: Signal<String>,
+    path_revision: Stored<u64>,
+    invalid_path: Signal<bool>,
     loading: Signal<bool>,
-    review: Signal<Option<Arc<Preview>>>,
+    reviews: Reviews,
     origin: Stored<Option<FocusStop>>,
     reads: RefCell<LibraryView>,
+    #[cfg(test)]
+    hold: Option<HoldPreview>,
 }
 
-fn mount(panel: Panel, section: Section) -> AnyElement {
+fn mount(panel: Panel, section: Section, reviews: Reviews) -> View {
     let session = Rc::new(Session {
         panel,
         section,
         owner: Owner::current(),
         page: signal_with(Page::Waiting, SignalEquals::Never),
         path: signal(String::new()),
+        path_revision: stored(0),
+        invalid_path: signal(false),
         loading: signal(false),
-        review: signal_with(None, SignalEquals::Never),
+        reviews,
         origin: stored(None),
         reads: RefCell::default(),
+        #[cfg(test)]
+        hold: use_context(),
     });
     let on_open = session.clone();
     effect(move || {
-        // A fresh section can open while the previous one is still draining.
-        // Only read its status once the accepted work has finished.
-        if !on_open.panel.maintenance_busy.get()
-            && on_open
-                .page
-                .with_untracked(|page| matches!(page, Page::Waiting))
-        {
+        // Another group or an earlier visit can finish a handoff. Refresh the
+        // old read-only status without rebuilding unrelated drafts on every save.
+        if on_open.panel.maintenance_busy.get() || on_open.loading.get() {
+            return;
+        }
+        let pending = on_open.panel.state.access_phase() == AccessPhase::PendingRestart;
+        if on_open.page.with(|page| {
+            matches!(page, Page::Waiting)
+                || matches!(page, Page::Ready { status, .. } if pending && !status.restart_required)
+        }) {
             on_open.run(Job::Load);
         }
     });
+    let language = session.panel.language;
+    let loading = session.loading;
+    let invalid_path = session.invalid_path;
     view()
         .flex_col()
+        .gap_2()
         .child(dynamic(move || {
-            let design = session.panel.design.get();
-            let words = Words::for_tag(session.panel.language.get());
-            let rows = session.clone();
-            let dialog = session.clone();
-            let loading = session.loading;
-            view()
-                .flex_col()
-                .gap_2()
-                .text_size(px(14.))
-                .child(dynamic(move || {
-                    rows.page.with(|page| rows.body(page, words, design))
-                }))
-                .child(dynamic(move || {
-                    loading.get().then(|| announcement(words.working))
-                }))
-                .child(dynamic(move || {
-                    let preview = dialog.review.get()?;
-                    let dialog = dialog.clone();
-                    Some(
-                        dialog
-                            .panel
-                            .host
-                            .present(move || dialog.confirmation(preview.clone(), words, design)),
-                    )
-                }))
+            let words = Words::for_tag(language.get());
+            session.page.with(|page| session.body(page, words))
         }))
-        .into_element()
+        .child(dynamic(move || {
+            loading
+                .get()
+                .then(|| announcement(Words::for_tag(language.get()).working))
+        }))
+        .child(dynamic(move || {
+            invalid_path.get().then(|| {
+                text(Words::for_tag(language.get()).invalid)
+                    .test_id("path-error")
+                    .role(AccessibilityRole::Status)
+                    .accessibility_live_region(|| LiveRegion::Assertive)
+            })
+        }))
 }
 
 impl Session {
@@ -150,13 +229,16 @@ impl Session {
             Err(error) => return self.page.set(Page::Failed(error)),
         };
         let writes = job.writes();
-        let inspected = matches!(job, Job::Inspect(..)).then(|| self.path.get_untracked());
+        let round = matches!(job, Job::Inspect(..) | Job::Backup(..) | Job::Recover(_))
+            .then(|| self.reviews.round.get());
+        let access = permit.authorization();
+        let path_revision = matches!(job, Job::Inspect(..)).then(|| self.path_revision.get());
+        self.invalid_path.set(false);
         let owner = if writes { self.panel.owner } else { self.owner };
         let section = self.section;
         let recovery = self.panel.data_recovery;
         let state = self.panel.state.clone();
         let session = self.clone();
-        self.review.set(None);
         if writes {
             busy.set(true);
             self.page.set(Page::Working);
@@ -172,16 +254,42 @@ impl Session {
                     .await
                     .unwrap_or_else(|_| Err(AppError::internal("Maintenance worker stopped")))
                     .unwrap_or_else(Page::Failed);
+                #[cfg(test)]
+                if matches!(result, Page::Review(_))
+                    && let Some(hold) = &session.hold
+                {
+                    let (release, wait) = tokio::sync::oneshot::channel();
+                    hold.0.send(release).unwrap();
+                    wait.await.unwrap();
+                }
                 batch(|| {
                     if session.owner.is_live() {
                         session.loading.set(false);
-                        if inspected.as_ref().is_some_and(|path| {
-                            session.path.with_untracked(|current| current != path)
-                        }) {
+                        let reviews = session.reviews;
+                        if path_revision.is_some_and(|r| r != session.path_revision.get())
+                            || round.is_some_and(|started| {
+                                started != reviews.round.get()
+                                    || !untracked(|| reviews.available())
+                                    || busy.get_untracked()
+                            })
+                        {
                             return;
                         }
                         let committed = permit.publish(&session.panel.state, || match result {
-                            Page::Review(preview) => session.review.set(Some(preview)),
+                            Page::Review(preview) => {
+                                reviews.retire_pending();
+                                reviews.active.set(Some(Rc::new(Review {
+                                    session: session.clone(),
+                                    preview,
+                                    access,
+                                })));
+                            }
+                            Page::Failed(error)
+                                if path_revision.is_some()
+                                    && error.code == ErrorCode::Validation =>
+                            {
+                                session.invalid_path.set(true);
+                            }
                             page => session.page.set(page),
                         });
                         match committed {
@@ -194,14 +302,6 @@ impl Session {
                         busy.set(false);
                     }
                 });
-                if !writes
-                    && session.owner.is_live()
-                    && session
-                        .page
-                        .with_untracked(|page| matches!(page, Page::Waiting))
-                {
-                    session.run(Job::Load);
-                }
             });
         });
     }
@@ -210,35 +310,47 @@ impl Session {
         self: &Rc<Self>,
         caption: &'static str,
         label: impl Into<SharedString>,
-        colors: Palette,
+        colors: Memo<Design>,
         target: Option<Item>,
         job: impl Fn() -> Job + 'static,
     ) -> View {
         let session = self.clone();
-        let button = target.map_or_else(focus_ref, Item::target);
+        let button = focus_ref();
+        let busy = session.panel.maintenance_busy;
+        let loading = session.loading;
+        let transfer = session.reviews.transfer;
+        let disabled = computed(move || busy.get() || loading.get() || transfer.get());
+        if let Some(item) = target {
+            let language = session.panel.language;
+            item.resolve(move |_| {
+                if disabled.get() {
+                    Err(Words::for_tag(language.get()).working)
+                } else {
+                    Ok(button)
+                }
+            });
+        }
         action(caption, label, colors, move || {
-            if !session.panel.host.accepts_dialog_input()
-                || session.loading.get_untracked()
-                || session.panel.maintenance_busy.get_untracked()
+            if disabled.get_untracked()
+                || !untracked(|| session.panel.host.active() && session.reviews.available())
+                || !session.panel.host.accepts_dialog_input()
             {
                 return;
             }
-            // Reviewing an overwrite replaces the first dialog, not its caller.
-            if session.review.with_untracked(Option::is_none) {
-                session
-                    .origin
-                    .replace(FocusStop::capture(session.owner, button));
-            }
+            session
+                .origin
+                .replace(FocusStop::capture(session.owner, button));
             session.run(job());
         })
+        .disabled(disabled)
         .element_ref(&button)
     }
 
-    fn body(self: &Rc<Self>, page: &Page, w: &'static Words, design: Design) -> View {
-        let c = design.colors;
+    fn body(self: &Rc<Self>, page: &Page, w: &'static Words) -> View {
+        let c = self.panel.design;
         let mut column = view()
             .flex_col()
-            .gap(px(if design.compact { 8. } else { 12. }));
+            .gap(move || px(if c.get().compact { 8. } else { 12. }));
         let Page::Ready {
             status,
             backups,
@@ -263,18 +375,20 @@ impl Session {
                 if !closed {
                     column = column.child(self.button(w.refresh, w.refresh, c, None, || Job::Load));
                 }
-                unavailable_actions(message);
+                unavailable_actions(self.section, message);
                 return column;
             }
             return column.child(announcement(w.working));
         };
         if status.restart_required {
-            unavailable_actions(w.restart);
+            unavailable_actions(self.section, w.restart);
             column = column.child(announcement(w.restart));
         }
-        column = column.child(location(w.active, status.active_path.clone(), c.muted));
-        if let Some(next) = &status.configured_path {
-            column = column.child(location(w.next, next.clone(), c.muted));
+        if self.section == Section::Path {
+            column = column.child(location(w.active, status.active_path.clone(), c));
+            if let Some(next) = &status.configured_path {
+                column = column.child(location(w.next, next.clone(), c));
+            }
         }
         if let Some(notice) = notice {
             column = column.child(announcement(match notice {
@@ -286,8 +400,14 @@ impl Session {
             let mut controls = actions();
             if !status.restart_required {
                 controls = controls
-                    .child(self.button(w.create, w.create, c, Some(Item::Create), || Job::Create))
-                    .child(self.button(w.refresh, w.refresh, c, Some(Item::Refresh), || Job::Load));
+                    .child(
+                        self.button(w.create, w.create, c, Some(Item::Create), || Job::Create)
+                            .test_id("backup-create"),
+                    )
+                    .child(
+                        self.button(w.refresh, w.refresh, c, Some(Item::Refresh), || Job::Load)
+                            .test_id("backup-refresh"),
+                    );
                 if backups.is_empty() {
                     Item::Restore.unavailable(w.empty);
                     Item::Delete.unavailable(w.empty);
@@ -295,7 +415,7 @@ impl Session {
             }
             column = column.child(row(
                 self.panel.design,
-                Icon::Destination(prompthub_native::routes::Location::Backup),
+                Icon::Backup,
                 w.create,
                 w.backup_hint,
                 controls,
@@ -308,14 +428,14 @@ impl Session {
                     .flex_col()
                     .gap_2()
                     .border_t(px(1.))
-                    .border_color(rgb(c.line))
+                    .border_color(move || rgb(c.get().colors.line))
                     .pt_3()
                     .child(
                         text(entry.created_at.clone())
                             .tabular_nums()
                             .font_weight(FontWeight::SEMIBOLD),
                     )
-                    .child(text(entry.id.clone()).text_color(rgb(c.muted)));
+                    .child(text(entry.id.clone()).text_color(move || rgb(c.get().colors.muted)));
                 if !status.restart_required {
                     let mut buttons = actions();
                     for (caption, kind, item) in [
@@ -340,15 +460,27 @@ impl Session {
             column = column.child(
                 row(
                     self.panel.design,
-                    Icon::Destination(prompthub_native::routes::Location::DataPath),
+                    Icon::DataFolder,
                     w.destination,
                     w.path_hint,
                     self.button(w.preview, w.preview, c, Some(Item::Preview), move || {
                         Job::Inspect(path.get_untracked().into(), false)
-                    }),
+                    })
+                    .test_id("path-preview"),
                 )
                 .child(
-                    field(w.destination, path, c)
+                    crate::controls::text_input(w.destination, c)
+                        .value(path)
+                        .on_change({
+                            let revision = self.path_revision;
+                            let invalid = self.invalid_path;
+                            move |value: &str| {
+                                revision.replace(revision.get() + 1);
+                                invalid.set(false);
+                                path.set(value.to_owned());
+                            }
+                        })
+                        .test_id("path-destination")
                         .element_ref(&Item::Destination.bind(element_ref()))
                         .mt_2(),
                 ),
@@ -360,7 +492,7 @@ impl Session {
             column = column.child(
                 view()
                     .border_t(px(1.))
-                    .border_color(rgb(c.line))
+                    .border_color(move || rgb(c.get().colors.line))
                     .pt_3()
                     .child(
                         self.button(w.scan, w.scan, c, Some(Item::Scan), || Job::Scan)
@@ -388,14 +520,32 @@ impl Session {
         }
         column
     }
+}
 
-    fn confirmation(
-        self: &Rc<Self>,
-        preview: Arc<Preview>,
-        w: &'static Words,
-        design: Design,
-    ) -> Dialog {
-        let c = design.colors;
+impl Review {
+    fn submit(&self, job: Job) {
+        let session = &self.session;
+        let panel = &session.panel;
+        if !panel.host.accepts_dialog_input()
+            || !session.reviews.active.with_untracked(|current| {
+                current
+                    .as_deref()
+                    .is_some_and(|review| std::ptr::eq(self, review))
+            })
+        {
+            return;
+        }
+        if panel.state.authorization_snapshot().ok() != Some(self.access) {
+            session.reviews.dismiss();
+            return;
+        }
+        session.reviews.active.set(None);
+        session.run(job);
+    }
+
+    fn confirmation(self: &Rc<Self>, w: &'static Words) -> Dialog {
+        let preview = &self.preview;
+        let c = self.session.panel.design;
         let (caption, note) = match preview.action() {
             Action::Current => (w.current, None),
             Action::Migrate => (w.migrate, Some(w.copy_note)),
@@ -422,14 +572,8 @@ impl Session {
             details = details.child(text(note).mt_3());
         }
         if !matches!(preview.action(), Action::Current | Action::Delete) {
-            details = details.child(
-                location(
-                    w.active,
-                    preview.active().display().to_string(),
-                    c.panel_caption(c.muted),
-                )
-                .mt_3(),
-            );
+            details =
+                details.child(location(w.active, preview.active().display().to_string(), c).mt_3());
         }
         if !preview.markers().is_empty() {
             let markers = preview
@@ -440,38 +584,40 @@ impl Session {
                 .join(", ");
             details = details.child(text(format!("{}: {markers}", w.markers)).mt_3());
         }
-        let review = self.review;
-        let origin = self.origin;
-        let dialog = element_ref();
-        let host = self.panel.host;
+        let reviews = self.session.reviews;
+        let dialog = reviews.dialog;
+        let host = self.session.panel.host;
+        let round = reviews.round.get();
         let cancel = move || {
-            if host.accepts_dialog_input() {
-                if let Some(stop) = origin.replace(None) {
-                    stop.return_from(dialog);
-                }
-                review.set(None);
+            if host.accepts_dialog_input() && reviews.round.get() == round {
+                reviews.dismiss();
             }
         };
         let safe = focus_ref();
         after_render(move || safe.focus());
-        let mut buttons = actions()
-            .justify_end()
-            .flex_none()
-            .child(action(w.cancel, w.cancel, c, cancel).element_ref(&safe));
+        let mut buttons = actions().justify_end().flex_none().child(
+            action(w.cancel, w.cancel, c, cancel)
+                .test_id("maintenance-cancel")
+                .element_ref(&safe),
+        );
         if preview.action() == Action::Switch {
             let target = preview.target().to_owned();
-            buttons = buttons.child(self.button(
-                w.review_overwrite,
-                w.review_overwrite,
-                c,
-                None,
-                move || Job::Inspect(target.clone(), true),
-            ));
+            let review = self.clone();
+            buttons = buttons.child(
+                action(w.review_overwrite, w.review_overwrite, c, move || {
+                    review.submit(Job::Inspect(target.clone(), true))
+                })
+                .test_id("path-review-overwrite"),
+            );
         }
         if preview.action() != Action::Current {
-            buttons = buttons.child(self.button(caption, label.clone(), c, None, move || {
-                Job::Confirm(preview.clone())
-            }));
+            let review = self.clone();
+            buttons = buttons.child(
+                action(caption, label.clone(), c, move || {
+                    review.submit(Job::Confirm(review.preview.clone()))
+                })
+                .test_id("maintenance-apply"),
+            );
         }
         let panel = crate::design::overlay(c)
             .element_ref(&dialog)
@@ -498,31 +644,27 @@ impl Session {
                     _ => {}
                 }
             })
-            .text_color(rgb(c.ink))
+            .text_color(move || rgb(c.get().colors.ink))
             .text_size(px(14.))
             .flex_col()
             .w_full()
-            .max_w(px(600. * design.scale.max(1.)))
+            .max_w(move || px(600. * c.get().scale.max(1.)))
             .h_full()
-            .max_h(px(400. * design.scale.max(1.)))
+            .max_h(move || px(400. * c.get().scale.max(1.)))
             .p_5()
             .gap_4()
             .child(details)
             .child(buttons);
-        host.confirmation(panel, &self.panel, cancel)
+        host.confirmation(panel, &self.session.panel, cancel)
     }
 }
 
-fn unavailable_actions(reason: &'static str) {
-    for item in [
-        Item::Create,
-        Item::Refresh,
-        Item::Restore,
-        Item::Delete,
-        Item::Destination,
-        Item::Preview,
-        Item::Scan,
-    ] {
+fn unavailable_actions(section: Section, reason: &'static str) {
+    let items: &[Item] = match section {
+        Section::Backup => &[Item::Create, Item::Refresh, Item::Restore, Item::Delete],
+        Section::Path => &[Item::Destination, Item::Preview, Item::Scan],
+    };
+    for item in items {
         item.unavailable(reason);
     }
 }
@@ -531,12 +673,19 @@ fn actions() -> View {
     view().flex_row().flex_wrap().gap_2()
 }
 
-fn location(label: &'static str, path: String, caption: u32) -> View {
+fn location(label: &'static str, path: String, design: Memo<Design>) -> View {
     view()
         .flex_col()
         .gap_1()
-        .child(text(label).text_color(rgb(caption)))
-        .child(text(path).font_weight(FontWeight::SEMIBOLD))
+        .child(text(label).text_color(move || {
+            let c = design.get().colors;
+            rgb(c.panel_caption(c.muted))
+        }))
+        .child(
+            text(path)
+                .font_weight(FontWeight::SEMIBOLD)
+                .selectable(true),
+        )
 }
 
 fn announcement(message: &'static str) -> Text {

@@ -23,7 +23,7 @@ PromptHub is a local-first Rust desktop application. NSH and GPUI Fast render th
 
 ### Data, Sync & Backup
 - Local-first: data stays on your machine by default
-- Preview portable `.prompthub` imports, export bundles and manage local backups.
+- Open Data & Backups to preview portable `.prompthub` imports, export bundles, manage backups or change the data directory. Check each preview separately before confirming.
 - Export a selected scope as a ZIP.
 - WebDAV and S3 connection tests do not schedule background sync.
 

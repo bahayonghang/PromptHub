@@ -9,7 +9,7 @@ use prompthub_core::commands::{
 };
 use std::path::PathBuf;
 
-fn storage(state: Arc<AppState>) -> Window {
+fn data_backups(state: Arc<AppState>) -> Window {
     let context =
         EngineContext::default().with(commands::Workbench(nsh_core::element::Environment {
             os: nsh_core::platform::Os::Windows,
@@ -20,7 +20,7 @@ fn storage(state: Arc<AppState>) -> Window {
         }));
     let mut window = Window::with_context(state, SearchQuery::default(), context);
     window.press("nav-settings");
-    window.press("nav-storage");
+    window.press("nav-data-backups");
     window
 }
 
@@ -67,7 +67,7 @@ fn delayed_auto_save_keeps_the_result_and_retry_on_the_destination() {
             let shows = |w: &Window, text: &str| w.text.values().any(|v| v == text);
             assert!(shows(&window, "Saving…"));
             if destination == "Same page" {
-                let target = window.id("nav-storage");
+                let target = window.id("nav-data-backups");
                 window
                     .core
                     .set_states(target, nsh_core::tailwind::state::FOCUSED);
@@ -168,7 +168,7 @@ fn picking_and_cancelling_never_writes_until_confirmed_then_refreshes_the_librar
     std::fs::rename(out.file_path, &path).unwrap();
     let root = tempfile::tempdir().unwrap();
     let target = startup::open(root.path()).unwrap();
-    let mut window = storage(target.state.clone());
+    let mut window = data_backups(target.state.clone());
 
     pick(&mut window, vec![]);
     window.until(|w| w.text.values().any(|s| s.contains("Import cancelled")));
@@ -216,13 +216,53 @@ fn picking_and_cancelling_never_writes_until_confirmed_then_refreshes_the_librar
 }
 
 #[test]
+fn conflict_search_requires_a_preview_and_never_selects_or_applies_the_policy() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    seed(&state, 1);
+    let file = prompt_bundle_export(None, &state).unwrap().file_path;
+    let submissions = data::Submissions::default();
+    let mut window = Window::with_context(
+        state.state.clone(),
+        SearchQuery::default(),
+        EngineContext::default()
+            .with(submissions.clone())
+            .with(commands::Workbench(nsh_core::element::Environment {
+                os: nsh_core::platform::Os::Windows,
+                idiom: nsh_core::platform::Idiom::Desktop,
+                file_requests: true,
+                screen_reader: true,
+                ..Default::default()
+            })),
+    );
+    window.press("nav-settings");
+    window.type_text("settings-search", "Previous versions stay", 1);
+    window.press("settings-result-importpolicy");
+    assert_eq!(window.focus, Some(window.id("settings-prerequisite")));
+    assert!(window.label("settings-prerequisite").contains(".prompthub"));
+    window.until(|w| w.find("backup-create").is_some());
+    pick(&mut window, vec![file.into()]);
+    window.until(|w| w.find("bundle-confirm").is_some());
+    window.type_text("settings-search", "Previous versions stay", 2);
+    window.press("settings-result-importpolicy");
+    assert_eq!(window.focus, Some(window.id("bundle-replace")));
+    assert_eq!(window.label("bundle-confirm"), "Confirm import: Skip");
+    window.press("backup-create");
+    window.press("bundle-cancel");
+    assert_eq!(window.focus, Some(window.id("bundle-choose")));
+    assert_eq!(submissions.count(), 0);
+    assert!(sync_backup_list(&state).unwrap().is_empty());
+    assert_eq!(fetch_page(SearchQuery::default(), &state).unwrap().total, 1);
+}
+
+#[test]
 fn confirmation_names_the_selected_policy_and_keeps_the_replaced_prompt_history() {
     use prompthub_core::commands::version::prompt_version_list;
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
     let original = seed(&state, 1).pop().unwrap();
     let file = prompt_bundle_export(None, &state).unwrap().file_path;
-    let mut window = storage(state.state.clone());
+    let mut window = data_backups(state.state.clone());
     for (id, policy, outcome, versions, total) in [
         ("bundle-skip", "Skip", "Skipped: 1", 1, 1),
         ("bundle-replace", "Replace", "Replaced: 1", 2, 1),
@@ -285,7 +325,7 @@ fn unsafe_previews_offer_a_safe_retry_without_private_data_or_a_write_action() {
 
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
-    let mut window = storage(state.state.clone());
+    let mut window = data_backups(state.state.clone());
     pick(
         &mut window,
         vec![root.path().join("sensitive-missing.prompthub")],
@@ -341,7 +381,7 @@ fn export_saves_a_portable_library_in_the_backup_folder_and_reports_its_location
     let root = tempfile::tempdir().unwrap();
     let desktop = startup::open(root.path()).unwrap();
     seed(&desktop, 2);
-    let mut window = storage(desktop.state.clone());
+    let mut window = data_backups(desktop.state.clone());
     window.press("bundle-export");
     window.until(|w| {
         w.text

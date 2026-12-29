@@ -433,7 +433,13 @@ filter. Keep raw observations outside Git and record only redacted run IDs.
 
 ### Portable library (#35)
 
-Create a public prompt with a Unicode title and body in two nested folders, attach a PNG and export a portable bundle. In a second empty disposable library, open Settings → Storage. Cancel the file picker, then choose the bundle. Expect one addition, one revision, two folders and one image. Verify that preview and dismissal leave the library and backups unchanged. Import once and export again. Open that second export in another fresh library and compare folder edges, text, revision and the exact PNG.
+Create a public prompt with a Unicode title and body in two nested folders,
+attach a PNG and export a portable bundle. In a second empty disposable
+library, open Settings → Data & Backups. Cancel the file picker, then choose
+the bundle. Expect one addition, one revision, two folders and one image.
+Verify that preview and dismissal leave the library and backups unchanged.
+Import once and export again. Open that second export in another fresh
+library and compare folder edges, text, revision and the exact PNG.
 
 Preview the same source again, check the conflict count, and try Skip,
 Replace and Duplicate. Check history before duplicating. Discard a stale
@@ -633,8 +639,10 @@ Run `just ci` for local midnight, daylight saving transitions and concurrent cop
 ### Settings grouping and search (#75, #79)
 
 Start at 1600×900 logical units, default scale and a 232-unit rail.
-Open Settings. General & System should be selected with two columns of
-complete groups. Tab through language and Auto-save, startup and window
+Open Settings. Check the rail in keyboard order: General & System,
+Appearance, Security, Data & Backups, Commands. Visit each and compare
+the selected tab with its title. Return to General & System and check two
+columns of complete groups. Tab through language and Auto-save, startup and window
 behavior, system tools and file locations, version information and updates.
 Confirm that merely opening Settings does not register at login, send a
 notification, clear a cache or check for an update. Read the offline notices.
@@ -664,12 +672,34 @@ A failed write should identify the setting and offer an explicit retry.
 In Appearance, window zoom and increased contrast do not change Windows or
 the saved font size. Change the language, theme and font order, quit and
 reopen the same disposable library to compare saved
-choices. Launch preference storage is not OS registration. In Storage and
-export, use controlled test transports only. Inspect a scoped ZIP separately
-from a backup. In Backups and Data directory, cancel a preview before
-confirming a fresh one. After restoration, check read-only status in both
-sections, quit, and check the replacement on restart. Never use these data
-operations for software rollback.
+choices. Launch preference storage is not OS registration.
+
+### Data & Backups (#76, #79)
+
+Use a new disposable library and controlled test transports only. Check the
+portable bundle, ZIP, connection, backup and directory groups at 1600×900
+and 800×600. Try long synthetic paths and a denied destination. Drag between
+layouts and switch theme: keep drafts, scroll, errors and in-flight feedback
+inside their own groups, with the reading tint visible.
+
+Search for an inactive provider field, restore and directory preview. Check
+the real focus target or the missing prerequisite. No picker, provider
+switch, unlock, connection or write may start. Compare WebDAV and S3 fields;
+locked credentials stay masked and unavailable. Inspect a scoped ZIP apart
+from a backup. Use the portable import replay above for conflict handling.
+
+Create a disposable backup and refresh its list. Inspect restore and delete
+separately; cancel each. Distinguish scan and recovery from migration,
+switch and overwrite. Cancel the directory preview. With delayed preview
+results, check both completion orders against the mounted race cases: one
+target and focus owner only. Escape, leave or lock and unlock before a late
+completion. Verify no stale prompt, changed target or write. Compare the
+original library and backup inventory. Record any ordering that could not
+be exercised. For a separate, explicitly confirmed disposable handoff,
+check read-only status across groups until restart and verify the new
+library then. Never use data operations for software rollback.
+
+### Window and login behavior
 
 In General & System, test the window buttons and OS close separately.
 Maximize, restore and leave full screen; check the original window bounds.

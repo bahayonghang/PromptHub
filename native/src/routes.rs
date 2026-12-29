@@ -22,9 +22,7 @@ pub enum Location {
     General,
     Appearance,
     Security,
-    Storage,
-    Backup,
-    DataPath,
+    DataBackups,
     Commands,
 }
 
@@ -68,9 +66,9 @@ pub const DESTINATIONS: &[Destination] = &[
     section(Location::General, "general", |copy| copy.general),
     section(Location::Appearance, "appearance", |copy| copy.appearance),
     section(Location::Security, "security", |copy| copy.security),
-    section(Location::Storage, "storage", |copy| copy.storage),
-    section(Location::Backup, "backup", |copy| copy.backup),
-    section(Location::DataPath, "dataPath", |copy| copy.data_path),
+    section(Location::DataBackups, "dataBackups", |copy| {
+        copy.data_backups
+    }),
     section(Location::Commands, "commands", |copy| copy.commands),
 ];
 
@@ -109,9 +107,7 @@ mod tests {
             "general",
             "appearance",
             "security",
-            "storage",
-            "backup",
-            "dataPath",
+            "dataBackups",
             "commands",
         ];
         assert!(
