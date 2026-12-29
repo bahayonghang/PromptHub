@@ -16,7 +16,7 @@ use prompthub_core::{
 
 use crate::{
     controls::{Panel, action, field, focus_ref},
-    design::Palette,
+    design::Design,
     preferences::{index::Item, row as setting_row},
     workbench::rail::Icon,
 };
@@ -142,7 +142,7 @@ pub fn section(
     });
     dynamic(move || {
         let w = Words::for_tag(session.panel.language.get());
-        let c = session.panel.design.get().colors;
+        let c = session.panel.design;
         let mut body = view().flex_col().gap_3().p_1().max_w(px(528.)).flex_none();
         if !session.panel.host.active() {
             return body;
@@ -253,7 +253,7 @@ impl Security {
         mode: Mode,
         access: AuthorizationSnapshot,
         w: &'static Words,
-        c: Palette,
+        c: Memo<Design>,
         feedback: Option<Result<(), ErrorCode>>,
     ) -> View {
         let composing = self.composing;
@@ -332,7 +332,7 @@ impl Security {
             let submit = submit.clone();
             let mut group = view().flex_col().gap_1().child(text(label));
             if index == 1 {
-                group = group.child(text(w.length).text_color(rgb(c.muted)));
+                group = group.child(text(w.length).text_color(move || rgb(c.get().colors.muted)));
             }
             form = form.child(
                 group.child(

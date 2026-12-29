@@ -98,6 +98,12 @@ build predates these measurement nodes.
 The offline self-test also checks one through four columns, one result,
 short final bands and clipped trailing controls. It does not alter the plan.
 
+For local workbench candidates, opening Settings requires **General & System**
+to be selected and **Auto-save** to be visible. Each toggle must reach the
+expected state with its own matching **Saved** receipt, both off and on.
+A generic receipt, a stale opposite state or an unselected destination fails.
+The sealed v3 checks retain the original General destination.
+
 This mode waits for quiet foreground ownership, exercises mouse clicks
 (including held presses and bursts) and skips typing and wheel sequences.
 `gpui-core-readback-v1` records QPC input and client readbacks, **not** DXGI

@@ -1,6 +1,5 @@
 //! Search only catalog strings. Never index a draft, a persisted value, a
 //! rendered accessibility subtree, or a worker's status/error message.
-use crate::window::Material;
 use nsh_core::desktop::WindowMode;
 use prompthub_native::{
     locale::LibraryText,
@@ -96,6 +95,7 @@ pub(crate) enum Item {
     Fullscreen,
     WindowClose,
     Version,
+    SystemRefresh,
     Close,
     Login,
     Notifications,
@@ -128,7 +128,6 @@ pub(crate) fn matches(
     query: &str,
     tag: &str,
     family: &str,
-    material: Material,
     window_mode: WindowMode,
     unlocked: bool,
 ) -> Vec<Hit> {
@@ -163,12 +162,24 @@ pub(crate) fn matches(
                 Unlock | Setup if unlocked => Some(crate::privacy::Words::for_tag(tag).unlocked),
                 _ => None,
             };
+            let group = match item {
+                Language | AutoSave => Some(copy.editing),
+                Launch | Minimized | WindowMin | WindowMax | Fullscreen | WindowClose | Close
+                | Login => Some(copy.startup),
+                SystemRefresh | Notifications | Cache | DataFolder | Database | MediaFolder
+                | RulesFolder | BackupsFolder | Logs => Some(copy.system),
+                Version | Licenses | Channel | Check => Some(copy.updates),
+                Zoom | Contrast | Fonts | AddFont | FontSearch | ResetFonts | Earlier | Later
+                | RemoveFont => Some(copy.reading),
+                Family | Mode | Variant | Accent | Glass | Size | Density => Some(copy.style),
+                _ => None,
+            };
             let option = options.iter().copied().find(|s| matches(s));
             if category
                 || matches(title)
                 || matches(detail)
                 || option.is_some()
-                || prerequisite.is_some_and(matches)
+                || group.is_some_and(matches)
             {
                 hits.push(Hit {
                     item,
@@ -189,8 +200,68 @@ pub(crate) fn matches(
                     &[w.en, w.zh, w.zh_tw, w.ja, w.fr, w.de, w.es],
                 );
                 add(AutoSave, w.auto_save, text.auto_hint, &[]);
+                let platform = crate::system::Words::for_tag(tag);
+                let updates = crate::updates::Words::for_tag(tag);
+                add(
+                    Version,
+                    platform.version,
+                    platform.platform,
+                    &[updates.installed],
+                );
+                add(Licenses, updates.licenses, updates.read_licenses, &[]);
+                add(
+                    Channel,
+                    updates.channel,
+                    updates.ready,
+                    &[updates.stable, updates.preview],
+                );
+                add(
+                    Check,
+                    updates.check,
+                    updates.ready,
+                    &[updates.download, updates.install, updates.retry],
+                );
                 add(Launch, w.launch, w.launch_hint, &[]);
                 add(Minimized, w.minimized, text.minimized_hint, &[]);
+                let w = platform;
+                add(
+                    Close,
+                    w.close,
+                    text.close_hint,
+                    &[w.ask, w.minimize, w.exit],
+                );
+                add(Login, w.login, w.login_hint, &[w.on, w.off]);
+                let window = crate::window::Words::for_tag(tag);
+                let (maximize, fullscreen) = window.mode_labels(window_mode);
+                for (item, title) in [
+                    (WindowMin, window.minimize),
+                    (WindowMax, maximize),
+                    (Fullscreen, fullscreen),
+                    (WindowClose, window.close),
+                ] {
+                    add(item, title, text.window_hint, &[text.window_title]);
+                }
+                add(SystemRefresh, w.refresh, copy.system, &[]);
+                add(Notifications, w.notifications, text.notify_hint, &[w.test]);
+                add(Cache, w.cache, text.cache_hint, &[w.clear]);
+                for (item, title) in [
+                    (DataFolder, w.data),
+                    (Database, w.database),
+                    (MediaFolder, w.media),
+                    (RulesFolder, w.rule),
+                    (BackupsFolder, w.backup),
+                    (Logs, w.log),
+                ] {
+                    add(
+                        item,
+                        title,
+                        w.paths,
+                        &[
+                            text.path_list_hint,
+                            if item == Database { w.reveal } else { w.open },
+                        ],
+                    );
+                }
             }
             Location::Appearance => {
                 let w = super::Words::for_tag(tag);
@@ -215,12 +286,7 @@ pub(crate) fn matches(
                     &[w.frappe, w.macchiato, w.mocha],
                 );
                 add(Accent, w.accent, text.accent_hint, &w.accents());
-                add(
-                    Glass,
-                    w.native_glass,
-                    w.fluent_hint,
-                    &[w.material(material)],
-                );
+                add(Glass, w.native_glass, w.fluent_hint, &[text.glass_hint]);
                 add(
                     Size,
                     w.size,
@@ -306,47 +372,6 @@ pub(crate) fn matches(
                 );
                 add(Scan, w.scan, w.preview_recovery, &[w.recover]);
             }
-            Location::System => {
-                let w = crate::window::Words::for_tag(tag);
-                let (maximize, fullscreen) = w.mode_labels(window_mode);
-                for (item, title) in [
-                    (WindowMin, w.minimize),
-                    (WindowMax, maximize),
-                    (Fullscreen, fullscreen),
-                    (WindowClose, w.close),
-                ] {
-                    add(item, title, text.window_hint, &[text.window_title]);
-                }
-                let w = crate::system::Words::for_tag(tag);
-                add(Version, w.version, w.platform, &[w.refresh]);
-                add(
-                    Close,
-                    w.close,
-                    text.close_hint,
-                    &[w.ask, w.minimize, w.exit],
-                );
-                add(Login, w.login, w.login_hint, &[]);
-                add(Notifications, w.notifications, text.notify_hint, &[w.test]);
-                add(Cache, w.cache, text.cache_hint, &[w.clear]);
-                for (item, title) in [
-                    (DataFolder, w.data),
-                    (Database, w.database),
-                    (MediaFolder, w.media),
-                    (RulesFolder, w.rule),
-                    (BackupsFolder, w.backup),
-                    (Logs, w.log),
-                ] {
-                    add(
-                        item,
-                        title,
-                        w.paths,
-                        &[
-                            text.path_list_hint,
-                            if item == Database { w.reveal } else { w.open },
-                        ],
-                    );
-                }
-            }
             Location::Shortcuts => {
                 let w = crate::shortcuts::words::Words::for_tag(tag);
                 add(
@@ -358,17 +383,6 @@ pub(crate) fn matches(
                 add(Scope, w.scope, w.hint, &[w.local, w.global]);
                 add(Keys, w.accelerator, text.key_hint, &[w.add]);
                 add(Active, w.active, w.title, &[w.edit, w.remove]);
-            }
-            Location::Updates => {
-                let w = crate::updates::Words::for_tag(tag);
-                add(Licenses, w.licenses, w.read_licenses, &[]);
-                add(Channel, w.channel, w.ready, &[w.stable, w.preview]);
-                add(
-                    Check,
-                    w.check,
-                    w.ready,
-                    &[w.installed, w.download, w.install, w.unavailable],
-                );
             }
             Location::Library | Location::Dashboard => unreachable!(),
         }

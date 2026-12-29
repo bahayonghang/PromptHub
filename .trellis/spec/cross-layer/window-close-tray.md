@@ -10,7 +10,7 @@ The NSH application root is an invisible host, not a focus target.
 
 - `native/src/system/work.rs`: `set_close(&AppState, CloseAction)` calls
   `settings_update(&json!({"closeAction": action.as_str()}), state)` and
-  returns `Result<Settings, AppError>`. The control belongs in System.
+  returns `Result<Settings, AppError>`. The control belongs in General & System.
 - `crates/core/src/services/window.rs`: `parse_close_action(&str)` validates
   the stored setting. `CloseAction::decision()` selects the close behavior.
 - `native/src/window/exit.rs`: `Phase::quit(editor_open)` selects queue,
@@ -29,10 +29,11 @@ The NSH application root is an invisible host, not a focus target.
 - During opening, queue close until settings load. Explicit Quit takes
   precedence over queued close and `minimize_on_launch`. Start minimized
   requests OS minimization, not hiding. Startup preferences are not evidence
-  of login registration. Only System changes the OS entry and checks the
-  result. Global and local shortcuts are session-only; local bindings do not
-  operate while hidden.
-- The OS close button and System's close action consult the same policy.
+  of login registration. Only the explicit registration action in General &
+  System changes the OS entry and checks the result. Global and local
+  shortcuts are session-only; local bindings do not operate while hidden.
+- The OS close button and the Close action in General & System consult the
+  same policy.
   `ask` presents Cancel, Hide/Minimize and Exit. `minimize` calls `park`;
   `exit` calls `quit`. Cancel restores active input. The dialog's Exit and
   tray Exit bypass close policy, not the unsaved-work guard.

@@ -15,9 +15,8 @@ approved target, not implemented behavior. The baseline below still describes
 the existing desktop. As each slice lands, update its baseline and remove
 the corresponding pending rule.
 
-- Group Settings into General & System (including updates), Appearance,
-  Security, Data & Backups and Commands. Fit complete groups in two columns
-  when space permits. Keep search jumps and destructive confirmations distinct.
+- Combine transfer, backups and data directory in Data & Backups.
+  Keep search jumps and destructive confirmations distinct.
 - The rail and Ctrl/Cmd+K open Commands instead of a popup. Preserve prompt
   lookup, four actions, shortcut bindings and the editor leave guard. Restore
   the Commands query after editing a result. Keep settings search separate.
@@ -137,12 +136,24 @@ command takes precedence. Dismissing an overlay returns focus to its opener
 or a valid successor, not a recycled row. A late read must not undo a newer
 scroll or focus change.
 
-Settings search covers localized names and descriptions across nine categories,
-including collapsed sections, without indexing saved values. Choosing a result
-reveals and focuses the control, or explains its prerequisite without changing
-a preference or unlocking anything. Keep the scrollable detail pane at most
-980 logical units wide. Standard rows start at 64 units and reflow controls
-below the label and description before either becomes cramped.
+[General & System](https://github.com/bahayonghang/PromptHub/issues/75)
+opens first. Group language and Auto-save, startup and window behavior,
+system tools and locations, and version information with updates and offline
+notices. Keep Appearance and Security separate. Keep saved launch preferences
+distinct from actual OS login registration.
+
+Use the measured width inside the detail pane, after navigation, padding and
+gaps. Arrange whole groups in two columns only when both fit at the current
+text scale. Otherwise stack them in reading order. Align controls within
+each group and move them below the label and description before clipping.
+Bound short and sensitive forms. Preserve focus, composition, scroll, drafts,
+pending requests and feedback through reflow. Do not cover the reading tint.
+
+Search localized names, options and descriptions across all destinations,
+including collapsed sections. Never index saved values, secrets or status
+messages. A result reveals and focuses its exact control once or explains
+its prerequisite without changing anything. A delayed report must not steal
+focus after the user moves on.
 
 Apply the same visual hierarchy to the library, Dashboard, editor, Playground
 and overlays. [Windows acceptance #60](https://github.com/bahayonghang/PromptHub/issues/60)

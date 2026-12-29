@@ -32,9 +32,7 @@ pub enum Location {
     Storage,
     Backup,
     DataPath,
-    System,
     Shortcuts,
-    Updates,
 }
 
 pub struct Destination {
@@ -84,9 +82,7 @@ pub const DESTINATIONS: &[Destination] = &[
     section(Location::Storage, "storage", |copy| copy.storage),
     section(Location::Backup, "backup", |copy| copy.backup),
     section(Location::DataPath, "dataPath", |copy| copy.data_path),
-    section(Location::System, "system", |copy| copy.system),
     section(Location::Shortcuts, "shortcuts", |copy| copy.shortcuts),
-    section(Location::Updates, "updates", |copy| copy.updates),
 ];
 
 pub fn resolve(id: &str, section: Option<&str>) -> Option<&'static Destination> {
@@ -129,17 +125,24 @@ mod tests {
 
     #[test]
     fn every_mounted_settings_section_has_one_localized_destination() {
-        for section in [
+        let sections = [
             "general",
             "appearance",
             "security",
             "storage",
             "backup",
             "dataPath",
-            "system",
             "shortcuts",
-            "updates",
-        ] {
+        ];
+        assert!(
+            DESTINATIONS
+                .iter()
+                .filter_map(|d| d.settings_section)
+                .eq(sections)
+        );
+        assert!(resolve("settings", Some("system")).is_none());
+        assert!(resolve("settings", Some("updates")).is_none());
+        for section in sections {
             let route = resolve("settings", Some(section)).expect(section);
             assert_eq!(
                 DESTINATIONS

@@ -30,6 +30,8 @@ pub(crate) enum Icon {
     Commands,
     Settings,
     Language,
+    Monitor,
+    Download,
     Save,
     Launch,
     Minimize,
@@ -100,9 +102,9 @@ impl Icon {
             Self::Destination(Storage) => line::database(),
             Self::Destination(Backup) => line::history(),
             Self::Destination(DataPath) => line::folder_open(),
-            Self::Destination(System) => line::monitor(),
+            Self::Monitor => line::monitor(),
             Self::Destination(Shortcuts) => line::keyboard(),
-            Self::Destination(Updates) => line::download(),
+            Self::Download => line::download(),
         }
     }
 

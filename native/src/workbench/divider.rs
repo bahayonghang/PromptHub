@@ -148,6 +148,7 @@ impl Divider {
                     .element_ref(&target)
                     .size_full()
                     .accessible(true)
+                    .disabled(move || !self.enabled.get())
                     .accessibility_state(move || AccessibilityState {
                         disabled: !self.enabled.get(),
                         ..Default::default()

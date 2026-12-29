@@ -409,8 +409,16 @@ impl Editor {
                 Stage::Saved => words.saved,
                 Stage::Failed => words.failed,
             };
+            let mut message = text(feedback);
+            if let (Change::AutoSave(enabled), Stage::Saved) = (change.as_ref(), stage) {
+                message = message.test_id(if *enabled {
+                    "autosave-saved-on"
+                } else {
+                    "autosave-saved-off"
+                });
+            }
             let mut row = flow().child(
-                text(feedback)
+                message
                     .role(AccessibilityRole::Status)
                     .text_color(move || {
                         let c = design.get().colors;
@@ -518,10 +526,11 @@ impl Editor {
             move || editor.save(change.clone()),
         );
         let toggle = toggle.element_ref(&item.bind(self.focus_for(words, title)));
-        let toggle = if item == Item::AutoSave {
-            toggle.test_id("settings-auto-save")
-        } else {
-            toggle
+        let toggle = match item {
+            Item::AutoSave => toggle.test_id("settings-auto-save"),
+            Item::Launch => toggle.test_id("settings-launch"),
+            Item::Minimized => toggle.test_id("settings-minimized"),
+            _ => unreachable!(),
         };
         row(self.panel.design, icon, title, detail, toggle).child(self.feedback(title, words))
     }
@@ -532,9 +541,58 @@ impl Editor {
             .flex_col()
             .flex_none()
             .min_w(px(0.))
-            .max_w(px(980.))
             .gap(move || px(if design.get().comfortable { 12. } else { 8. }))
     }
+}
+
+/// The parent has already removed the rail, divider and detail padding.
+/// Change only geometry: fields, scroll owners and tab order stay mounted.
+pub(crate) fn groups(design: Memo<Design>, sections: impl IntoIterator<Item = View>) -> View {
+    const GAP: f32 = 24.;
+    let available = signal(0.);
+    let column = computed(move || {
+        let width = available.get();
+        let half = (width - GAP) / 2.;
+        // Reserve a readable label and a control well at the current text
+        // scale. Inside a section, flex wrap uses the actual shaped widths.
+        if half >= 448. * design.get().scale.max(1.) {
+            half.floor()
+        } else {
+            width
+        }
+    });
+    view()
+        .flex_row()
+        .flex_wrap()
+        .flex_none()
+        .items_start()
+        .min_w(px(0.))
+        .gap(px(GAP))
+        .on_layout(move |bounds: &Bounds<Points>| available.set(bounds.size.width.0))
+        .children(sections.into_iter().map(move |section| {
+            view()
+                .flex_col()
+                .flex_none()
+                .w(move || px(column.get()))
+                .child(section.max_w(move || px(720. * design.get().scale.max(1.))))
+        }))
+}
+
+pub(crate) fn group(design: Memo<Design>, title: impl IntoReactive<SharedString>) -> View {
+    view()
+        .flex_col()
+        .flex_none()
+        .min_w(px(0.))
+        .gap_2()
+        .border_t_1()
+        .border_color(move || rgb(design.get().colors.line))
+        .pt_3()
+        .child(
+            text(title)
+                .role(AccessibilityRole::Header)
+                .text_size(px(18.))
+                .font_weight(FontWeight::SEMIBOLD),
+        )
 }
 
 /// Flex wrapping measures the actual control, including the active font.
@@ -551,11 +609,7 @@ pub(crate) fn row(
         .flex_none()
         .min_w(px(0.))
         .min_h(px(64.))
-        .border_1()
-        .border_color(move || rgb(design.get().colors.line))
-        .rounded(px(8.))
-        .px_4()
-        .py_3()
+        .py_2()
         .child(
             flow()
                 .gap_3()
@@ -722,16 +776,26 @@ fn language_picker(
         .child(editor.feedback(w.language, w))
 }
 
-pub(crate) fn general(panel: Panel, receipts: GeneralReceipts) -> AnyElement {
+pub(crate) fn general(
+    panel: Panel,
+    receipts: GeneralReceipts,
+    surface: crate::library::Surface,
+    editor: Rc<crate::editor::Editor>,
+) -> AnyElement {
+    let design = panel.design;
+    let (window, tools) = crate::system::sections(panel.clone());
+    let updates = crate::updates::section(panel.clone(), editor);
     let auto_save = Editor::with_status(panel.clone(), receipts.auto_save);
     let language_editor = Editor::with_status(panel.clone(), receipts.language);
-    let editor = Editor::new(panel);
-    dynamic(move || {
-        let language = editor.panel.language.get();
+    let language = panel.language;
+    let settings = panel.settings;
+    let enabled = computed(move || settings.with(|s| s.auto_save));
+    let editing = dynamic(move || {
+        let language = language.get();
         let words = Words::for_tag(language);
-        let saved = editor.panel.settings.get();
         let t = CopyText::for_tag(language);
-        editor
+        let auto_save = auto_save.clone();
+        language_editor
             .body()
             .child(language_picker(
                 &language_editor,
@@ -739,17 +803,35 @@ pub(crate) fn general(panel: Panel, receipts: GeneralReceipts) -> AnyElement {
                 words,
                 t.language_hint,
             ))
-            .child(auto_save.switch(
-                (Item::AutoSave, Icon::Save, words.auto_save, t.auto_hint),
-                words,
-                saved.auto_save,
-                Change::AutoSave(!saved.auto_save),
-            ))
+            .child(dynamic(move || {
+                auto_save.switch(
+                    (Item::AutoSave, Icon::Save, words.auto_save, t.auto_hint),
+                    words,
+                    enabled.get(),
+                    Change::AutoSave(!enabled.get()),
+                )
+            }))
+    });
+    let launch = computed(move || {
+        settings.with(|s| {
+            (
+                s.launch_at_startup.unwrap_or(false),
+                s.minimize_on_launch.unwrap_or(false),
+            )
+        })
+    });
+    let editor = Editor::new(panel);
+    let startup = dynamic(move || {
+        let words = Words::for_tag(language.get());
+        let (start, minimized) = launch.get();
+        let t = CopyText::for_tag(language.get());
+        editor
+            .body()
             .child(editor.switch(
                 (Item::Launch, Icon::Launch, words.launch, words.launch_hint),
                 words,
-                saved.launch_at_startup.unwrap_or(false),
-                Change::Launch(!saved.launch_at_startup.unwrap_or(false)),
+                start,
+                Change::Launch(!start),
             ))
             .child(editor.switch(
                 (
@@ -759,10 +841,29 @@ pub(crate) fn general(panel: Panel, receipts: GeneralReceipts) -> AnyElement {
                     t.minimized_hint,
                 ),
                 words,
-                saved.minimize_on_launch.unwrap_or(false),
-                Change::Minimized(!saved.minimize_on_launch.unwrap_or(false)),
+                minimized,
+                Change::Minimized(!minimized),
             ))
-    })
+    });
+    groups(
+        design,
+        [
+            group(design, move || surface.copy().editing)
+                .test_id("settings-editing")
+                .child(editing),
+            group(design, move || surface.copy().updates)
+                .test_id("settings-version")
+                .child(updates),
+            group(design, move || surface.copy().startup)
+                .test_id("settings-startup")
+                .child(startup)
+                .child(window)
+                .child(surface.window_controls()),
+            group(design, move || surface.copy().system)
+                .test_id("settings-tools")
+                .child(tools),
+        ],
+    )
     .into_element()
 }
 
@@ -840,14 +941,21 @@ pub fn appearance(panel: Panel) -> AnyElement {
         let words = Words::for_tag(editor.panel.language.get());
         let reading = editor.clone();
         let choices = editor.clone();
+        let design = editor.panel.design;
+        let copy = prompthub_native::locale::LibraryText::for_tag(editor.panel.language.get());
         // Keep the picker and its native text session outside both changing groups.
-        editor
-            .body()
-            .child(dynamic(move || {
-                reading_controls(&reading.panel, words, zoom_target, contrast_target)
-            }))
-            .child(dynamic(move || appearance_choices(&choices, words)))
-            .child(fonts.section(editor.clone(), words))
+        groups(
+            design,
+            [
+                group(design, copy.reading)
+                    .child(dynamic(move || {
+                        reading_controls(&reading.panel, words, zoom_target, contrast_target)
+                    }))
+                    .child(fonts.section(editor.clone(), words)),
+                group(design, copy.style)
+                    .child(dynamic(move || appearance_choices(&choices, words))),
+            ],
+        )
     })
     .into_element()
 }

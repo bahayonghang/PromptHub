@@ -538,7 +538,7 @@ impl Surface {
             let t = CopyText::for_tag(self.language.get());
             let mut group = row(
                 self.design,
-                Icon::Destination(prompthub_native::routes::Location::System),
+                Icon::Monitor,
                 t.window_title,
                 t.window_hint,
                 view()

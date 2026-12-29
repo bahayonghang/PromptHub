@@ -12,7 +12,7 @@ use crate::{
     controls::{FocusMemory, choice_feedback, focus_ref, quiet, remember_focus, text_input},
     design::Appearance,
     preferences::index::{self, CopyText, Hit, Item},
-    window::{Material, window_mode},
+    window::window_mode,
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -20,7 +20,6 @@ struct Scope {
     tag: &'static str,
     family: &'static str,
     mode: &'static str,
-    material: Material,
     window_mode: WindowMode,
     access: Option<AuthorizationSnapshot>,
 }
@@ -33,7 +32,6 @@ impl Scope {
             tag: panel.language.get(),
             family: theme.family,
             mode: theme.mode,
-            material: panel.host.material.get(),
             window_mode,
             access: live.editor.authorization.get(),
         }
@@ -154,7 +152,6 @@ impl Finder {
                     query,
                     scope.tag,
                     scope.family,
-                    scope.material,
                     scope.window_mode,
                     scope.access.is_some_and(|a| a.is_unlocked()),
                 )
@@ -266,7 +263,7 @@ impl Finder {
         view()
             .flex_col()
             .flex_none()
-            .max_w(px(980.))
+            .max_w(move || px(760. * design.get().scale.max(1.)))
             .px_5()
             .pb_2()
             .gap_2()

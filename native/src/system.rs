@@ -25,7 +25,6 @@ use nsh_core::{
 use prompthub_core::{
     commands::{self, system},
     error::{AppError, ErrorCode},
-    identity::VERSION,
     models::Settings,
     services::window::{self, CloseAction, PlatformFeature, RuntimePathsReport},
     state::{AppState, AuthorizationSnapshot},
@@ -188,7 +187,7 @@ struct Session {
     login_button: ElementRef,
 }
 
-pub fn section(panel: Panel) -> AnyElement {
+pub(crate) fn sections(panel: Panel) -> (AnyElement, AnyElement) {
     let session = Rc::new(Session {
         panel,
         owner: Owner::current(),
@@ -211,53 +210,22 @@ pub fn section(panel: Panel) -> AnyElement {
             mount.run(Job::Refresh);
         }
     });
-    dynamic(move || {
-        let w = Words::for_tag(session.panel.language.get());
-        let design = session.panel.design.get();
-        let c = design.colors;
-        let gap = if design.compact {
-            12.
-        } else if design.comfortable {
-            24.
-        } else {
-            20.
-        };
+    // Both groups share the same report, admission gate and job receipts.
+    let design = session.panel.design;
+    let language = session.panel.language;
+    let group = move |title, hint, controls| row(design, Icon::Monitor, title, hint, controls);
+    let startup = session.clone();
+    let window = dynamic(move || {
+        let session = &startup;
+        let w = Words::for_tag(language.get());
+        let t = CopyText::for_tag(language.get());
+        let c = design.get().colors;
         let close = session.clone();
         let login = session.clone();
-        let cache = session.clone();
-        let paths = session.clone();
-        let dialog = session.clone();
-        let t = CopyText::for_tag(session.panel.language.get());
-        let group = |title, hint, controls| {
-            row(
-                session.panel.design,
-                Icon::Destination(prompthub_native::routes::Location::System),
-                title,
-                hint,
-                controls,
-            )
-        };
         view()
             .flex_col()
             .flex_none()
-            .gap(px(gap))
-            .p_1()
-            .child(
-                flow()
-                    .child(text(format!("{}: {VERSION}", w.version)))
-                    .child(text(format!(
-                        "{}: {} ({})",
-                        w.platform,
-                        std::env::consts::OS,
-                        std::env::consts::ARCH
-                    )))
-                    .child(
-                        session
-                            .button(w.refresh, w.refresh, c, Job::Refresh)
-                            .element_ref(&Item::Version.target()),
-                    )
-                    .child(session.feedback(w, |job| job == Job::Refresh)),
-            )
+            .gap_2()
             .child(
                 group(
                     w.close,
@@ -274,6 +242,27 @@ pub fn section(panel: Panel) -> AnyElement {
                 )
                 .child(session.feedback(w, |job| matches!(job, Job::Login(_)))),
             )
+    });
+    let tools = dynamic(move || {
+        let w = Words::for_tag(language.get());
+        let t = CopyText::for_tag(language.get());
+        let c = design.get().colors;
+        let cache = session.clone();
+        let paths = session.clone();
+        let dialog = session.clone();
+        view()
+            .flex_col()
+            .flex_none()
+            .gap_2()
+            .child(
+                flow()
+                    .child(
+                        session
+                            .button(w.refresh, w.refresh, c, Job::Refresh)
+                            .element_ref(&Item::SystemRefresh.target()),
+                    )
+                    .child(session.feedback(w, |job| job == Job::Refresh)),
+            )
             .child(group(
                 w.notifications,
                 t.notify_hint,
@@ -281,6 +270,7 @@ pub fn section(panel: Panel) -> AnyElement {
                     .child(
                         session
                             .button(w.test, w.test, c, Job::Notify(w.sample))
+                            .test_id("notification-test")
                             .element_ref(&Item::Notifications.target()),
                     )
                     .child(session.feedback(w, |job| matches!(job, Job::Notify(_)))),
@@ -295,10 +285,24 @@ pub fn section(panel: Panel) -> AnyElement {
             )
             .child(
                 group(w.paths, t.path_list_hint, view()).child(dynamic(move || {
-                    paths
-                        .paths
-                        .get()
-                        .map(|report| paths.locations(w, c, &report))
+                    let report = paths.paths.get();
+                    if report.is_none()
+                        && matches!(paths.status.get(), Some((Job::Refresh, Status::Failed(_))))
+                    {
+                        for item in [
+                            Item::Login,
+                            Item::Cache,
+                            Item::DataFolder,
+                            Item::Database,
+                            Item::MediaFolder,
+                            Item::RulesFolder,
+                            Item::BackupsFolder,
+                            Item::Logs,
+                        ] {
+                            item.unavailable(w.failed);
+                        }
+                    }
+                    report.map(|report| paths.locations(w, c, &report))
                 })),
             )
             .child(dynamic(move || {
@@ -306,8 +310,8 @@ pub fn section(panel: Panel) -> AnyElement {
                 let dialog = dialog.clone();
                 Some(dialog.panel.host.present(move || dialog.dialog(w, c)))
             }))
-    })
-    .into_element()
+    });
+    (window.into_element(), tools.into_element())
 }
 
 impl Session {

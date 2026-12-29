@@ -86,6 +86,13 @@ enum Phase {
 }
 
 impl Phase {
+    fn busy(&self) -> bool {
+        matches!(
+            self,
+            Self::Saving | Self::Checking | Self::Downloading | Self::Installing
+        )
+    }
+
     fn message(&self, w: &Words, progress: Signal<Progress>) -> String {
         match self {
             Self::Loading => return String::new(),
@@ -136,6 +143,7 @@ impl Session {
     fn start(self: &Rc<Self>, job: Job) {
         let panel = &self.panel;
         if !self.owner.is_live()
+            || self.phase.with_untracked(Phase::busy)
             || panel.saving.get_untracked()
             || panel.maintenance_busy.get_untracked()
             || !untracked(|| panel.host.active())
@@ -303,25 +311,14 @@ pub fn section(panel: Panel, editor: Rc<Editor>) -> AnyElement {
             body = body.child(text(w.fixture).text_color(rgb(colors.muted)));
         }
         let unavailable = matches!(status, Phase::Loading | Phase::Error(Failure::Unavailable));
-        let busy = panel.saving.get()
-            || panel.maintenance_busy.get()
-            || matches!(
-                status,
-                Phase::Saving | Phase::Checking | Phase::Downloading | Phase::Installing
-            );
+        let busy = panel.saving.get() || panel.maintenance_busy.get() || status.busy();
         if matches!(status, Phase::Error(Failure::Unavailable)) {
             Item::Channel.unavailable(w.unavailable);
             Item::Check.unavailable(w.unavailable);
             return body.child(
-                row(
-                    panel.design,
-                    Icon::Destination(prompthub_native::routes::Location::Updates),
-                    w.check,
-                    w.unavailable,
-                    view(),
-                )
-                .role(AccessibilityRole::Status)
-                .accessibility_live_region(|| LiveRegion::Polite),
+                row(panel.design, Icon::Download, w.check, w.unavailable, view())
+                    .role(AccessibilityRole::Status)
+                    .accessibility_live_region(|| LiveRegion::Polite),
             );
         }
         if !unavailable {
@@ -368,7 +365,7 @@ pub fn section(panel: Panel, editor: Rc<Editor>) -> AnyElement {
             }
             body = body.child(row(
                 panel.design,
-                Icon::Destination(prompthub_native::routes::Location::Updates),
+                Icon::Download,
                 w.channel,
                 w.ready,
                 channels,
@@ -386,6 +383,21 @@ pub fn section(panel: Panel, editor: Rc<Editor>) -> AnyElement {
                 Phase::Error(_) => w.retry,
                 _ => w.check,
             };
+            let target = crate::controls::focus_ref();
+            Item::Check.resolve(move |hit| {
+                // Only one step exists at a time. Explain the required step
+                // rather than focusing a different action (notably Install).
+                let requested = if hit.detail == w.ready {
+                    w.check
+                } else {
+                    hit.detail
+                };
+                if requested == caption || (requested == w.check && caption == w.retry) {
+                    Ok(target)
+                } else {
+                    Err(caption)
+                }
+            });
             let run = session.clone();
             body = body.child(
                 view().flex_row().child(
@@ -394,9 +406,11 @@ pub fn section(panel: Panel, editor: Rc<Editor>) -> AnyElement {
                         run.start(job);
                     })
                     .test_id("update-action")
-                    .element_ref(&Item::Check.target()),
+                    .element_ref(&target),
                 ),
             );
+        } else if !unavailable {
+            Item::Check.unavailable(w.busy);
         }
         body
     });

@@ -340,7 +340,7 @@ and close behavior. Mark unavailable scenes unverified.
 ### Functional icons and offline notices (#72)
 
 Use the staged development pair offline, without a checkout or sidecar
-notices beside the executables. From Settings, open version information
+notices beside the executables. In General & System, open version information
 and reach the Kubai licenses with the keyboard. Read through the end,
 compare with the pinned MIT license and applicable third-party notices,
 then return by keyboard. Repeat after changing language. Do not launch an
@@ -586,11 +586,35 @@ Verify Distribution and Recent edits at minimum width. Delete a synthetic
 Prompt and reopen Dashboard to check that its events have disappeared.
 Run `just ci` for local midnight, daylight saving transitions and concurrent copies.
 
+### Settings grouping and search (#75, #79)
+
+Start at 1600×900 logical units, default scale and a 232-unit rail.
+Open Settings. General & System should be selected with two columns of
+complete groups. Tab through language and Auto-save, startup and window
+behavior, system tools and file locations, version information and updates.
+Confirm that merely opening Settings does not register at login, send a
+notification, clear a cache or check for an update. Read the offline notices.
+
+At fixed client width, drag the divider past the stacking point and back
+with a field focused. Repeat with an uncommitted IME draft, a pending save
+and a visible receipt. Record the same field, caret, text, scroll position,
+single write and feedback. Compare 800×600, 200% text, a long translation and
+both themes; no clipped controls, horizontal page scroll or second page fill.
+Open a cache confirmation without applying it. Attempt to drag behind it,
+resize the window, check the target and focus, then cancel.
+
+Check all seven catalogs. Search by label, description and nested option.
+Change theme, window mode and access, then repeat; no stale hits, stored
+values, passwords or status text. Leave a system result before its report
+arrives and check focus stays put. In Security check setup, unlock, lock
+and password change on a separate disposable library.
+
 In Settings, press Ctrl+F and search for **Dark variant** with Native Glass
 active. Select the result. It should explain the Catppuccin requirement
 without switching themes. Search for **Auto-save** and press Enter. Check
-that focus moves to the switch without toggling it. Change the value once,
-navigate to another setting and verify the saved value after a full restart.
+that focus moves to the switch without toggling it. Save both off and on.
+For each state check its own **Saved** receipt, navigate to another setting
+and verify the saved value after a full restart.
 A failed write should identify the setting and offer an explicit retry.
 
 In Appearance, window zoom and increased contrast do not change Windows or
@@ -603,7 +627,7 @@ confirming a fresh one. After restoration, check read-only status in both
 sections, quit, and check the replacement on restart. Never use these data
 operations for software rollback.
 
-In Settings → System, test the window buttons and OS close separately.
+In General & System, test the window buttons and OS close separately.
 Maximize, restore and leave full screen; check the original window bounds.
 Reopen with each close policy. Under Ask, cancel once and then hide an
 unsaved draft. Run the six helper actions while hidden, check that focus
@@ -615,14 +639,14 @@ taskbar instead.
 
 Shortcuts last for the session. Try a local Dashboard shortcut while
 focused and hidden, then a global Show shortcut and a conflicting binding
-in a second isolated library. General → Start minimized and Launch at
-startup are saved preferences. Only test System → PromptHub sign-in
+in a second isolated library. In General & System, Start minimized and Launch
+at startup are saved preferences. Only test actual PromptHub sign-in
 registration on a disposable Windows login. Record actual registration,
 notification delivery and permission denial separately from UI messages.
 
 ### Signed updates (#42)
 
-Settings → Updates shows the installed version and whether this installation
+General & System shows the installed version and whether this installation
 can check a trusted source. Ordinary unmanaged builds cannot check or install.
 Use the [disposable signed-pair replay](update/README.md) for the Windows
 supervisor, rejection vectors, same-root reads and recovery. Its local-only

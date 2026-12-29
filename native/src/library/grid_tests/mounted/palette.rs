@@ -500,6 +500,9 @@ fn auto_save_retry_is_unavailable_only_while_another_preference_is_writing() {
         })
     };
     window.until(|w| available(w, false));
+    assert!(window.find("autosave-saved-on").is_none());
+    assert!(window.find("autosave-saved-off").is_none());
+    assert_eq!(settings_get(&desktop).unwrap().auto_save, original);
     press_label(&mut window, "Appearance");
     let db = pool.get().unwrap();
     db.execute_batch("DROP TRIGGER deny_save").unwrap();

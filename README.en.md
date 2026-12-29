@@ -74,7 +74,9 @@ Click a row or card once to open Content, or navigate with the arrow keys and pr
 
 Switch editor tabs with the arrow keys without losing the draft. History compares saved revisions and asks before restoring one. Playground runs a saved version, not your unsaved edits. Choose Local echo to try it without a network request or API key.
 
-In Settings, press Ctrl+F to search all nine categories in the current language. Use the arrow keys and Enter to go to a control. Search looks at public labels and descriptions, not your values. If a setting is unavailable, the result explains what it needs without changing anything. Escape clears the search before returning to the library.
+Settings opens at General & System. Find language, Auto-save, window behavior, system tools, updates and offline licenses here. Saving a startup preference does not register the app with the OS. Groups stack when the detail pane is narrow.
+
+Press Ctrl+F in Settings to search all destinations in the current language. Use the arrow keys and Enter to go to a control. Search looks at public labels and descriptions, not your values. If a setting is unavailable, the result explains what it needs without changing anything. Escape clears the search before returning to the library.
 
 On eligible Windows 11 systems, Native Glass requests system Acrylic behind navigation and the reading pane. Check Appearance for the effective material and restrictions. Inactive windows, high contrast, disabled effects and unsupported systems use solid surfaces.
 

@@ -237,6 +237,188 @@ fn display_scale(window: &mut Window, scale: f32) {
 }
 
 #[test]
+fn settings_groups_reflow_during_drag_without_replacing_a_composing_owner_or_its_save() {
+    use TouchPhase::*;
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let initial = settings_get(&state).unwrap().auto_save;
+    let (send, reading) = tokio::sync::watch::channel(Reading::default());
+    let mut w = Window::with_context(
+        state.state.clone(),
+        by_title(),
+        desktop(nsh_core::platform::Os::Windows).with(reading),
+    );
+    w.core.set_viewport(size(px(1600.), px(600.)));
+    w.press("nav-settings");
+    w.until(|w| w.find("cache-clear").is_some());
+    let pool = state.pool.lock().unwrap().clone().unwrap();
+    let held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
+    w.press("settings-auto-save");
+    let control = w.id("settings-auto-save");
+    let scroll = w.id("settings-scroll");
+    let input = w.id("settings-search");
+    w.command("mod+f");
+    w.core.set_states(input, nsh_core::tailwind::state::FOCUSED);
+    w.core
+        .component_event(input, EventKind::Focus, &EventPayload::None);
+    w.compose_at("settings-search", true);
+    w.type_text("settings-search", "Kubai Icons", 1);
+    w.scroll_to("settings-scroll", 48.);
+    let applied = w.applied.get(&scroll).copied();
+    let order = |w: &Window| {
+        w.order
+            .iter()
+            .filter_map(|id| {
+                let node = w.nodes.get(id)?;
+                node.focus_stop(true).then_some(*id)
+            })
+            .collect::<Vec<_>>()
+    };
+    let tab = order(&w);
+    let wide = |w: &Window| {
+        let first = w.core.measure(w.id("settings-editing")).unwrap();
+        let next = w.core.measure(w.id("settings-version")).unwrap();
+        next.page.x > first.page.x && next.page.y == first.page.y
+    };
+    assert!(wide(&w));
+    pointer(&mut w, Start, 232.);
+    for (x, expected) in [(820., false), (232., true)] {
+        pointer(&mut w, Move, x);
+        assert_eq!(width(&w), x);
+        assert_eq!(wide(&w), expected);
+        assert_eq!(order(&w), tab);
+        assert_eq!(w.id("settings-auto-save"), control);
+        assert!(w.nodes[&control].accessibility.state.disabled);
+        assert!(w.text.values().any(|s| s == "Saving…"));
+        assert_eq!(w.id("settings-search"), input);
+        assert_eq!(w.focus, Some(input));
+        assert!(w.find("settings-results").is_none());
+        assert_eq!(w.id("settings-scroll"), scroll);
+        assert_eq!(w.applied.get(&scroll).copied(), applied);
+    }
+    pointer(&mut w, End, 232.);
+    send.send_replace(Reading {
+        percent: 200,
+        contrast: true,
+    });
+    w.core.set_font_scale(2.);
+    w.until(|w| !wide(w));
+    assert!(w.binding("enter", false).is_none());
+    assert_eq!(w.id("settings-search"), input);
+    assert_eq!(w.focus, Some(input));
+    w.press("settings-auto-save");
+    drop(held);
+    let receipt = if initial {
+        "autosave-saved-off"
+    } else {
+        "autosave-saved-on"
+    };
+    w.until(|w| w.find(receipt).is_some());
+    send.send_replace(Reading::default());
+    w.core.set_font_scale(1.);
+    w.until(wide);
+    assert_eq!(w.id("settings-scroll"), scroll);
+    assert_eq!(w.applied.get(&scroll).copied(), applied);
+    assert_eq!(w.id("settings-search"), input);
+    assert_eq!(w.focus, Some(input));
+    assert_eq!(w.text[&w.id(receipt)], "Saved");
+    assert!(w.find("settings-results").is_none());
+    w.compose_at("settings-search", false);
+    let background = w.fills[&w.id("workbench-content")];
+    w.command("mod+shift+l");
+    w.until(|w| w.fills[&w.id("workbench-content")] != background);
+    assert_eq!(w.id("settings-search"), input);
+    assert_eq!(w.focus, Some(input));
+    assert_eq!(w.id("settings-scroll"), scroll);
+    assert_eq!(w.applied.get(&scroll).copied(), applied);
+    assert_eq!(w.text[&w.id(receipt)], "Saved");
+    w.command("enter");
+    assert_eq!(w.focus, Some(w.id("icon-notices")));
+    assert_eq!(settings_get(&state).unwrap().auto_save, !initial);
+}
+
+#[test]
+fn settings_confirmation_blocks_the_divider_and_survives_window_reflow() {
+    use TouchPhase::*;
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let mut w = workbench(state.state.clone());
+    w.core.set_viewport(size(px(1600.), px(900.)));
+    w.press("nav-settings");
+    w.until(|w| w.find("cache-clear").is_some());
+    let origin = w.id("cache-clear");
+    w.press("cache-clear");
+    let panel = w.id("cache-confirmation");
+    let cancel = w.focus.unwrap();
+    assert_eq!(
+        w.nodes[&cancel].accessibility.label.as_deref(),
+        Some("Cancel")
+    );
+    pointer(&mut w, Start, 232.);
+    pointer(&mut w, Move, 840.);
+    assert_eq!(width(&w), 232.);
+    pointer(&mut w, End, 840.);
+    w.key(DIVIDER, "ArrowRight");
+    assert_eq!(width(&w), 232.);
+    assert!(w.nodes[&w.id(DIVIDER)].accessibility.state.disabled);
+    for x in [800., 720., 1600.] {
+        w.core.set_viewport(size(px(x), px(600.)));
+        w.render();
+        assert_eq!(w.id("cache-confirmation"), panel);
+        assert_eq!(w.focus, Some(cancel));
+        assert!(w.nodes.contains_key(&cancel));
+        assert!(w.label("cache-confirmation").contains("cache folder"));
+    }
+    w.command("escape");
+    assert!(w.find("cache-confirmation").is_none());
+    assert_eq!(w.focus, Some(origin));
+    assert!(!w.nodes[&w.id(DIVIDER)].accessibility.state.disabled);
+}
+
+#[test]
+fn settings_security_keeps_masked_input_and_ime_through_zoom_and_contrast() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let (send, reading) = tokio::sync::watch::channel(Reading::default());
+    let mut w = Window::with_context(
+        state.state.clone(),
+        by_title(),
+        desktop(nsh_core::platform::Os::Windows).with(reading),
+    );
+    w.press("nav-settings");
+    w.press("nav-security");
+    w.until(|w| w.find("security-new").is_some());
+    let input = w.id("security-new");
+    let draft = "synthetic-draft";
+    w.type_text("security-new", draft, 1);
+    w.compose_at("security-new", true);
+    let color = w.fills[&w.id("workbench-content")];
+    send.send_replace(Reading {
+        percent: 200,
+        contrast: true,
+    });
+    w.core.set_font_scale(2.);
+    w.until(|w| w.fills[&w.id("workbench-content")] != color);
+    pointer(&mut w, TouchPhase::Start, 232.);
+    pointer(&mut w, TouchPhase::End, 600.);
+    assert_eq!(w.id("security-new"), input);
+    assert_eq!(w.focus, Some(input));
+    assert!(w.binding("mod+f", false).is_none());
+    w.compose_at("security-new", false);
+    w.press("security-setup");
+    assert_eq!(w.focus, Some(w.id("security-confirm")));
+    assert!(w.text[&w.id("security-feedback")].contains("match"));
+    assert!(!w.nodes.values().any(|node| {
+        node.accessibility
+            .label
+            .as_deref()
+            .is_some_and(|label| label.contains(draft))
+    }));
+    w.type_text("settings-search", draft, 1);
+    assert!(w.find("settings-empty").is_some());
+}
+
+#[test]
 fn divider_aborts_an_interrupted_settings_drag_without_losing_the_search_draft() {
     use TouchPhase::*;
     let root = tempfile::tempdir().unwrap();

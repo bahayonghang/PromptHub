@@ -16,6 +16,15 @@ pub(super) fn version(panel: &Panel) -> AnyElement {
     let design = panel.design;
     dynamic(move || {
         let w = Words::for_tag(language.get());
+        let system = crate::system::Words::for_tag(language.get());
+        let version = format!(
+            "{}: {} · {}: {} ({})",
+            w.installed,
+            identity::VERSION,
+            system.platform,
+            get_platform(),
+            std::env::consts::ARCH
+        );
         let open = signal(false);
         let toggle = Item::Licenses.target();
         let reader = focus_ref();
@@ -31,14 +40,18 @@ pub(super) fn version(panel: &Panel) -> AnyElement {
             .flex_none()
             .gap_2()
             .child(
-                text(format!(
-                    "{}: {} · {} {}",
-                    w.installed,
-                    identity::VERSION,
-                    get_platform(),
-                    std::env::consts::ARCH
-                ))
-                .font_weight(FontWeight::SEMIBOLD),
+                view()
+                    .test_id("installed-version")
+                    .focusable(true)
+                    .accessible(true)
+                    .role(AccessibilityRole::Status)
+                    .element_ref(&Item::Version.target())
+                    .label(version.clone())
+                    .focus_visible(|s| {
+                        s.outline(px(2.))
+                            .outline_color(move || rgb(design.get().colors.focus()))
+                    })
+                    .child(text(version).font_weight(FontWeight::SEMIBOLD)),
             )
             .child(
                 view().flex_row().child(

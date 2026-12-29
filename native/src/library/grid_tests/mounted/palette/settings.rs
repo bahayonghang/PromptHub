@@ -2,6 +2,68 @@ use super::*;
 use nsh_core::desktop::{WindowMode, WindowState};
 
 #[test]
+fn general_and_system_opens_as_one_destination_with_local_save_receipts() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let mut window = workbench(state.state.clone());
+    window.press("nav-settings");
+    assert_eq!(window.label("nav-general"), "General & System");
+    assert!(
+        window.nodes[&window.id("nav-general")]
+            .accessibility
+            .state
+            .selected
+    );
+    assert!(window.find("nav-system").is_none());
+    assert!(window.find("nav-updates").is_none());
+    window.until(|w| w.find("cache-clear").is_some());
+    assert!(window.find("icon-notices").is_some());
+    let saved = settings_get(&state).unwrap();
+    let initial = saved.auto_save;
+    let viewport = window.core.measure(window.id("settings-scroll")).unwrap();
+    window.type_text("settings-search", "Launch at startup", 1);
+    window.press("settings-result-launch");
+    assert_eq!(window.focus, Some(window.id("settings-launch")));
+    assert_eq!(settings_get(&state).unwrap(), saved);
+    window.press("settings-launch");
+    window.until(|w| w.text.values().any(|s| s == "Saved"));
+    assert_eq!(
+        settings_get(&state).unwrap().launch_at_startup,
+        Some(!saved.launch_at_startup.unwrap_or(false))
+    );
+    assert!(window.find("autosave-saved-on").is_none());
+    assert!(window.find("autosave-saved-off").is_none());
+    for value in [!initial, initial] {
+        let (receipt, stale, checked) = if value {
+            ("autosave-saved-on", "autosave-saved-off", Checked::True)
+        } else {
+            ("autosave-saved-off", "autosave-saved-on", Checked::False)
+        };
+        assert!(window.find(receipt).is_none());
+        window.press("settings-auto-save");
+        window.until(|w| w.find(receipt).is_some());
+        assert_eq!(window.text[&window.id(receipt)], "Saved");
+        assert!(window.find(stale).is_none());
+        let switch = &window.nodes[&window.id("settings-auto-save")].accessibility;
+        assert_eq!(switch.role, AccessibilityRole::Switch);
+        assert_eq!(switch.label.as_deref(), Some("Auto-save"));
+        assert!(!switch.state.disabled);
+        assert_eq!(switch.state.checked, Some(checked));
+        for name in ["settings-auto-save", receipt] {
+            let control = window.core.measure(window.id(name)).unwrap();
+            assert!(control.frame.size.height.0 > 0.);
+            assert!(control.page.y >= viewport.page.y);
+            assert!(
+                control.page.y + control.frame.size.height
+                    <= viewport.page.y + viewport.frame.size.height,
+                "{name}: {control:?} {viewport:?}"
+            );
+        }
+        assert_eq!(settings_get(&state).unwrap().auto_save, value);
+    }
+}
+
+#[test]
 fn kubai_notices_are_complete_and_keyboard_readable_without_an_update_source() {
     use sha2::{Digest, Sha256};
 
@@ -9,7 +71,22 @@ fn kubai_notices_are_complete_and_keyboard_readable_without_an_update_source() {
     let state = startup::open(root.path()).unwrap();
     let mut window = workbench(state.state.clone());
     window.press("nav-settings");
-    window.type_text("settings-search", "Kubai Icons", 1);
+    window.press("nav-appearance");
+    window.type_text("settings-search", "Installed", 1);
+    window.press("settings-result-version");
+    assert_eq!(window.focus, Some(window.id("installed-version")));
+    assert!(
+        window.nodes[&window.id("nav-general")]
+            .accessibility
+            .state
+            .selected
+    );
+    assert!(
+        window
+            .label("installed-version")
+            .contains(env!("CARGO_PKG_VERSION"))
+    );
+    window.type_text("settings-search", "Kubai Icons", 2);
     window.command("enter");
     let toggle = window.id("icon-notices");
     assert_eq!(window.focus, Some(toggle));
@@ -158,10 +235,13 @@ fn settings_search_waits_for_the_system_report_unless_focus_moved() {
         let state = startup::open(root.path()).unwrap();
         let mut window = workbench(state.state.clone());
         window.press("nav-settings");
-        // An in-flight preference write holds back the initial System report.
+        // Return from Appearance while the workspace still owns the write.
+        // The new General & System mount cannot request its report yet.
+        window.until(|w| w.find("cache-clear").is_some());
         let pool = state.pool.lock().unwrap().clone().unwrap();
         let held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
         window.press("settings-auto-save");
+        window.press("nav-appearance");
         window.type_text("settings-search", "Database", 1);
         window.press("settings-result-database");
         assert!(window.find("cache-clear").is_none());
@@ -293,6 +373,10 @@ fn settings_search_keyboard_reaches_categories_and_nested_controls() {
         .core
         .component_event(general, EventKind::Focus, &EventPayload::None);
     window.render();
+    window.command("end");
+    assert_eq!(window.focus, Some(window.id("nav-shortcuts")));
+    window.command("home");
+    assert_eq!(window.focus, Some(general));
     window.command("down");
     assert_eq!(window.focus, Some(window.id("nav-appearance")));
     window.press("nav-appearance");
@@ -336,7 +420,7 @@ fn settings_search_expands_language_and_rebuilds_hits_after_a_change() {
     window.type_text("settings-search", "Dark variant", 2);
     let old = window.id("settings-result-variant");
     window.press("settings-language-de");
-    window.until(|w| w.label("nav-general") == "Allgemein");
+    window.until(|w| w.label("nav-general") == "Allgemein & System");
     window
         .core
         .component_event(old, EventKind::Press, &EventPayload::None);
@@ -379,7 +463,7 @@ fn settings_search_finds_each_other_category_without_invoking_an_action() {
         (
             "notifications",
             "notifications",
-            "system",
+            "general",
             "Send test notification",
         ),
         ("key combination", "keys", "shortcuts", "Key combination"),
@@ -406,6 +490,14 @@ fn settings_search_finds_each_other_category_without_invoking_an_action() {
             .label("settings-prerequisite")
             .contains("trusted update source")
     );
+    assert!(window.find("update-action").is_none());
+    window.type_text("settings-search", "Clear cache", 2);
+    window.press("settings-result-cache");
+    window.until(|w| w.find("cache-clear").is_some());
+    assert_eq!(window.focus, Some(window.id("cache-clear")));
+    assert!(window.find("cache-confirmation").is_none());
+    window.type_text("settings-search", &state.paths.data.to_string_lossy(), 3);
+    assert!(window.find("settings-empty").is_some());
     assert_eq!(state.authorization_snapshot().unwrap(), access);
     assert_eq!(std::fs::read_dir(&state.paths.backup).unwrap().count(), 0);
 }
@@ -494,6 +586,88 @@ fn settings_search_keeps_a_failed_language_change_recoverable_on_the_destination
 }
 
 #[test]
+fn settings_long_controls_stack_before_clipping_at_double_text_size() {
+    for tag in ["fr", "de", "zh-TW"] {
+        let root = tempfile::tempdir().unwrap();
+        let state = startup::open(root.path()).unwrap();
+        let (send, reading) = tokio::sync::watch::channel(Reading::default());
+        let mut w = Window::with_context(
+            state.state.clone(),
+            SearchQuery::default(),
+            desktop(nsh_core::platform::Os::Windows)
+                .with(tag)
+                .with(reading),
+        );
+        w.core.set_viewport(size(px(1600.), px(900.)));
+        w.press("nav-settings");
+        w.until(|w| w.find("cache-clear").is_some());
+        let first = w.id("settings-editing");
+        let next = w.id("settings-version");
+        let stacked = |w: &Window| {
+            w.core.measure(next).unwrap().page.y > w.core.measure(first).unwrap().page.y
+        };
+        assert!(!stacked(&w));
+        send.send_replace(Reading {
+            percent: 200,
+            contrast: false,
+        });
+        w.core.set_font_scale(2.);
+        w.until(stacked);
+        for width in [800., 761., 720.] {
+            w.core.set_viewport(size(px(width), px(600.)));
+            w.render();
+            let mut pending = vec![
+                ("settings-editing", "settings-language"),
+                ("settings-editing", "settings-auto-save"),
+                ("settings-version", "icon-notices"),
+                ("settings-startup", "settings-launch"),
+                ("settings-startup", "settings-minimized"),
+                ("settings-startup", "window-minimize"),
+                ("settings-startup", "window-maximize"),
+                ("settings-startup", "window-fullscreen"),
+                ("settings-startup", "window-close"),
+                ("settings-tools", "notification-test"),
+                ("settings-tools", "cache-clear"),
+            ];
+            // NSH culls distant children. Compare in content coordinates as
+            // the viewport travels through each enlarged group.
+            let mut bounds = Vec::new();
+            let detail = w.id("settings-detail");
+            let height = w.core.measure(detail).unwrap().frame.size.height.0;
+            for offset in (0..height.ceil() as usize).step_by(280) {
+                w.scroll_to("settings-scroll", offset as f32);
+                let top = w.core.measure(detail).unwrap().page.y;
+                pending.retain(|&(group, name)| {
+                    let Some(id) = w.find(name) else {
+                        return true;
+                    };
+                    let parent = w.core.measure(w.id(group)).unwrap();
+                    let control = w.core.measure(id).unwrap();
+                    let rect = Bounds {
+                        origin: point(control.page.x, control.page.y - top),
+                        size: control.frame.size,
+                    };
+                    assert!(
+                        rect.size.width.0 > 0.
+                            && rect.size.height.0 >= 24.
+                            && rect.origin.x >= parent.page.x
+                            && rect.origin.x + rect.size.width
+                                <= parent.page.x + parent.frame.size.width
+                            && rect.origin.x + rect.size.width <= px(width)
+                            && !bounds.iter().any(|other| rect.intersects(other)),
+                        "{tag} {width}: {name} {control:?} in {parent:?}"
+                    );
+                    bounds.push(rect);
+                    false
+                });
+            }
+            assert!(pending.is_empty(), "{tag} {width}: {pending:?}");
+            w.scroll_to("settings-scroll", 0.);
+        }
+    }
+}
+
+#[test]
 fn settings_search_uses_rendered_catalogs_and_keeps_controls_in_the_client() {
     for tag in prompthub_native::locale::LANGUAGES {
         let root = tempfile::tempdir().unwrap();
@@ -512,10 +686,30 @@ fn settings_search_uses_rendered_catalogs_and_keeps_controls_in_the_client() {
             assert_eq!(window.focus, Some(search));
             assert_eq!(window.id("settings-search"), search);
             let detail = window.core.measure(window.id("settings-detail")).unwrap();
-            assert!(detail.frame.size.width.0 <= 980.);
+            let edit = window.core.measure(window.id("settings-editing")).unwrap();
+            let version = window.core.measure(window.id("settings-version")).unwrap();
+            let startup = window.core.measure(window.id("settings-startup")).unwrap();
+            let tools = window.core.measure(window.id("settings-tools")).unwrap();
+            assert_eq!(edit.page.x, startup.page.x);
+            assert_eq!(version.page.x, tools.page.x);
+            assert!(startup.page.y >= edit.page.y + edit.frame.size.height);
+            if width == 1600. {
+                assert_eq!(version.page.y, edit.page.y);
+                assert_eq!(tools.page.y, startup.page.y);
+                assert!(version.page.x >= edit.page.x + edit.frame.size.width + px(24.));
+                assert!(version.page.x + version.frame.size.width > px(width - 32.));
+            } else {
+                assert_eq!(version.page.x, edit.page.x);
+                assert!(version.page.y >= edit.page.y + edit.frame.size.height);
+                assert!(tools.page.y >= startup.page.y + startup.frame.size.height);
+            }
             for id in [
                 "settings-language",
                 "settings-auto-save",
+                "settings-launch",
+                "notification-test",
+                "icon-notices",
+                "window-fullscreen",
                 "settings-search",
                 "nav-back",
             ] {
@@ -529,7 +723,22 @@ fn settings_search_uses_rendered_catalogs_and_keeps_controls_in_the_client() {
             }
         }
         let labels = crate::preferences::Words::for_tag(tag);
-        for (count, query) in [labels.fluent_hint, labels.solid, labels.native_glass]
+        let copy = prompthub_native::locale::LibraryText::for_tag(tag);
+        assert_eq!(window.label("nav-general"), copy.general);
+        for (query, item) in [
+            (copy.editing, "autosave"),
+            (copy.updates, "licenses"),
+            (copy.startup, "launch"),
+            (copy.system, "database"),
+            (copy.reading, "zoom"),
+            (copy.style, "family"),
+        ] {
+            window.type_text("settings-search", query, 1);
+            assert!(window.find(&format!("settings-result-{item}")).is_some());
+        }
+        window.type_text("settings-search", labels.solid, 2);
+        assert!(window.find("settings-empty").is_some());
+        for (count, query) in [labels.fluent_hint, labels.native_glass]
             .into_iter()
             .enumerate()
         {

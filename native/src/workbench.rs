@@ -19,7 +19,7 @@ use crate::{
     dashboard,
     design::{self, Design, Palette},
     library::{Session, Surface},
-    maintenance, preferences, privacy, shortcuts, system, transfer, updates,
+    maintenance, preferences, privacy, shortcuts, transfer,
 };
 
 #[derive(Clone, Copy)]
@@ -247,9 +247,14 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                                 Location::Dashboard => untracked(|| dashboard::section(panel)),
                                 // Each section owns its drafts. A palette change must not recreate
                                 // the owner or dispose a pending confirmation or save.
-                                Location::General => {
-                                    untracked(|| preferences::general(panel, receipts))
-                                }
+                                Location::General => untracked(|| {
+                                    preferences::general(
+                                        panel,
+                                        receipts,
+                                        surface,
+                                        session.editor.clone(),
+                                    )
+                                }),
                                 Location::Appearance => {
                                     untracked(|| preferences::appearance(panel))
                                 }
@@ -266,19 +271,8 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                                 }),
                                 Location::Backup => untracked(|| maintenance::backup(panel)),
                                 Location::DataPath => untracked(|| maintenance::data_path(panel)),
-                                Location::System => untracked(|| {
-                                    view()
-                                        .flex_col()
-                                        .gap_4()
-                                        .child(surface.window_controls())
-                                        .child(system::section(panel))
-                                        .into_element()
-                                }),
                                 Location::Shortcuts => {
                                     untracked(|| shortcuts::section(panel, bindings.clone()))
-                                }
-                                Location::Updates => {
-                                    untracked(|| updates::section(panel, session.editor.clone()))
                                 }
                             };
                             if route.location == Location::Library {
@@ -288,7 +282,7 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                             let mut detail = view().flex_col().px_5().py_2().gap_4();
                             if route.settings_section.is_some() {
                                 pane = pane.test_id("settings-scroll");
-                                detail = detail.test_id("settings-detail").max_w(px(980.));
+                                detail = detail.test_id("settings-detail").min_w(px(0.));
                             }
                             pane.child(detail.child(content)).into_element()
                         })),
@@ -517,9 +511,7 @@ fn destination_link(
         Location::Storage => "nav-storage",
         Location::Backup => "nav-backup",
         Location::DataPath => "nav-data-path",
-        Location::System => "nav-system",
         Location::Shortcuts => "nav-shortcuts",
-        Location::Updates => "nav-updates",
     };
     let entry = rail::item(
         navigation.compact,
