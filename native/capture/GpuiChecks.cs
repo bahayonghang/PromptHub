@@ -199,7 +199,8 @@ static class GpuiChecks
         Page(full).Expect("grid", 25); // The clipped fourth band is excluded.
         var pencil = N("prompt-edit-PH00001", "Edit", new(464, 232, 36, 36));
         Reject(() => Page([.. full, pencil]).Expect("grid", 25));
-        foreach (var part in new[] { "favorite", "copy" })
+        Reject(() => Page([.. full, pencil with { Id = "prompt-show-info-PH00001", Name = "Info" }]).Expect("grid", 25));
+        foreach (var part in new[] { "reading", "favorite", "copy" })
             Reject(() => Page(full.Select(n => n.Id == $"prompt-{part}-PH00002" ?
                 n with { Name = "PH00002 a ab · Wrong title" } : n).ToArray()).Expect("grid", 25));
         Reject(() => Page(full.Select(n => n.Id == "prompt-card-PH00002" ?
@@ -270,6 +271,8 @@ static class GpuiChecks
         if (Page(rows).MeasureBands(viewport, ids, false, 1).Length != 10) throw new InvalidDataException();
         Reject(() => Page(rows.Select(n => n.Id == "prompt-row-PH00001" ?
             n with { Name = "PH00002 a · Open" } : n).ToArray()).MeasureBands(viewport, ids, false, 1));
+        Reject(() => Page(rows.Select(n => n.Id == "prompt-reading-PH00002" ?
+            n with { Name = "PH00001 x · Preview" } : n).ToArray()).MeasureBands(viewport, ids, false, 1));
         Reject(() => Page(rows.Select(n => n.Id == "prompt-favorite-PH00001" ?
             n with { Id = "prompt-favorite-PH00022" } : n).ToArray()).MeasureBands(viewport, ids, false, 1));
         Reject(() => Page(rows.Select(n => n.Id == "prompt-row-PH00001" ?

@@ -86,10 +86,11 @@ sealed partial class GpuiView
             // cell with correct bounds but another title is not a matching hit.
             int number = int.Parse(id.AsSpan(2));
             string suffix = number % Step("ab") == 0 ? " a ab" : number % Step("a") == 0 ? " a" : " x";
-            string edit = "prompt-edit-" + id, info = "prompt-info-" + id;
+            string edit = "prompt-edit-" + id, info = "prompt-show-info-" + id;
             string prefix = id + suffix + " · ";
             if (body.Kind != System.Windows.Automation.ControlType.Button ||
                 !body.Name.StartsWith(prefix, StringComparison.Ordinal) ||
+                !reading.Name.StartsWith(prefix, StringComparison.Ordinal) ||
                 !favorite.Name.StartsWith(prefix, StringComparison.Ordinal) ||
                 !copy.Name.StartsWith(prefix, StringComparison.Ordinal) ||
                 nodes.Any(n => n.Id == edit || n.Id == info))

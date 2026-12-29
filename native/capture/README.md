@@ -84,9 +84,9 @@ fails preflight. The timing protocol still requires process-wide setup.
 
 Both GPUI modes check the candidate against the ordered first-page IDs.
 The default 1200-unit client requires a three-column Grid. For each complete
-row or card the local workbench diagnostic checks the body ID and synthetic
-title prefix, reading block, usage count and separate Favorite and Copy
-bounds. A remaining Edit or Info control fails the check. Actual opening
+row or card the local workbench diagnostic matches the body, reading block,
+Favorite and Copy by ID and synthetic title prefix. It checks the usage count
+and separate action bounds. A remaining Edit or Info button fails. Actual opening
 identity requires the separate attended replay, not a geometry observation.
 The sealed v3 candidate still requires its historical three-action strip.
 Ignore overscan and clipped items. Round the four physical edges for both
