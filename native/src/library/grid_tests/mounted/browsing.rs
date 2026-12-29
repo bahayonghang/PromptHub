@@ -86,9 +86,139 @@ fn keyboard_favorite_returns_to_the_tabbed_row_not_a_previous_selection() {
     assert!(window.label(&row).contains("Selected"));
 }
 
+fn search_composition(window: &mut Window, preedit: &str) {
+    use nsh_core::PayloadValue;
+
+    let input = window.id("search-input");
+    let event = EventPayload::Map(vec![
+        ("composing", PayloadValue::Bool(!preedit.is_empty())),
+        ("text", PayloadValue::Str(preedit.into())),
+    ]);
+    assert!(
+        window
+            .core
+            .component_event(input, EventKind::CompositionChange, &event)
+    );
+    window.render();
+}
+
+#[test]
+fn organize_batch_ime_replacement_keeps_the_committed_page_until_a_different_commit() {
+    use nsh_core::time::Clock;
+
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let ids = seed(&state, 3);
+    let clock = Clock::manual(std::time::SystemTime::now());
+    let _clock = clock.enter();
+    let mut w = library(
+        state.state.clone(),
+        SearchQuery {
+            keyword: Some("Atlas content".into()),
+            offset: Some(1),
+            limit: Some(1),
+            ..by_title()
+        },
+    );
+    let row = format!("prompt-row-{}", ids[1]);
+    w.press("batch-toggle");
+    w.invoke(&row);
+
+    // NSH removes the selection ("tl") before reporting the first marked text.
+    w.type_text("search-input", "Aas content", 1);
+    search_composition(&mut w, "t");
+    search_composition(&mut w, "tl");
+    clock.advance_to(clock.now() + Duration::from_secs(1));
+    w.render();
+    w.press("batch-delete");
+    assert!(w.find("organize-dialog").is_none());
+    assert!(w.find("batch-notice").is_none());
+    assert!(w.label("batch-count").starts_with("Selected: 1"));
+
+    // Cancellation sends no final ChangeText. Keep the original page and ID.
+    search_composition(&mut w, "");
+    clock.advance_to(w.core.next_task_timer().unwrap());
+    w.render();
+    w.until(|w| w.find(&row).is_some());
+    assert_eq!(w.text[&w.id("search-input")], "Atlas content");
+    assert!(w.label(&row).contains("Selected"));
+    assert!(w.find("batch-notice").is_none());
+
+    // A replacement with the same predicate keeps the checks. Start another
+    // composition before its debounce can publish.
+    w.type_text("search-input", "Atlas ", 2);
+    search_composition(&mut w, "con");
+    w.type_text("search-input", "Atlas  content", 3);
+    search_composition(&mut w, "");
+    assert!(w.find("batch-notice").is_none());
+    w.type_text("search-input", "Atlas  ", 4);
+    search_composition(&mut w, "0");
+    w.type_text("search-input", "Atlas  02", 5);
+    assert!(w.find("batch-notice").is_none());
+    search_composition(&mut w, "");
+    w.press("batch-page");
+    w.press("batch-delete");
+    assert!(w.find("organize-dialog").is_none());
+    assert_eq!(w.label("batch-count"), "Selected: 0 · Off page: 0");
+    assert_eq!(
+        w.label("batch-notice"),
+        "Search changed. Selection cleared."
+    );
+    clock.advance_to(w.core.next_task_timer().unwrap());
+    w.render();
+    w.until(|w| w.find("prompt-list").is_some());
+    assert_eq!(w.titles("prompt-row-"), [ids[2].as_str()]);
+    assert_eq!(w.label("batch-count"), "Selected: 0 · Off page: 0");
+}
+
+#[test]
+fn organize_batch_plain_deletion_settles_before_a_read_or_a_queued_batch_action() {
+    use nsh_core::time::Clock;
+
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let ids = seed(&state, 2);
+    let clock = Clock::manual(std::time::SystemTime::now());
+    let _clock = clock.enter();
+    let mut w = library(
+        state.state.clone(),
+        SearchQuery {
+            keyword: Some("Atlas content 01".into()),
+            ..by_title()
+        },
+    );
+    w.press("batch-toggle");
+    w.press("batch-page");
+    assert_eq!(w.label("batch-count"), "Selected: 1 · Off page: 0");
+
+    w.type_text("search-input", "Atlas content", 1);
+    clock.advance_to(w.core.next_task_timer().unwrap());
+    w.render();
+    w.until(|w| w.find("prompt-list").is_some());
+    assert_eq!(w.titles("prompt-row-"), [ids[0].as_str(), ids[1].as_str()]);
+    assert_eq!(w.label("batch-count"), "Selected: 0 · Off page: 0");
+    assert!(w.find("batch-notice").is_some());
+
+    w.press("batch-page");
+    w.type_text("search-input", "Atlas", 2);
+    w.press("batch-page");
+    w.press("batch-delete");
+    assert!(w.find("organize-dialog").is_none());
+    assert_eq!(w.label("batch-count"), "Selected: 0 · Off page: 0");
+    w.press("filter-recent");
+    w.until(|w| w.find("prompt-list").is_some());
+    w.press("batch-page");
+    w.press("batch-delete");
+    w.type_text("search-input", "", 3);
+    w.press("organize-confirm");
+    assert!(w.find("organize-dialog").is_none());
+    assert_eq!(w.label("batch-count"), "Selected: 0 · Off page: 0");
+    assert_eq!(fetch_page(by_title(), &state).unwrap().total, 2);
+}
+
 #[test]
 fn search_waits_for_commit_and_keeps_the_scope_on_a_large_paged_library() {
-    use nsh_core::{PayloadValue, time::Clock};
+    use nsh_core::time::Clock;
 
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
@@ -118,35 +248,8 @@ fn search_waits_for_commit_and_keeps_the_scope_on_a_large_paged_library() {
     window.press("page-next");
     window.until(|w| w.find("prompt-row-PH00102").is_some());
     let input = window.id("search-input");
-    let compose = |window: &mut Window, composing| {
-        let event = EventPayload::Map(vec![
-            ("composing", PayloadValue::Bool(composing)),
-            (
-                "text",
-                PayloadValue::Str(if composing { "nee" } else { "" }.into()),
-            ),
-        ]);
-        assert!(
-            window
-                .core
-                .component_event(input, EventKind::CompositionChange, &event)
-        );
-        window.render();
-    };
-    let change = |window: &mut Window, value: &str, count| {
-        window.core.input_changed(input, value, count);
-        assert!(window.core.component_event(
-            input,
-            EventKind::ChangeText,
-            &EventPayload::Text {
-                text: value.into(),
-                count,
-            }
-        ));
-        window.render();
-    };
-    compose(&mut window, true);
-    change(&mut window, "nee", 1);
+    search_composition(&mut window, "nee");
+    window.type_text("search-input", "nee", 1);
     clock.advance_to(clock.now() + Duration::from_secs(1));
     window.render();
     assert_eq!(
@@ -154,8 +257,8 @@ fn search_waits_for_commit_and_keeps_the_scope_on_a_large_paged_library() {
         words.page_range(51, 100, 5000)
     );
     assert!(window.find("prompt-row-PH00102").is_some());
-    change(&mut window, "needle", 2);
-    compose(&mut window, false);
+    window.type_text("search-input", "needle", 2);
+    search_composition(&mut window, "");
     assert_eq!(window.text[&window.id("search-results")], words.loading);
     clock.advance_to(window.core.next_task_timer().unwrap());
     window.render();

@@ -282,6 +282,7 @@ impl Session {
                     search: self.search_focused.get(),
                 }));
             self.leave_page();
+            self.settle_search();
             self.search.borrow_mut().cancel_composition();
             self.composing.set(false);
             return false;
@@ -407,6 +408,12 @@ impl Session {
         self.composing.get()
     }
 
+    fn settle_search(&self) {
+        if self.search.borrow_mut().commit_pending() {
+            self.organize.scope_changed();
+        }
+    }
+
     fn change(&self, change: Change<'_>) {
         // Commands can set the destination while away. Navigation will fetch it.
         if !self.visible.get() && !matches!(change, Change::ShowFavorites) {
@@ -416,9 +423,6 @@ impl Session {
         self.organize.return_to_toggle.replace(false);
         self.favorites.leave_page();
         batch(|| {
-            if let Change::Composition(active) = change {
-                self.composing.set(active);
-            }
             let page_move = matches!(change, Change::Page(_));
             let filters = !matches!(
                 change,
@@ -428,6 +432,7 @@ impl Session {
                 .search
                 .borrow_mut()
                 .change_with_batch(change, self.organize.has_selection());
+            self.composing.set(dispatch == Dispatch::Hold);
             if changed {
                 self.organize.scope_changed();
             }
@@ -578,6 +583,7 @@ impl Session {
         if self.search.borrow().composing || !self.visible.get() {
             return;
         }
+        self.settle_search();
         self.details.set(None);
         let resume = self.resume;
         let new_button = self.new_button;

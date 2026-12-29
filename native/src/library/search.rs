@@ -10,7 +10,25 @@ use prompthub_native::publication::{LibraryView, Read};
 pub(super) struct Search {
     pub view: LibraryView,
     pub composing: bool,
-    before_composition: Option<SearchQuery>,
+    pending_text: Option<String>,
+}
+
+// NSH deletes the selection before reporting composition. Only a contiguous
+// deletion can be that first edit; ordinary insertions commit immediately.
+fn removes_selection(old: &str, new: &str) -> bool {
+    if new.len() >= old.len() {
+        return false;
+    }
+    let prefix = old
+        .bytes()
+        .zip(new.bytes())
+        .take_while(|(a, b)| a == b)
+        .count();
+    old.as_bytes().ends_with(&new.as_bytes()[prefix..])
+}
+
+fn same_keyword(a: &str, b: &str) -> bool {
+    a.split_whitespace().eq(b.split_whitespace())
 }
 
 fn same_scope(a: &SearchQuery, b: &SearchQuery) -> bool {
@@ -19,11 +37,10 @@ fn same_scope(a: &SearchQuery, b: &SearchQuery) -> bool {
     // FTS splits on whitespace. Tags are exact conjuncts, not an ordered list.
     a.folder_id == b.folder_id
         && a.is_favorite == b.is_favorite
-        && a.keyword
-            .as_deref()
-            .unwrap_or_default()
-            .split_whitespace()
-            .eq(b.keyword.as_deref().unwrap_or_default().split_whitespace())
+        && same_keyword(
+            a.keyword.as_deref().unwrap_or_default(),
+            b.keyword.as_deref().unwrap_or_default(),
+        )
         && (a_tags == b_tags
             || (a_tags.iter().all(|tag| b_tags.contains(tag))
                 && b_tags.iter().all(|tag| a_tags.contains(tag))))
@@ -55,41 +72,80 @@ impl Search {
     // composition. Paging and ordering have no effect on membership.
     pub fn change_with_batch(&mut self, change: Change<'_>, checked: bool) -> (Dispatch, bool) {
         let previous = match change {
-            Change::Composition(true) => {
-                self.before_composition = Some(self.view.query().clone());
-                None
-            }
-            Change::Composition(false) => self.before_composition.take(),
-            Change::Page(_) | Change::Sort(_) => None,
-            _ if checked && !self.composing => Some(self.view.query().clone()),
-            _ => None,
+            Change::Composition(true) => None,
+            Change::Text(_) if self.composing => None,
+            Change::Page(_) | Change::Sort(_) if self.pending_text.is_none() => None,
+            _ => checked.then(|| self.view.query().clone()),
         };
         let dispatch = self.change(change);
-        let changed = checked
-            && dispatch != Dispatch::Hold
-            && previous.is_some_and(|old| !same_scope(&old, self.view.query()));
+        let changed = previous.is_some_and(|old| !same_scope(&old, self.view.query()));
         (dispatch, changed)
     }
 
+    pub fn input(&self) -> &str {
+        self.pending_text
+            .as_deref()
+            .or(self.view.query().keyword.as_deref())
+            .unwrap_or_default()
+    }
+
     pub fn cancel_composition(&mut self) {
-        if let Some(query) = self.before_composition.take() {
-            self.view.scope(query);
-        }
+        self.pending_text = None;
         self.composing = false;
     }
 
-    pub fn change(&mut self, change: Change<'_>) -> Dispatch {
-        // NSH reports a selection replacement before composition starts, and
-        // committed text before composition ends. Never send the preedit.
-        let typing = matches!(change, Change::Text(_) | Change::Composition(_));
-        self.view.select(None);
+    // A deletion not followed by a composition belongs to the next read or
+    // explicit action, even when that action supersedes the debounce.
+    pub fn commit_pending(&mut self) -> bool {
+        if self.composing {
+            return false;
+        }
+        let Some(text) = self.pending_text.take() else {
+            return false;
+        };
         let query = self.view.edit_query();
-        if !matches!(change, Change::Composition(_)) {
+        let changed = !same_keyword(query.keyword.as_deref().unwrap_or_default(), &text);
+        if changed {
+            query.offset = None;
+        }
+        query.keyword = (!text.is_empty()).then_some(text);
+        changed
+    }
+
+    pub fn change(&mut self, change: Change<'_>) -> Dispatch {
+        self.view.select(None);
+        if !matches!(change, Change::Composition(true)) {
+            self.commit_pending();
+        }
+        let typing = matches!(change, Change::Text(_) | Change::Composition(_));
+        if !typing {
+            self.cancel_composition();
+        }
+        let query = self.view.edit_query();
+        if !typing {
             query.offset = None;
         }
         match change {
-            Change::Composition(active) => self.composing = active,
-            Change::Text(text) => query.keyword = (!text.is_empty()).then(|| text.to_owned()),
+            Change::Composition(active) => {
+                self.composing = active;
+                if active {
+                    self.pending_text = None;
+                    return Dispatch::Hold;
+                }
+                // No text since the start means cancellation, not deletion.
+                self.commit_pending();
+                return Dispatch::Debounce;
+            }
+            Change::Text(text) => {
+                self.pending_text = Some(text.to_owned());
+                if self.composing {
+                    return Dispatch::Hold;
+                }
+                if !removes_selection(query.keyword.as_deref().unwrap_or_default(), text) {
+                    self.commit_pending();
+                }
+                return Dispatch::Debounce;
+            }
             Change::Clear => query.keyword = None,
             Change::Favorites => {
                 if query.is_favorite == Some(true) {
@@ -142,16 +198,11 @@ impl Search {
             Change::Page(offset) => query.offset = Some(offset),
             Change::Reset => *query = SearchQuery::default(),
         }
-        if self.composing {
-            Dispatch::Hold
-        } else if typing {
-            Dispatch::Debounce
-        } else {
-            Dispatch::Now
-        }
+        Dispatch::Now
     }
 
     pub fn request(&mut self, state: &AppState) -> Result<(Read, SearchQuery), AppError> {
+        self.commit_pending();
         self.view.request(state)
     }
 }

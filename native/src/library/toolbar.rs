@@ -35,7 +35,7 @@ impl Session {
         let empty = self.clone();
         let empty = computed(move || {
             empty.query_changed.get();
-            empty.search.borrow().view.query().keyword.is_none()
+            empty.search.borrow().input().is_empty()
         });
         view()
             .min_w(px(0.))
@@ -53,14 +53,7 @@ impl Session {
                     .flex_1()
                     .value(move || {
                         value.query_changed.get();
-                        value
-                            .search
-                            .borrow()
-                            .view
-                            .query()
-                            .keyword
-                            .clone()
-                            .unwrap_or_default()
+                        value.search.borrow().input().to_owned()
                     })
                     .on_change(move |text: &str| input.change(Change::Text(text)))
                     .on_composition_change(move |event: &Composition| {

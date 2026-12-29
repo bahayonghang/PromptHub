@@ -530,6 +530,7 @@ impl Session {
                 _ if matches!(goal, Goal::Folder(_) | Goal::Move) => None,
                 _ => Some(Arc::default()),
             })?;
+        self.settle_search();
         let selected = self.organize.selection.get_untracked();
         let auth = self.panel.state.authorization_snapshot().ok();
         let off_page = if matches!(goal, Goal::Move | Goal::AddTags | Goal::Delete) {
@@ -570,7 +571,9 @@ impl Session {
 
     fn submit_organization(self: &Rc<Self>, request: Rc<Request>, write: Write) {
         let Some(auth) = request.auth else { return };
+        self.settle_search();
         if self.panel.host.covers_content()
+            || self.composing()
             || self.organize.busy.get_untracked()
             || !self.organize.reviewing(&request)
         {

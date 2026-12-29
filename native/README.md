@@ -80,6 +80,12 @@ an item in between: only the first change of scope clears the selection.
 Clear all and re-enter the mode. After lock and immediate unlock, no old
 confirmation, checked ID or delayed result may regain authority.
 
+With a nonempty search and off-page checks, select part of the keyword.
+Begin replacing it with a CJK IME, change the preedit twice and cancel.
+Verify the same committed scope, checks and versions. Repeat and commit
+a different predicate. Require one clearing notice and no action against
+the old results while the new page loads.
+
 ### Library layout and favorites (#25)
 
 Replay `list-grid` and `grid-list` separately on fresh copies of both populated samples.
