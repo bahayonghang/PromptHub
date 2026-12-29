@@ -30,7 +30,8 @@ commands, and safety constraints live in `AGENTS.md`.
 ## Desktop (`native/src/`)
 
 - `main.rs`, `startup.rs`, `workbench.rs`: window, library ownership and
-  navigation. `workbench/palette.rs` handles command search and actions.
+  navigation. `workbench/commands.rs` handles prompt lookup, actions and
+  shortcut settings. `workbench/input.rs` routes window-level gestures.
 - `library/`, `publication.rs`, `prompt_list/`, `return_point.rs`: paged
   search, stale results, favorites, folders, tags, batch actions and list/grid focus.
 - `editor/`, `copy.rs`, `privacy.rs`: text and Chat drafts, variables,

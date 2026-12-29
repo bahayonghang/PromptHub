@@ -15,10 +15,12 @@ sealed class GpuiReplay(Desktop? desktop, Input input, nint window, int size, St
         while (Now < at) Thread.SpinWait(64);
     }
 
+    bool Workbench => desktop == null && !baseline;
+
     GpuiView Read()
     {
         if (input.Client() != client) throw new InvalidDataException();
-        return GpuiView.Read(window, input, baseline, workbench: desktop == null && !baseline);
+        return GpuiView.Read(window, input, baseline, Workbench);
     }
 
     object? timeout;
@@ -115,7 +117,7 @@ sealed class GpuiReplay(Desktop? desktop, Input input, nint window, int size, St
         {
             long release = a.Down + Duration("holdMs");
             Until(release - Ms(5));
-            GpuiView.LiveHit(target, a.X, a.Y, desktop == null && !baseline);
+            GpuiView.LiveHit(target, a.X, a.Y, Workbench);
             Until(release);
             // Read the held state at the end of the entire planned hold, without
             // waiting for a further refresh. Only a matching DXGI frame is timed.
@@ -183,16 +185,29 @@ sealed class GpuiReplay(Desktop? desktop, Input input, nint window, int size, St
             if (Now > deadline) throw new TimeoutException();
     }
 
-    // All deadlines are anchored to the first actual down. No result callback,
-    // snapshot, tree walk for a page, or scoring work between activations.
-    internal static void Schedule(List<GpuiAttempt> attempts, JsonElement intervals, Action<GpuiAttempt, long> fire)
+    // Anchor to the first down. The sealed timing run never reads a page
+    // between activations. Local readbacks cannot extend the next deadline.
+    internal static void Schedule(List<GpuiAttempt> attempts, JsonElement intervals, Action<GpuiAttempt, long> fire,
+        Action<GpuiAttempt, GpuiAttempt, long>? observe = null)
     {
         long offset = 0;
         for (int i = 0; i < attempts.Count; i++)
         {
-            if (i > 0) offset += Ms(intervals[i-1].GetInt32());
+            if (i > 0)
+            {
+                offset += Ms(intervals[i-1].GetInt32());
+                observe?.Invoke(attempts[i-1], attempts[i], attempts[0].Down + offset);
+            }
             fire(attempts[i], i == 0 ? 0 : attempts[0].Down + offset);
         }
+    }
+
+    void ObservePage(GpuiAttempt previous, GpuiAttempt next, long due)
+    {
+        var view = Await(previous.Outcome, due);
+        if (view.Target(next.Target).Area != next.Control!.Area) throw new InvalidDataException();
+        previous.Observed = view;
+        previous.Checked = Now;
     }
 
     void Burst(List<GpuiAttempt> attempts, JsonElement intervals)
@@ -222,13 +237,13 @@ sealed class GpuiReplay(Desktop? desktop, Input input, nint window, int size, St
                 Until(due - Ms(5));
                 a.Aim = Now;
                 input.Move(a.X, a.Y);
-                GpuiView.LiveHit(a.Control!, a.X, a.Y, desktop == null && !baseline);
+                GpuiView.LiveHit(a.Control!, a.X, a.Y, Workbench);
             }
             Until(due);
             a.Ready = Now;
             if (a.Ready > a.Began + Duration("readyMs")) throw new TimeoutException();
             Send(a, true);
-        });
+        }, Workbench && attempts.Any(a => a.Target == "back") ? ObservePage : null);
         Verify(attempts[^1], source);
     }
 
@@ -314,7 +329,7 @@ sealed class GpuiReplay(Desktop? desktop, Input input, nint window, int size, St
                 GpuiView? scrollOrigin = null;
                 GpuiAttempt Attempt(string name)
                 {
-                    var a = new GpuiAttempt(name, Now);
+                    var a = new GpuiAttempt(name, Now, Workbench);
                     current.Add(a);
                     return a;
                 }

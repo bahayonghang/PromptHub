@@ -17,9 +17,6 @@ the corresponding pending rule.
 
 - Combine transfer, backups and data directory in Data & Backups.
   Keep search jumps and destructive confirmations distinct.
-- The rail and Ctrl/Cmd+K open Commands instead of a popup. Preserve prompt
-  lookup, four actions, shortcut bindings and the editor leave guard. Restore
-  the Commands query after editing a result. Keep settings search separate.
 
 Feature issues own their automated checks and replay instructions. The
 [attended Windows replay](https://github.com/bahayonghang/PromptHub/issues/79)
@@ -69,7 +66,7 @@ failure in a separate, accessible status on the same panel.
 
 Input ownership determines the material. Create and Edit, locked Info,
 copy variable entry, organization and batch dialogs, blocking filter choosers,
-the command palette, editor decisions, Settings and maintenance confirmations
+editor decisions, Settings and maintenance confirmations
 and window close or quit decisions use one foreground effect. Keep covered
 panels mounted and solid without a dimming layer. Only the top panel traps Tab
 and Shift+Tab. Escape respects composition and pending work. Restore focus
@@ -159,6 +156,19 @@ including collapsed sections. Never index saved values, secrets or status
 messages. A result reveals and focuses its exact control once or explains
 its prerequisite without changing anything. A delayed report must not steal
 focus after the user moves on.
+
+[Commands](https://github.com/bahayonghang/PromptHub/issues/77) is a
+Settings destination, never a modal. The Library and Dashboard links and
+Ctrl/Cmd+K focus the same lookup. Offer up to five authorized matches across
+filters, plus New, Favorites, Toggle view and Toggle theme. Keep session
+shortcut bindings on this page. Ctrl/Cmd+F searches settings separately.
+
+Leave an editor only after its save or discard decision. Never keep a hidden
+draft or replay a canceled jump. Restore the authorized query, result focus
+and scroll after closing a match. Respect composition and capture first:
+Escape cancels an active drag before it can leave Commands. After nested
+input unwinds, Escape returns to the prior authorized destination. Explicit
+Back always returns to Library.
 
 Apply the same visual hierarchy to the library, Dashboard, editor, Playground
 and overlays. [Windows acceptance #60](https://github.com/bahayonghang/PromptHub/issues/60)

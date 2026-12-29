@@ -1,10 +1,10 @@
+mod commands;
 mod context;
 mod favorite;
 mod filters;
 #[cfg(test)]
 mod grid_tests;
 mod organize;
-mod palette;
 mod search;
 mod toolbar;
 mod words;

@@ -1,11 +1,8 @@
-title=Palette de commandes
-commands=Commandes
 search=Rechercher parmi tous les prompts
 new=Nouveau prompt
 favorites=Favoris
 view=Changer de vue
 theme=Changer de thème
-close=Fermer
 empty=Aucun prompt correspondant
 loading=Recherche…
 failed=Échec de la recherche

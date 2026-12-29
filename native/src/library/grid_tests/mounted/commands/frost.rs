@@ -32,7 +32,7 @@ fn single_scrim(w: &Window) -> NodeId {
 }
 
 #[test]
-fn frost_returns_through_window_and_palette_to_the_same_dirty_field() {
+fn frost_returns_through_window_and_unsaved_decision_to_the_same_dirty_field() {
     let _guard = crate::window::frost::FROST_TEST.lock().unwrap();
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
@@ -54,26 +54,20 @@ fn frost_returns_through_window_and_palette_to_the_same_dirty_field() {
     assert!(requested());
     let editor_mask = single_scrim(&window);
     window.command("mod+k");
-    let search = window.id("palette-input");
-    // Even before the platform's blur arrives, no underlying field can
-    // intercept the adapter's native Tab traversal in the new dialog.
+    let keep = window.id("editor-cancel");
+    assert!(window.find("commands-input").is_none());
     assert!(window.binding("tab", false).is_none());
     assert!(window.binding("shift+tab", false).is_none());
-    assert_eq!(window.focus, Some(search));
-    assert!(requested(), "the command palette must take the lease");
-    let palette_mask = single_scrim(&window);
-    assert_ne!(editor_mask, palette_mask);
+    assert!(window.binding("mod+k", false).is_none());
+    assert_eq!(window.focus, Some(keep));
+    assert!(requested(), "the unsaved decision must take the lease");
+    let changes = single_scrim(&window);
+    assert_ne!(editor_mask, changes);
     window.core.set_states(title, 0);
-    window.core.set_states(search, FOCUSED);
+    window.core.set_states(keep, FOCUSED);
     window.render();
-    window.type_text("palette-input", "filter", 1);
-    window.compose(true);
-    assert!(window.binding("escape", false).is_none());
-    window.press("editor-close");
-    window.press("palette-close");
-    assert!(window.find("command-palette").is_some());
-    assert!(window.find("editor-confirm").is_none());
-    window.compose(false);
+    window.press("editor-save");
+    assert_eq!(window.id("editor-cancel"), keep);
     window.request_close();
     let cancel = window.id("window-cancel");
     assert_eq!(window.focus, Some(cancel));
@@ -81,41 +75,31 @@ fn frost_returns_through_window_and_palette_to_the_same_dirty_field() {
     assert!(window.binding("mod+s", false).is_none());
     assert!(window.binding("enter", false).is_none());
     let ask_mask = single_scrim(&window);
-    assert_ne!(ask_mask, palette_mask);
-    window.core.set_states(search, 0);
+    assert_ne!(ask_mask, changes);
+    window.core.set_states(keep, 0);
     window.core.set_states(cancel, FOCUSED);
     window.render();
-    window.press("palette-view");
-    assert!(window.find("editor-confirm").is_none());
-    assert!(window.find("command-palette").is_some());
+    window.press("editor-discard");
+    assert_eq!(window.id("editor-cancel"), keep);
     for enabled in [false, true] {
         effects.send(enabled).unwrap();
         window.until(|_| requested() == enabled);
         assert_eq!(window.focus, Some(cancel));
     }
     window.command("escape");
-    assert_eq!(window.id("palette-input"), search);
-    assert_eq!(single_scrim(&window), palette_mask);
-    assert_eq!(window.focus, Some(search));
+    assert_eq!(window.id("editor-cancel"), keep);
+    assert_eq!(single_scrim(&window), changes);
+    assert_eq!(window.focus, Some(keep));
     assert!(requested());
+    window.core.set_states(cancel, 0);
+    window.core.set_states(keep, FOCUSED);
+    window.render();
     window.command("escape");
     assert_eq!(window.id("editor-title"), title);
     assert_eq!(window.focus, Some(title));
     assert_eq!(single_scrim(&window), editor_mask);
     assert!(requested());
     assert!(window.find("editor-confirm").is_none());
-    window.command("escape");
-    let keep = window.id("editor-cancel");
-    assert!(requested(), "the unsaved decision must take the lease");
-    window.press("editor-save");
-    assert_eq!(window.id("editor-cancel"), keep);
-    window.request_close();
-    window.press("editor-discard");
-    assert_eq!(window.id("editor-cancel"), keep);
-    window.press("window-cancel");
-    assert!(requested());
-    window.command("escape");
-    assert_eq!(window.id("editor-title"), title);
     assert_eq!(prompt_counts(&state).unwrap().total, 0);
     window.press("editor-save");
     window.until(|w| w.text.values().any(|v| v == "Saved"));
@@ -205,8 +189,8 @@ fn frost_tracks_library_choosers_and_preserves_the_folder_input() {
     let mut w = Window::with_context(state.state.clone(), SearchQuery::default(), context);
     let open = format!("prompt-row-{id}");
     w.command("mod+k");
-    w.invoke(&open);
-    assert!(w.find(&format!("prompt-info-{id}")).is_none());
+    assert!(!requested());
+    assert!(w.find(&open).is_none());
     w.command("escape");
     w.invoke(&open);
     assert!(requested());
@@ -285,7 +269,7 @@ fn frost_stays_with_the_settings_confirmation_until_the_last_cancel() {
 }
 
 #[test]
-fn frost_revocation_retires_private_fields_and_the_covering_search() {
+fn frost_revocation_retires_private_fields_and_the_commands_query() {
     use prompthub_core::commands::security::{
         security_lock, security_set_master_password, security_unlock,
     };
@@ -306,12 +290,17 @@ fn frost_revocation_retires_private_fields_and_the_covering_search() {
     .unwrap()
     .id;
     let (mut w, _effects) = mounted(state.state.clone());
-    w.invoke(&format!("prompt-row-{id}"));
+    w.command("mod+k");
+    let input = w.id("commands-input");
+    let clock = Clock::manual(std::time::SystemTime::now());
+    let _clock = clock.enter();
+    w.type_text("commands-input", " ", 1);
+    w.dispatch_search(&clock);
+    let hit = format!("commands-prompt-{id}");
+    w.until(|w| w.find(&hit).is_some());
+    w.press(&hit);
     w.until(|w| w.find("editor-body").is_some());
     let body = w.id("editor-body");
-    w.command("mod+k");
-    let input = w.id("palette-input");
-    w.type_text("palette-input", "Hidden query", 1);
     assert!(requested());
     security_lock(&state).unwrap();
     security_unlock(pass.into(), &state).unwrap();
@@ -321,7 +310,7 @@ fn frost_revocation_retires_private_fields_and_the_covering_search() {
         w.core.input_changed(node, "Hidden late event", 2);
     }
     w.render();
-    assert!(w.find("command-palette").is_none());
+    assert_ne!(w.id("commands-input"), input);
     assert!(w.find("editor-body").is_none());
     assert!(!w.text.values().any(|s| s.contains("Hidden")));
     assert!(
@@ -333,7 +322,7 @@ fn frost_revocation_retires_private_fields_and_the_covering_search() {
 }
 
 #[test]
-fn frost_failure_and_solid_contrast_keep_the_palette_input() {
+fn frost_failure_and_solid_contrast_keep_the_editor_input() {
     let _guard = crate::window::frost::FROST_TEST.lock().unwrap();
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
@@ -343,9 +332,9 @@ fn frost_failure_and_solid_contrast_keep_the_palette_input() {
         .with(receiver)
         .with(reading);
     let mut w = Window::with_context(state.state.clone(), SearchQuery::default(), context);
-    w.command("mod+k");
-    let field = w.id("palette-input");
-    w.type_text("palette-input", "Filter", 1);
+    w.command("mod+n");
+    w.until(|w| w.find("editor-title").is_some());
+    let field = w.id("editor-title");
     assert!(requested());
     let missing = gpui::Scene::default();
     for _ in 0..2 {
@@ -368,7 +357,7 @@ fn frost_failure_and_solid_contrast_keep_the_palette_input() {
     });
     w.until(|w| !failure(w));
     assert!(!requested());
-    assert_eq!(w.id("palette-input"), field);
+    assert_eq!(w.id("editor-title"), field);
     update.send_replace(Reading::default());
     w.until(|_| requested());
     assert_eq!(w.focus, Some(field));

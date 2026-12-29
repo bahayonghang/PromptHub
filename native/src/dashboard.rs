@@ -61,6 +61,35 @@ enum Section {
     Edits,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct Tabs {
+    selected: Signal<Section>,
+    focused: Stored<Option<Section>>,
+    restore: Stored<Option<Section>>,
+}
+
+impl Tabs {
+    pub(crate) fn new() -> Self {
+        Self {
+            selected: signal(Section::Leaders),
+            focused: stored(None),
+            restore: stored(None),
+        }
+    }
+
+    pub(crate) fn remember(self) {
+        self.restore.replace(self.focused.replace(None));
+    }
+
+    pub(crate) fn returning(self) -> bool {
+        self.restore.get().is_some()
+    }
+
+    pub(crate) fn cancel(self) {
+        self.restore.replace(None);
+    }
+}
+
 enum Page {
     Loading,
     Failed(AppError),
@@ -72,16 +101,16 @@ struct Report {
     owner: Owner,
     reads: RefCell<LibraryView>,
     page: Signal<Page>,
-    selected: Signal<Section>,
+    tabs: Tabs,
 }
 
-pub fn section(panel: Panel) -> AnyElement {
+pub fn section(panel: Panel, tabs: Tabs) -> AnyElement {
     let report = Rc::new(Report {
         panel,
         owner: Owner::current(),
         reads: RefCell::default(),
         page: signal_with(Page::Loading, SignalEquals::Never),
-        selected: signal(Section::Leaders),
+        tabs,
     });
     let watcher = report.clone();
     spawn(async move {
@@ -98,7 +127,7 @@ pub fn section(panel: Panel) -> AnyElement {
         let tag = report.panel.language.get();
         let words = Words::for_tag(tag);
         let library = LibraryText::for_tag(tag);
-        // Bind paint and reflow in place so zoom cannot detach the palette's focus origin.
+        // Bind paint and reflow in place so zoom cannot detach the focused control.
         let design = report.panel.design;
         let body = view().flex_col().flex_none().min_w(px(0.)).gap_4();
         report.page.with(|page| match page {
@@ -130,7 +159,7 @@ pub fn section(panel: Panel) -> AnyElement {
                         .child(view().flex_row().child(refresh));
                 }
                 body.child(summary(stats, words, design, refresh))
-                    .child(tables(report.page, report.selected, words, design))
+                    .child(tables(report.page, report.tabs, words, design))
             }
         })
     })
@@ -248,12 +277,8 @@ fn summary(stats: &DashboardStats, w: &'static Words, design: Memo<Design>, refr
         .child(strip)
 }
 
-fn tables(
-    page: Signal<Page>,
-    selected: Signal<Section>,
-    w: &'static Words,
-    design: Memo<Design>,
-) -> View {
+fn tables(page: Signal<Page>, visit: Tabs, w: &'static Words, design: Memo<Design>) -> View {
+    let selected = visit.selected;
     let mut tabs = view()
         .role(AccessibilityRole::Tablist)
         .flex_row()
@@ -272,6 +297,22 @@ fn tables(
         after_render(move || target.focus());
     };
     for (index, (section, id, label)) in choices.into_iter().enumerate() {
+        let target = targets[index].1;
+        target.on_focus_in(move || {
+            visit.focused.replace(Some(section));
+        });
+        target.on_focus_out(move || {
+            if visit.focused.get() == Some(section) {
+                visit.focused.replace(None);
+            }
+        });
+        if visit.restore.get() == Some(section) {
+            after_render(move || {
+                if visit.restore.replace(None) == Some(section) {
+                    target.focus();
+                }
+            });
+        }
         let keys = [Key::Left, Key::Right, Key::Home, Key::End];
         tabs = tabs.child(
             view()

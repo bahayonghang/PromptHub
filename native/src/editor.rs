@@ -13,7 +13,10 @@ use nsh_core::{
 use prompthub_core::{error::AppError, state::AuthorizationSnapshot};
 
 use crate::{
-    controls::{Panel, action, dialog_button, focus_ref, primary, quiet, switch_track},
+    controls::{
+        FocusMemory, FocusStop, Panel, action, dialog_button, focus_ref, primary, quiet,
+        switch_track,
+    },
     copy::CopyFlow,
     design::{Design, overlay},
     privacy,
@@ -62,6 +65,7 @@ crate::catalog!(
 pub struct Editor {
     pub copy: Rc<CopyFlow>,
     copy_origin: ElementRef,
+    decision_origin: Stored<Option<(FocusStop, ElementRef)>>,
     mode: mode::Preference,
     pub authorization: Signal<Option<AuthorizationSnapshot>>,
     panel: Panel,
@@ -77,6 +81,7 @@ impl Editor {
             mode: mode::Preference::new(),
             copy: CopyFlow::new(panel.clone()),
             copy_origin: focus_ref(),
+            decision_origin: stored(None),
             authorization,
             panel,
             session: RefCell::new(Session::new()),
@@ -136,7 +141,7 @@ impl Editor {
     }
 
     fn act(self: &Rc<Self>, action: Action) {
-        // A queued release may arrive after the palette or a window decision opened.
+        // A queued release may arrive after a window decision opened.
         if self.panel.host.covers_content()
             && !matches!(action, Action::Go(Intent::Quit | Intent::Restart(..)))
         {
@@ -153,6 +158,12 @@ impl Editor {
             } else {
                 return;
             }
+        }
+        if matches!(action, Action::Escape)
+            && self.session.borrow().layer.get_untracked() != Layer::None
+            && let Some((origin, panel)) = self.decision_origin.replace(None)
+        {
+            origin.return_from(panel);
         }
         let effect = batch(|| {
             let result = self.session.borrow_mut().act(action, &self.panel.state);
@@ -212,7 +223,6 @@ impl Editor {
     }
 
     pub fn overlay(self: &Rc<Self>) -> AnyElement {
-        let palette = self.panel.host.palette;
         let editor = self.clone();
         let screen = self.session.borrow().screen;
         let layer = self.session.borrow().layer;
@@ -221,6 +231,16 @@ impl Editor {
             let current = screen.get();
             if current == Screen::Closed {
                 return None;
+            }
+            if current == Screen::Locked {
+                let close = stored(editor.clone());
+                let session = editor.session.borrow();
+                let item = session.locked.as_deref().expect("locked prompt metadata");
+                return Some(view().child(crate::prompt_list::locked_info(
+                    &editor.panel,
+                    item,
+                    move || close.with(|editor| editor.request_close()),
+                )));
             }
             let words = editor.words();
             let composing = signal(false);
@@ -249,14 +269,8 @@ impl Editor {
                 if !bindings.panel.host.active() || bindings.copy.active() {
                     return;
                 }
-                if palette.get() {
-                    if layer.get() != Layer::None {
-                        palette.set(false);
-                    }
-                    return;
-                }
                 if !composing.get() && layer.get() == Layer::None && !status.get().writing() {
-                    on_key_with("mod+k", modal_keys(), move |_| palette.set(true));
+                    crate::workbench::bind_editor_commands();
                 }
                 for (key, action) in shortcuts(composing.get(), layer.get()) {
                     bindings.bind(key, action);
@@ -326,7 +340,7 @@ impl Editor {
             Screen::Loading => w.loading,
             Screen::Failed => w.failed,
             Screen::Revoked => w.revoked,
-            Screen::Closed | Screen::Form(_) => unreachable!(),
+            Screen::Closed | Screen::Locked | Screen::Form(_) => unreachable!(),
         };
         let mut buttons = actions();
         if screen == Screen::Failed {
@@ -367,6 +381,12 @@ impl Editor {
         } else {
             w.changes
         };
+        let dialog = element_ref();
+        self.decision_origin.replace(
+            use_context::<FocusMemory>()
+                .and_then(|focus| focus.0.get())
+                .map(|origin| (origin, dialog)),
+        );
         let safe = focus_ref();
         after_render(move || safe.focus());
         let mut buttons = actions().child(
@@ -416,6 +436,7 @@ impl Editor {
             .role(AccessibilityRole::AlertDialog)
             .label(heading)
             .test_id("editor-confirm")
+            .element_ref(&dialog)
             .max_w(move || px(560. * design.get().scale.max(1.)))
             .max_h_full()
             .child(scroll().min_h(px(0.)).flex_shrink_1().child(details))

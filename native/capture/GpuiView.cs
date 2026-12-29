@@ -64,6 +64,8 @@ sealed partial class GpuiView(Box client, GpuiNode[] nodes, bool baseline = fals
         "back" when workbench => Find("nav-back") is { Name: "Back to library", Enabled: true } back
             && back.Kind == ControlType.Button ? back : null,
         "back" => Named("Back to library"),
+        "nav-commands" when workbench => Find(id) is { Name: "Commands", Enabled: true, Selected: not true } link
+            && link.Kind == ControlType.Button ? link : null,
         "prompt-list" => new GpuiNode(id, "", Viewport, true, false, null, null, null, Find(id)?.Element),
         _ => Find(id)
     });
@@ -94,7 +96,7 @@ sealed partial class GpuiView(Box client, GpuiNode[] nodes, bool baseline = fals
             var c = e.Current;
             if (target.Id.Length == 0 ? c.Name != target.Name : c.AutomationId != target.Id) continue;
             if (c.IsEnabled != target.Enabled || c.IsOffscreen) throw new InvalidDataException();
-            if (workbench && target.Id == "nav-back")
+            if (workbench && target.Id is "nav-back" or "nav-commands")
                 CheckLiveButton(target, c.Name, c.ControlType);
             CheckLiveBounds(target.Area, c.BoundingRectangle);
             return;
@@ -123,7 +125,14 @@ sealed partial class GpuiView(Box client, GpuiNode[] nodes, bool baseline = fals
     {
         get
         {
-            if (Find("command-palette") != null) return "palette";
+            if (Find("command-palette") != null) return workbench ? "unknown" : "palette";
+            if (workbench && (Find("nav-commands")?.Selected == true || Find("commands-input") != null))
+            {
+                if (Find("nav-commands") is not { Name: "Commands", Selected: true, Enabled: true } tab ||
+                    !Contains(client, tab.Area) || Find("commands-input") is not { Focused: true, Enabled: true } lookup ||
+                    lookup.Kind != ControlType.Edit || !Contains(client, lookup.Area)) return "unknown";
+                return "commands";
+            }
             if (GeneralSelected)
             {
                 var toggle = AutoSave;
@@ -212,6 +221,13 @@ sealed partial class GpuiView(Box client, GpuiNode[] nodes, bool baseline = fals
             return;
         }
         var tab = Visible(nodes.SingleOrDefault(n => n.Selected == true));
+        if (state == "commands")
+        {
+            // Anchor on the selected destination and Back, not a blinking caret.
+            Region = tab.Area;
+            Detail = Target("back").Area;
+            return;
+        }
         if (state is "general-on" or "general-off" or "appearance")
         {
             Target("back");

@@ -28,7 +28,7 @@ fn only_context_scrolls_and_compact_filters_preserve_the_active_task() {
         "nav-identity",
         "nav-library",
         "filter-favorites",
-        "nav-palette",
+        "nav-commands",
         "nav-settings",
     ];
     let positions = |w: &Window| fixed.map(|id| w.core.measure(w.id(id)).unwrap().page);
@@ -334,10 +334,10 @@ fn late_refresh_after_scrolling_follows_only_a_new_keyboard_target() {
 }
 
 #[test]
-fn late_refresh_leaves_a_newer_toolbar_or_palette_focus_alone() {
+fn late_refresh_leaves_a_newer_toolbar_or_commands_focus_alone() {
     use nsh_core::tailwind::state::FOCUSED;
 
-    for target in ["sort-title", "palette-input"] {
+    for target in ["sort-title", "commands-input"] {
         let root = tempfile::tempdir().unwrap();
         let state = startup::open(root.path()).unwrap();
         let ids = seed(&state, 3);
@@ -353,18 +353,25 @@ fn late_refresh_leaves_a_newer_toolbar_or_palette_focus_alone() {
         let held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
         window.command("escape");
         tab_to_row(&mut window, &ids[2]);
-        if target == "palette-input" {
+        if target == "commands-input" {
             window.command("mod+k");
         }
         let control = window.id(target);
-        window
-            .core
-            .set_states(window.id(&format!("prompt-row-{}", ids[2])), 0);
+        if target == "sort-title" {
+            window
+                .core
+                .set_states(window.id(&format!("prompt-row-{}", ids[2])), 0);
+        }
         window.core.set_states(control, FOCUSED);
         window.render();
         window.focus = None;
         drop(held);
-        window.until(|w| w.titles("prompt-row-").len() == 2);
+        let rows = if target == "commands-input" {
+            "commands-prompt-"
+        } else {
+            "prompt-row-"
+        };
+        window.until(|w| w.titles(rows).len() == 2);
         assert_eq!(window.id(target), control);
         assert_eq!(window.focus, None);
     }
@@ -447,19 +454,19 @@ fn commands_supersede_the_away_page_and_cancel_returns_only_to_the_launcher() {
     let state = startup::open(root.path()).unwrap();
     let (mut window, ids, _) = filtered(state.state.clone());
     let selected = format!("prompt-row-{}", ids[15]);
-    let row = window.id(&selected);
-    window.press("nav-palette");
-    window.until(|w| !w.titles("palette-prompt-").is_empty());
-    let suggestion = window.titles("palette-prompt-")[0].to_owned();
-    window.press(&format!("palette-prompt-{suggestion}"));
+    window.press("nav-commands");
+    window.until(|w| !w.titles("commands-prompt-").is_empty());
+    let suggestion = window.titles("commands-prompt-")[0].to_owned();
+    window.press(&format!("commands-prompt-{suggestion}"));
     window.until(|w| w.find("editor-title").is_some());
     window.command("escape");
-    assert_eq!(window.focus, Some(window.id("nav-palette")));
-    assert_eq!(window.id(&selected), row);
+    assert_eq!(window.focus, Some(window.id("commands-input")));
+    window.press("nav-back");
+    window.until(|w| w.find(&selected).is_some_and(|id| w.focus == Some(id)));
     let pool = state.pool.lock().unwrap().clone().unwrap();
     for (route, command) in [
-        ("nav-dashboard", "palette-view"),
-        ("nav-settings", "palette-favorites"),
+        ("nav-dashboard", "commands-view"),
+        ("nav-settings", "commands-favorites"),
     ] {
         window.press(route);
         window.command("mod+k");
@@ -468,7 +475,7 @@ fn commands_supersede_the_away_page_and_cancel_returns_only_to_the_launcher() {
         drop(held);
         window.until(|w| w.find("prompt-grid").is_some());
         assert!(window.find("prompt-list").is_none());
-        if command == "palette-view" {
+        if command == "commands-view" {
             assert!(window.find("remove-tag-alpha").is_some());
             assert!(
                 window
@@ -558,7 +565,7 @@ fn localized_navigation_stays_named_and_reachable_on_solid_light_and_dark_surfac
             for id in [
                 "nav-dashboard",
                 "nav-settings",
-                "nav-palette",
+                "nav-commands",
                 "search-input",
             ] {
                 let b = window.core.measure(window.id(id)).unwrap();

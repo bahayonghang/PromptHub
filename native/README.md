@@ -279,12 +279,17 @@ password and an encrypted private prompt as in [#29](#private-prompts-in-the-rel
    accessible names, shortcuts and unchanged usage. After save or delete
    verify the surviving ID, focus and viewport or a valid empty destination.
 5. At size 25 with `ask=True` and `variables=True`, cancel variable entry on
-   PH00002. Follow [#67](#blocking-panels-67) through a dirty draft, palette
-   and close decision. For the [#64 optical comparison](#editor-material-64)
+   PH00002. Follow [#67](#blocking-panels-67) through a dirty draft, unsaved
+   decision and native Close. For the [#64 optical comparison](#editor-material-64)
    use separate light and dark roots with two recorded nonzero `edge` lengths
    that place the edge inside the same clear strip. Compare sharp, frosted,
    offline tint-only and solid controls. Check single and stacked panels,
    sharp wells and exterior, and the first click after dismissal.
+
+6. Follow [Commands](#commands-34-77) on a separate interactive library.
+   Compare the Library and Dashboard links with Ctrl+K and the Settings tab.
+   Check return from a result, Escape, explicit Back and a shortcut conflict.
+   Run the fixed single and burst trips only on the standard diagnostic roots.
 
 **Keep evidence separate.** In `native/` run
 `cargo test --locked --bin prompthub-native library::grid_tests::mounted::`
@@ -403,10 +408,11 @@ separate. Do not add a Release override or store source pixels. See the
 
 Use a fresh synthetic profile with **When closing the window** set to **Ask**.
 Open a dirty editor and select part of a field. Outside composition press
-Ctrl+K, type a query and request window close. Tab and Shift+Tab must wrap
-inside the close decision. Cancel back through the same palette input to
-the same draft, caret and selection. Repeat with the unsaved decision
-instead of the palette. Test a queued release on a covered action, then
+Ctrl+K. Leave the unsaved decision open and request native Close. Tab and
+Shift+Tab must wrap inside that close decision. Cancel to reveal the same
+unsaved decision, then keep editing. Check the original draft, caret,
+selection and focus. Commands must not open. Test a queued release on a
+covered action, then
 verify the first eligible click after dismissal takes effect exactly once.
 Exercise IME composition, rapid reopen, activation, scale and theme changes.
 Lock and immediately unlock with a private draft and pending suggestions.
@@ -534,21 +540,36 @@ transfers text but does not create a record or usage. Missing input,
 cancellation and denial leave both the clipboard sequence and usage
 unchanged. Save only the comparison result and count deltas.
 
-### Command palette (#34)
+### Commands (#34, #77)
 
-Use the rail or Ctrl+K (Command+K on macOS) from the library, Dashboard and
-Settings. Start with Favorites active. Find an item outside that filter and
-close the editor: the scoped library or original destination must return.
-Search for a missing title; New, Favorites, Toggle view and Toggle theme remain
-available. Invoke Toggle view while suggestions load and again after they
-appear. Both must change the layout, never open a similarly positioned result.
+From Library and Dashboard use the rail link. In Settings use the Commands
+tab. Repeat with Ctrl+K (Command+K on macOS) from all three areas. Confirm
+one selected destination, a focused prompt lookup and an interactive divider,
+not a dialog. Repeat Ctrl+K: keep the query and refocus without adding a
+return step. Ctrl+F must enter the separate settings search. Find a shortcut
+setting and check that focus moves to its binding control, not prompt lookup.
+
+Start with Favorites active. Find a prompt outside that filter and open it.
+Close the editor to the same query, focused result or surviving neighbor and
+scroll position. A locked hit shows public Info only. Lock and immediately
+unlock while suggestions are pending. Old results must not reappear. Try
+empty, short, failed and unmatched queries. New opens creation in Library;
+Favorites sets that scope even when invoked twice. Choose Toggle view while
+suggestions load and after they appear. Both change the Library layout, never
+open a result in the old position. Toggle theme keeps the page and query;
+check visible feedback for an isolated write failure.
 
 With five hits, repeat eight Down and eight Up movements five times. Check the
-selected accessible option after each movement, then compose and commit a CJK
-query without refocusing the input. Escape dismisses just the palette. Repeat
-from a dirty editor with an off-page result; exercise Keep editing, Discard,
-Save and an isolated write failure. A failed save must preserve the draft and
-must not replay a pending destination when the editor is closed later.
+selected accessible option after each movement. Compose CJK text and cancel,
+then commit without triggering a shortcut. Try the same during binding edits.
+Escape during a divider drag cancels that drag only. Unwind active input,
+then return to the previous page and focus. Back always returns to Library.
+
+From a dirty editor, try Ctrl+K, Keep editing, Discard, successful Save,
+edits during a save and an isolated write failure. Only explicit discard or
+a completed save of the current draft may continue once. A canceled or failed
+jump must leave the draft visible and must not replay on later close. Check
+the [stacked decision](#blocking-panels-67) separately.
 
 In a fresh empty library, test New with Ctrl+N before focusing anything, then
 close and press Ctrl+F. Type into search and use Ctrl+N again. Neither path
@@ -660,7 +681,7 @@ before confirming exit. Verify the owner releases the library before
 testing the offline helper. When no tray is available, restore from the
 taskbar instead.
 
-Shortcuts last for the session. Try a local Dashboard shortcut while
+In Commands, bindings last for the session. Try a local Dashboard shortcut while
 focused and hidden, then a global Show shortcut and a conflicting binding
 in a second isolated library. In General & System, Start minimized and Launch
 at startup are saved preferences. Only test actual PromptHub sign-in

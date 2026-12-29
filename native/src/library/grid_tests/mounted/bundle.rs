@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 fn storage(state: Arc<AppState>) -> Window {
     let context =
-        EngineContext::default().with(palette::Workbench(nsh_core::element::Environment {
+        EngineContext::default().with(commands::Workbench(nsh_core::element::Environment {
             os: nsh_core::platform::Os::Windows,
             idiom: nsh_core::platform::Idiom::Desktop,
             file_requests: true,
@@ -36,12 +36,14 @@ fn delayed_auto_save_keeps_the_result_and_retry_on_the_destination() {
             let mut window = Window::with_context(
                 desktop.state.clone(),
                 SearchQuery::default(),
-                EngineContext::default().with(palette::Workbench(nsh_core::element::Environment {
-                    os: nsh_core::platform::Os::Windows,
-                    idiom: nsh_core::platform::Idiom::Desktop,
-                    screen_reader: true,
-                    ..Default::default()
-                })),
+                EngineContext::default().with(commands::Workbench(
+                    nsh_core::element::Environment {
+                        os: nsh_core::platform::Os::Windows,
+                        idiom: nsh_core::platform::Idiom::Desktop,
+                        screen_reader: true,
+                        ..Default::default()
+                    },
+                )),
             );
             window.press("nav-settings");
             // Withhold every connection until focus or the destination has changed.

@@ -27,10 +27,19 @@ sealed class GpuiAttempt
     internal readonly string Name, Target, Source, Outcome, Metric;
     internal readonly long Began;
 
-    internal GpuiAttempt(string name, long began)
+    internal GpuiAttempt(string name, long began, bool workbench = false)
     {
-        Name = name;
         Began = began;
+        // The fixed local clicks occupy the old plan slots, not its modal timings.
+        if (workbench && name is "open" or "close")
+        {
+            (Name, Target, Source, Outcome) = name == "open"
+                ? ("commands-open", "nav-commands", "library", "commands")
+                : ("commands-back", "back", "commands", "library");
+            Metric = "page";
+            return;
+        }
+        Name = name;
         var step = GpuiRelease.Plan.GetProperty("cases").GetProperty(name);
         Target = step[0].GetString()!;
         Source = step[1].GetString()!;

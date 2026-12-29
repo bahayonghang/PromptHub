@@ -32,11 +32,10 @@ pub(super) struct Divider {
 }
 
 impl Divider {
-    pub fn new(client: Signal<f32>, surface: Surface, palette: Signal<bool>) -> Self {
+    pub fn new(client: Signal<f32>, surface: Surface) -> Self {
         let drag = signal(None::<Drag>);
         let enabled = computed(move || {
             surface.host.active()
-                && !palette.get()
                 && surface
                     .session
                     .get()

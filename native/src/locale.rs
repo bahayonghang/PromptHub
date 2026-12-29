@@ -130,7 +130,7 @@ catalog!(
     backup,
     data_path,
     system,
-    shortcuts,
+    commands,
     updates,
     folders,
     clear_folder,

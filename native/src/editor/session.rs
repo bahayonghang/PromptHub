@@ -15,7 +15,7 @@ use prompthub_core::{
         version::{prompt_version_create_at, prompt_version_rollback_at},
     },
     error::AppError,
-    models::{Prompt, PromptMessage},
+    models::{Prompt, PromptListItem, PromptMessage},
     services::prompt::{EditorGuard, PromptCreate, PromptUpdate},
     state::{AppState, AuthorizationSnapshot},
 };
@@ -78,6 +78,7 @@ pub enum Screen {
     Loading,
     Failed,
     Revoked,
+    Locked,
     Form(u64),
 }
 
@@ -181,6 +182,7 @@ pub struct Session {
     pub existing: Signal<bool>,
     pub version: Signal<i64>,
     pub record: Signal<Option<Record>>,
+    pub locked: Option<Box<PromptListItem>>,
     pub draft: Draft,
     pub chat: Signal<bool>,
     pub values: Signal<HashMap<String, String>>,
@@ -213,6 +215,7 @@ impl Session {
             existing: signal(false),
             version: signal(0),
             record: signal(None),
+            locked: None,
             draft: Draft::new(),
             chat: signal(false),
             preferred_chat: false,
@@ -332,6 +335,7 @@ impl Session {
         self.existing.set(false);
         self.version.set(0);
         self.record.set(None);
+        self.locked = None;
         self.chat.set(false);
         self.values.set(HashMap::new());
         self.saved = Snapshot::default();
@@ -688,7 +692,27 @@ impl Session {
         let receipt = prompt.id.clone();
         let published = permit.publish(state, || {
             if prompt.is_locked {
-                self.clear(Screen::Revoked);
+                // A public search title authorizes neither a draft nor a body.
+                // Keep only the same metadata exposed by the locked Library row.
+                self.clear(Screen::Locked);
+                self.access = Some(access);
+                self.locked = Some(Box::new(PromptListItem {
+                    id: prompt.id,
+                    title: prompt.title,
+                    description: None,
+                    prompt_type: prompt.prompt_type,
+                    type_definition_id: prompt.type_definition_id,
+                    tags: prompt.tags,
+                    folder_id: prompt.folder_id,
+                    is_favorite: prompt.is_favorite,
+                    is_pinned: prompt.is_pinned,
+                    is_private: prompt.is_private,
+                    is_locked: true,
+                    current_version: prompt.current_version,
+                    usage_count: prompt.usage_count,
+                    created_at: prompt.created_at,
+                    updated_at: prompt.updated_at,
+                }));
                 return;
             }
             self.access = private.then_some(access);

@@ -493,6 +493,7 @@ impl Editor {
             } else {
                 focus_ref()
             };
+            item.remember(target, Some(label));
             targets.push((label, chosen, target));
             control.element_ref(&target)
         }));

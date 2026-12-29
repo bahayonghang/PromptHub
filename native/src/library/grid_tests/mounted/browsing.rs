@@ -7,7 +7,7 @@ mod dpi;
 mod list;
 
 fn desktop() -> EngineContext {
-    EngineContext::default().with(palette::Workbench(nsh_core::element::Environment {
+    EngineContext::default().with(commands::Workbench(nsh_core::element::Environment {
         os: nsh_core::platform::Os::Windows,
         idiom: nsh_core::platform::Idiom::Desktop,
         ..Default::default()

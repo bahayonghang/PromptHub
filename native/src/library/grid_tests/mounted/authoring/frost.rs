@@ -4,9 +4,9 @@ use gpui_renderer_d3d11::frost::{region, requested};
 fn editor_window(state: Arc<AppState>) -> (Window, tokio::sync::watch::Sender<bool>) {
     let (effects, receiver) = tokio::sync::watch::channel(true);
     let context = EngineContext::default()
-        .with(palette::WatchAccess)
+        .with(commands::WatchAccess)
         .with(receiver)
-        .with(palette::Workbench(nsh_core::element::Environment {
+        .with(commands::Workbench(nsh_core::element::Environment {
             os: nsh_core::platform::Os::Windows,
             idiom: nsh_core::platform::Idiom::Desktop,
             ..Default::default()

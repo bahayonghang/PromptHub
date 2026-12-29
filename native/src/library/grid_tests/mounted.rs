@@ -13,7 +13,7 @@ use prompthub_core::{
 
 mod browsing;
 mod bundle;
-mod palette;
+mod commands;
 
 // Mount the production library in NSH, without a desktop window, tray, or
 // system clipboard. Inspect the same frame and accessibility operations
@@ -90,7 +90,7 @@ impl Component for Fixture {
                 }
             });
         }
-        if let Some(busy) = engine_context::<palette::TrackWrites>() {
+        if let Some(busy) = engine_context::<commands::TrackWrites>() {
             let host = surface.host;
             effect(move || {
                 busy.0
@@ -112,7 +112,7 @@ impl Component for Fixture {
         };
         // As in startup, install the workbench's focus context before
         // constructing session-owned controls such as the filter close.
-        let mounted = engine_context::<palette::Workbench>()
+        let mounted = engine_context::<commands::Workbench>()
             .map(|_| workbench::mount(surface).into_element());
         let live = Session::new(
             panel,
@@ -149,7 +149,7 @@ impl Component for Fixture {
             if let Some(events) = engine_context::<std::sync::Mutex<Option<TrayEvents>>>() {
                 spawn(surface.tray_events(events.lock().unwrap().take().unwrap()));
             }
-            if engine_context::<palette::WatchAccess>().is_some() {
+            if engine_context::<commands::WatchAccess>().is_some() {
                 let mut changes = fixture.state.subscribe_authorization().unwrap();
                 spawn(async move {
                     while changes.changed().await.is_ok() {
@@ -216,7 +216,7 @@ impl Window {
         let context = context.with(Fixture { state, query });
         let _entered = context.enter();
         let mut core = Core::new(ApproxTextEngine, size(px(1200.), px(800.)));
-        if let Some(workbench) = engine_context::<palette::Workbench>() {
+        if let Some(workbench) = engine_context::<commands::Workbench>() {
             core.set_environment(workbench.0);
         } else {
             core.set_environment(nsh_core::element::Environment {
@@ -246,7 +246,7 @@ impl Window {
             applied: HashMap::new(),
             text: HashMap::new(),
             fills: HashMap::new(),
-            drawings: engine_context::<palette::ObserveIcons>().map(|_| HashMap::new()),
+            drawings: engine_context::<commands::ObserveIcons>().map(|_| HashMap::new()),
             wake,
             _runtime: runtime,
         };

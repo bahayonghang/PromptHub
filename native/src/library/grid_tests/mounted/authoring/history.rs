@@ -517,7 +517,7 @@ fn named_snapshot_and_confirmed_restore_append_without_rewriting_history() {
         &state,
     )
     .unwrap();
-    let desktop = palette::Workbench(nsh_core::element::Environment {
+    let desktop = commands::Workbench(nsh_core::element::Environment {
         os: nsh_core::platform::Os::Windows,
         idiom: nsh_core::platform::Idiom::Desktop,
         screen_reader: true,

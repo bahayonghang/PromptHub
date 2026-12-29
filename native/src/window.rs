@@ -93,7 +93,6 @@ pub struct Host {
     pub(crate) authorization: Signal<Option<prompthub_core::state::AuthorizationSnapshot>>,
     phase: Signal<Phase>,
     confirming: Signal<bool>,
-    pub(crate) palette: Signal<bool>,
     tray: Signal<bool>,
     submitted: Signal<usize>,
     exit_epoch: Stored<u64>,
@@ -129,7 +128,6 @@ impl Host {
             authorization: signal(None),
             phase: signal(Phase::Opening(None)),
             confirming: signal(false),
-            palette: signal(false),
             tray: signal(false),
             submitted: signal(0),
             exit_epoch: stored(0),
@@ -167,7 +165,7 @@ impl Host {
     }
 
     pub fn covers_content(self) -> bool {
-        self.palette.get() || self.confirming.get() || self.phase.get().covers_content()
+        self.confirming.get() || self.phase.get().covers_content()
     }
 
     // An asynchronous preview can finish while the OS close prompt is up.
@@ -180,7 +178,7 @@ impl Host {
         let presented = std::cell::Cell::new(false);
         when(
             move || {
-                if self.phase.get() == Phase::Active && !self.palette.get() {
+                if self.phase.get() == Phase::Active {
                     presented.set(true);
                 }
                 presented.get()
@@ -191,7 +189,7 @@ impl Host {
     }
 
     pub(crate) fn accepts_dialog_input(self) -> bool {
-        self.phase.get_untracked() == Phase::Active && !self.palette.get_untracked()
+        self.phase.get_untracked() == Phase::Active
     }
 
     // Settings confirmations are local to their section, but shortcuts are

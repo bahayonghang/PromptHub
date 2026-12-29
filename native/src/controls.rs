@@ -65,6 +65,10 @@ impl FocusStop {
         })
     }
 
+    pub(crate) fn is(self, target: ElementRef) -> bool {
+        self.mounted() && target.node() == Some(self.node)
+    }
+
     pub(crate) fn return_from(self, dialog: ElementRef) -> bool {
         if !self.mounted() {
             return false;

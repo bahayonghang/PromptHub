@@ -25,7 +25,7 @@ pub enum Location {
     Storage,
     Backup,
     DataPath,
-    Shortcuts,
+    Commands,
 }
 
 pub struct Destination {
@@ -71,7 +71,7 @@ pub const DESTINATIONS: &[Destination] = &[
     section(Location::Storage, "storage", |copy| copy.storage),
     section(Location::Backup, "backup", |copy| copy.backup),
     section(Location::DataPath, "dataPath", |copy| copy.data_path),
-    section(Location::Shortcuts, "shortcuts", |copy| copy.shortcuts),
+    section(Location::Commands, "commands", |copy| copy.commands),
 ];
 
 pub fn resolve(id: &str, section: Option<&str>) -> Option<&'static Destination> {
@@ -112,7 +112,7 @@ mod tests {
             "storage",
             "backup",
             "dataPath",
-            "shortcuts",
+            "commands",
         ];
         assert!(
             DESTINATIONS

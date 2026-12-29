@@ -1,11 +1,16 @@
 use std::rc::Rc;
 
-use nsh_core::{Checked, LiveRegion, element::after_render, platform::Os, prelude::*};
+use nsh_core::{
+    Checked, LiveRegion,
+    element::{Composition, after_render},
+    platform::Os,
+    prelude::*,
+};
 use prompthub_core::services::window::{MAX_SHORTCUTS, ShortcutMode};
 
 use super::{Action, Bindings, Feedback, Plan, plan::Binding, words::Words};
 use crate::{
-    controls::{Panel, action, field, focus_ref},
+    controls::{Panel, action, field, focus_ref, remember_focus},
     design::Palette,
     preferences::{index::Item, row},
     workbench::rail::Icon,
@@ -22,10 +27,14 @@ struct Draft {
 }
 
 impl Draft {
-    fn clear(self) {
+    fn reset(self) {
         // A save can complete after the user has left this section.
         self.editing.try_set(None);
         self.keys.try_set(String::new());
+    }
+
+    fn clear(self) {
+        self.reset();
         after_render(move || self.submit_button.focus());
     }
 
@@ -56,7 +65,13 @@ impl Draft {
     }
 }
 
-pub fn section(panel: Panel, bindings: Rc<Bindings>) -> AnyElement {
+pub fn section(
+    panel: Panel,
+    bindings: Rc<Bindings>,
+    focused: Signal<bool>,
+    composing: Signal<bool>,
+    cancel: Signal<()>,
+) -> AnyElement {
     let draft = Draft {
         editing: signal(None),
         action: signal(Action::Show),
@@ -65,10 +80,24 @@ pub fn section(panel: Panel, bindings: Rc<Bindings>) -> AnyElement {
         target: element_ref(),
         submit_button: focus_ref(),
     };
+    remember_focus(draft.target);
+    draft.target.on_focus_in(move || focused.set(true));
+    draft.target.on_focus_out(move || focused.set(false));
     let active = bindings.active;
     let last = bindings.last;
     let feedback = bindings.feedback;
     let busy = computed(move || feedback.get() == Feedback::Applying);
+    // Escape moves focus back to prompt lookup, unlike the inline Cancel button.
+    effect(move || {
+        cancel.get();
+        if !busy.get_untracked()
+            && (draft.editing.get_untracked().is_some()
+                || !draft.keys.with_untracked(String::is_empty))
+        {
+            draft.reset();
+            feedback.set(Feedback::Idle);
+        }
+    });
     let full = computed(move || active.with(|plan| plan.bindings().len() >= MAX_SHORTCUTS));
     let owner = panel.owner;
     dynamic(move || {
@@ -77,24 +106,12 @@ pub fn section(panel: Panel, bindings: Rc<Bindings>) -> AnyElement {
         let submit = bindings.clone();
         let list = bindings.clone();
         let t = crate::preferences::index::CopyText::for_tag(panel.language.get());
-        let group = |title, hint, controls| {
-            row(
-                panel.design,
-                Icon::Destination(prompthub_native::routes::Location::Shortcuts),
-                title,
-                hint,
-                controls,
-            )
-        };
+        let group =
+            |title, hint, controls| row(panel.design, Icon::Keyboard, title, hint, controls);
         view()
             .flex_col()
             .flex_none()
             .gap_3()
-            .child(
-                text(w.title)
-                    .role(AccessibilityRole::Header)
-                    .font_weight(FontWeight::SEMIBOLD),
-            )
             .child(group(
                 w.action,
                 t.action_hint,
@@ -125,7 +142,12 @@ pub fn section(panel: Panel, bindings: Rc<Bindings>) -> AnyElement {
                 flow()
                     .child(
                         field(w.accelerator, draft.keys, colors)
+                            .test_id("shortcut-keys")
                             .element_ref(&Item::Keys.bind(draft.target))
+                            .on_composition_change(move |event: &Composition| {
+                                composing.set(event.composing)
+                            })
+                            .on_blur(move || composing.set(false))
                             .placeholder(if cfg!(target_os = "macos") {
                                 "Cmd+Shift+K".to_owned()
                             } else {
@@ -141,7 +163,9 @@ pub fn section(panel: Panel, bindings: Rc<Bindings>) -> AnyElement {
                         let caption = if editing { w.save } else { w.add };
                         let submit = submit.clone();
                         let button = action(caption, caption, colors, move || {
-                            draft.submit(&submit, owner)
+                            if !composing.get_untracked() {
+                                draft.submit(&submit, owner);
+                            }
                         })
                         .element_ref(&draft.submit_button)
                         .disabled(move || busy.get() || (!editing && full.get()));

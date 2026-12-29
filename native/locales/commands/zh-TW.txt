@@ -1,11 +1,8 @@
-title=命令面板
-commands=命令
 search=搜尋所有提示詞
 new=新增提示詞
 favorites=我的最愛
 view=切換檢視
 theme=切換主題
-close=關閉
 empty=沒有相符的提示詞
 loading=搜尋中…
 failed=搜尋失敗

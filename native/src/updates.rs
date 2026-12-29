@@ -258,7 +258,7 @@ impl Session {
                         && session.panel.host.active()
                         && session.panel.host.exit_epoch() == exit_epoch
                     {
-                        // The palette can open a draft while the request is being written.
+                        // A shortcut can open a draft while the request is being written.
                         // Only the editor can approve it, outside the authorization mutex.
                         session.editor.request_restart(epoch, exit_epoch);
                     }

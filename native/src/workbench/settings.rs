@@ -44,13 +44,21 @@ struct Jump {
     scope: Scope,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct Control {
+    item: Item,
+    option: Option<&'static str>,
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Finder {
     field: ElementRef,
+    pub(super) control: Stored<Option<Control>>,
+    pub(super) returning: Stored<Option<Control>>,
     list: ElementRef,
     window_mode: Memo<WindowMode>,
     pub(super) composing: Signal<bool>,
-    focused: Signal<bool>,
+    pub(super) focused: Signal<bool>,
     category: Signal<Option<usize>>,
     categories: Stored<Vec<(Location, ElementRef)>>,
     query: Signal<String>,
@@ -88,6 +96,8 @@ impl Finder {
         );
         Self {
             field,
+            control: stored(None),
+            returning: stored(None),
             focused,
             category,
             categories,
@@ -113,7 +123,19 @@ impl Finder {
         })
     }
 
+    pub(super) fn source(self) -> ElementRef {
+        if self.focused.get_untracked() {
+            return self.field;
+        }
+        self.category.get_untracked().map_or_else(
+            || self.category(Location::Commands),
+            |index| self.categories.with(|items| items[index].1),
+        )
+    }
+
     pub(super) fn reset(self) {
+        self.control.replace(None);
+        self.returning.replace(None);
         self.query.set(String::new());
         self.composing.set(false);
         self.focused.set(false);
@@ -168,6 +190,10 @@ impl Finder {
         // already moved to another button. Losing the old focus is normal.
         let memory = use_context::<FocusMemory>().expect("workbench focus memory");
         memory.on_focus(move || {
+            self.returning.replace(None);
+            if nav.current.get_untracked().location == Location::Dashboard {
+                nav.tabs.cancel();
+            }
             if self.pending.with_untracked(Option::is_some) {
                 self.pending.set(None);
             }
@@ -183,7 +209,11 @@ impl Finder {
     }
 
     pub(super) fn bind(self, nav: Navigation) {
-        on_key_with("mod+f", modal_keys(), move |_| self.field.focus());
+        on_key_with("mod+f", modal_keys(), move |_| {
+            nav.commands.focused.set(false);
+            self.focused.set(true);
+            self.field.focus();
+        });
         if !self.focused.get()
             && let Some(index) = self.category.get()
         {
@@ -201,7 +231,13 @@ impl Finder {
             });
         }
         if self.query.with(String::is_empty) {
-            on_key_with("escape", modal_keys(), move |_| nav.return_to_library());
+            on_key_with("escape", modal_keys(), move |_| {
+                if nav.current.get_untracked().location == Location::Commands {
+                    nav.escape_commands();
+                } else {
+                    nav.return_to_library();
+                }
+            });
             return;
         }
         on_key_with("escape", modal_keys(), move |_| self.clear());
@@ -254,6 +290,7 @@ impl Finder {
             .placeholder_color(move || rgb(design.get().colors.muted))
             .value(self.query)
             .on_change(move |value: &str| {
+                nav.commands.focused.set(false);
                 self.focused.set(true);
                 self.query.set(value.to_owned());
             })
@@ -390,7 +427,6 @@ impl Navigation {
                 _ => jump.scope.window_mode,
             };
             live.panel.host.active()
-                && !self.palette.shown.get()
                 && !live.modal_active()
                 && jump.scope == Scope::read(&live, mode)
                 && jump.scope.access.is_some()
@@ -410,8 +446,8 @@ impl Navigation {
             return;
         }
         batch(|| {
-            finder.reset();
             self.navigate(jump.hit.route, false);
+            finder.reset();
             if jump.hit.prerequisite.is_some() {
                 finder.explanation.set(Some(jump));
             } else {
@@ -432,7 +468,33 @@ impl Item {
 
     /// The mounted owner registers the real control. A jump is consumed once,
     /// even when the section arrives asynchronously or a save remounts it.
+    // Reopen by control identity, never a dead element or the old input value.
+    pub(crate) fn remember(self, target: ElementRef, option: Option<&'static str>) {
+        let Some(nav) = use_context::<Navigation>() else {
+            return;
+        };
+        let finder = nav.finder;
+        let control = Control { item: self, option };
+        target.on_focus_in(move || {
+            finder.control.replace(Some(control));
+        });
+        target.on_focus_out(move || {
+            if finder.control.get() == Some(control) {
+                finder.control.replace(None);
+            }
+        });
+        if finder.returning.get() == Some(control) {
+            after_render(move || {
+                if finder.returning.get() == Some(control) && target.node().is_some() {
+                    finder.returning.replace(None);
+                    target.focus();
+                }
+            });
+        }
+    }
+
     pub(crate) fn bind(self, target: ElementRef) -> ElementRef {
+        self.remember(target, None);
         self.resolve(move |_| Ok(target));
         target
     }
@@ -455,6 +517,7 @@ impl Item {
             } else {
                 focus_ref()
             };
+            self.remember(target, Some(*label));
             (*label, target)
         });
         self.resolve(move |hit| {

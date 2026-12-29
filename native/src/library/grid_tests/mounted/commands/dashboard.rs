@@ -77,8 +77,16 @@ fn recorded_days_lifetime_totals_and_revisions_have_distinct_scopes() {
     window.render();
     window.command("mod+k");
     window.command("escape");
-    assert_eq!(window.focus, Some(trend));
-    assert!(window.nodes[&trend].accessibility.state.selected);
+    window.until(|w| {
+        w.find("dashboard-trend")
+            .is_some_and(|id| w.focus == Some(id))
+    });
+    assert!(
+        window.nodes[&window.id("dashboard-trend")]
+            .accessibility
+            .state
+            .selected
+    );
     window.key("dashboard-trend", "End");
     assert_eq!(window.focus, Some(window.id("dashboard-edits")));
     assert_eq!(
@@ -178,6 +186,10 @@ fn zoom_reflows_a_large_total_without_losing_the_invoking_tab() {
         .unwrap();
     window.render();
     window.command("escape");
+    window.until(|w| {
+        w.find("dashboard-distribution")
+            .is_some_and(|id| w.focus == Some(id))
+    });
     let active = window.id("dashboard-distribution");
     assert_eq!(window.focus, Some(active));
     assert!(window.nodes[&active].accessibility.state.selected);

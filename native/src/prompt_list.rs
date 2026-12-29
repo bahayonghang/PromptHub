@@ -880,7 +880,6 @@ impl ListView {
     }
 
     fn dialog(self, index: usize, row: &Row) -> Dialog {
-        let colors = self.design.colors;
         let words = self.words;
         let host = self.session.with(|s| s.panel.host);
         let close = move || {
@@ -895,94 +894,118 @@ impl ListView {
         let usage = self
             .session
             .with(|s| s.copy.count(row.id.as_str(), row.usage));
-        let body = element_ref();
-        let mut metadata = view()
-            .flex_col()
-            .flex_none()
-            .rounded(px(6.))
-            .bg(rgb(colors.well()))
-            .p_3()
-            .mt_4()
-            .child(text(row.metadata(words, usage)).tabular_nums());
-        if let Some(id) = row.definition.clone() {
-            metadata = metadata.child(dynamic(move || {
+        let definition = row.definition.clone().map(|id| {
+            dynamic(move || {
                 self.session
                     .with(|s| s.type_name(id.as_str()))
                     .map(|name| text(format!("{}: {name}", words.kind)))
-            }));
-        }
-        let fields = scroll()
-            .element_ref(&body)
-            .flex_1()
-            .min_h(px(0.))
-            .child(
-                text(row.title.clone())
-                    .role(AccessibilityRole::Header)
-                    .flex_none()
-                    .text_lg()
-                    .font_weight(FontWeight::SEMIBOLD),
-            )
-            .child(metadata)
-            .child(text(words.unlock).text_base().mt_4());
-        let commands = view().flex_row().flex_none().justify_end();
-        effect(move || {
-            if host.active() {
-                on_key_with(
-                    "escape",
-                    prompthub_native::routes::modal_keys(),
-                    move |_| close(),
-                );
-            }
-        });
-        let dismiss = crate::controls::focus_ref();
-        after_render(move || dismiss.focus());
-        let panel = overlay(colors)
-            .test_id(&format!("prompt-info-{}", row.id))
-            .role(AccessibilityRole::Dialog)
-            .label(format!("{}: {}", words.info, row.title))
-            .capture_keys(capture(navigation_keys()))
-            .on_key_down(move |event: &KeyEvent| {
-                if !event.default_prevented || event.is_composing {
-                    return;
-                }
-                let delta = match event.key.as_str() {
-                    "ArrowUp" => -40.,
-                    "ArrowDown" => 40.,
-                    "PageUp" => -200.,
-                    "PageDown" => 200.,
-                    "Home" => return body.scroll_to(point(px(0.), px(0.)), false),
-                    "End" => return body.scroll_to_end(false),
-                    _ => return,
-                };
-                body.scroll_by(point(px(0.), px(delta)));
             })
-            .text_color(rgb(colors.ink))
-            .text_sm()
-            .flex_col()
-            .w_full()
-            .max_w(px(640.))
-            .h_full()
-            .max_h(px(480.))
-            .p_6()
-            .gap_4()
-            .child(fields)
-            .child(
-                commands.child(
-                    dialog_button(words.close, colors, false, close)
-                        .test_id("prompt-info-close")
-                        .element_ref(&dismiss),
-                ),
-            );
-        let backdrop = self
-            .session
-            .with(|s| s.panel.blocking(panel, move || host.active()));
-        modal()
-            .animation(ModalAnimation::None)
-            .close_on_escape(false)
-            .close_on_backdrop_press(false)
-            .on_cancel(close)
-            .child(backdrop.p_6())
+            .into_element()
+        });
+        self.session
+            .with(|s| info(&s.panel, row, usage, definition, close))
     }
+}
+
+pub(crate) fn locked_info(
+    owner: &crate::controls::Panel,
+    item: &PromptListItem,
+    close: impl Fn() + Copy + 'static,
+) -> Dialog {
+    info(owner, &Row::from(item), item.usage_count, None, close)
+}
+
+fn info(
+    owner: &crate::controls::Panel,
+    row: &Row,
+    usage: i64,
+    definition: Option<AnyElement>,
+    close: impl Fn() + Copy + 'static,
+) -> Dialog {
+    let colors = owner.design.get().colors;
+    let host = owner.host;
+    let words = ListText::for_tag(owner.language.get());
+    let body = element_ref();
+    let mut metadata = view()
+        .flex_col()
+        .flex_none()
+        .rounded(px(6.))
+        .bg(rgb(colors.well()))
+        .p_3()
+        .mt_4()
+        .child(text(row.metadata(words, usage)).tabular_nums());
+    if let Some(definition) = definition {
+        metadata = metadata.child(definition);
+    }
+    let fields = scroll()
+        .element_ref(&body)
+        .flex_1()
+        .min_h(px(0.))
+        .child(
+            text(row.title.clone())
+                .role(AccessibilityRole::Header)
+                .flex_none()
+                .text_lg()
+                .font_weight(FontWeight::SEMIBOLD),
+        )
+        .child(metadata)
+        .child(text(words.unlock).text_base().mt_4());
+    let commands = view().flex_row().flex_none().justify_end();
+    effect(move || {
+        if host.active() {
+            on_key_with(
+                "escape",
+                prompthub_native::routes::modal_keys(),
+                move |_| close(),
+            );
+        }
+    });
+    let dismiss = crate::controls::focus_ref();
+    after_render(move || dismiss.focus());
+    let panel = overlay(colors)
+        .test_id(&format!("prompt-info-{}", row.id))
+        .role(AccessibilityRole::Dialog)
+        .label(format!("{}: {}", words.info, row.title))
+        .capture_keys(capture(navigation_keys()))
+        .on_key_down(move |event: &KeyEvent| {
+            if !event.default_prevented || event.is_composing {
+                return;
+            }
+            let delta = match event.key.as_str() {
+                "ArrowUp" => -40.,
+                "ArrowDown" => 40.,
+                "PageUp" => -200.,
+                "PageDown" => 200.,
+                "Home" => return body.scroll_to(point(px(0.), px(0.)), false),
+                "End" => return body.scroll_to_end(false),
+                _ => return,
+            };
+            body.scroll_by(point(px(0.), px(delta)));
+        })
+        .text_color(rgb(colors.ink))
+        .text_sm()
+        .flex_col()
+        .w_full()
+        .max_w(px(640.))
+        .h_full()
+        .max_h(px(480.))
+        .p_6()
+        .gap_4()
+        .child(fields)
+        .child(
+            commands.child(
+                dialog_button(words.close, colors, false, close)
+                    .test_id("prompt-info-close")
+                    .element_ref(&dismiss),
+            ),
+        );
+    let backdrop = owner.blocking(panel, move || host.active());
+    modal()
+        .animation(ModalAnimation::None)
+        .close_on_escape(false)
+        .close_on_backdrop_press(false)
+        .on_cancel(close)
+        .child(backdrop.p_6())
 }
 
 #[cfg(test)]

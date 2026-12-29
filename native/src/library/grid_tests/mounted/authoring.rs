@@ -62,7 +62,7 @@ fn draft_survives_composition_tab_navigation_and_cancel() {
     let mut window = Window::with_context(
         state.state.clone(),
         by_title(),
-        EngineContext::default().with(palette::Workbench(nsh_core::element::Environment {
+        EngineContext::default().with(commands::Workbench(nsh_core::element::Environment {
             os: nsh_core::platform::Os::Windows,
             idiom: nsh_core::platform::Idiom::Desktop,
             ..Default::default()

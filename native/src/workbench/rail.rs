@@ -27,7 +27,7 @@ pub(crate) fn brand(ink: u32) -> impl IntoElement {
 #[derive(Clone, Copy)]
 pub(crate) enum Icon {
     Create,
-    Commands,
+    Keyboard,
     Settings,
     Language,
     Monitor,
@@ -69,7 +69,7 @@ impl Icon {
         use Location::*;
         match self {
             Self::Create => line::plus(),
-            Self::Commands => line::square_terminal(),
+            Self::Destination(Commands) => line::square_terminal(),
             Self::Settings => line::settings(),
             Self::Language => line::globe(),
             Self::Save => line::save(),
@@ -108,7 +108,7 @@ impl Icon {
             Self::Destination(Backup) => line::history(),
             Self::Destination(DataPath) => line::folder_open(),
             Self::Monitor => line::monitor(),
-            Self::Destination(Shortcuts) => line::keyboard(),
+            Self::Keyboard => line::keyboard(),
             Self::Download => line::download(),
         }
     }

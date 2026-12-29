@@ -374,6 +374,79 @@ static class GpuiChecks
             throw new InvalidDataException();
     }
 
+    static void WorkbenchCommands()
+    {
+        Box client = new(0, 0, 1200, 800);
+        GpuiNode N(string id, string name, int x, int y) =>
+            new(id, name, new(x, y, 180, 36), true, false, null, null, null);
+        var tab = N("nav-commands", "Commands", 16, 300) with { Selected = true };
+        var back = N("nav-back", "Back to library", 270, 16) with { Kind = System.Windows.Automation.ControlType.Button };
+        var lookup = N("commands-input", "Search all prompts", 280, 172) with {
+            Focused = true, Kind = System.Windows.Automation.ControlType.Edit
+        };
+        GpuiView Page(params GpuiNode[] controls) => new(client, controls, workbench: true);
+        var commands = Page(tab, back, lookup);
+        commands.Expect("commands", 0);
+        Reject(() => Page(tab, back).Expect("commands", 0));
+        Reject(() => Page(tab, lookup).Expect("commands", 0));
+        Reject(() => Page(tab, back with { Name = "Close" }, lookup).Expect("commands", 0));
+        Reject(() => Page(tab, back with { Id = "old-back" }, lookup).Expect("commands", 0));
+        Reject(() => Page(tab, back with { Area = new(1180, 10, 180, 36) }, lookup).Expect("commands", 0));
+        Reject(() => Page(tab with { Selected = false }, back, lookup).Expect("commands", 0));
+        Reject(() => Page(tab with { Name = "Security" }, back, lookup).Expect("commands", 0));
+        Reject(() => Page(tab with { Id = "nav-security" }, back, lookup).Expect("commands", 0));
+        Reject(() => Page(tab, back, lookup with { Id = "settings-search" }).Expect("commands", 0));
+        Reject(() => Page(tab, back, lookup with { Focused = false }).Expect("commands", 0));
+        Reject(() => Page(tab, back, lookup with { Enabled = false }).Expect("commands", 0));
+        Reject(() => Page(tab, back, lookup with { Area = new(1100, 12, 180, 36) }).Expect("commands", 0));
+        Reject(() => Page(tab, back, lookup, N("command-palette", "", 200, 100)).Expect("commands", 0));
+        var link = tab with { Selected = null, Kind = System.Windows.Automation.ControlType.Button };
+        Reject(() => Page(tab with { Selected = false }).Target("nav-commands"));
+        GpuiNode[] shell = [N("nav-library", "Prompt library", 16, 64) with { Selected = true },
+            N("nav-settings", "Settings", 16, 640), N("search-input", "", 260, 80) with { Value = "" },
+            N("search-results", "No prompts yet", 240, 136), N("prompt-new", "New", 16, 20)];
+        var library = Page([link, .. shell]);
+        library.Expect("library", 0);
+        Reject(() => Page([link, lookup, .. shell]).Expect("library", 0));
+        Reject(() => commands.Expect("library", 0));
+        Reject(() => library.Expect("commands", 0));
+        var oldOpen = new GpuiAttempt("open", 1);
+        var oldClose = new GpuiAttempt("close", 1);
+        if (oldOpen.Target != "nav-palette" || oldOpen.Outcome != "palette" ||
+            oldClose.Target != "palette-close" || oldClose.Source != "palette") throw new InvalidDataException();
+        foreach (var sequence in GpuiRelease.Plan.GetProperty("sequences").EnumerateArray())
+        {
+            var actions = sequence.GetProperty("steps").EnumerateArray()
+                .Select(s => s.GetString()!).Where(s => s is "open" or "close")
+                .Select(s => new GpuiAttempt(s, 1, workbench: true)).ToList();
+            if (actions.Count == 0) continue;
+            bool burst = sequence.GetProperty("mode").GetString() == "burst";
+            int sent = 0, observed = 0;
+            var current = library;
+            void Click(GpuiAttempt a, long due)
+            {
+                current.Expect(a.Source, 0);
+                bool opening = current == library;
+                if (a.Name != (opening ? "commands-open" : "commands-back") ||
+                    current.Target(a.Target) != (opening ? link : back)) throw new InvalidDataException();
+                a.Down = due == 0 ? Stopwatch.Frequency : due;
+                current = opening ? commands : library;
+                current.Expect(a.Outcome, 0);
+                sent++;
+            }
+            if (burst)
+                GpuiReplay.Schedule(actions, sequence.GetProperty("intervalsMs"), Click, (last, next, due) => {
+                    current.Expect(last.Outcome, 0);
+                    current.Expect(next.Source, 0);
+                    if (due <= last.Down) throw new InvalidDataException();
+                    observed++;
+                });
+            else foreach (var action in actions) Click(action, 0);
+            if (sent != (burst ? 4 : 2) || observed != (burst ? 3 : 0) || current != library)
+                throw new InvalidDataException("Incomplete Commands round trip");
+        }
+    }
+
     static void DiagnosticDpi()
     {
         static bool Never() => throw new InvalidDataException("Unexpected DPI override");
@@ -411,6 +484,7 @@ static class GpuiChecks
         WorkbenchGeneral();
         WorkbenchBack();
         Cadence();
+        WorkbenchCommands();
         ResultAndProbe();
         Presentations();
         var client = new Box(10, 10, 1200, 800);

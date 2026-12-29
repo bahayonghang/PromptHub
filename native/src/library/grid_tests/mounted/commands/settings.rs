@@ -374,7 +374,7 @@ fn settings_search_keyboard_reaches_categories_and_nested_controls() {
         .component_event(general, EventKind::Focus, &EventPayload::None);
     window.render();
     window.command("end");
-    assert_eq!(window.focus, Some(window.id("nav-shortcuts")));
+    assert_eq!(window.focus, Some(window.id("nav-commands")));
     window.command("home");
     assert_eq!(window.focus, Some(general));
     window.command("down");
@@ -466,7 +466,7 @@ fn settings_search_finds_each_other_category_without_invoking_an_action() {
             "general",
             "Send test notification",
         ),
-        ("key combination", "keys", "shortcuts", "Key combination"),
+        ("key combination", "keys", "commands", "Key combination"),
     ] {
         window.type_text("settings-search", query, 1);
         window.press(&format!("settings-result-{id}"));

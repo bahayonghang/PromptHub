@@ -50,7 +50,7 @@ impl Window {
     }
 
     fn compose(&mut self, composing: bool) {
-        self.compose_at("palette-input", composing);
+        self.compose_at("commands-input", composing);
     }
 
     fn compose_at(&mut self, name: &str, composing: bool) {
@@ -165,9 +165,9 @@ fn native_glass_landmarks_share_the_full_client_when_shrinking_and_growing() {
                 if width <= 760. { 56. } else { 232. }
             );
             for id in if settings {
-                ["nav-palette", "nav-security", "nav-storage"]
+                ["nav-commands", "nav-security", "nav-storage"]
             } else {
-                ["nav-palette", "nav-dashboard", "nav-settings"]
+                ["nav-commands", "nav-dashboard", "nav-settings"]
             } {
                 let target = window.core.measure(window.id(id)).unwrap();
                 assert!(!window.label(id).is_empty());
@@ -335,7 +335,7 @@ fn overlay_multiline_copy_tabs_within_the_dialog_and_cancel_skips_usage() {
 }
 
 #[test]
-fn changing_theme_keeps_the_active_variable_input() {
+fn cancelling_commands_keeps_the_active_variable_input() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
     let mut window = workbench(state.state.clone());
@@ -347,10 +347,9 @@ fn changing_theme_keeps_the_active_variable_input() {
     window.press("editor-discover");
     window.type_text("editor-default-0", "旅人", 1);
     let input = window.id("editor-default-0");
-    let previous = settings_get(&state).unwrap().theme;
     window.command("mod+k");
-    window.press("palette-theme");
-    window.until(|_| settings_get(&state).unwrap().theme != previous);
+    assert!(window.find("commands-input").is_none());
+    window.press("editor-cancel");
     assert_eq!(window.id("editor-default-0"), input);
     window.press("editor-save");
     window.until(|w| w.text.values().any(|s| s == "Saved"));
@@ -567,7 +566,7 @@ fn compact_appearance_keeps_the_zoom_reset_in_view_at_double_size() {
 }
 
 #[test]
-fn repaint_during_palette_search_preserves_the_keyboard_command() {
+fn repaint_during_commands_search_preserves_the_keyboard_command() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
     let clock = Clock::manual(std::time::SystemTime::now());
@@ -579,10 +578,10 @@ fn repaint_during_palette_search_preserves_the_keyboard_command() {
         desktop(nsh_core::platform::Os::Windows).with(updates),
     );
     window.command("mod+k");
-    window.type_text("palette-input", "absent", 1);
+    window.type_text("commands-input", "absent", 1);
     window.command("down");
     window.command("down");
-    let list = window.id("palette-list");
+    let list = window.id("commands-list");
     let height = window.core.scroll_listener(list).unwrap().1.height;
     sender.send_replace(Reading {
         percent: 150,
@@ -590,7 +589,7 @@ fn repaint_during_palette_search_preserves_the_keyboard_command() {
     });
     window.until(|w| w.core.scroll_listener(list).unwrap().1.height > height);
     assert!(
-        window.nodes[&window.id("palette-favorites")]
+        window.nodes[&window.id("commands-favorites")]
             .accessibility
             .state
             .selected
@@ -849,7 +848,7 @@ fn organize_batch_favorites_command_compares_the_destination_not_the_intermediat
         w.invoke(&row);
         w.press(source);
         w.command("mod+k");
-        w.press("palette-favorites");
+        w.press("commands-favorites");
         w.until(|w| w.find(&row).is_some());
         assert!(w.find("remove-favorites").is_some());
         assert!(w.find("search-clear").is_none());
@@ -1041,7 +1040,7 @@ fn recovered_empty_sort_returns_focus_only_if_the_toolbar_still_owns_it() {
         if move_away {
             // An accessibility invocation need not own keyboard focus.
             window.core.set_states(sort, 0);
-            window.core.set_states(window.id("nav-palette"), FOCUSED);
+            window.core.set_states(window.id("nav-commands"), FOCUSED);
             window.render();
         }
         window.press("sort-title");
@@ -1186,7 +1185,7 @@ fn empty_library_shortcuts_work_without_a_focused_row_and_inside_search() {
 }
 
 #[test]
-fn mac_palette_uses_command_for_the_opener_and_action_hints() {
+fn mac_commands_uses_command_for_the_opener_and_action_hints() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
     let mut window = Window::with_context(
@@ -1196,7 +1195,7 @@ fn mac_palette_uses_command_for_the_opener_and_action_hints() {
     );
     assert!(window.binding("ctrl+k", false).is_none());
     window.command("cmd+k");
-    for name in ["nav-palette", "palette-new", "palette-theme"] {
+    for name in ["nav-commands", "commands-new", "commands-theme"] {
         let hint = window.nodes[&window.id(name)]
             .accessibility
             .hint
@@ -1207,16 +1206,415 @@ fn mac_palette_uses_command_for_the_opener_and_action_hints() {
 }
 
 #[test]
-fn rail_opens_a_focused_palette_with_five_results_outside_the_library_filter() {
+fn commands_opens_from_each_source_and_refocuses_without_replacing_history() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let mut w = workbench(state.state.clone());
+    for (entry, source) in [
+        (None, "nav-library"),
+        (Some("nav-dashboard"), "nav-dashboard"),
+        (Some("nav-settings"), "nav-general"),
+    ] {
+        if let Some(entry) = entry {
+            w.press(entry);
+        }
+        for keyboard in [false, true] {
+            if keyboard {
+                w.command("mod+k");
+            } else {
+                w.press("nav-commands");
+            }
+            let input = w.id("commands-input");
+            assert_eq!(w.focus, Some(input));
+            assert_eq!(w.label("workbench-content"), "Commands");
+            assert!(w.nodes[&w.id("nav-commands")].accessibility.state.selected);
+            assert!(
+                !w.nodes
+                    .values()
+                    .any(|n| n.accessibility.role == AccessibilityRole::Dialog)
+            );
+            w.command("mod+f");
+            assert_eq!(w.focus, Some(w.id("settings-search")));
+            w.command("mod+k");
+            assert_eq!(w.focus, Some(input));
+            w.command("escape");
+            assert!(w.nodes[&w.id(source)].accessibility.state.selected);
+        }
+        if entry.is_some() {
+            w.press("nav-back");
+        }
+    }
+}
+
+#[test]
+fn commands_relock_invalidates_an_in_flight_search_before_a_fresh_unlock() {
+    use prompthub_core::commands::security::security_unlock;
+
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let pass = "synthetic commands fixture";
+    security_set_master_password(pass.into(), &state).unwrap();
+    let clock = Clock::manual(std::time::SystemTime::now());
+    let _clock = clock.enter();
+    add(&state, "Original");
+    add(&state, "Fresh");
+    let mut w = Window::with_context(
+        state.state.clone(),
+        by_title(),
+        desktop(nsh_core::platform::Os::Windows).with(WatchAccess),
+    );
+    w.command("mod+k");
+    w.until(|w| w.titles("commands-prompt-").len() == 2);
+    let input = w.id("commands-input");
+    let pool = state.pool.lock().unwrap().clone().unwrap();
+    let mut held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
+    let db = held.pop().unwrap();
+    let (ready, entered) = mpsc::channel();
+    let (release, gate) = mpsc::channel();
+    let mut gate = Some(gate);
+    db.progress_handler(
+        1,
+        Some(move || {
+            if let Some(gate) = gate.take() {
+                ready.send(()).unwrap();
+                return gate.recv_timeout(Duration::from_secs(5)).is_err();
+            }
+            false
+        }),
+    );
+    drop(db);
+    w.type_text("commands-input", "Original", 1);
+    w.dispatch_search(&clock);
+    entered.recv_timeout(Duration::from_secs(5)).unwrap();
+    drop(held.pop().unwrap());
+    security_lock(&state).unwrap();
+    security_unlock(pass.into(), &state).unwrap();
+    w.until(|w| w.id("commands-input") != input);
+    w.until(|w| w.titles("commands-prompt-").len() == 2);
+    release.send(()).unwrap();
+    held.push(pool.get().unwrap());
+    held.push(pool.get().unwrap());
+    assert!(!w.core.component_event(
+        input,
+        EventKind::ChangeText,
+        &EventPayload::Text {
+            text: "retired query".into(),
+            count: 2
+        },
+    ));
+    w.render();
+    assert_eq!(w.titles("commands-prompt-").len(), 2);
+    assert!(!w.text.values().any(|s| s == "retired query"));
+}
+
+#[test]
+fn commands_locked_off_filter_title_opens_only_public_info_and_returns_to_the_query() {
+    use prompthub_core::commands::security::security_unlock;
+
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let pass = "synthetic commands fixture";
+    security_set_master_password(pass.into(), &state).unwrap();
+    let private = prompt_create(
+        PromptCreate {
+            title: "Public title".into(),
+            user_prompt: "Private body".into(),
+            description: Some("Private description".into()),
+            is_private: Some(true),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap();
+    security_lock(&state).unwrap();
+    let short = add(&state, "P");
+    let mut window = Window::with_context(
+        state.state.clone(),
+        SearchQuery {
+            is_favorite: Some(true),
+            ..by_title()
+        },
+        desktop(nsh_core::platform::Os::Windows).with(WatchAccess),
+    );
+    let clock = Clock::manual(std::time::SystemTime::now());
+    let _clock = clock.enter();
+    window.press("nav-commands");
+    window.type_text("commands-input", "P", 1);
+    window.dispatch_search(&clock);
+    window.until(|w| w.titles("commands-prompt-") == [short.as_str()]);
+    // Private prompts are deliberately absent from FTS. An unfiltered
+    // lookup exposes their public titles, never a private search index.
+    window.command("escape");
+    let hit = format!("commands-prompt-{}", private.id);
+    window.until(|w| w.find(&hit).is_some());
+    window.press(&hit);
+    let info = format!("prompt-info-{}", private.id);
+    window.until(|w| w.find(&info).is_some());
+    assert!(window.label(&info).contains("Public title"));
+    assert!(
+        window
+            .text
+            .values()
+            .any(|t| t.contains("Unlock under Settings"))
+    );
+    assert!(window.find("editor-body").is_none());
+    assert!(
+        !window
+            .text
+            .values()
+            .any(|t| t.contains("Private body") || t.contains("Private description"))
+    );
+    assert!(window.binding("mod+k", false).is_none());
+    window.command("escape");
+    let field = window.id("commands-input");
+    assert_eq!(window.focus, Some(field));
+    assert_eq!(window.find("search-input"), None);
+    assert_eq!(
+        window.nodes[&field].accessibility.active_descendant,
+        Some(window.id(&hit))
+    );
+    security_unlock(pass.into(), &state).unwrap();
+    window.until(|w| w.id("commands-input") != field);
+    window.until(|w| w.find(&hit).is_some());
+    window.press(&hit);
+    window.until(|w| w.find("editor-body").is_some());
+    assert_eq!(window.text[&window.id("editor-body")], "Private body");
+}
+
+#[test]
+fn commands_escape_returns_to_the_invoking_setting_without_toggling_it() {
+    use nsh_core::tailwind::state::FOCUSED;
+
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let before = settings_get(&state).unwrap().auto_save;
+    let mut w = workbench(state.state.clone());
+    w.press("nav-settings");
+    let toggle = w.id("settings-auto-save");
+    w.core.set_states(toggle, FOCUSED);
+    w.render();
+    w.command("mod+k");
+    assert_eq!(w.focus, Some(w.id("commands-input")));
+    w.command("escape");
+    assert_eq!(w.focus, Some(w.id("settings-auto-save")));
+    assert_eq!(settings_get(&state).unwrap().auto_save, before);
+}
+
+#[test]
+fn commands_reconciles_the_edited_hit_without_losing_the_scroll_or_reopening_the_editor() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let clock = Clock::manual(std::time::SystemTime::now());
+    let _clock = clock.enter();
+    seed(&state, 5);
+    add(&state, "Other");
+    let mut w = workbench(state.state.clone());
+    w.press("nav-dashboard");
+    w.command("mod+k");
+    w.type_text("commands-input", "Atlas", 1);
+    w.dispatch_search(&clock);
+    w.until(|w| w.titles("commands-prompt-").len() == 5);
+    let input = w.id("commands-input");
+    let list = w.id("commands-list");
+    let hits = w.titles("commands-prompt-");
+    let chosen = format!("commands-prompt-{}", hits[2]);
+    let successor = format!("commands-prompt-{}", hits[3]);
+    w.scroll_to("commands-list", 48.);
+    let position = w.applied.get(&list).copied();
+    w.press(&chosen);
+    w.until(|w| w.find("editor-title").is_some());
+    w.type_text("editor-title", "Renamed", 1);
+    w.command("escape");
+    w.press("editor-confirm-save");
+    w.until(|w| w.find(&chosen).is_none());
+    assert_eq!(w.titles("commands-prompt-").len(), 4);
+    assert_eq!(w.focus, Some(input));
+    assert_eq!(
+        w.nodes[&input].accessibility.active_descendant,
+        Some(w.id(&successor))
+    );
+    assert_eq!(w.id("commands-list"), list);
+    assert_eq!(w.applied.get(&list).copied(), position);
+    w.command("escape");
+    assert_eq!(w.focus, Some(input));
+    w.command("escape");
+    assert!(w.nodes[&w.id("nav-dashboard")].accessibility.state.selected);
+    assert!(w.find("editor-title").is_none());
+    w.command("mod+k");
+    w.type_text("commands-input", "Atlas", 1);
+    w.dispatch_search(&clock);
+    w.until(|w| w.titles("commands-prompt-").len() == 4);
+    w.press("nav-back");
+    assert!(w.find("search-input").is_some());
+    assert!(w.find("editor-title").is_none());
+}
+
+#[test]
+fn commands_editor_jump_is_cancelled_by_new_edits_during_save() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let id = add(&state, "Original");
+    let mut w = Window::with_context(
+        state.state.clone(),
+        by_title(),
+        desktop(nsh_core::platform::Os::Windows),
+    );
+    w.invoke(&format!("prompt-row-{id}"));
+    w.until(|w| w.find("editor-body").is_some());
+    w.compose_at("editor-body", true);
+    for key in ["mod+k", "mod+f", "escape"] {
+        assert!(w.binding(key, false).is_none());
+    }
+    w.compose_at("editor-body", false);
+    w.type_text("editor-title", "Submitted", 1);
+    w.command("mod+k");
+    let pool = state.pool.lock().unwrap().clone().unwrap();
+    let held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
+    w.press("editor-confirm-save");
+    assert!(w.binding("mod+k", false).is_none());
+    w.type_text("editor-title", "Later edits", 2);
+    drop(held);
+    w.until(|w| w.binding("mod+k", false).is_some());
+    assert_eq!(prompt_get(id.clone(), &state).unwrap().title, "Submitted");
+    w.command("escape");
+    w.press("editor-confirm-save");
+    w.until(|w| w.find("editor-title").is_none());
+    assert_eq!(prompt_get(id, &state).unwrap().title, "Later edits");
+    assert!(w.find("commands-input").is_none());
+}
+
+#[test]
+fn commands_failed_theme_write_announces_failure_without_replacing_the_query() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let before = settings_get(&state).unwrap().theme;
+    let clock = Clock::manual(std::time::SystemTime::now());
+    let _clock = clock.enter();
+    add(&state, "Other");
+    let title = add(&state, "Match");
+    let mut w = workbench(state.state.clone());
+    w.command("mod+k");
+    let input = w.id("commands-input");
+    w.type_text("commands-input", "Match", 1);
+    w.dispatch_search(&clock);
+    w.until(|w| w.titles("commands-prompt-") == [title.as_str()]);
+    let pool = state.pool.lock().unwrap().clone().unwrap();
+    let held: Vec<_> = (1..pool.max_size()).map(|_| pool.get().unwrap()).collect();
+    pool.get()
+        .unwrap()
+        .execute_batch(
+            "CREATE TEMP TRIGGER reject_theme BEFORE INSERT ON settings
+         BEGIN SELECT RAISE(ABORT, 'fixture'); END;",
+        )
+        .unwrap();
+    w.press("commands-theme");
+    w.until(|w| w.find("commands-theme-error").is_some());
+    assert_eq!(w.label("commands-theme-error"), "Could not save theme");
+    assert_eq!(settings_get(&state).unwrap().theme, before);
+    assert_eq!(w.id("commands-input"), input);
+    assert_eq!(w.titles("commands-prompt-"), [title.as_str()]);
+    drop(held);
+}
+
+#[test]
+fn commands_binding_edit_takes_escape_before_the_page_and_preserves_the_saved_key() {
+    use nsh_core::tailwind::state::FOCUSED;
+
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let mut w = workbench(state.state.clone());
+    w.command("mod+k");
+    w.type_text("shortcut-keys", "Ctrl+Shift+J", 1);
+    press_label(&mut w, "Add shortcut");
+    let edit = w
+        .nodes
+        .values()
+        .find_map(|p| {
+            p.accessibility
+                .label
+                .as_deref()
+                .filter(|l| l.starts_with("Edit: "))
+        })
+        .unwrap()
+        .to_owned();
+    press_label(&mut w, &edit);
+    let keys = w.id("shortcut-keys");
+    assert_eq!(w.focus, Some(keys));
+    w.core.set_states(keys, FOCUSED);
+    w.render();
+    let saved = w.text[&keys].clone();
+    w.type_text("shortcut-keys", "Ctrl+Shift+H", 2);
+    assert!(w.binding("mod+n", false).is_none());
+    assert!(w.binding("enter", false).is_none());
+    w.command("escape");
+    assert_eq!(w.focus, Some(w.id("commands-input")));
+    assert_eq!(w.text[&keys], "");
+    assert!(w.text.values().any(|t| t == "Add shortcut"));
+    press_label(&mut w, &edit);
+    assert_eq!(w.text[&keys], saved);
+}
+
+#[test]
+fn commands_read_failure_keeps_all_actions_and_settings_search_separate() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    add(&state, "Only in prompts");
+    let mut w = workbench(state.state.clone());
+    deny_prompt_reads(&state, || {
+        w.command("mod+k");
+        w.until(|w| w.text.values().any(|t| t == "Search failed"));
+        for action in ["new", "favorites", "view", "theme"] {
+            assert!(w.find(&format!("commands-{action}")).is_some());
+        }
+    });
+    let clock = Clock::manual(std::time::SystemTime::now());
+    let _clock = clock.enter();
+    w.type_text("commands-input", "Only", 1);
+    w.dispatch_search(&clock);
+    w.until(|w| w.titles("commands-prompt-").len() == 1);
+    w.command("mod+f");
+    w.type_text("settings-search", "Only in prompts", 1);
+    assert!(w.find("settings-empty").is_some());
+    w.command("escape");
+    assert_eq!(w.focus, Some(w.id("settings-search")));
+    assert_eq!(w.titles("commands-prompt-").len(), 1);
+    w.type_text("settings-search", "Key combination", 2);
+    w.command("enter");
+    assert_eq!(w.focus, Some(w.id("shortcut-keys")));
+    w.compose_at("shortcut-keys", true);
+    for key in ["mod+k", "mod+f", "mod+n", "escape", "enter"] {
+        assert!(w.binding(key, false).is_none(), "{key}");
+    }
+    w.compose_at("shortcut-keys", false);
+    w.type_text("shortcut-keys", "Mod+K", 1);
+    press_label(&mut w, "Add shortcut");
+    assert!(w.text.values().any(|t| t.contains("CONFLICT")));
+    w.type_text("shortcut-keys", "Ctrl+Shift+J", 2);
+    press_label(&mut w, "Add shortcut");
+    assert!(
+        w.text
+            .values()
+            .any(|t| t.contains("updated for this session"))
+    );
+    w.command("mod+k");
+    assert_eq!(w.focus, Some(w.id("commands-input")));
+    w.command("escape");
+    assert_eq!(w.text[&w.id("commands-input")], "");
+    w.command("escape");
+    assert!(w.find("search-input").is_some());
+}
+
+#[test]
+fn rail_opens_a_focused_commands_page_with_five_results_outside_the_library_filter() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
     seed(&state, 7);
     let mut window = workbench(state.state.clone());
-    window.press("nav-palette");
-    window.until(|w| w.titles("palette-prompt-").len() == 5);
-    assert_eq!(window.focus, Some(window.id("palette-input")));
+    window.press("nav-commands");
+    window.until(|w| w.titles("commands-prompt-").len() == 5);
+    assert_eq!(window.focus, Some(window.id("commands-input")));
     assert!(window.titles("prompt-row-").is_empty());
-    assert_eq!(window.label("command-palette"), "Command palette");
+    assert_eq!(window.label("commands-input"), "Search all prompts");
 }
 
 #[test]
@@ -1225,18 +1623,19 @@ fn eighty_movements_reveal_the_announced_option_without_moving_focus_or_leaking_
     let state = startup::open(root.path()).unwrap();
     seed(&state, 6);
     let mut window = workbench(state.state.clone());
-    window.press("nav-palette");
-    window.until(|w| w.titles("palette-prompt-").len() == 5);
-    let input = window.id("palette-input");
-    let list = window.id("palette-list");
+    window.press("nav-commands");
+    window.until(|w| w.titles("commands-prompt-").len() == 5);
+    let input = window.id("commands-input");
+    let list = window.id("commands-list");
     let (_, content, frame, _) = window.core.scroll_listener(list).unwrap();
     let height = content.height.0 / 9.;
     assert!(height > 0. && frame.height.0 < content.height.0);
-    assert_eq!(window.label("palette-input"), "Search all prompts");
+    assert_eq!(window.label("commands-input"), "Search all prompts");
     assert_eq!(window.binding("enter", true), None);
     assert!(window.binding("down", true).is_some());
-    for key in ["mod+n", "mod+s", "mod+shift+l", "mod+k"] {
-        assert_eq!(window.binding(key, false), None, "{key}");
+    assert_eq!(window.binding("mod+s", false), None);
+    for key in ["mod+n", "mod+f", "mod+shift+l", "mod+k"] {
+        assert!(window.binding(key, false).is_some(), "{key}");
     }
     for i in 0..80 {
         let step = i % 16;
@@ -1269,8 +1668,8 @@ fn eighty_movements_reveal_the_announced_option_without_moving_focus_or_leaking_
         );
     }
     window.command("escape");
-    assert!(window.find("command-palette").is_none());
-    assert_eq!(window.focus, Some(window.id("nav-palette")));
+    assert!(window.find("commands-input").is_none());
+    assert_eq!(window.focus, Some(window.id("nav-commands")));
 }
 
 #[test]
@@ -1290,28 +1689,28 @@ fn committed_ime_replaces_rapid_edits_and_empty_results_still_offer_commands() {
     .unwrap();
     let mut window = workbench(state.state.clone());
     window.command("mod+k");
-    let input = window.id("palette-input");
-    window.type_text("palette-input", "old", 1);
-    window.type_text("palette-input", "older", 2);
+    let input = window.id("commands-input");
+    window.type_text("commands-input", "old", 1);
+    window.type_text("commands-input", "older", 2);
     window.compose(true);
-    window.type_text("palette-input", "中文", 3);
+    window.type_text("commands-input", "中文", 3);
     assert_eq!(window.binding("enter", false), None);
     assert_eq!(window.binding("escape", false), None);
     assert!(window.core.next_task_timer().is_none());
     window.compose(false);
     window.dispatch_search(&clock);
-    window.until(|w| w.titles("palette-prompt-") == [prompt.id.as_str()]);
-    assert_eq!(window.id("palette-input"), input);
-    window.type_text("palette-input", "missing", 4);
+    window.until(|w| w.titles("commands-prompt-") == [prompt.id.as_str()]);
+    assert_eq!(window.id("commands-input"), input);
+    window.type_text("commands-input", "missing", 4);
     window.dispatch_search(&clock);
     window.until(|w| {
-        w.find("palette-status")
+        w.find("commands-status")
             .is_some_and(|id| w.text[&id] == "No matching prompts")
     });
-    assert!(window.titles("palette-prompt-").is_empty());
+    assert!(window.titles("commands-prompt-").is_empty());
     window.command("enter");
     window.until(|w| w.find("editor-title").is_some());
-    assert!(window.find("command-palette").is_none());
+    assert!(window.find("commands-input").is_none());
 }
 
 #[test]
@@ -1322,28 +1721,39 @@ fn a_keyboard_command_is_available_during_search_and_stays_selected_when_hits_ar
         let clock = Clock::manual(std::time::SystemTime::now());
         let _clock = clock.enter();
         add(&state, "Findable");
+        add(&state, "Other");
         let mut window = workbench(state.state.clone());
         window.command("mod+k");
-        window.type_text("palette-input", "Findable", 1);
+        window.type_text("commands-input", "Findable", 1);
         window.command("enter");
-        assert!(window.find("command-palette").is_some());
+        assert!(window.find("commands-input").is_some());
         for _ in 0..4 {
             window.command("down");
         }
         if resolve {
             window.dispatch_search(&clock);
-            window.until(|w| w.titles("palette-prompt-").len() == 1);
+            window.until(|w| w.titles("commands-prompt-").len() == 1);
         }
         assert!(
-            window.nodes[&window.id("palette-theme")]
+            window.nodes[&window.id("commands-theme")]
                 .accessibility
                 .state
                 .selected
         );
         let before = settings_get(&state).unwrap().theme;
         window.command("enter");
-        assert!(window.find("command-palette").is_none());
         window.until(|_| settings_get(&state).unwrap().theme != before);
+        if !resolve {
+            window.dispatch_search(&clock);
+            window.until(|w| w.titles("commands-prompt-").len() == 1);
+        }
+        assert_eq!(window.titles("commands-prompt-").len(), 1);
+        assert!(
+            window.nodes[&window.id("commands-theme")]
+                .accessibility
+                .state
+                .selected
+        );
     }
 }
 
@@ -1363,17 +1773,17 @@ fn a_view_action_acquired_during_search_still_switches_view_after_results_arrive
     );
     assert_eq!(window.titles("prompt-row-").len(), 5);
     window.command("mod+k");
-    window.type_text("palette-input", "Findable", 1);
-    let target = window.id("palette-view");
+    window.type_text("commands-input", "Findable", 1);
+    let target = window.id("commands-view");
     window.dispatch_search(&clock);
-    window.until(|w| w.titles("palette-prompt-").len() == 5);
+    window.until(|w| w.titles("commands-prompt-").len() == 5);
     window
         .core
         .component_event(target, EventKind::Press, &EventPayload::None);
     window.render();
     assert_eq!(window.titles("prompt-card-").len(), 5);
     assert!(window.find("prompt-editor").is_none());
-    assert!(window.find("command-palette").is_none());
+    assert!(window.find("commands-input").is_none());
 }
 
 #[test]
@@ -1403,7 +1813,7 @@ fn suggestions_never_need_a_total_or_prompt_content_projection() {
 }
 
 #[test]
-fn a_slow_old_query_cannot_publish_over_a_new_query_or_a_reopened_palette() {
+fn a_slow_old_query_cannot_publish_over_a_new_query_or_a_reopened_commands_page() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
     let clock = Clock::manual(std::time::SystemTime::now());
@@ -1414,7 +1824,7 @@ fn a_slow_old_query_cannot_publish_over_a_new_query_or_a_reopened_palette() {
     let pool = state.pool.lock().unwrap().clone().unwrap();
     for reopen in [false, true] {
         window.command("mod+k");
-        window.until(|w| w.titles("palette-prompt-").len() == 2);
+        window.until(|w| w.titles("commands-prompt-").len() == 2);
         let mut held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
         let db = held.pop().unwrap();
         let (entered, started) = mpsc::channel();
@@ -1442,27 +1852,31 @@ fn a_slow_old_query_cannot_publish_over_a_new_query_or_a_reopened_palette() {
             Authorization::Allow
         }));
         drop(db);
-        window.type_text("palette-input", "Previous", 1);
+        window.type_text("commands-input", "Previous", 1);
         window.dispatch_search(&clock);
         started.recv_timeout(Duration::from_secs(5)).unwrap();
         drop(held.pop().unwrap());
         if reopen {
-            window.command("escape");
-            assert!(window.find("palette-input").is_none());
+            window.press("nav-back");
+            assert!(window.find("commands-input").is_none());
             window.command("mod+k");
         }
-        window.type_text("palette-input", "Current", 2);
+        window.type_text("commands-input", "Current", 2);
         window.dispatch_search(&clock);
-        window.until(|w| w.titles("palette-prompt-") == [current.as_str()]);
+        window.until(|w| w.titles("commands-prompt-") == [current.as_str()]);
         release.send(()).unwrap();
         // Acquiring both remaining connections proves the old worker has
         // completed its SQLite read before the final UI drain.
         held.push(pool.get().unwrap());
         held.push(pool.get().unwrap());
         window.render();
-        assert_eq!(window.titles("palette-prompt-"), [current.as_str()]);
-        assert!(window.find(&format!("palette-prompt-{previous}")).is_none());
-        window.command("escape");
+        assert_eq!(window.titles("commands-prompt-"), [current.as_str()]);
+        assert!(
+            window
+                .find(&format!("commands-prompt-{previous}"))
+                .is_none()
+        );
+        window.press("nav-back");
     }
 }
 
@@ -1472,7 +1886,7 @@ fn switching_an_edited_prompt_off_page_obeys_keep_failed_save_save_and_discard()
     let state = startup::open(root.path()).unwrap();
     let first = add(&state, "Alpha");
     let second = add(&state, "Beta");
-    let target = format!("palette-prompt-{second}");
+    let target = format!("commands-prompt-{second}");
     let origin = format!("prompt-row-{first}");
     let mut window = Window::with_context(
         state.state.clone(),
@@ -1489,10 +1903,9 @@ fn switching_an_edited_prompt_off_page_obeys_keep_failed_save_save_and_discard()
     window.type_text("editor-title", "Alpha changed", 1);
     let choose = |window: &mut Window| {
         window.command("mod+k");
-        assert!(window.binding("mod+s", false).is_none());
+        assert!(window.binding("mod+k", false).is_none());
         assert!(window.binding("mod+n", false).is_none());
-        window.until(|w| w.find(&target).is_some());
-        window.press(&target);
+        assert!(window.find("commands-input").is_none());
         assert!(window.find("editor-confirm").is_some());
     };
     choose(&mut window);
@@ -1515,6 +1928,9 @@ fn switching_an_edited_prompt_off_page_obeys_keep_failed_save_save_and_discard()
     drop(held);
     choose(&mut window);
     window.press("editor-confirm-save");
+    window.until(|w| w.find(&target).is_some());
+    assert!(window.find("editor-title").is_none());
+    window.press(&target);
     window.until(|w| w.find("editor-title").is_some_and(|id| id != draft));
     assert_eq!(window.text[&window.id("editor-title")], "Beta");
     assert_eq!(
@@ -1523,17 +1939,18 @@ fn switching_an_edited_prompt_off_page_obeys_keep_failed_save_save_and_discard()
     );
     window.type_text("editor-title", "Unsaved beta", 1);
     window.command("mod+k");
-    window.press("palette-new");
     window.press("editor-discard");
+    window.press("commands-new");
+    window.until(|w| w.find("editor-title").is_some());
     assert_eq!(window.label("prompt-editor"), "New prompt");
     assert_eq!(prompt_get(second, &state).unwrap().title, "Beta");
     window.command("escape");
-    window.until(|w| w.find(&origin).is_some_and(|id| w.focus == Some(id)));
-    assert!(window.label(&origin).contains("Selected"));
+    window.until(|w| w.find(&origin).is_some());
+    assert_eq!(window.focus, Some(window.id("prompt-new")));
 }
 
 #[test]
-fn a_failed_save_never_replays_an_old_view_change_after_an_unrelated_close() {
+fn a_failed_save_never_replays_commands_after_an_unrelated_close() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
     seed(&state, 1);
@@ -1547,7 +1964,7 @@ fn a_failed_save_never_replays_an_old_view_change_after_an_unrelated_close() {
     window.type_text("editor-title", "Draft", 1);
     window.type_text("editor-message-0", "Synthetic", 1);
     window.command("mod+k");
-    window.press("palette-view");
+    assert!(window.find("editor-confirm").is_some());
     let pool = state.pool.lock().unwrap().clone().unwrap();
     let held: Vec<_> = (1..pool.max_size()).map(|_| pool.get().unwrap()).collect();
     pool.get().unwrap().execute_batch("CREATE TEMP TRIGGER reject_insert BEFORE INSERT ON prompts BEGIN SELECT RAISE(ABORT, 'fixture'); END").unwrap();
@@ -1567,10 +1984,10 @@ fn an_epoch_change_between_publication_and_activation_cannot_open_an_old_hit() {
     add(&state, "Saved");
     let mut window = workbench(state.state.clone());
     window.command("mod+k");
-    window.until(|w| w.titles("palette-prompt-").len() == 1);
+    window.until(|w| w.titles("commands-prompt-").len() == 1);
     security_lock(&state).unwrap();
     window.command("enter");
-    assert!(window.find("command-palette").is_none());
+    assert!(window.find("commands-input").is_some());
     assert!(window.find("editor-notice").is_none());
     assert!(window.find("prompt-editor").is_none());
 }
@@ -1586,12 +2003,12 @@ fn library_commands_only_leave_a_dirty_editor_after_approval() {
     window.type_text("editor-title", "Draft", 1);
     let draft = window.id("editor-title");
     window.command("mod+k");
-    window.press("palette-view");
+    assert!(window.find("commands-input").is_none());
     window.press("editor-cancel");
     assert_eq!(window.id("editor-title"), draft);
     window.command("mod+k");
-    window.press("palette-favorites");
     window.press("editor-discard");
+    window.press("commands-favorites");
     window.until(|w| !w.titles("prompt-row-").is_empty());
     assert!(window.find("prompt-editor").is_none());
     assert!(
@@ -1774,7 +2191,7 @@ fn overlay_preview_owns_settings_keys_until_the_last_cancel() {
     assert_eq!(window.focus, Some(preview));
     assert_eq!(id(&window, "Preview change"), preview);
     window.command("mod+k");
-    assert_eq!(window.focus, Some(window.id("palette-input")));
+    assert_eq!(window.focus, Some(window.id("commands-input")));
 }
 
 #[test]
@@ -1784,11 +2201,13 @@ fn a_result_opens_above_the_current_destination_and_escape_returns_there() {
     add(&state, "Remote page");
     let mut window = workbench(state.state.clone());
     window.press("nav-dashboard");
-    window.press("nav-palette");
-    window.until(|w| w.titles("palette-prompt-").len() == 1);
+    window.press("nav-commands");
+    window.until(|w| w.titles("commands-prompt-").len() == 1);
     window.command("enter");
     window.until(|w| w.find("editor-title").is_some());
     assert_eq!(window.text[&window.id("editor-title")], "Remote page");
+    window.command("escape");
+    assert_eq!(window.focus, Some(window.id("commands-input")));
     window.command("escape");
     assert!(window.find("search-input").is_none());
     assert!(
@@ -1797,7 +2216,7 @@ fn a_result_opens_above_the_current_destination_and_escape_returns_there() {
             .state
             .selected
     );
-    assert_eq!(window.focus, Some(window.id("nav-palette")));
+    assert_eq!(window.focus, Some(window.id("nav-commands")));
 }
 
 #[test]
@@ -1816,16 +2235,30 @@ fn keyboard_dismissal_restores_the_origin_but_not_a_recycled_cell() {
         .core
         .set_states(row, nsh_core::tailwind::state::FOCUSED);
     window.render();
+    window
+        .core
+        .component_event(row, EventKind::Focus, &EventPayload::None);
+    window.render();
     window.command("mod+k");
     window.command("escape");
-    assert_eq!(window.focus, Some(row));
+    let same = format!("prompt-row-{}", ids[1]);
+    window.until(|w| w.focus == Some(w.id(&same)));
+    let mounted = window.id(&same);
+    window
+        .core
+        .set_states(mounted, nsh_core::tailwind::state::FOCUSED);
+    window
+        .core
+        .component_event(mounted, EventKind::Focus, &EventPayload::None);
+    window.render();
     window.command("mod+k");
-    // A pending refresh remounts the page under the dialog.
+    // A pending refresh must not reclaim focus from the new page.
     release.send(()).unwrap();
     window.render();
     assert!(!window.nodes.contains_key(&row));
+    assert_eq!(window.focus, Some(window.id("commands-input")));
     window.command("escape");
-    assert_eq!(window.focus, Some(window.id("nav-palette")));
+    window.until(|w| w.focus == Some(w.id(&same)));
 }
 
 #[test]
@@ -1864,12 +2297,12 @@ fn dashboard_and_settings_can_launch_all_four_commands() {
         window.command("escape");
         assert!(window.find("search-input").is_none());
         let previous = settings_get(&state).unwrap().theme;
-        window.press("nav-palette");
-        window.press("palette-theme");
+        window.press("nav-commands");
+        window.press("commands-theme");
         window.until(|_| settings_get(&state).unwrap().theme != previous);
         assert!(window.find("search-input").is_none());
         window.command("mod+k");
-        window.press("palette-favorites");
+        window.press("commands-favorites");
         window.until(|w| w.titles("prompt-row-").len() + w.titles("prompt-card-").len() == 2);
         assert!(
             window.nodes[&window.id("filter-favorites")]
@@ -1883,12 +2316,12 @@ fn dashboard_and_settings_can_launch_all_four_commands() {
             "prompt-list"
         };
         window.press(destination);
-        window.press("nav-palette");
-        window.press("palette-view");
+        window.press("nav-commands");
+        window.press("commands-view");
         window.until(|w| w.find(layout).is_some());
         window.press(destination);
         window.command("mod+k");
-        window.press("palette-new");
+        window.press("commands-new");
         window.until(|w| w.find("editor-title").is_some());
         window.command("escape");
         assert!(window.find("prompt-editor").is_none());

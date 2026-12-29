@@ -1,9 +1,11 @@
+mod commands;
 mod divider;
-mod palette;
+mod input;
 pub(crate) mod rail;
 mod settings;
 mod width;
 
+pub(crate) use input::bind_editor_commands;
 pub(crate) use width::NavigationWidth;
 
 use std::rc::Rc;
@@ -15,7 +17,7 @@ use prompthub_native::{
 };
 
 use crate::{
-    controls::focus_ref,
+    controls::{FocusMemory, focus_ref},
     dashboard,
     design::{self, Design, Palette},
     library::{Session, Surface},
@@ -30,20 +32,36 @@ struct Navigation {
     divider: divider::Divider,
     back: ElementRef,
     dashboard: ElementRef,
+    tabs: dashboard::Tabs,
     settings: ElementRef,
     password_composing: Signal<bool>,
-    palette: palette::Launcher,
+    commands: commands::Commands,
+    focus: FocusMemory,
     finder: settings::Finder,
 }
 
 impl Navigation {
     fn open(self, destination: &'static Destination) {
-        self.finder.reset();
-        self.navigate(destination, true);
+        if destination.location == Location::Commands && !self.accepts_commands() {
+            return;
+        }
+        batch(|| {
+            self.navigate(destination, true);
+            self.finder.reset();
+        });
     }
 
     fn navigate(self, destination: &'static Destination, focus: bool) {
         let previous = self.current.get_untracked().location;
+        if destination.location != Location::Dashboard && destination.location != Location::Commands
+        {
+            self.tabs.cancel();
+        }
+        if destination.location == Location::Commands {
+            self.enter_commands(focus);
+        } else if previous == Location::Commands {
+            self.commands.leave();
+        }
         if previous != destination.location {
             self.divider.cancel();
             let returning = batch(|| {
@@ -53,7 +71,14 @@ impl Navigation {
                 self.current.set(destination);
                 returning
             });
-            if returning || !focus {
+            if returning || destination.location == Location::Commands {
+                return;
+            }
+            if !focus {
+                if destination.location == Location::Library {
+                    let link = self.finder.category(Location::Commands);
+                    after_render(move || link.focus());
+                }
                 return;
             }
             let target = match destination.location {
@@ -71,7 +96,8 @@ impl Navigation {
 }
 
 pub fn mount(surface: Surface) -> impl IntoElement {
-    let palette = palette::Launcher::new(surface.host.palette);
+    let focus = FocusMemory::new();
+    provide_context(focus);
     // The visible NSH window owns its viewport. The app root is a separate
     // hidden host; only a single-surface mount uses the ambient viewport.
     let client = nsh_core::element::desktop::current_window();
@@ -82,26 +108,26 @@ pub fn mount(surface: Surface) -> impl IntoElement {
     let navigation = Navigation {
         session: surface.session,
         current: signal_with(&routes::LIBRARY, SignalEquals::Never),
-        divider: divider::Divider::new(client_width, surface, palette.shown),
+        divider: divider::Divider::new(client_width, surface),
         compact: computed(move || client_width.get() <= 760.),
         back: focus_ref(),
         dashboard: focus_ref(),
+        tabs: dashboard::Tabs::new(),
         settings: focus_ref(),
         finder: settings::Finder::new(),
         password_composing: signal(false),
-        palette,
+        commands: commands::Commands::new(),
+        focus,
     };
     navigation.finder.watch(navigation);
-    navigation.bind_palette(surface);
+    navigation.bind_inputs(surface);
     let receipts = preferences::GeneralReceipts::new();
     let (sender, mut triggers) = tokio::sync::mpsc::unbounded_channel();
     let bindings = shortcuts::Bindings::new(sender);
     let window = nsh_core::element::desktop::current_window();
     bindings.mount_local(move || {
         surface.host.active()
-            && !navigation.palette.shown.get()
-            && !navigation.password_composing.get()
-            && !navigation.finder.composing.get()
+            && !navigation.busy_input()
             && window
                 .state()
                 .is_some_and(|s| s.focused && s.visible && !s.minimized)
@@ -124,8 +150,7 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                 shortcuts::Action::Show => {}
                 _ if live.modal_active()
                     || live.composing()
-                    || navigation.password_composing.get_untracked()
-                    || navigation.finder.composing.get_untracked() =>
+                    || untracked(|| navigation.busy_input()) =>
                 {
                     continue;
                 }
@@ -199,6 +224,7 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                                 .py_3()
                                 .child(dynamic(move || header(surface, navigation))),
                         )
+                        .child(navigation.commands.theme_notice(surface))
                         .child(dynamic(move || {
                             let error = surface
                                 .session
@@ -236,7 +262,9 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                             let panel = session.panel.clone();
                             let content = match route.location {
                                 Location::Library => session.results(),
-                                Location::Dashboard => untracked(|| dashboard::section(panel)),
+                                Location::Dashboard => {
+                                    untracked(|| dashboard::section(panel, navigation.tabs))
+                                }
                                 // Each section owns its drafts. A palette change must not recreate
                                 // the owner or dispose a pending confirmation or save.
                                 Location::General => untracked(|| {
@@ -263,9 +291,9 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                                 }),
                                 Location::Backup => untracked(|| maintenance::backup(panel)),
                                 Location::DataPath => untracked(|| maintenance::data_path(panel)),
-                                Location::Shortcuts => {
-                                    untracked(|| shortcuts::section(panel, bindings.clone()))
-                                }
+                                Location::Commands => untracked(|| {
+                                    navigation.commands_page(&session, bindings.clone())
+                                }),
                             };
                             if route.location == Location::Library {
                                 return content;
@@ -302,7 +330,6 @@ pub fn mount(surface: Surface) -> impl IntoElement {
         .child(dynamic(move || {
             surface.session.get().map(|live| live.editor.overlay())
         }))
-        .child(navigation.palette_overlay())
         .child(surface.window_dialog())
 }
 
@@ -426,9 +453,7 @@ fn rail(
                     .truncate()
                     .style_when(compact, |s| s.hidden()),
             )
-            .child(scroll().flex_1().min_h(px(0.)).child(items))
-            .child(rail::rule(colors))
-            .child(navigation.palette_button(session, colors));
+            .child(scroll().flex_1().min_h(px(0.)).child(items));
     }
     let general =
         routes::resolve("settings", Some("general")).expect("General settings are mounted");
@@ -466,7 +491,13 @@ fn rail(
         rail = rail.child(view().flex_1());
     }
     rail.child(rail::rule(colors))
-        .child(navigation.palette_button(session, colors))
+        .child(destination_link(
+            commands::destination(),
+            current,
+            copy,
+            navigation,
+            colors,
+        ))
         .child(settings)
 }
 
@@ -495,9 +526,9 @@ fn destination_link(
         Location::Storage => "nav-storage",
         Location::Backup => "nav-backup",
         Location::DataPath => "nav-data-path",
-        Location::Shortcuts => "nav-shortcuts",
+        Location::Commands => "nav-commands",
     };
-    let entry = rail::item(
+    let mut entry = rail::item(
         navigation.compact,
         colors,
         rail::Icon::Destination(destination.location),
@@ -506,11 +537,31 @@ fn destination_link(
         move || navigation.open(destination),
     )
     .test_id(id)
-    .role(AccessibilityRole::Tab)
-    .tooltip(rail::tooltip(title, colors))
+    .role(
+        if destination.location == Location::Commands && current.settings_section.is_none() {
+            AccessibilityRole::Button
+        } else {
+            AccessibilityRole::Tab
+        },
+    )
     .accessibility_state(AccessibilityState {
         selected,
         ..Default::default()
     });
+    if destination.location == Location::Commands {
+        let key = nsh_core::element::key_label("mod+k");
+        entry = entry
+            .hint(key.clone())
+            .tooltip(rail::tooltip(format!("{title} · {key}"), colors))
+            .child(
+                text(key)
+                    .flex_none()
+                    .text_size(px(12.))
+                    .text_color(rgb(colors.muted))
+                    .style_when(navigation.compact, |s| s.hidden()),
+            );
+    } else {
+        entry = entry.tooltip(rail::tooltip(title, colors));
+    }
     rail::highlight(entry, computed(move || selected), colors)
 }

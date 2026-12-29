@@ -1,11 +1,8 @@
-title=コマンドパレット
-commands=コマンド
 search=すべてのプロンプトを検索
 new=新規プロンプト
 favorites=お気に入り
 view=表示を切り替え
 theme=テーマを切り替え
-close=閉じる
 empty=一致するプロンプトはありません
 loading=検索中…
 failed=検索できませんでした

@@ -70,7 +70,7 @@ Drag the divider to resize navigation across the library, Dashboard and Settings
 
 Refresh beside search reloads the current page. Back beside the destination title restores your library visit. To exit even when closing the window normally minimizes it, use Quit PromptHub under General & System → Window behavior.
 
-Dashboard separates lifetime totals from local-day activity. Use the command palette to find a prompt or switch views.
+Dashboard separates lifetime totals from local-day activity. Open Commands from the rail or press Ctrl+K (Command+K on macOS) to find a prompt across filters, run an action or edit session shortcuts. Closing a result returns to Commands. Escape unwinds the current input before returning to the previous page.
 
 Click a row or card once to open Content, or navigate with the arrow keys and press Enter. Check usage, update time and revision in Metadata. Locked prompts open read-only Info and keep Copy disabled until you unlock. In Multi-select, click the body or its check, or press Enter or Space, to toggle membership instead. Favorite and Copy leave membership unchanged.
 
@@ -82,7 +82,7 @@ Press Ctrl+F in Settings to search all destinations in the current language. Use
 
 On eligible Windows 11 systems, Native Glass requests system Acrylic behind navigation and the reading pane. Check Appearance for the effective material and restrictions. Inactive windows, high contrast, disabled effects and unsupported systems use solid surfaces.
 
-On active Windows 11 build 22621 or later, the top dialog or command palette can blur the workbench beneath it. Text fields and covered dialogs stay solid. Turning off transparency or advanced effects, enabling high contrast or leaving the window switches to a solid panel. Other platforms use solid panels. See the [Windows renderer patch and license](native/vendor/README.md).
+On active Windows 11 build 22621 or later, the top dialog can blur the workbench beneath it. Commands uses the regular Settings surface. Text fields and covered dialogs stay solid. Turning off transparency or advanced effects, enabling high contrast or leaving the window switches to a solid panel. Other platforms use solid panels. See the [Windows renderer patch and license](native/vendor/README.md).
 
 The native desktop supports seven languages. System controls depend on your platform. There is no Rules workspace or separate media browser.
 

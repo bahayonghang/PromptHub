@@ -88,6 +88,44 @@ fn pointer(window: &mut Window, phase: TouchPhase, x: f32) {
 }
 
 #[test]
+fn commands_drag_owns_escape_before_both_search_fields_and_never_saves() {
+    use TouchPhase::*;
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let path = state.config_path.with_file_name("native-navigation-width");
+    let (mut w, busy) = writing_window(state.state.clone());
+    w.command("mod+k");
+    let input = w.id("commands-input");
+    w.type_text("commands-input", "Atlas", 1);
+    for settings in [false, true] {
+        if settings {
+            w.command("mod+f");
+            w.type_text("settings-search", "key combination", 1);
+        }
+        pointer(&mut w, Start, 232.);
+        pointer(&mut w, Move, 308.);
+        assert_eq!(width(&w), 308.);
+        for key in ["mod+k", "mod+f", "enter", "down"] {
+            assert!(w.binding(key, false).is_none(), "{key}");
+        }
+        w.command("escape");
+        pointer(&mut w, End, 310.);
+        assert_eq!(width(&w), 232.);
+        assert_eq!(w.id("commands-input"), input);
+        assert_eq!(w.find("settings-result-keys").is_some(), settings);
+        assert!(!busy.load(std::sync::atomic::Ordering::Acquire));
+        assert!(!path.exists());
+    }
+    w.command("escape");
+    assert!(w.find("settings-results").is_none());
+    w.command("mod+k");
+    w.command("escape");
+    assert_eq!(w.focus, Some(input));
+    w.command("escape");
+    assert!(w.find("search-input").is_some());
+}
+
+#[test]
 fn divider_drag_follows_each_destination_and_reopens_at_the_settings_width() {
     use TouchPhase::*;
     let root = tempfile::tempdir().unwrap();
@@ -796,7 +834,7 @@ fn divider_keeps_list_position_and_scrollable_context_at_large_text() {
     };
     let tag_offset = context_anchor(&window);
     let utilities = |w: &Window| {
-        ["nav-identity", "nav-palette", "nav-settings"]
+        ["nav-identity", "nav-commands", "nav-settings"]
             .map(|name| w.core.measure(w.id(name)).unwrap().page.y.0)
     };
     let pinned = utilities(&window);

@@ -1,11 +1,8 @@
-title=Befehlspalette
-commands=Befehle
 search=Alle Prompts durchsuchen
 new=Neuer Prompt
 favorites=Favoriten
 view=Ansicht wechseln
 theme=Design wechseln
-close=Schließen
 empty=Keine passenden Prompts
 loading=Suche läuft…
 failed=Suche fehlgeschlagen

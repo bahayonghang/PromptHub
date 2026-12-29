@@ -375,7 +375,7 @@ pub(crate) fn matches(
                 );
                 add(Scan, w.scan, w.preview_recovery, &[w.recover]);
             }
-            Location::Shortcuts => {
+            Location::Commands => {
                 let w = crate::shortcuts::words::Words::for_tag(tag);
                 add(
                     Action,
