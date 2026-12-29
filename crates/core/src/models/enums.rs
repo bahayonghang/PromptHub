@@ -1,9 +1,5 @@
-//! Shared domain enums for the Command_Layer DTOs.
-//!
-//! Every enum derives `Serialize`/`Deserialize` and uses serde renaming so the
-//! wire value spellings match the existing TypeScript domain types
-//! (Requirement 2.5). The exact spellings are taken from the design's Data
-//! Models / schema section.
+//! Shared domain enums. Preserve the serialized spellings used in stored
+//! records and helper requests (Requirement 2.5).
 
 use serde::{Deserialize, Serialize};
 

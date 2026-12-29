@@ -10,68 +10,18 @@ permissions:
   contents: read
 
 jobs:
-  npm:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - name: Record npm audit environment
-        shell: bash
-        run: |
-          mkdir -p audit-evidence
-          {
-            git rev-parse HEAD
-            node --version
-            npm --version
-            sha256sum package-lock.json
-          } > audit-evidence/environment.txt
-      - name: Audit the npm lockfile
-        shell: bash
-        run: |
-          set +e
-          npm audit --package-lock-only --json --registry=https://registry.npmjs.org \
-            > audit-evidence/npm-audit.json 2> audit-evidence/npm-audit.stderr.txt
-          status=$?
-          set -e
-          printf '{"command":"npm audit --package-lock-only --json --registry=https://registry.npmjs.org","revision":"%s","exitCode":%s,"versionsFile":"environment.txt","boundary":"hosted public advisory scan; no native or provider acceptance"}\n' \
-            "$GITHUB_SHA" "$status" > audit-evidence/result.json
-          cat audit-evidence/npm-audit.json
-          cat audit-evidence/npm-audit.stderr.txt >&2
-          exit "$status"
-      - name: Retain npm audit receipts
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: npm-audit-${{ github.run_id }}
-          path: audit-evidence/
-          if-no-files-found: warn
-
   cargo:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - lane: desktop
-            lockfile: Cargo.lock
-          - lane: native
-            lockfile: native/Cargo.lock
     env:
-      LOCKFILE: ${{ matrix.lockfile }}
+      LOCKFILE: Cargo.lock
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Select Rust 1.90 and install cargo-audit 0.22.2
+      - name: Install cargo-audit 0.22.2 with the workspace toolchain
         shell: bash
         run: |
           mkdir -p audit-evidence
-          rustup toolchain install 1.90.0 --profile minimal --no-self-update
-          rustup default 1.90.0
           cargo install cargo-audit --version 0.22.2 --locked
       - name: Record Cargo audit environment
         shell: bash
@@ -100,6 +50,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: cargo-audit-${{ matrix.lane }}-${{ github.run_id }}
+          name: cargo-audit-${{ github.run_id }}
           path: audit-evidence/
           if-no-files-found: warn

@@ -1,5 +1,5 @@
-// Linked into both host test executables only. The external test releases both
-// start barriers before reading either outcome. No GUI or helper test commands.
+// Linked only into the GPUI startup test. The driver releases both processes
+// before reading either claim outcome. No GUI or helper test commands.
 use std::io::{self, Write};
 use std::path::Path;
 use std::time::Duration;
@@ -16,6 +16,8 @@ fn command() -> String {
 }
 
 pub fn should_start(base: &Path) -> bool {
+    let isolated = prompthub_core::ownership::isolated_base().unwrap().unwrap();
+    assert_eq!(base, isolated);
     report("waiting");
     match command().as_str() {
         "identity" => {
@@ -23,12 +25,7 @@ pub fn should_start(base: &Path) -> bool {
             report(&serde_json::json!([id, env!("CARGO_PKG_VERSION"), base]).to_string());
             false
         }
-        "start" => {
-            // Identity-only queries may resolve a default path but never open it.
-            let isolated = prompthub_core::ownership::isolated_base().unwrap().unwrap();
-            assert_eq!(base, isolated);
-            true
-        }
+        "start" => true,
         _ => panic!("unexpected launch command"),
     }
 }

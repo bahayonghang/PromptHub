@@ -3,14 +3,14 @@
 ## 1. Scope / Trigger
 
 Apply this contract to data-directory selection, startup, backup restore,
-recovery, and commands that hold database or filesystem resources. It applies
-to Claude Code, Codex, Grok Build, Kimi Code, and Oh My Pi (OMP). The Tauri-free operations in `crates/core/src/commands/` own admission and
-runtime state. The data-path service owns validation,
-snapshots, replacement, and pointer publication without Tauri.
+recovery, and operations that hold database or filesystem resources.
+`native/src/startup.rs` coordinates the desktop claim and endpoint.
+`crates/core/src/commands/` owns readiness and admission through `AppState`.
+The data-path service owns selection, validation, replacement and pointer
+publication; storage supplies consistent SQLite snapshots.
 
 Only the directory containing `prompthub.db` moves. Media, rule, backup, and
-log roots remain under the platform application-data base. No wire fields,
-schema changes, or error codes are added.
+log roots remain under the platform application-data base.
 
 ## 2. Signatures
 
@@ -18,64 +18,73 @@ schema changes, or error codes are added.
   `<base>/data/data-path.json`. The location does not follow selected data.
 - `resolve_startup_paths(base: &Path) -> Result<RuntimePaths, AppError>` validates
   selection before database initialization.
-- `state_from_base(base: &Path) -> AppState` records selection failure;
-  `run_startup(&AppState)` preserves that failure and keeps readiness false.
-- `DesktopClaim::into_existing_state()` requires an existing writable library.
-  The claim owns the root before selection, and `run_startup` retains this
-  policy through deferred initialization and pool creation.
+- `claim_desktop(base: PathBuf) -> Result<Option<DesktopClaim>, AppError>`
+  acquires ownership before opening a window. `Some` owns the root; `None`
+  means another desktop acknowledged activation. Only the owner resolves
+  the pointer, on the startup worker.
+- `DesktopClaim::into_state()` selects ordinary startup.
+  `into_existing_state()` uses `resolve_existing_startup_paths` to retain an
+  `ExistingDatabase` through deferred initialization and pool creation.
+  `state_from_base` acquires an explicit root without activating another owner.
+- Preserve selection errors on `AppState`. After successful selection, bind
+  `DesktopEndpoint` before `run_startup(&AppState)`. Set readiness only after
+  directory checks, storage initialization, FTS setup, interrupted evaluation
+  finalization and pool installation. Failures leave readiness closed.
 - `AppState::admit(write: bool) -> Result<OperationLease, AppError>` admits
   one complete operation. Hold the lease through every await and final write.
 - `AppState::begin_handoff(timeout: Duration) -> Result<HandoffLease, AppError>`
   drains operations. Commands use a 30-second limit in a blocking worker.
-- `commands::data_path::replace_active` shares the exclusive gate for backup
-  restore and recovery and reopens validated data for read-only access.
-- Native Settings owns an in-process `commands::data_path::maintenance::Preview`.
-  Confirmation consumes it even on failure. Bind it to the operation, library,
-  authorization and canonical paths; revalidate after draining. A new attempt
-  needs a new preview. Do not expose the handle on the wire.
+- Settings uses `commands::data_path::maintenance::Preview::{path,backup,recovery}`
+  and `Preview::confirm(&self, state: &AppState, recovery_available: bool)`.
+  A preview is an in-process handle, not a path supplied again on confirmation.
 - A local ZIP export has its own cancellation handle and operation lease.
   Keep admission through final publication or partial-file cleanup. Dropping
   a Settings pane must not release another export's lease.
 
-Wire names remain `data.getPath`, `data.getStatus`, `data.previewChange`,
-`data.applyChange`, `data.recoveryScan`, `data.recoveryPreview`, and
-`data.recoveryApply`. Commands preserve `CommandResult<T>`.
-
 ## 3. Contracts
 
-`data.applyChange` retains `targetPath`, `action`, and `confirmToken`. Actions
-remain `migrate`, `switch`, and `overwrite`. The target is an absolute directory
-containing the database. Confirmation is bound to operation kind and target
-and consumed once. Preview does not copy or publish data.
+`Preview::path` requires an absolute directory. Resolve aliases before
+classifying it: the active directory is `Current` (not confirmable); explicit
+`Overwrite` replaces a validated target; otherwise a missing or empty target
+means `Migrate`, and an existing nonempty target must validate for `Switch`.
+Switch adopts the target without copying. Preview never copies or publishes.
+Bind the operation, active selection, canonical target and authorization
+generation. Consume confirmation once, even on error. Revalidate after
+draining for path changes, `Restore` and `Recover`. Check recovery availability
+at preview and confirmation. `Delete` validates a backup under a write lease;
+it does not replace the active library or require restart.
 
-`DataPathStatus` retains `activePath`, optional `configuredPath`, and
-`restartRequired`. `ApplyResult` retains `restartRequired` and `configuredPath`.
-`restartRequired` reflects `PendingRestart` even when in-place restore leaves
-the configured path equal to the active path.
+`data_path_get_status(&AppState)` returns `DataPathStatus` with `active_path`,
+optional `configured_path` and `restart_required`. Check `PendingRestart`
+even when an in-place restore leaves both paths equal.
 
-The pointer contains camelCase `dataPath` and `updatedAt`. Only a missing pointer
-selects the default layout. Only an absent default database permits creation.
-Validate an existing default file read-only before opening a pool, just as for
-an explicit selection. An invalid or unreadable pointer must not initialize a
-replacement default database. Preserve the structured startup error.
+The stable pointer stores an absolute `dataPath` and an ISO-8601 `updatedAt`.
+Only a missing pointer selects the default layout. An unreadable pointer,
+including a dangling link, is not missing. Only ordinary desktop startup
+with no pointer and no default database may initialize a new library.
+Validate any existing file read-only: require a regular file, supported
+`user_version`, the required prompt and revision columns, and exactly `ok`
+from `PRAGMA integrity_check`. Preserve the structured startup error; never
+create a replacement default on selection failure.
 
-### Development launch modes
+### Development launch
 
-`just dev`, `just gpui-dev` and `just gdev` select a fresh, retained temporary
-root even if the parent supplied one. Show the temporary session and
-`just dev-live` in every locale. An empty unfiltered library explains isolation;
-a filtered result with no matches offers reset, not first-use instructions.
+`just dev` launches the release `prompthub-native --existing-library` against
+`dirs::data_dir()/com.prompthub.desktop`, the same base used by the installed
+desktop and helper. Warn that this can write data and upgrade the schema
+after a safety backup. Reject an inherited `PROMPTHUB_TEST_APP_DATA_ROOT`
+before claiming the root and remove `PROMPTHUB_TEST_INSTALL_ROOT` from the
+child environment. Do not use this recipe for ordinary automated checks.
 
-`just dev-live` warns about writes and upgrades, rejects an inherited test data
-root and uses the ordinary Tauri application identity and matching helper.
-Acquire the shared owner before reading the stable pointer. Apply the same
-identity, integrity and write checks at both default and redirected locations.
-Do not create, switch or fall back to another library. Open version inspection
-and backup sources read-only. Bind validation to the selected file's OS
+The existing-library policy requires a writable database at either the
+default or redirected location. Acquiring the root may create the base
+directory; it must never initialize a missing database, change the pointer
+or try a different library. Open version inspection and backup sources
+read-only. Bind validation to the selected file's OS
 identity and SQLite `user_version`, not just its name or table layout.
 Verify the actual SQLite connection at inspection, inside the backup read
 transaction and before each migration step. File identity and version alone
-do not catch an in-place overwrite. For a live upgrade, compare the saved
+do not catch an in-place overwrite. For an existing-library upgrade, compare the saved
 standalone backup with an online snapshot of the migration transaction,
 including committed WAL pages. Keep that transaction through the last upgrade
 step; a mismatch, a missing backup or a failed write promotion aborts the
@@ -86,11 +95,13 @@ connection, including reconnects and rollback reopens, must omit
 at the current version before applying write PRAGMAs. Ordinary installed
 first run can still create an absent default database when no pointer exists.
 
-An acknowledged live activation returns status 73 to the launcher, which
-reports success and explains how to quit the owner, including its tray.
+An acknowledged `--existing-library` activation returns status 73 to the
+launcher, which reports success and explains how to quit the owner, including
+its tray. The second process does not open the library.
 Failed activation is an error, never permission to try another writer.
-Show the active location only in local data-directory settings. Keep paths,
-database contents and unredacted screenshots out of shared evidence.
+Keep full paths in local Settings (Data directory and System), not startup
+diagnostics or shared evidence. Exclude database contents and unredacted
+screenshots from shared evidence.
 
 ### Local desktop helper
 
@@ -110,9 +121,10 @@ The desktop and helper take the same per-user OS lock before resolving the
 startup pointer and release it after their last database handle closes. The
 lock identity follows the canonical application data root across data moves.
 The lock and local endpoint live outside the data, backup and migration trees.
-With `PROMPTHUB_TEST_APP_DATA_ROOT`, both processes use the same prepared
-absolute root and isolated desktop instance identity. Without it the desktop
-uses the platform application data directory and its ordinary single instance.
+For ordinary process tests, give both processes the same
+`PROMPTHUB_TEST_APP_DATA_ROOT`. It must be an existing absolute directory;
+canonicalize it before computing the root identity. Without it both use
+the platform application-data base. `--existing-library` rejects this override.
 
 Helper processes first take a separate per-user, per-root OS lock. An offline
 helper holds it until its database handles and root ownership close. Contenders
@@ -124,11 +136,19 @@ checks its owner before sending data. Unix uses a domain socket in the verified
 0700 runtime directory and checks the peer UID at both ends. The desktop binds
 after acquiring the root and before storage initialization. Its listener uses
 the same readiness gate, `conn` for mutations and `read_conn` for reads.
-Both desktop adapters call `claim_desktop` before creating a window and defer
-pointer resolution to the winner. A second launch signals a separate, same-user
+A second desktop launch signals a separate, same-user
 activation endpoint for that root. Only the desktop consumes this signal.
 Neither a helper request nor a failed connection may request focus. Stop both
 listeners before dropping the owner's last database handle.
+
+The console validates one UTF-8 JSON object before root access. Require
+`protocolVersion: 1`, an `action` and an `input` object. Reject unknown
+fields. The six actions are `status` (empty input), `create` (nonblank
+`title` and `userPrompt`, optional `systemPrompt` and `tags`), `search`
+(optional `keyword`, `tags`, `limit`, `offset`), `get` (`id`), `tags.add`
+(`id`, `tags`) and `tags.set` (`id`, `tags`, `expectedVersion`). Return
+`{ok:true,data}` or `{ok:false,error}`. `status` includes `protocolVersion`,
+`helperVersion` and `mode` (`online` or `offline`).
 
 Before any request bytes, desktop and helper exchange their protocol and
 package versions. The desktop acknowledges an exact match. The private IPC
@@ -146,7 +166,10 @@ version, reference and FTS tables. Apply these checks to both default and
 custom paths before mutation. The non-creating reader checks for SQLite writers
 on the database and WAL shared-memory file before inspecting a snapshot.
 A busy read returns `CONFLICT`. A write may wait up to the storage busy timeout
-before inspection, independently of helper admission.
+before inspection, independently of helper admission. Refuse a journal that
+may require rollback. Verify FTS row coverage for public prompts, sync
+triggers and compilable mutation statements. Open writers read-write without
+creation and reject a read-only connection.
 First-run initialization, migration, FTS setup
 and evaluation recovery belong to desktop startup. Do not create a replacement
 database on a failed offline open.
@@ -160,17 +183,21 @@ existing tags and their order. Replace requires the just-confirmed
 `CONFLICT` and asks the caller to reread. A change in values or order updates
 the tag list and appends one immutable revision in that transaction. An exact
 match retains the current revision. The ID, version and actual tags in the
-receipt come from the transaction and are returned after commit. Both the
-console and the skill require a nonempty ID, a positive integer version and
+receipt (`id`, `currentVersion`, `tags`) come from the transaction and are
+returned after commit. Both the console and the skill require a nonempty ID,
+a positive integer version and
 an array of strings. Tag receipts must identify the requested prompt. A
 malformed success receipt after dispatch is an unconfirmed write (exit 2).
 
-Desktop editors omit unchanged tags from their update patch and take the
-saved tag list from the response. An explicit desktop tag edit still replaces
-the list. Only one save can be pending per editor. Tag edits made while it is
+The editor omits unchanged tags from its update patch and takes the
+saved tag list from the response. Explicit replacements use `EditorGuard`;
+surface a `CONFLICT` with `details.field == "tags"` instead of overwriting
+a concurrent edit. Only one save can be pending per editor. Tag edits made while it is
 pending remain in the draft and the next save compares them to the receipt.
 Desktop partial updates read omitted fields under the write lock so
 a body or privacy save preserves tags committed by another writer.
+
+### Handoff and admission
 
 Admission states are `Running`, `Quiescing`, `PendingRestart`, and `FailedClosed`.
 
@@ -195,7 +222,8 @@ Admission states are `Running`, `Quiescing`, `PendingRestart`, and `FailedClosed
 6. Successful publication enters `PendingRestart`. Queries use read-only SQLite
    connections; content writers return `CONFLICT`. Path selection keeps reads
    on the old source until restart. In-place restore/recovery reads the validated
-   replacement after reopening a read-only pool.
+   replacement after reopening a read-only pool and locking encryption to
+   retire the previous key and invalidate pending UI reads.
 7. Resume normal operation after an error only when rollback is complete. Failed
    rollback or failed post-publication reopening keeps readiness and writes
    closed. Preserve recovery locations and original failure evidence.
@@ -207,8 +235,11 @@ Admission states are `Running`, `Quiescing`, `PendingRestart`, and `FailedClosed
 | Invalid JSON, relative target, missing/foreign/corrupt/future database | `VALIDATION`; no default database creation or pointer publication |
 | Pointer read failure, selected database write-access failure, or directory probe failure | Existing `IO` error; readiness false on startup; old pointer retained before publication |
 | Selected database read, identity, version, or integrity validation fails | `VALIDATION`; no replacement database creation or pointer publication |
-| Live selection replaced or version changed after validation | `DatabaseAccess` at inspection or pool open, `Backup` at snapshot; no ready state, migration of the substitute or backup of the wrong file |
-| Unknown action, overlapping topology, invalid/used confirmation | `VALIDATION`; no target replacement |
+| Existing-library selection replaced or version changed after validation | `DatabaseAccess` at inspection or pool open, `Backup` at snapshot; no ready state, migration of the substitute or backup of the wrong file |
+| Cannot bind the desktop endpoint | `IO` (`Endpoint`); no storage initialization |
+| Changed pointer, overlapping topology, invalid/used confirmation | `VALIDATION`; no target replacement |
+| Authorization changed, or recovery no longer available | `UNAUTHORIZED` or `CAPABILITY_UNAVAILABLE`, respectively; no replacement |
+| Desktop owns the root but activation fails, or an offline helper owns it | `CONFLICT` (`Owned`); no second writer |
 | New content write during quiescing or pending restart | `CONFLICT`; no database or filesystem output |
 | Drain deadline expires or second handoff arrives | `CONFLICT`; accepted work preserved |
 | Snapshot/promotion/publication fails and rollback succeeds | Original error; old pointer and target restored, admission resumes |
@@ -247,20 +278,20 @@ Admission states are `Running`, `Quiescing`, `PendingRestart`, and `FailedClosed
   of a substitute and no writes to it. An unchanged v7 selection, including
   uncheckpointed commits, must produce a readable v7 backup before upgrading
   to v8.
-  Exercise reconnect after withdrawal or replacement, ordinary first run,
-  both activation orders and online/offline helper routing. Use the
-  [cross-shell replay](../../../migration/native/README.md#cross-shell-helper-replay-22-migration-checkout-only)
-  for isolated process tests, not as proof of a real launcher or window.
-- In a disposable Windows account only, unset both test overrides, seed
-  synthetic default and redirected libraries through Tauri, and exercise the
-  actual recipes twice per selection. Compare IDs, revisions, folders, tags,
-  settings, media and locked privacy state. Edit in GPUI, quit fully and check
-  the same revision in Tauri. Repeat contention and error cases separately.
-- Frontend: existing settings-store restart and error behavior stays compatible.
-- Run `just ci` and `just legacy-ci` for shared startup changes. Fixture
-  tests do not establish native restart, crash/power-loss durability,
-  or fresh authenticated harness acceptance. Check OS ownership with two
-  independent processes, including a contender after abnormal owner exit.
+  Exercise reconnect after withdrawal or replacement and ordinary first run.
+- Use `native/tests/startup.rs`, `crates/core/tests/maintenance.rs` and the
+  `crates/helper/tests/` ownership, online and offline cases with synthetic
+  roots. Check contention between independent processes, a contender after
+  abnormal owner exit, strict release matching, lost receipts and no helper
+  focus. A process fixture does not prove window behavior.
+- For a real `just dev` check, use only a disposable user account with both
+  test overrides unset. Seed synthetic default and redirected libraries,
+  open each twice, and compare IDs, revisions, folders, tags, settings,
+  media and locked privacy state across full exits. Verify activation
+  while visible and in the tray separately from reopening after Quit.
+- Run `just ci` for shared startup changes. Fixture tests do not establish
+  native restart, crash/power-loss durability, installation or authenticated
+  agent-host acceptance.
 
 ## 7. Failure Pattern and Required Pattern
 

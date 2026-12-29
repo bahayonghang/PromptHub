@@ -752,41 +752,6 @@ fn retry_reads_the_same_search_without_exposing_a_database_error() {
 }
 
 #[test]
-fn temporary_library_cue_survives_empty_search_reset_and_navigation() {
-    let root = tempfile::tempdir().unwrap();
-    let state = startup::open(root.path()).unwrap();
-    let clock = Clock::manual(std::time::SystemTime::now());
-    let _clock = clock.enter();
-    let mut window = Window::with_context(
-        state.state.clone(),
-        SearchQuery::default(),
-        desktop(nsh_core::platform::Os::Windows).with(startup::Mode::Temporary),
-    );
-    let cue = window.id("temporary-library");
-    assert!(window.text[&cue].contains("Temporary library"));
-    assert!(window.text[&cue].contains("just dev-live"));
-    assert_eq!(window.text[&window.id("search-results")], "No prompts yet");
-    assert!(window.text.values().any(|t| t.contains("Each just dev")));
-    assert!(window.find("search-reset").is_none());
-
-    let id = add(&state, "First");
-    window.type_text("search-input", "absent", 1);
-    window.dispatch_search(&clock);
-    window.until(|w| w.find("search-reset").is_some());
-    assert_eq!(
-        window.text[&window.id("search-results")],
-        "No prompts found"
-    );
-    assert!(!window.text.values().any(|t| t.contains("Each just dev")));
-    assert_eq!(window.id("temporary-library"), cue);
-    window.press("search-reset");
-    window.until(|w| w.find(&format!("prompt-row-{id}")).is_some());
-    assert_eq!(window.id("temporary-library"), cue);
-    window.press("nav-settings");
-    assert_eq!(window.id("temporary-library"), cue);
-}
-
-#[test]
 fn no_matches_keep_the_search_until_reset_and_do_not_invite_first_use() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
@@ -811,7 +776,7 @@ fn first_prompt_replaces_the_invitation_and_returns_focus_on_cancel() {
         SearchQuery::default(),
         desktop(nsh_core::platform::Os::Windows),
     );
-    assert!(window.find("temporary-library").is_none());
+    assert_eq!(window.text[&window.id("search-results")], "No prompts yet");
     assert!(window.text.values().any(|t| t.contains("saved locally")));
     for id in ["sort-updated", "batch-toggle", "page-next", "search-reset"] {
         assert!(window.find(id).is_none(), "{id}");

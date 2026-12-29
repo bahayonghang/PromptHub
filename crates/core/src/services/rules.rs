@@ -48,7 +48,6 @@
 //! Unknown rule id on [`read`]/[`save`] returns `NOT_FOUND` and makes no mutation
 //! (14.8). Timestamps are stored as epoch milliseconds and read back as ISO_8601
 //! strings (Requirement 4.9).
-#![allow(dead_code)]
 
 use std::fs;
 use std::path::Path;

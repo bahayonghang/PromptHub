@@ -27,7 +27,7 @@ class ReleaseTests(unittest.TestCase):
         for name in ("native/Cargo.toml", "crates/core/Cargo.toml", "crates/helper/Cargo.toml"):
             package = tomllib.loads((root / name).read_text(encoding="utf-8"))["package"]
             version = package["version"]
-            if name != "native/Cargo.toml" and version == {"workspace": True}:
+            if version == {"workspace": True}:
                 version = shared_version
             self.assertEqual(launcher.HELPER_VERSION, version, name)
 

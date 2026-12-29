@@ -3,7 +3,6 @@ mod favorite;
 mod filters;
 #[cfg(test)]
 mod grid_tests;
-mod launch;
 mod organize;
 mod palette;
 mod search;
@@ -42,7 +41,6 @@ use crate::{
 
 use context::{Context, Load};
 use favorite::Favorites;
-use launch::LaunchText;
 use search::{Change, Dispatch, Search, fetch_page};
 use words::Words;
 
@@ -119,7 +117,6 @@ impl Screen {
 #[derive(Clone, Copy)]
 pub struct Surface {
     pub host: window::Host,
-    temporary: bool,
     pub session: Signal<Option<Rc<Session>>>,
     pub settings: Signal<Rc<Settings>>,
     pub design: Memo<Design>,
@@ -761,7 +758,6 @@ impl Component for Library {
         let launch = engine_context::<startup::Launch>().expect("host supplies the desktop claim");
         let surface = Surface {
             host: window::Host::new(),
-            temporary: launch.mode() == startup::Mode::Temporary,
             session,
             settings,
             language,
@@ -828,36 +824,11 @@ impl Component for Library {
                 live.revoke_page();
             }
         });
-        surface.mount()
+        workbench::mount(surface)
     }
 }
 
 impl Surface {
-    fn mount(self) -> AnyElement {
-        let content = workbench::mount(self);
-        if !self.temporary {
-            return content.into_element();
-        }
-        // Keep the session identity visible across routes and empty/loading states.
-        view()
-            .size_full()
-            .flex_col()
-            .child(
-                text(move || LaunchText::for_tag(self.language.get()).temporary)
-                    .test_id("temporary-library")
-                    .flex_shrink_0()
-                    .max_w_full()
-                    .px_4()
-                    .py_1()
-                    .text_center()
-                    .text_size(px(14.))
-                    .text_color(move || rgb(self.design.get().colors.ink))
-                    .bg(move || rgb(self.design.get().colors.sheet)),
-            )
-            .child(view().flex_1().min_h(px(0.)).child(content))
-            .into_element()
-    }
-
     pub fn copy(self) -> &'static LibraryText {
         LibraryText::for_tag(self.language.get())
     }
@@ -937,14 +908,10 @@ impl Surface {
             Screen::Ready { .. } if filtered => body.child(live.reset_button(words, colors)),
             Screen::Ready { .. } => body
                 .child(
-                    text(if self.temporary {
-                        LaunchText::for_tag(self.language.get()).empty
-                    } else {
-                        words.local
-                    })
-                    .max_w_full()
-                    .text_center()
-                    .text_color(rgb(colors.muted)),
+                    text(words.local)
+                        .max_w_full()
+                        .text_center()
+                        .text_color(rgb(colors.muted)),
                 )
                 .child(live.create_button(colors)),
         }

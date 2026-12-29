@@ -1,4 +1,4 @@
-//! Native release trust is separate from user preferences and Tauri configuration.
+//! Release trust comes from the build, never from user preferences.
 use std::path::{Path, PathBuf};
 
 use ed25519_dalek::VerifyingKey;

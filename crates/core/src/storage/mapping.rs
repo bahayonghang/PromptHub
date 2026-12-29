@@ -15,10 +15,6 @@
 //! Mapping functions return `rusqlite::Result<T>` so they compose directly with
 //! `query_row`/`query_map`. A malformed JSON/enum column surfaces as a
 //! `FromSqlConversionFailure` rather than a panic.
-//!
-//! The INSERT/UPDATE side and the services that consume these readers land in
-//! later tasks, so the module is allowed to carry currently-unused functions.
-#![allow(dead_code)]
 
 use rusqlite::types::Type;
 use rusqlite::{Error as SqlError, Row};

@@ -4,7 +4,7 @@ use nsh_core::{
     file_dialog::{FileRequest, OpenDialogKind},
 };
 use prompthub_core::commands::{
-    portable::{prompt_bundle_export, prompt_bundle_preview},
+    portable::{prepare_bundle, prompt_bundle_export},
     sync::sync_backup_list,
 };
 use std::path::PathBuf;
@@ -359,6 +359,6 @@ fn export_saves_a_portable_library_in_the_backup_folder_and_reports_its_location
             .values()
             .any(|s| s.contains(path) && s.contains("Revisions: 2"))
     );
-    let preview = prompt_bundle_preview(path.into(), &desktop).unwrap();
+    let preview = prepare_bundle(path.into(), &desktop).unwrap().preview;
     assert_eq!((preview.format_version, preview.prompts), (2, 2));
 }

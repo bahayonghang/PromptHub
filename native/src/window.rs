@@ -16,7 +16,7 @@ use nsh_core::{
     element::{after_render, desktop, modal, on_key_with},
     prelude::*,
 };
-use prompthub_core::services::window::{CloseAction, CloseDecision, parse_close_action};
+use prompthub_core::services::window::{CloseAction, parse_close_action};
 use prompthub_native::routes::modal_keys;
 use tokio::sync::{mpsc, oneshot};
 
@@ -360,10 +360,10 @@ impl Surface {
                         .and_then(|v| parse_close_action(v).ok())
                         .unwrap_or(CloseAction::Ask)
                 });
-                match policy.decision() {
-                    CloseDecision::EmitCloseRequested => phase.set(Phase::Ask),
-                    CloseDecision::Hide => self.park(),
-                    CloseDecision::Terminate => self.quit(),
+                match policy {
+                    CloseAction::Ask => phase.set(Phase::Ask),
+                    CloseAction::Minimize => self.park(),
+                    CloseAction::Exit => self.quit(),
                 }
             }
             _ => {}

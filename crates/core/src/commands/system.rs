@@ -1,4 +1,4 @@
-//! Host capabilities and file operations shared by desktop shells.
+//! Desktop capability checks and admitted cache operations.
 use super::{ensure_ready, read_operation, write_operation};
 use crate::error::AppError;
 use crate::services::window::{self, PlatformCapabilities, PlatformFeature, RuntimePathsReport};
@@ -18,7 +18,7 @@ pub fn require_capability(
 
 enum CacheAccess {
     Read,
-    Write(Option<AuthorizationSnapshot>),
+    Write(AuthorizationSnapshot),
 }
 
 fn with_cache(
@@ -30,7 +30,7 @@ fn with_cache(
         CacheAccess::Read => read_operation(state)?,
         CacheAccess::Write(_) => write_operation(state)?,
     };
-    if let CacheAccess::Write(Some(snapshot)) = access {
+    if let CacheAccess::Write(snapshot) = access {
         if snapshot != state.authorization_snapshot()? {
             return Err(AppError::unauthorized(
                 "The library changed during confirmation",
@@ -47,22 +47,13 @@ pub fn cache_size(state: &AppState) -> Result<u64, AppError> {
     with_cache(state, CacheAccess::Read, |cache| Ok(cache.size()))
 }
 
-/// The Runtime Bridge reports bytes freed (Req 20.8).
-pub fn clear_cache(state: &AppState) -> Result<u64, AppError> {
-    with_cache(state, CacheAccess::Write(None), |cache| {
-        let freed = cache.size();
-        cache.clear()?;
-        Ok(freed)
-    })
-}
-
-/// A delayed confirmation is bound to its library. Refresh the remaining
-/// byte count before releasing either the directory guard or the write lease.
+/// Bind confirmation to its library. Refresh the remaining byte count before
+/// releasing either the directory guard or the write lease (Req 20.8).
 pub fn clear_cache_confirmed(
     state: &AppState,
     confirmation: AuthorizationSnapshot,
 ) -> Result<u64, AppError> {
-    with_cache(state, CacheAccess::Write(Some(confirmation)), |cache| {
+    with_cache(state, CacheAccess::Write(confirmation), |cache| {
         cache.clear()?;
         Ok(cache.size())
     })
@@ -109,11 +100,7 @@ mod tests {
             .success());
 
         let consent = state.authorization_snapshot().unwrap();
-        for result in [
-            cache_size(&state),
-            clear_cache(&state),
-            clear_cache_confirmed(&state, consent),
-        ] {
+        for result in [cache_size(&state), clear_cache_confirmed(&state, consent)] {
             assert_eq!(result.unwrap_err().code_str(), "VALIDATION");
         }
         assert_eq!(fs::read(protected).unwrap(), b"keep");
@@ -123,7 +110,8 @@ mod tests {
     fn missing_cache_is_empty_and_never_created() {
         let (root, state) = cache_library();
         assert_eq!(cache_size(&state).unwrap(), 0);
-        assert_eq!(clear_cache(&state).unwrap(), 0);
+        let consent = state.authorization_snapshot().unwrap();
+        assert_eq!(clear_cache_confirmed(&state, consent).unwrap(), 0);
         assert!(!root.path().join("cache").exists());
     }
 
@@ -134,11 +122,7 @@ mod tests {
         fs::create_dir(&dir).unwrap();
         fs::write(dir.join("entry"), b"live").unwrap();
         let consent = state.authorization_snapshot().unwrap();
-        for access in [
-            CacheAccess::Read,
-            CacheAccess::Write(None),
-            CacheAccess::Write(Some(consent)),
-        ] {
+        for access in [CacheAccess::Read, CacheAccess::Write(consent)] {
             let bytes = with_cache(&state, access, |cache| {
                 assert!(state.begin_handoff(Duration::ZERO).is_err());
                 #[cfg(windows)]
@@ -152,7 +136,12 @@ mod tests {
             .begin_handoff(Duration::ZERO)
             .unwrap()
             .pending_restart();
-        assert_eq!(clear_cache(&state).unwrap_err().code_str(), "CONFLICT");
+        assert_eq!(
+            clear_cache_confirmed(&state, consent)
+                .unwrap_err()
+                .code_str(),
+            "CONFLICT"
+        );
         assert_eq!(cache_size(&state).unwrap(), 4);
         fs::rename(dir, root.path().join("released")).unwrap();
     }
@@ -185,14 +174,15 @@ mod tests {
     }
 
     #[test]
-    fn cache_clear_reports_freed_bytes_and_preserves_the_directory() {
+    fn cache_clear_reports_remaining_bytes_and_preserves_the_directory() {
         let (root, state) = cache_library();
         let dir = root.path().join("cache");
         fs::create_dir_all(dir.join("sub")).unwrap();
         fs::write(dir.join("a.bin"), [0u8; 10]).unwrap();
         fs::write(dir.join("sub/b.bin"), [0u8; 25]).unwrap();
         assert_eq!(cache_size(&state).unwrap(), 35);
-        assert_eq!(clear_cache(&state).unwrap(), 35);
+        let consent = state.authorization_snapshot().unwrap();
+        assert_eq!(clear_cache_confirmed(&state, consent).unwrap(), 0);
         assert_eq!(fs::read_dir(dir).unwrap().count(), 0);
         assert_eq!(cache_size(&state).unwrap(), 0);
     }

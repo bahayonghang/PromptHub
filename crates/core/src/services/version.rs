@@ -34,7 +34,6 @@
 //!
 //! Timestamps are stored as epoch milliseconds and read back as ISO_8601 strings
 //! through [`crate::storage::mapping`] (Requirement 4.9).
-#![allow(dead_code)]
 
 use rusqlite::{params, Connection, OptionalExtension};
 

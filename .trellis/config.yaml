@@ -23,12 +23,8 @@ max_journal_lines: 2000
 session_auto_commit: false
 
 #-------------------------------------------------------------------------------
-# Monorepo / Packages
+# Spec discovery
 #-------------------------------------------------------------------------------
 
-# Optional. Used when SessionStart filters spec indexes by package.
-#
-# packages:
-#   cli:
-#     path: packages/cli
-# default_package: cli
+# Keep single-repository discovery: native, core and helper share the
+# cross-layer contracts. Cargo workspace members are not Trellis packages.

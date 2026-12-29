@@ -1,4 +1,4 @@
-//! Storage_Engine: Rust-native SQLite persistence for the Tauri_Backend.
+//! Storage_Engine: SQLite persistence for the desktop and helper.
 //!
 //! This module owns the SQLite connection pool and the fresh, desktop-only schema
 //! defined in the design document ("Data Models / Storage_Engine schema"). It
@@ -12,8 +12,7 @@
 //! - [`init_schema`]: execute every `CREATE TABLE IF NOT EXISTS` statement plus
 //!   the supporting indexes, idempotently (Requirements 4.2, 4.6).
 //!
-//! The FTS5 virtual table and its sync triggers are implemented separately in
-//! task 2.2; [`FTS_EXTENSION_POINT`] documents where that wiring attaches.
+//! Startup runs [`fts::init_fts`] after the base schema is ready.
 
 pub mod mapping;
 pub mod time;
@@ -426,15 +425,6 @@ CREATE INDEX IF NOT EXISTS idx_usage_events_prompt ON prompt_usage_events(prompt
     },
 ];
 
-/// Marker note for the Search_Engine wiring (task 2.2).
-///
-/// The `prompts_fts` FTS5 virtual table and the `prompts_ai`/`prompts_ad`/
-/// `prompts_au` sync triggers are created by [`crate::storage`]'s search module
-/// once it exists. They attach immediately after [`init_schema`] runs, against
-/// the same connection/transaction, so the index is created alongside the base
-/// tables. This constant exists only to document that extension point.
-pub const FTS_EXTENSION_POINT: &str = "prompts_fts + prompts_{ai,ad,au} triggers (task 2.2)";
-
 /// r2d2 connection customizer that applies the Storage_Engine PRAGMAs to every
 /// connection the pool hands out.
 ///
@@ -574,7 +564,7 @@ fn build_pool(manager: SqliteConnectionManager) -> Result<DbPool, AppError> {
 /// already-initialized database is left unchanged (Requirement 4.6).
 ///
 /// The FTS5 virtual table and its sync triggers are intentionally *not* created
-/// here; see [`FTS_EXTENSION_POINT`].
+/// here; see [`fts::init_fts`].
 pub fn init_schema(conn: &Connection) -> Result<(), AppError> {
     if schema_version(conn)? == 0 && !table_exists(conn, "prompts")? {
         let tx = conn
@@ -669,17 +659,6 @@ fn apply_migration(tx: &rusqlite::Transaction<'_>, migration: &Migration) -> Res
                 migration.version
             ))
         })
-}
-
-/// Acquires a connection from the pool and runs [`init_schema`] on it.
-///
-/// Convenience entry point for startup: build a pool, then call this once to make
-/// sure the schema exists before any command runs.
-pub fn init_schema_with_pool(pool: &DbPool) -> Result<(), AppError> {
-    let conn = pool
-        .get()
-        .map_err(|e| AppError::io(format!("failed to acquire connection from pool: {e}")))?;
-    init_schema(&conn)
 }
 
 /// The complete schema: every base table plus its supporting indexes.
@@ -1330,9 +1309,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db_path = dir.path().join("prompthub.db");
         let pool = create_pool(&db_path).unwrap();
-        init_schema_with_pool(&pool).unwrap();
-
         let conn = pool.get().unwrap();
+        init_schema(&conn).unwrap();
         let tables = names_of_type(&conn, "table");
         for expected in EXPECTED_TABLES {
             assert!(

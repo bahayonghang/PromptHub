@@ -2,11 +2,8 @@
 # -*- coding: utf-8 -*-
 """Deterministic regression tests for shipped ``common.workflow_phase`` helpers.
 
-After migrating `.trellis/` to mini-trellis, `.trellis/workflow.md` is retired
-(mini-trellis is a memory layer and does not drive tasks), while
-``common.workflow_phase`` remains shipped for platform resolution and marker
-filtering. These tests exercise the real shipped functions directly with
-explicit fixtures and assert the real missing-workflow error on the repo.
+Use explicit inputs for both extraction and missing-file errors. Project
+memory and locally installed workflow files must not affect these tests.
 """
 
 from __future__ import annotations
@@ -144,11 +141,13 @@ class TestMarkerParsingAndFiltering(unittest.TestCase):
                 self.assertIn("#### 2.1 Implement", rendered)
                 self.assertNotIn("Active task:", rendered)
 
-    def test_missing_repo_workflow_md_raises_file_not_found(self) -> None:
-        """mini-trellis retires `.trellis/workflow.md`; reading it fails explicitly."""
-        self.assertFalse(workflow_phase._workflow_md_path().exists())
-        with self.assertRaises(FileNotFoundError):
-            _read_workflow()
+    def test_missing_workflow_reports_its_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = Path(tmp) / "workflow.md"
+            with mock.patch.object(workflow_phase, "_workflow_md_path", return_value=missing):
+                with self.assertRaises(FileNotFoundError) as error:
+                    _read_workflow()
+            self.assertIn(str(missing), str(error.exception))
 
 
 if __name__ == "__main__":

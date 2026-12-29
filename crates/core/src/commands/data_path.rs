@@ -1,28 +1,12 @@
 pub mod maintenance;
 
 use std::path::PathBuf;
-use std::sync::MutexGuard;
 
 use crate::error::AppError;
-use crate::services::data_path::{
-    self, ApplyResult, DataPathStatus, PreviewResult, RecoveryPreview, RecoverySource,
-};
+use crate::services::data_path::{self, DataPathStatus};
 use crate::state::AppState;
 
-use super::{ensure_ready, read_operation, CommandRuntimeState};
-
-fn confirm_tokens(
-    runtime: &CommandRuntimeState,
-) -> Result<MutexGuard<'_, data_path::ConfirmTokenRegistry>, AppError> {
-    runtime
-        .confirm_tokens
-        .lock()
-        .map_err(|_| AppError::internal("confirm token lock is poisoned"))
-}
-
-fn config_path(state: &AppState) -> PathBuf {
-    state.config_path.clone()
-}
+use super::ensure_ready;
 
 fn known_recovery_locations(state: &AppState) -> Vec<PathBuf> {
     let mut locations = Vec::new();
@@ -37,43 +21,13 @@ fn known_recovery_locations(state: &AppState) -> Vec<PathBuf> {
     locations
 }
 
-pub fn data_path_get_path(state: &AppState) -> Result<String, AppError> {
-    ensure_ready(state).and_then(|_| data_path::get_path(&state.paths.data))
-}
-
 pub fn data_path_get_status(state: &AppState) -> Result<DataPathStatus, AppError> {
-    ensure_ready(state).and_then(|_| status(state))
-}
-
-pub(crate) fn status(state: &AppState) -> Result<DataPathStatus, AppError> {
-    let mut status = data_path::get_status(&state.paths.data, &config_path(state))?;
+    ensure_ready(state)?;
+    let mut status = data_path::get_status(&state.paths.data, &state.config_path)?;
     if state.access_phase() == crate::state::AccessPhase::PendingRestart {
         status.restart_required = true;
     }
     Ok(status)
-}
-
-pub fn data_path_preview_change(
-    target_path: String,
-    state: &AppState,
-    runtime: &CommandRuntimeState,
-) -> Result<PreviewResult, AppError> {
-    read_operation(state).and_then(|_lease| {
-        let mut tokens = confirm_tokens(runtime)?;
-        data_path::preview_change(&state.paths.data, &PathBuf::from(target_path), &mut tokens)
-    })
-}
-
-pub fn apply_change(
-    state: &AppState,
-    runtime: &CommandRuntimeState,
-    target: &std::path::Path,
-    action: &str,
-    token: &str,
-) -> Result<ApplyResult, AppError> {
-    handoff_change(state, target, action, || {
-        confirm_tokens(runtime)?.consume(data_path::ConfirmKind::Change, target, token)
-    })
 }
 
 fn handoff_change(
@@ -81,16 +35,16 @@ fn handoff_change(
     target: &std::path::Path,
     action: &str,
     authorize: impl FnOnce() -> Result<(), AppError>,
-) -> Result<ApplyResult, AppError> {
+) -> Result<(), AppError> {
     ensure_ready(state)?;
     let mut handoff = state.begin_handoff(std::time::Duration::from_secs(30))?;
     data_path::validate_fixed_roots(&state.paths, target)?;
     authorize()?;
     handoff.protect_mutation();
     match data_path::apply_confirmed_change(&state.paths.data, &state.config_path, target, action) {
-        Ok(result) => {
+        Ok(()) => {
             handoff.pending_restart();
-            Ok(result)
+            Ok(())
         }
         Err(failure) => {
             if failure.rollback_failed {
@@ -106,17 +60,6 @@ fn handoff_change(
 
 /// Restore and recovery close the old pool only after every lease drains.
 /// Reads reopen against the replaced library; all writers remain blocked.
-pub(crate) fn replace_active<T>(
-    state: &AppState,
-    replace: impl FnOnce() -> Result<T, data_path::TransitionFailure>,
-) -> Result<T, AppError> {
-    replace_checked(
-        state,
-        || data_path::validate_fixed_roots(&state.paths, &state.paths.data),
-        replace,
-    )
-}
-
 fn replace_checked<T>(
     state: &AppState,
     authorize: impl FnOnce() -> Result<(), AppError>,
@@ -196,46 +139,10 @@ fn replace_checked<T>(
     }
 }
 
-pub fn data_path_recovery_scan(state: &AppState) -> Result<Vec<RecoverySource>, AppError> {
-    read_operation(state).and_then(|_lease| {
-        data_path::recovery_scan(&state.paths.data, &known_recovery_locations(state))
-    })
-}
-
-pub fn data_path_recovery_preview(
-    source_path: String,
-    state: &AppState,
-    runtime: &CommandRuntimeState,
-) -> Result<RecoveryPreview, AppError> {
-    read_operation(state).and_then(|_lease| {
-        let mut tokens = confirm_tokens(runtime)?;
-        data_path::recovery_preview(&PathBuf::from(source_path), &mut tokens)
-    })
-}
-
-pub fn recover(
-    state: &AppState,
-    runtime: &CommandRuntimeState,
-    source: &std::path::Path,
-    token: &str,
-) -> Result<ApplyResult, AppError> {
-    {
-        let _lease = super::write_operation(state)?;
-        data_path::validate_database_directory(source)?;
-        confirm_tokens(runtime)?.consume(data_path::ConfirmKind::Recovery, source, token)?;
-    }
-    replace_active(state, || {
-        data_path::replace_data_directory(source, &state.paths.data)?;
-        Ok(ApplyResult {
-            restart_required: true,
-            configured_path: state.paths.data.to_string_lossy().into_owned(),
-        })
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::data_path::maintenance::{Action, Preview};
     use crate::commands::startup::{run_startup, state_from_base};
     use crate::commands::{conn, read_conn, write_operation};
     use crate::state::AccessPhase;
@@ -248,14 +155,7 @@ mod tests {
         let state = Arc::new(state_from_base(&tmp.path().join("app")));
         run_startup(&state).unwrap();
         let target = tmp.path().join("target");
-        let runtime = CommandRuntimeState::default();
-        let token = data_path::preview_change(
-            &state.paths.data,
-            &target,
-            &mut confirm_tokens(&runtime).unwrap(),
-        )
-        .unwrap()
-        .confirm_token;
+        let preview = Preview::path(&state, &target, false).unwrap();
         let accepted = Arc::new(Barrier::new(2));
         let release = Arc::new(Barrier::new(2));
         let writer_state = Arc::clone(&state);
@@ -270,10 +170,7 @@ mod tests {
         });
         accepted.wait();
         let handoff_state = Arc::clone(&state);
-        let destination = target.clone();
-        let handoff = std::thread::spawn(move || {
-            apply_change(&handoff_state, &runtime, &destination, "migrate", &token)
-        });
+        let handoff = std::thread::spawn(move || preview.confirm(&handoff_state, true));
         state.wait_for_quiescing();
         assert_eq!(conn(&state).unwrap_err().code_str(), "CONFLICT");
         assert!(read_conn(&state).is_err());
@@ -312,19 +209,9 @@ mod tests {
         run_startup(&state).unwrap();
         let lease = write_operation(&state).unwrap();
         let target = tmp.path().join("target");
-        let runtime = CommandRuntimeState::default();
-        let token = data_path::preview_change(
-            &state.paths.data,
-            &target,
-            &mut confirm_tokens(&runtime).unwrap(),
-        )
-        .unwrap()
-        .confirm_token;
+        let preview = Preview::path(&state, &target, false).unwrap();
         let worker_state = Arc::clone(&state);
-        let destination = target.clone();
-        let worker = std::thread::spawn(move || {
-            apply_change(&worker_state, &runtime, &destination, "migrate", &token)
-        });
+        let worker = std::thread::spawn(move || preview.confirm(&worker_state, true));
         state.wait_for_quiescing();
         std::fs::write(state.paths.data.join("completed-export.txt"), b"complete").unwrap();
         drop(lease);
@@ -347,23 +234,14 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let mut state = state_from_base(&tmp.path().join("app"));
         run_startup(&state).unwrap();
-        let blocked = tmp.path().join("pointer-directory");
-        std::fs::create_dir(&blocked).unwrap();
-        state.config_path = blocked;
         let target = tmp.path().join("target");
-        let runtime = CommandRuntimeState::default();
-        let token = data_path::preview_change(
-            &state.paths.data,
-            &target,
-            &mut confirm_tokens(&runtime).unwrap(),
-        )
-        .unwrap()
-        .confirm_token;
+        let preview = Preview::path(&state, &target, false).unwrap();
+        state.config_path = tmp.path().join("pointer-directory");
+        std::fs::create_dir(&state.config_path).unwrap();
+        assert_eq!(preview.confirm(&state, true).unwrap_err().code_str(), "IO");
         assert_eq!(
-            apply_change(&state, &runtime, &target, "migrate", &token)
-                .unwrap_err()
-                .code_str(),
-            "IO"
+            preview.confirm(&state, true).unwrap_err().code_str(),
+            "VALIDATION"
         );
         assert!(state.is_ready());
         assert_eq!(state.access_phase(), AccessPhase::Running);
@@ -377,12 +255,16 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = state_from_base(&tmp.path().join("app"));
         run_startup(&state).unwrap();
-        let result: Result<(), AppError> = replace_active(&state, || {
-            Err(data_path::TransitionFailure {
-                error: AppError::io("rollback retained at fixture"),
-                rollback_failed: true,
-            })
-        });
+        let result: Result<(), AppError> = replace_checked(
+            &state,
+            || Ok(()),
+            || {
+                Err(data_path::TransitionFailure {
+                    error: AppError::io("rollback retained at fixture"),
+                    rollback_failed: true,
+                })
+            },
+        );
         assert!(result.is_err());
         assert!(!state.is_ready());
         assert_eq!(state.access_phase(), AccessPhase::FailedClosed);
@@ -396,13 +278,17 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = state_from_base(&tmp.path().join("app"));
         run_startup(&state).unwrap();
-        let result: Result<(), AppError> = replace_active(&state, || {
-            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let _pool = state.pool.lock().unwrap();
-                panic!("injected reopen failure");
-            }));
-            Err(AppError::io("snapshot copy failed").into())
-        });
+        let result: Result<(), AppError> = replace_checked(
+            &state,
+            || Ok(()),
+            || {
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let _pool = state.pool.lock().unwrap();
+                    panic!("injected reopen failure");
+                }));
+                Err(AppError::io("snapshot copy failed").into())
+            },
+        );
         let error = result.unwrap_err();
         assert!(error.message.contains("snapshot copy failed"));
         assert!(error.message.contains("database pool lock is poisoned"));
@@ -437,17 +323,21 @@ mod tests {
         .unwrap();
         let pointer = std::fs::read(&state.config_path).unwrap();
 
-        let result: Result<(), AppError> = replace_active(&state, || {
-            data_path::replace_data_directory(&source, &state.paths.data)?;
-            // The replacement is complete. Fail installation of the reopened
-            // pool without changing the valid restored database.
-            let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let _pool = state.pool.lock().unwrap();
-                panic!("injected pool installation failure");
-            }));
-            assert!(failure.is_err());
-            Ok(())
-        });
+        let result: Result<(), AppError> = replace_checked(
+            &state,
+            || Ok(()),
+            || {
+                data_path::replace_data_directory(&source, &state.paths.data)?;
+                // The replacement is complete. Fail installation of the reopened
+                // pool without changing the valid restored database.
+                let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let _pool = state.pool.lock().unwrap();
+                    panic!("injected pool installation failure");
+                }));
+                assert!(failure.is_err());
+                Ok(())
+            },
+        );
 
         let error = result.unwrap_err();
         assert_eq!(error.code_str(), "INTERNAL");
@@ -481,21 +371,31 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = state_from_base(&tmp.path().join("app"));
         run_startup(&state).unwrap();
+        let source = tmp.path().join("source");
+        run_startup(&state_from_base(&source)).unwrap();
+        let backup = crate::commands::sync::sync_backup_create(&state).unwrap();
+        let requests = [
+            Preview::path(&state, &tmp.path().join("missing"), false).unwrap(),
+            Preview::recovery(&state, &source.join("data"), true).unwrap(),
+            Preview::backup(&state, &backup.id, Action::Restore).unwrap(),
+        ];
         let _handoff = state.begin_handoff(std::time::Duration::ZERO).unwrap();
         let mut entered = false;
-        let result: Result<(), AppError> = replace_active(&state, || {
-            entered = true;
-            Ok(())
-        });
+        let result: Result<(), AppError> = replace_checked(
+            &state,
+            || Ok(()),
+            || {
+                entered = true;
+                Ok(())
+            },
+        );
         assert_eq!(result.unwrap_err().code_str(), "CONFLICT");
         assert!(!entered);
-        let runtime = CommandRuntimeState::default();
-        let missing = tmp.path().join("missing");
-        for refusal in [
-            apply_change(&state, &runtime, &missing, "migrate", "invalid"),
-            recover(&state, &runtime, &missing, "invalid"),
-        ] {
-            assert_eq!(refusal.unwrap_err().code_str(), "CONFLICT");
+        for preview in requests {
+            assert_eq!(
+                preview.confirm(&state, true).unwrap_err().code_str(),
+                "CONFLICT"
+            );
         }
     }
 
@@ -518,14 +418,13 @@ mod tests {
         .unwrap();
         let pointer = std::fs::read(&state.config_path).unwrap();
         std::fs::write(source.join("data-path.json"), b"foreign").unwrap();
-        let runtime = CommandRuntimeState::default();
-        let token = data_path::recovery_preview(&source, &mut confirm_tokens(&runtime).unwrap())
+        Preview::recovery(&state, &source, true)
             .unwrap()
-            .confirm_token;
-        recover(&state, &runtime, &source, &token).unwrap();
+            .confirm(&state, true)
+            .unwrap();
         assert!(state.is_ready());
         assert_eq!(state.access_phase(), AccessPhase::PendingRestart);
-        assert!(status(&state).unwrap().restart_required);
+        assert!(data_path_get_status(&state).unwrap().restart_required);
         assert_eq!(std::fs::read(&state.config_path).unwrap(), pointer);
         assert!(read_conn(&state)
             .unwrap()

@@ -1,133 +1,104 @@
 # Window Close Action and System Tray
 
-## Scenario: Persist close-to-tray and keep one hide/quit path
+## 1. Scope / Trigger
 
-### 1. Scope / Trigger
+Use this contract for close policy, tray residency, activation, quit and
+update restart. `native/src/window.rs` owns the visible content window.
+The NSH application root is an invisible host, not a focus target.
 
-Use this contract when changing window close behavior, system-tray residency,
-single-instance restore, or the Settings `closeAction` field. The flow crosses
-Settings JSON, `CommandRuntimeState`, Tauri window/tray glue, Runtime Bridge
-`window.*` commands, and `systemStore`.
+## 2. Signatures
 
-### 2. Signatures
+- `native/src/system/work.rs`: `set_close(&AppState, CloseAction)` calls
+  `settings_update(&json!({"closeAction": action.as_str()}), state)` and
+  returns `Result<Settings, AppError>`. The control belongs in System.
+- `crates/core/src/services/window.rs`: `parse_close_action(&str)` validates
+  the stored setting. `CloseAction::decision()` selects the close behavior.
+- `native/src/window/exit.rs`: `Phase::quit(editor_open)` selects queue,
+  ignore, editor guard or wait. `Phase::drain(saving, maintenance, submitted)`
+  yields `Exit::Quit` or `Exit::Restart(epoch)` only when work has settled.
+- `native/src/tray.rs`: `Event::Show`, `Event::Exit`, `Event::Unavailable`.
+  Menu labels follow the current language in all seven catalogs; unknown
+  languages use English.
 
-```text
-window.close() -> ()
-window.hide() -> ()
-window.quit() -> ()
-window.setCloseAction({ action: CloseAction }) -> ()
-settings.get() -> Settings          # includes closeAction?: "ask"|"minimize"|"exit"|null
-settings.update({ closeAction? }) -> Settings
-```
+## 3. Contracts
 
-`CloseAction` on the wire is `ask` | `minimize` | `exit`. Absent `closeAction`
-means `ask`.
+- Claim the [application root](./data-path-startup.md) before opening a
+  window. Only explicit desktop activation, not helper traffic, asks the
+  running owner to show and focus its content window. Tray Show and macOS
+  reopen use the same activation path.
+- During opening, queue close until settings load. Explicit Quit takes
+  precedence over queued close and `minimize_on_launch`. Start minimized
+  requests OS minimization, not hiding. Startup preferences are not evidence
+  of login registration. Only System changes the OS entry and checks the
+  result. Global and local shortcuts are session-only; local bindings do not
+  operate while hidden.
+- The OS close button and System's close action consult the same policy.
+  `ask` presents Cancel, Hide/Minimize and Exit. `minimize` calls `park`;
+  `exit` calls `quit`. Cancel restores active input. The dialog's Exit and
+  tray Exit bypass close policy, not the unsaved-work guard.
+- Hide only after successful tray registration. Until then, or if the tray
+  is unavailable, minimize to the taskbar or dock. On live tray loss restore
+  a hidden window. Restore it before asking about edits or waiting to quit.
+- Quit with an active editor revokes pending copy input and routes through
+  the editor. Keep editing or a failed save cancels exit. After approval,
+  wait for settings saves, maintenance and all submissions, including work
+  not yet admitted to core. Ignore repeat quits while waiting or draining.
+- Drain `AppState::drain_for_exit` on a blocking worker with a 30-second
+  timeout. Quit only on success, or directly if there is no open session.
+  Shut down the desktop endpoint before dropping the last database handle.
+- A close or Quit supersedes a pending update restart even if the user then
+  dismisses that close. Arm restart only after approved, successful drain.
+  Only an armed, successful renderer exit produces supervisor status 42.
+  Hiding, crashing or leaving a staged request on disk cannot activate it.
 
-Events:
+### Managed updates
 
-```text
-window:close-requested -> {}
-window:visibility-changed -> { visible: boolean }
-app:capability-degraded -> { feature: "tray", ... }
-```
+`native/src/update.rs` limits the managed updater to Windows x86-64 with
+a matching managed slot, trusted build-time key, target and HTTPS host.
+Keep fixture trust isolated from production. Reject redirects. Verify the
+signature over the manifest bytes before parsing; verify channel, application
+identity, protocol, target, version, sizes and hashes for the desktop, helper
+and skill launcher. A package build alone does not establish update support.
 
-The Tauri tray is created in `lib.rs` setup (`TrayIconBuilder` id `main`). It is not a
-frontend invoke. Both shells claim the shared root before opening a window.
-Tauri routes both the cross-shell activation signal and the native single-instance
-plugin callback to the same show helper as tray Show. NSH targets the visible
-content window, not the invisible app host.
+After the guarded restart, the supervisor acquires the library root before
+switching slots. Keep the previous verified slot until the child acknowledges
+startup, endpoint binding and settings load. Recover an unconfirmed selection
+as a program unit; this does not restore or downgrade the user's database.
 
-### 3. Contracts
-
-- `window.setCloseAction` writes Settings JSON and the runtime mutex in one
-  command. `settings.update` that patches `closeAction` also updates the mutex.
-- After `run_startup`, seed the mutex from stored Settings so OS chrome close
-  works before the UI hydrates.
-- `window.close` and native `CloseRequested` share `apply_close`:
-  - `ask` → prevent close, emit `window:close-requested`
-  - `minimize` → prevent close, then the Hide path
-  - `exit` → `app.exit(0)` (do not `WebviewWindow::close()`)
-- Hide path (`hide_or_minimize` / `window.hide`): if the tray icon exists,
-  `hide()`; otherwise OS `minimize()` so the window stays on the taskbar/dock.
-- `window.quit` and tray Exit call `app.exit(0)` and ignore CloseAction.
-  `window.quit` must work even when the backend is not ready.
-- Ask-dialog Exit uses `window.quit`, never `window.close` (that would re-emit
-  `window:close-requested`). Ask-dialog Minimize to tray uses `window.hide`,
-  not `window.toggleVisibility`.
-- Tray menu labels follow `settings.language` (seven locales; unknown → `en`)
-  and rebuild when language is updated.
-- Frontend seeds the Settings → System three-way control from
-  `settings.closeAction` via `setCloseActionLocal`. Do not duplicate the
-  control on General.
-
-### Opt-in Windows native host
-
-- The wire commands above describe Tauri. The native host reads the same
-  settings before applying a queued close. An explicit quit takes precedence
-  over a queued close or launch-minimized preference.
-- Native OS close and System → Close window share the policy. With no tray,
-  minimize instead of hiding. If the tray is lost while hidden, restore the
-  content window. Changing the language updates both tray actions.
-- Tray Exit and explicit Quit bypass the policy, not the editor guard. Keep
-  editing and failed saves cancel exit. Wait for submitted changes and queued
-  settings or maintenance work, close admission, then drain the owner before
-  terminating. A timeout leaves the app running in its prior admission mode.
-- Launch at startup and Start minimized are stored preferences, not proof
-  of Windows registration. Only System changes the login entry. Local and
-  global shortcuts are session-only; a hidden app ignores local bindings.
-
-### 4. Validation & Error Matrix
+## 4. Validation & Error Matrix
 
 | Condition | Result |
-|-----------|--------|
-| `closeAction` is `ask` / `minimize` / `exit` (any case, trimmed) | Accepted |
-| `closeAction` any other string (e.g. `quit`) | `VALIDATION`; previous value unchanged |
-| Tray setup fails or `probe_capabilities().tray` is false | Emit `app:capability-degraded` for tray; keep running; Hide uses OS minimize |
-| `window.*` while `desktopWindowControls` is false | Frontend `CAPABILITY_UNAVAILABLE` (existing gate) |
+| --- | --- |
+| `closeAction` absent or null | Ask on close |
+| `ask`, `minimize`, `exit` (trimmed, case insensitive) | Accept the setting |
+| Invalid patch such as `quit` | `VALIDATION`; keep previous settings |
+| Tray registration denied or still pending | No active tray; minimize rather than hide |
+| Live tray disappears while hidden | Restore the window; disable hiding |
+| Exit drain times out | Restore prior admission mode; show blocked state, not successful exit |
 
-### 5. Good / Base / Bad Cases
+## 5. Good / Base / Bad Cases
 
-- **Good**: Stored `minimize`; restart; custom or OS close hides to tray; tray Show restores; tray Exit quits.
-- **Base**: No `closeAction` field; runtime is `ask`; close shows the three-button dialog.
-- **Bad**: Ask-dialog Exit calls `window.close` → dialog reopens. Ask-dialog hide calls `toggleVisibility` when tray failed → window vanishes with no restore path.
+- Good: save `minimize`, restart, close with a live tray, Show, then Quit.
+- Base: initial close offers three choices and Cancel preserves the editor.
+- Bad: invoking close again from Exit reopens the policy dialog. Hiding
+  without a live tray can leave no visible route back.
 
-### 6. Tests Required
+## 6. Tests Required
 
-- Settings: persist `minimize`; default `None`; reject `quit` with `VALIDATION`.
-- `parse_close_action` and `tray_menu_labels` (seven locales + unknown → en).
-- Frontend: `confirmClose` → `window.quit` not `window.close`; `hideToTray` → `window.hide`; CloseDialog three actions; i18n keys in all seven bundles; `setCloseActionLocal` seed.
-- Property round-trip includes optional `closeAction`.
+- Core settings and window tests: optional value round trip, invalid patch
+  rejection, parsing and menu labels.
+- `native/src/window/tests.rs`, `native/src/window/exit.rs`,
+  `native/tests/tray.rs` and `native/tests/system.rs`: queued intents,
+  unpolled work, editor guard, failed drain, superseded restart, registration
+  denial versus live loss, and localized Show/Exit dispatch.
+- Verify real OS chrome, tray, second-launch focus, hidden helper requests
+  and full process exit in a disposable environment. Record only platforms
+  actually exercised. A mocked tray or passing `just ci` is not live evidence.
 
-Live tray / OS chrome / second-instance restore are not covered by unit tests;
-verify Tauri with `npm run tauri dev` and GPUI with `just dev` and the
-[native workbench checks](../../../migration/native/README.md#native-workbench-checks-23-26-27-32-33-39-40-41).
+## 7. Wrong vs Correct
 
-### 7. Wrong vs Correct
+Wrong: terminate on the first close callback or rely on the window becoming
+invisible to release ownership.
 
-#### Wrong
-
-```ts
-confirmClose: async () => {
-  set({ closeDialogOpen: false });
-  await get().close(); // window.close while CloseAction is still "ask"
-};
-hideToTray: async () => {
-  await api.toggleVisibility(); // always hide(), skips tray-failed OS minimize
-};
-```
-
-#### Correct
-
-```ts
-confirmClose: async () => {
-  set({ closeDialogOpen: false });
-  await api.quitWindow(); // window.quit → app.exit(0)
-};
-hideToTray: async () => {
-  set({ closeDialogOpen: false });
-  await api.hideWindow(); // window.hide → hide_or_minimize
-};
-```
-
-Terminate in Rust must `app.exit(0)`, not `WebviewWindow::close()`, so
-`CloseRequested` + `prevent_close` cannot block quit.
+Correct: apply close policy once, route explicit exits through the editor and
+drain, then terminate. A hidden desktop still owns and serves the library.

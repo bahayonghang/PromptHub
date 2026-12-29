@@ -1,10 +1,5 @@
-//! Application settings DTO exchanged between the Command_Layer and the
-//! Frontend (Requirement 19).
-//!
-//! Mirrors the existing TypeScript `Settings` type (Requirement 2.5). Optional
-//! fields use `Option` and are skipped when absent so partial updates round-trip
-//! cleanly. Unions that are not part of the required shared enums (theme,
-//! language, update channel) are modeled as `String` to keep this task minimal.
+//! Application settings (Requirement 19). Absent optional fields are omitted
+//! from JSON so partial updates round-trip cleanly (Requirement 2.5).
 
 use serde::{Deserialize, Serialize};
 
@@ -36,7 +31,7 @@ pub struct Settings {
     /// Body font family.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub body_font: Option<String>,
-    /// Ordered interface font families. CSS fallback tokens are derived by the Frontend.
+    /// Ordered interface font families.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub interface_font_stack: Option<Vec<String>>,
     /// Font scale preset.
@@ -142,7 +137,7 @@ pub struct SyncSettings {
     pub last_sync_at: Option<String>,
 }
 
-/// Master-password / lock state summary surfaced to the Frontend.
+/// Master-password and lock state summary.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SecuritySettings {

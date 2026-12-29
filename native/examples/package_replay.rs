@@ -187,7 +187,7 @@ fn prepare(before: &Path, after: &Path) -> Result<()> {
             let hashes = pair(&root.join(kind))?;
             let name = row["file"].as_str().ok_or("Missing file")?;
             let path = root.join(name);
-            if data["reference"] != false
+            if data["schemaVersion"] != 1
                 || path.parent() != Some(root)
                 || row["sha256"] != digest(&pinned(&path)?)?
                 || FILES

@@ -1,4 +1,4 @@
-//! Driven only by migration/native/update/replay.mjs, never in shipped binaries.
+//! Driven only by native/update/replay.mjs, never in shipped binaries.
 use super::*;
 use serde_json::{Value, json};
 use std::{fs, process::Stdio};

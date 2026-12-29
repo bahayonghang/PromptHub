@@ -51,16 +51,7 @@ pub fn render(
     })
 }
 
-pub async fn run(
-    request_id: &str,
-    input: PromptRunInput,
-    state: &AppState,
-    sink: &dyn evaluation::EvaluationEventSink,
-) -> Result<PromptRun, AppError> {
-    execute(admit_request(state, request_id, sink)?, input).await
-}
-
-/// Bind the native cancel action to this registration, not an ID lookup which
+/// Bind the cancel action to this registration, not an ID lookup which
 /// may race admission or cancel a subsequent user of the same identifier.
 pub async fn run_at(
     admitted: AuthorizationSnapshot,
@@ -69,10 +60,7 @@ pub async fn run_at(
     sink: &dyn evaluation::EvaluationEventSink,
     on_admitted: impl FnOnce(RequestHandle),
 ) -> Result<PromptRun, AppError> {
-    execute(admit_request_at(admitted, state, sink, on_admitted)?, input).await
-}
-
-async fn execute(request: ActiveRequest<'_>, input: PromptRunInput) -> Result<PromptRun, AppError> {
+    let request = admit_request_at(admitted, state, sink, on_admitted)?;
     let result = evaluation::execute_run(
         &request.context.pool,
         &request.publication.state.encryption,
@@ -96,16 +84,6 @@ pub fn run_get(id: String, state: &AppState) -> Result<PromptRun, AppError> {
     super::with_access(state, || {
         read_conn(state).and_then(|conn| evaluation::get_run(&conn, &state.encryption, &id))
     })
-}
-
-pub fn cancel(request_id: String, state: &AppState) -> Result<(), AppError> {
-    ensure_ready(state)?;
-    if !state.cancel_request(&request_id)? {
-        return Err(AppError::not_found(format!(
-            "evaluation request `{request_id}` is not active"
-        )));
-    }
-    Ok(())
 }
 
 pub fn test_set_list(state: &AppState) -> Result<Vec<TestSet>, AppError> {
@@ -148,9 +126,6 @@ fn admit_request<'a>(
     sink: &'a dyn evaluation::EvaluationEventSink,
 ) -> Result<ActiveRequest<'a>, AppError> {
     ensure_ready(state)?;
-    if request_id.trim().is_empty() {
-        return Err(AppError::validation("requestId is required"));
-    }
     let publication = super::Publication::capture(state)?;
     let context = async_context(state)?;
     let registration = state.register_owned_request(request_id)?;
@@ -227,15 +202,6 @@ fn async_context(state: &AppState) -> Result<AsyncContext, AppError> {
     })
 }
 
-pub async fn matrix_run(
-    request_id: &str,
-    input: EvaluationMatrixInput,
-    state: &AppState,
-    sink: &dyn evaluation::EvaluationEventSink,
-) -> Result<EvaluationRunDetail, AppError> {
-    execute_matrix(admit_request(state, request_id, sink)?, input).await
-}
-
 pub async fn matrix_run_at(
     admitted: AuthorizationSnapshot,
     input: EvaluationMatrixInput,
@@ -243,13 +209,7 @@ pub async fn matrix_run_at(
     sink: &dyn evaluation::EvaluationEventSink,
     on_admitted: impl FnOnce(RequestHandle),
 ) -> Result<EvaluationRunDetail, AppError> {
-    execute_matrix(admit_request_at(admitted, state, sink, on_admitted)?, input).await
-}
-
-async fn execute_matrix(
-    request: ActiveRequest<'_>,
-    input: EvaluationMatrixInput,
-) -> Result<EvaluationRunDetail, AppError> {
+    let request = admit_request_at(admitted, state, sink, on_admitted)?;
     let result = evaluation::run_matrix(
         &request.context.pool,
         &request.publication.state.encryption,
@@ -262,15 +222,6 @@ async fn execute_matrix(
     request.publication.finish(result)
 }
 
-pub async fn matrix_retry(
-    request_id: &str,
-    id: String,
-    state: &AppState,
-    sink: &dyn evaluation::EvaluationEventSink,
-) -> Result<EvaluationRunDetail, AppError> {
-    retry_matrix(admit_request(state, request_id, sink)?, &id).await
-}
-
 pub async fn matrix_retry_at(
     admitted: AuthorizationSnapshot,
     id: String,
@@ -278,18 +229,12 @@ pub async fn matrix_retry_at(
     sink: &dyn evaluation::EvaluationEventSink,
     on_admitted: impl FnOnce(RequestHandle),
 ) -> Result<EvaluationRunDetail, AppError> {
-    retry_matrix(admit_request_at(admitted, state, sink, on_admitted)?, &id).await
-}
-
-async fn retry_matrix(
-    request: ActiveRequest<'_>,
-    id: &str,
-) -> Result<EvaluationRunDetail, AppError> {
+    let request = admit_request_at(admitted, state, sink, on_admitted)?;
     let result = evaluation::retry_evaluation_run(
         &request.context.pool,
         &request.publication.state.encryption,
         &DefaultProviderAdapter,
-        id,
+        &id,
         &request.registration.handle,
         &request,
     )
@@ -311,25 +256,6 @@ pub fn matrix_get(id: String, state: &AppState) -> Result<EvaluationRunDetail, A
         publication.admitted.is_unlocked(),
     )?;
     publication.finish(detail)
-}
-
-pub fn manual_result(
-    cell_id: String,
-    evaluator_id: String,
-    passed: bool,
-    evidence: String,
-    state: &AppState,
-) -> Result<EvaluationCell, AppError> {
-    super::write_with_access(state, |db, key| {
-        evaluation::set_manual_result(
-            db,
-            &cell_id,
-            &evaluator_id,
-            passed,
-            &evidence,
-            key.is_some(),
-        )
-    })
 }
 
 pub fn manual_result_at(
@@ -377,21 +303,6 @@ pub fn label_targets(prompt_id: String, state: &AppState) -> Result<Vec<String>,
     read_labels(&prompt_id, state, evaluation::label_targets)
 }
 
-pub fn label_move(
-    prompt_id: String,
-    label: String,
-    prompt_revision_id: String,
-    state: &AppState,
-) -> Result<PromptLabel, AppError> {
-    label_move_at(
-        prompt_id,
-        label,
-        prompt_revision_id,
-        state.authorization_snapshot()?,
-        state,
-    )
-}
-
 pub fn label_move_at(
     prompt_id: String,
     label: String,
@@ -410,21 +321,6 @@ pub fn label_move_at(
             key.is_some(),
         )
     })
-}
-
-pub fn label_rollback(
-    prompt_id: String,
-    label: String,
-    prompt_revision_id: String,
-    state: &AppState,
-) -> Result<PromptLabel, AppError> {
-    label_rollback_at(
-        prompt_id,
-        label,
-        prompt_revision_id,
-        state.authorization_snapshot()?,
-        state,
-    )
 }
 
 pub fn label_rollback_at(
@@ -470,6 +366,18 @@ mod tests {
         time::Duration,
     };
     use tokio_util::sync::CancellationToken;
+
+    fn review_with_evidence(
+        state: &AppState,
+        cell: &str,
+        evaluator: &str,
+        passed: bool,
+        evidence: &str,
+    ) -> Result<EvaluationCell, AppError> {
+        super::super::write_with_access(state, |db, key| {
+            evaluation::set_manual_result(db, cell, evaluator, passed, evidence, key.is_some())
+        })
+    }
 
     struct Sink;
     impl EvaluationEventSink for Sink {
@@ -571,7 +479,7 @@ mod tests {
         run_startup(&state).unwrap();
         let sink = Chunks(Mutex::new(Vec::new()));
         let old = admit_request(&state, "same", &sink).unwrap();
-        cancel("same".into(), &state).unwrap();
+        old.registration.handle.cancel();
         let current = admit_request(&state, "same", &sink).unwrap();
         old.emit_run_chunk("old", "late");
         old.registration.handle.cancel();
@@ -579,7 +487,7 @@ mod tests {
         current.emit_run_chunk("current", "fresh");
         assert_eq!(*sink.0.lock().unwrap(), ["fresh"]);
         assert!(!current.registration.handle.is_cancelled());
-        cancel("same".into(), &state).unwrap();
+        current.registration.handle.cancel();
         assert!(current.registration.handle.is_cancelled());
     }
 
@@ -697,17 +605,14 @@ mod tests {
         let (_, mut matrix) = matrix_fixture(&state);
         let manual = add_manual(&state);
         matrix.evaluator_ids.push(manual.clone());
-        let detail = matrix_run("review", matrix, &state, &Sink).await.unwrap();
+        let access = state.authorization_snapshot().unwrap();
+        let detail = matrix_run_at(access, matrix, &state, &Sink, |_| {})
+            .await
+            .unwrap();
         let cell = &detail.cells[0];
         let id = detail.run.id.clone();
         let review = |evaluator: &str, evidence: &str| {
-            manual_result(
-                cell.id.clone(),
-                evaluator.into(),
-                false,
-                evidence.into(),
-                &state,
-            )
+            review_with_evidence(&state, &cell.id, evaluator, false, evidence)
         };
         for (evaluator, evidence) in [
             (&add_manual(&state), "Manual review"),
@@ -742,15 +647,7 @@ mod tests {
             (failed.run.completed_cells, failed.run.failed_cells),
             (1, 1)
         );
-        let correct = || {
-            manual_result(
-                cell.id.clone(),
-                manual.clone(),
-                true,
-                "looks good".into(),
-                &state,
-            )
-        };
+        let correct = || review_with_evidence(&state, &cell.id, &manual, true, "looks good");
         conn(&state)
             .unwrap()
             .execute_batch(
@@ -803,8 +700,11 @@ mod tests {
             .id;
         matrix.prompt_revision_ids.push(second.clone());
         assert!(label_targets(prompt.clone(), &state).unwrap().is_empty());
-        let detail = matrix_run("labels", matrix, &state, &Sink).await.unwrap();
-        matrix_retry("rerun", detail.run.id.clone(), &state, &Sink)
+        let access = state.authorization_snapshot().unwrap();
+        let detail = matrix_run_at(access, matrix, &state, &Sink, |_| {})
+            .await
+            .unwrap();
+        matrix_retry_at(access, detail.run.id.clone(), &state, &Sink, |_| {})
             .await
             .unwrap();
         assert_eq!(
@@ -821,13 +721,24 @@ mod tests {
             &state,
         )
         .unwrap();
-        let candidate =
-            label_move(prompt.clone(), "candidate".into(), second.clone(), &state).unwrap();
+        let candidate = label_move_at(
+            prompt.clone(),
+            "candidate".into(),
+            second.clone(),
+            access,
+            &state,
+        )
+        .unwrap();
         let original = label_history(prompt.clone(), &state).unwrap();
         assert_eq!(original.len(), 2);
         for revision in [&first, &second] {
-            let invalid =
-                label_rollback(prompt.clone(), "candidate".into(), revision.clone(), &state);
+            let invalid = label_rollback_at(
+                prompt.clone(),
+                "candidate".into(),
+                revision.clone(),
+                access,
+                &state,
+            );
             assert_eq!(invalid.unwrap_err().code_str(), "VALIDATION");
         }
 
@@ -900,9 +811,15 @@ mod tests {
             .execute("DELETE FROM prompt_versions WHERE id=?1", [&first])
             .unwrap();
         assert_eq!(
-            label_move(prompt.clone(), "candidate".into(), first, &state)
-                .unwrap_err()
-                .code_str(),
+            label_move_at(
+                prompt.clone(),
+                "candidate".into(),
+                first,
+                state.authorization_snapshot().unwrap(),
+                &state,
+            )
+            .unwrap_err()
+            .code_str(),
             "NOT_FOUND"
         );
         assert_eq!(
@@ -950,14 +867,14 @@ mod tests {
         let id = detail.run.id.clone();
         assert_eq!(matrix_get(id.clone(), &state).unwrap(), detail);
         let cell = &detail.cells[0];
-        let review =
-            |text: &str| manual_result(cell.id.clone(), manual.clone(), true, text.into(), &state);
+        let review = |text: &str| review_with_evidence(&state, &cell.id, &manual, true, text);
         assert_eq!(review("private note").unwrap_err().code_str(), "VALIDATION");
         let label = |name: &str| {
-            label_move(
+            label_move_at(
                 prompt_id.clone(),
                 name.into(),
                 cell.prompt_revision_id.clone(),
+                state.authorization_snapshot()?,
                 &state,
             )
         };
@@ -1198,7 +1115,7 @@ mod tests {
                 assert_eq!(pool.state().connections, pool.state().idle_connections);
                 drop(pool);
                 if cancel {
-                    assert!(state.cancel_request("request").unwrap());
+                    state.requests.lock().unwrap()["request"].cancel();
                 }
                 let handoff_state = Arc::clone(&state);
                 let target = tmp.path().join("target");

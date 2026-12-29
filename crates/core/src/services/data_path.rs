@@ -2,33 +2,13 @@
 //! configurable data directory (Requirement 19.3–19.10).
 //!
 //! The selected directory contains SQLite data. Media, rules, backups and logs
-//! remain in fixed sibling roots. Which
-//! directory is active is recorded in a small JSON *config file*
-//! (`{ dataPath, updatedAt }`, mirroring the Reference_App's `data-path.json`).
-//! The running process resolves the active directory once at startup, so a
-//! configured change only takes effect after a restart — every mutating operation
-//! here therefore reports `restartRequired` (19.3, 19.5, 19.8).
-//!
-//! Responsibilities:
-//!
-//! - [`resolve_runtime_paths`] / [`database_path`] / [`ensure_directories`]: the
-//!   single source of truth for the five per-user runtime subdirectories (data,
-//!   media, rule, backup, log) under the platform's application-data root
-//!   and the SQLite database path within the data directory, plus the
-//!   create-and-verify-writable startup contract (23.2, 23.3, 20.9). The startup
-//!   sequence and the Window_Manager's runtime-paths report reuse these so the
-//!   resolved set is identical everywhere.
-//! - [`get_path`] / [`get_status`]: report the active data directory and whether a
-//!   configured change is pending a restart (19.3).
-//! - [`preview_change`]: a **read-only** report for a target path — existence,
-//!   whether it already holds PromptHub data, whether it is the active directory,
-//!   and a recommended action of exactly `migrate` or `switch` (19.4, Property 39).
-//! - [`apply_change`]: perform `migrate | switch | overwrite` and report
-//!   restart-required (19.5). An unknown action is rejected with `VALIDATION` and
-//!   the active directory is left unchanged (19.10).
-//! - [`recovery_scan`] / [`recovery_preview`] / [`recovery_apply`]: discover
-//!   recoverable PromptHub data in known locations, preview a candidate, and
-//!   recover it (19.6–19.8).
+//! remain in fixed sibling roots. The stable `data-path.json` pointer records
+//! `{ dataPath, updatedAt }`. [`get_status`] reports pending changes (19.3).
+//! The desktop uses [`crate::commands::data_path::maintenance::Preview`] for
+//! read-only inspection and one-time confirmation (19.4, 19.7, Property 39).
+//! After admission drains, [`apply_confirmed_change`] migrates, switches or
+//! overwrites the target (19.5, 19.10). Recovery uses [`recovery_scan`] and
+//! [`replace_data_directory`] without changing the pointer (19.6–19.8).
 //!
 //! ## Failure atomicity (19.9)
 //!
@@ -38,16 +18,7 @@
 //! target; failed rollback retains named recovery paths and closes admission.
 //! The source is read-only. This contract does not promise crash atomicity (19.9).
 //!
-//! ## Testability / dependency injection
-//!
-//! Every function takes its filesystem locations as arguments — the active data
-//! directory, the config-file path, the set of known recovery locations — rather
-//! than reaching into [`crate::state::AppState`] or a live Tauri window. The unit
-//! tests below drive the module entirely with [`tempfile`] trees; the
-//! Command_Layer (task 17.1) supplies the resolved runtime paths.
-#![allow(dead_code)]
-
-use std::collections::HashMap;
+//! Commands supply the active directory, pointer and recovery locations.
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -64,11 +35,8 @@ use crate::storage::ExistingDatabase;
 // ===========================================================================
 //
 // The Data_Path_Manager is the single source of truth for *where* the
-// application's per-user directories live: the six runtime subdirectories under
-// the platform's application-data root, and the SQLite database within the data
-// directory. The startup sequence ([`crate::commands::startup`]) re-exports these
-// and the Window_Manager's `get_runtime_paths` report (Req 20.9) reuses
-// [`database_path`], so the resolved set is identical everywhere (Req 23.2).
+// application's five runtime directories live. Startup (Req 23.2) and the
+// system settings report (Req 20.9) share the same [`database_path`].
 
 /// File name of the SQLite database within the data directory.
 pub const DATABASE_FILE_NAME: &str = "prompthub.db";
@@ -550,49 +518,6 @@ fn soft_canonicalize(path: &Path) -> Result<PathBuf, AppError> {
     Ok(canonical)
 }
 
-/// Kind of one-time confirm token issued by a data-path preview.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ConfirmKind {
-    /// Token from `data.previewChange`, consumed by `data.applyChange`.
-    Change,
-    /// Token from `data.recoveryPreview`, consumed by `data.recoveryApply`.
-    Recovery,
-}
-
-/// In-memory one-time tokens that bind a preview to a later apply.
-#[derive(Debug, Default)]
-pub struct ConfirmTokenRegistry {
-    tokens: HashMap<(ConfirmKind, String), String>,
-}
-
-impl ConfirmTokenRegistry {
-    /// Issues a fresh token for `(kind, path)`, replacing any previous token
-    /// for that pair.
-    pub fn issue(&mut self, kind: ConfirmKind, path: &Path) -> String {
-        let token = uuid::Uuid::new_v4().to_string();
-        self.tokens.insert((kind, path_string(path)), token.clone());
-        token
-    }
-
-    /// Consumes `token` for `(kind, path)`. Missing, wrong, or reused tokens
-    /// return `VALIDATION`.
-    pub fn consume(&mut self, kind: ConfirmKind, path: &Path, token: &str) -> Result<(), AppError> {
-        if token.is_empty() {
-            return Err(AppError::validation("confirm token is required"));
-        }
-        let key = (kind, path_string(path));
-        match self.tokens.get(&key) {
-            Some(issued) if issued == token => {
-                self.tokens.remove(&key);
-                Ok(())
-            }
-            _ => Err(AppError::validation(
-                "confirm token is invalid or has already been used",
-            )),
-        }
-    }
-}
-
 // ===========================================================================
 // Data inspection (read-only)
 // ===========================================================================
@@ -648,7 +573,7 @@ pub(crate) fn discover_markers(dir: &Path) -> Vec<DataMarker> {
 }
 
 // ===========================================================================
-// get_path / get_status (19.3)
+// Active data directory and restart status (19.3)
 // ===========================================================================
 
 /// Active data-path status (19.3).
@@ -663,11 +588,6 @@ pub struct DataPathStatus {
     pub configured_path: Option<String>,
     /// Whether a restart is required to adopt a configured change.
     pub restart_required: bool,
-}
-
-/// Returns the active data directory (19.3).
-pub fn get_path(active_data_dir: &Path) -> Result<String, AppError> {
-    Ok(path_string(active_data_dir))
 }
 
 /// Returns the active data directory and whether a configured change is pending a
@@ -694,97 +614,8 @@ pub fn get_status(active_data_dir: &Path, config_path: &Path) -> Result<DataPath
 }
 
 // ===========================================================================
-// preview_change (19.4)
+// Apply a confirmed change (19.5, 19.9, 19.10)
 // ===========================================================================
-
-/// Read-only preview of a data-path change (19.4, Property 39).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PreviewResult {
-    /// The target path that was previewed.
-    pub target_path: String,
-    /// Whether the target path exists.
-    pub exists: bool,
-    /// Whether the target already contains PromptHub data.
-    pub has_prompt_hub_data: bool,
-    /// Whether the target is the active data directory.
-    pub is_current: bool,
-    /// Recommended action: `migrate` (target empty) or `switch` (target has data).
-    pub recommended_action: String,
-    /// PromptHub data markers found at the target.
-    pub markers: Vec<DataMarker>,
-    /// One-time token required by the matching `data.applyChange`.
-    pub confirm_token: String,
-}
-
-/// Reports the state of `target` for a prospective data-path change, **without
-/// modifying** the target or the active data directory (19.4, Property 39).
-///
-/// The recommended action is `switch` when the target already holds PromptHub
-/// data (adopt it as-is) and `migrate` otherwise (copy the current data into it).
-pub fn preview_change(
-    active_data_dir: &Path,
-    target: &Path,
-    tokens: &mut ConfirmTokenRegistry,
-) -> Result<PreviewResult, AppError> {
-    let exists = target.exists();
-    let markers = discover_markers(target);
-    let has_prompt_hub_data = !markers.is_empty();
-    let is_current = same_path(target, active_data_dir);
-    let recommended_action = if has_prompt_hub_data {
-        ACTION_SWITCH
-    } else {
-        ACTION_MIGRATE
-    };
-    Ok(PreviewResult {
-        target_path: path_string(target),
-        exists,
-        has_prompt_hub_data,
-        is_current,
-        recommended_action: recommended_action.to_string(),
-        markers,
-        confirm_token: tokens.issue(ConfirmKind::Change, target),
-    })
-}
-
-// ===========================================================================
-// apply_change (19.5, 19.9, 19.10)
-// ===========================================================================
-
-/// Result of an apply or recovery operation (19.5, 19.8).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ApplyResult {
-    /// Whether a restart is required to complete the change (always `true`).
-    pub restart_required: bool,
-    /// The newly configured data directory.
-    pub configured_path: String,
-}
-
-/// Applies a data-path change with `action` ∈ {`migrate`, `switch`, `overwrite`}
-/// and reports restart-required (19.5).
-///
-/// - `migrate` / `overwrite`: copy the current data into `target`, then record
-///   `target` as the configured data path. Both move the current data into the
-///   target; `overwrite` is the user's explicit choice to replace data already
-///   present there.
-/// - `switch`: adopt `target` as the configured data path without copying.
-///
-/// An action outside that set is rejected with `VALIDATION`, leaving the active
-/// directory unchanged (19.10). On any failure the active directory is left
-/// unchanged with no partial state (19.9).
-pub fn apply_change(
-    active_data_dir: &Path,
-    config_path: &Path,
-    target: &Path,
-    action: &str,
-    confirm_token: &str,
-    tokens: &mut ConfirmTokenRegistry,
-) -> Result<ApplyResult, AppError> {
-    tokens.consume(ConfirmKind::Change, target, confirm_token)?;
-    apply_confirmed_change(active_data_dir, config_path, target, action)
-        .map_err(|failure| failure.error)
-}
 
 /// Called only after the command drains all accepted content operations.
 pub(crate) fn apply_confirmed_change(
@@ -792,7 +623,7 @@ pub(crate) fn apply_confirmed_change(
     config: &Path,
     target: &Path,
     action: &str,
-) -> Result<ApplyResult, TransitionFailure> {
+) -> Result<(), TransitionFailure> {
     apply_with_hook(source, config, target, action, &mut |_| Ok(()))
 }
 
@@ -802,7 +633,7 @@ fn apply_with_hook(
     target: &Path,
     action: &str,
     hook: &mut dyn FnMut(TransitionStep) -> Result<(), AppError>,
-) -> Result<ApplyResult, TransitionFailure> {
+) -> Result<(), TransitionFailure> {
     validate_change(source, config, target, action)?;
     if action == ACTION_SWITCH {
         validate_usable_directory(target)?;
@@ -827,10 +658,7 @@ fn apply_with_hook(
     if let Some(replacement) = replacement {
         replacement.commit();
     }
-    Ok(ApplyResult {
-        restart_required: true,
-        configured_path: path_string(target),
-    })
+    Ok(())
 }
 
 pub(crate) fn validate_change(
@@ -906,60 +734,6 @@ pub fn recovery_scan(
         }
     }
     Ok(sources)
-}
-
-/// Read-only preview of a recovery candidate's recoverable contents (19.7).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RecoveryPreview {
-    /// Absolute path of the candidate source.
-    pub source_path: String,
-    /// Whether the source exists.
-    pub exists: bool,
-    /// Whether the source contains recoverable PromptHub data.
-    pub has_prompt_hub_data: bool,
-    /// PromptHub data markers found at the source.
-    pub markers: Vec<DataMarker>,
-    /// One-time token required by the matching `data.recoveryApply`.
-    pub confirm_token: String,
-}
-
-/// Reports the recoverable contents of `source` without modifying current data
-/// (19.7).
-pub fn recovery_preview(
-    source: &Path,
-    tokens: &mut ConfirmTokenRegistry,
-) -> Result<RecoveryPreview, AppError> {
-    let markers = discover_markers(source);
-    Ok(RecoveryPreview {
-        source_path: path_string(source),
-        exists: source.exists(),
-        has_prompt_hub_data: !markers.is_empty(),
-        markers,
-        confirm_token: tokens.issue(ConfirmKind::Recovery, source),
-    })
-}
-
-/// Recovers data from `source` into the active data directory and reports
-/// restart-required (19.8).
-///
-/// `source` must contain recoverable PromptHub data, otherwise the request is
-/// rejected with `VALIDATION` and nothing is changed. The recovery copies the
-/// source into the active data directory using the same staged promotion as
-/// [`apply_change`], so a failure leaves the active directory unchanged with no
-/// partial state (19.9).
-pub fn recovery_apply(
-    active_data_dir: &Path,
-    source: &Path,
-    confirm_token: &str,
-    tokens: &mut ConfirmTokenRegistry,
-) -> Result<ApplyResult, AppError> {
-    tokens.consume(ConfirmKind::Recovery, source, confirm_token)?;
-    replace_data_directory(source, active_data_dir).map_err(|failure| failure.error)?;
-    Ok(ApplyResult {
-        restart_required: true,
-        configured_path: path_string(active_data_dir),
-    })
 }
 
 /// A failed rollback must keep command admission closed.
@@ -1192,10 +966,6 @@ mod tests {
         fs::write(dir.join("data").join("prompthub.db"), b"DB").unwrap();
     }
 
-    fn preview(active: &Path, target: &Path, tokens: &mut ConfirmTokenRegistry) -> PreviewResult {
-        preview_change(active, target, tokens).unwrap()
-    }
-
     // --- runtime directory resolution (23.2, 23.3, 20.9) ---
 
     #[test]
@@ -1273,14 +1043,7 @@ mod tests {
         assert!(err.message.contains("data"));
     }
 
-    // --- get_path / get_status (19.3) ---
-
-    #[test]
-    fn get_path_returns_active_directory() {
-        let tmp = TempDir::new().unwrap();
-        let active = tmp.path().join("active");
-        assert_eq!(get_path(&active).unwrap(), path_string(&active));
-    }
+    // --- get_status (19.3) ---
 
     #[cfg(windows)]
     #[test]
@@ -1336,62 +1099,7 @@ mod tests {
         );
     }
 
-    // --- preview_change (19.4) ---
-
-    #[test]
-    fn preview_empty_target_recommends_migrate() {
-        let tmp = TempDir::new().unwrap();
-        let active = tmp.path().join("active");
-        let target = tmp.path().join("empty");
-        let mut tokens = ConfirmTokenRegistry::default();
-        let preview = preview(&active, &target, &mut tokens);
-        assert!(!preview.exists);
-        assert!(!preview.has_prompt_hub_data);
-        assert!(!preview.is_current);
-        assert_eq!(preview.recommended_action, "migrate");
-        assert!(!preview.confirm_token.is_empty());
-    }
-
-    #[test]
-    fn preview_target_with_data_recommends_switch() {
-        let tmp = TempDir::new().unwrap();
-        let active = tmp.path().join("active");
-        let target = tmp.path().join("with-data");
-        seed_data(&target);
-        let mut tokens = ConfirmTokenRegistry::default();
-        let preview = preview(&active, &target, &mut tokens);
-        assert!(preview.exists);
-        assert!(preview.has_prompt_hub_data);
-        assert_eq!(preview.recommended_action, "switch");
-        assert!(!preview.markers.is_empty());
-    }
-
-    #[test]
-    fn preview_active_directory_is_current() {
-        let tmp = TempDir::new().unwrap();
-        let active = tmp.path().join("active");
-        seed_data(&active);
-        let mut tokens = ConfirmTokenRegistry::default();
-        let preview = preview(&active, &active, &mut tokens);
-        assert!(preview.is_current);
-    }
-
-    #[test]
-    fn preview_does_not_modify_target_or_active() {
-        let tmp = TempDir::new().unwrap();
-        let active = tmp.path().join("active");
-        seed_data(&active);
-        let target = tmp.path().join("missing");
-        let before_active = fs::read_dir(&active).unwrap().count();
-        let mut tokens = ConfirmTokenRegistry::default();
-        preview_change(&active, &target, &mut tokens).unwrap();
-        // Target was not created.
-        assert!(!target.exists());
-        // Active is unchanged.
-        assert_eq!(fs::read_dir(&active).unwrap().count(), before_active);
-    }
-
-    // --- apply_change (19.5, 19.10) ---
+    // --- confirmed changes (19.5, 19.10) ---
 
     #[test]
     fn apply_migrate_copies_data_and_writes_config() {
@@ -1400,12 +1108,8 @@ mod tests {
         seed_data(&active);
         let target = tmp.path().join("target");
         let config = tmp.path().join("data-path.json");
-        let mut tokens = ConfirmTokenRegistry::default();
-        let token = preview(&active, &target, &mut tokens).confirm_token;
-
-        let result =
-            apply_change(&active, &config, &target, "migrate", &token, &mut tokens).unwrap();
-        assert!(result.restart_required);
+        apply_confirmed_change(&active, &config, &target, "migrate").unwrap();
+        assert!(get_status(&active, &config).unwrap().restart_required);
         // Data was copied into the target.
         assert!(target.join("prompthub.db").is_file());
         // Active data is unchanged.
@@ -1423,12 +1127,8 @@ mod tests {
         seed_data(&target);
         fs::write(active.join("source-only.txt"), b"SOURCE").unwrap();
         let config = tmp.path().join("data-path.json");
-        let mut tokens = ConfirmTokenRegistry::default();
-        let token = preview(&active, &target, &mut tokens).confirm_token;
-
-        let result =
-            apply_change(&active, &config, &target, "switch", &token, &mut tokens).unwrap();
-        assert!(result.restart_required);
+        apply_confirmed_change(&active, &config, &target, "switch").unwrap();
+        assert!(get_status(&active, &config).unwrap().restart_required);
         // Existing target is adopted without copying source content.
         assert!(target.is_dir());
         assert!(target.join("prompthub.db").exists());
@@ -1446,10 +1146,7 @@ mod tests {
         seed_data(&target);
         fs::write(target.join("stale.txt"), b"OLD").unwrap();
         let config = tmp.path().join("data-path.json");
-        let mut tokens = ConfirmTokenRegistry::default();
-        let token = preview(&active, &target, &mut tokens).confirm_token;
-
-        apply_change(&active, &config, &target, "overwrite", &token, &mut tokens).unwrap();
+        apply_confirmed_change(&active, &config, &target, "overwrite").unwrap();
         // Target now mirrors the active data; the stale file is gone.
         assert!(target.join("marker-active.txt").is_file());
         assert!(!target.join("stale.txt").exists());
@@ -1462,74 +1159,11 @@ mod tests {
         seed_data(&active);
         let target = tmp.path().join("target");
         let config = tmp.path().join("data-path.json");
-        let mut tokens = ConfirmTokenRegistry::default();
-        let token = preview(&active, &target, &mut tokens).confirm_token;
-
-        let err =
-            apply_change(&active, &config, &target, "delete", &token, &mut tokens).unwrap_err();
-        assert_eq!(err.code_str(), "VALIDATION");
+        let failure = apply_confirmed_change(&active, &config, &target, "delete").unwrap_err();
+        assert_eq!(failure.error.code_str(), "VALIDATION");
         // No target created, no config written, active untouched.
         assert!(!target.exists());
         assert!(!config.exists());
-        assert!(active.join("prompthub.db").is_file());
-    }
-
-    #[test]
-    fn apply_without_token_is_validation_and_does_not_move_data() {
-        let tmp = TempDir::new().unwrap();
-        let active = tmp.path().join("active");
-        seed_data(&active);
-        let target = tmp.path().join("target");
-        let config = tmp.path().join("data-path.json");
-        let mut tokens = ConfirmTokenRegistry::default();
-
-        let err = apply_change(&active, &config, &target, "migrate", "", &mut tokens).unwrap_err();
-        assert_eq!(err.code_str(), "VALIDATION");
-        assert!(!target.exists());
-        assert!(!config.exists());
-        assert!(active.join("prompthub.db").is_file());
-    }
-
-    #[test]
-    fn apply_with_wrong_token_is_validation_and_does_not_move_data() {
-        let tmp = TempDir::new().unwrap();
-        let active = tmp.path().join("active");
-        seed_data(&active);
-        let target = tmp.path().join("target");
-        let config = tmp.path().join("data-path.json");
-        let mut tokens = ConfirmTokenRegistry::default();
-        let _issued = preview(&active, &target, &mut tokens).confirm_token;
-
-        let err = apply_change(
-            &active,
-            &config,
-            &target,
-            "migrate",
-            "not-the-issued-token",
-            &mut tokens,
-        )
-        .unwrap_err();
-        assert_eq!(err.code_str(), "VALIDATION");
-        assert!(!target.exists());
-        assert!(active.join("prompthub.db").is_file());
-    }
-
-    #[test]
-    fn apply_with_reused_token_is_validation_and_does_not_move_data() {
-        let tmp = TempDir::new().unwrap();
-        let active = tmp.path().join("active");
-        seed_data(&active);
-        let target = tmp.path().join("target");
-        let config = tmp.path().join("data-path.json");
-        let mut tokens = ConfirmTokenRegistry::default();
-        let token = preview(&active, &target, &mut tokens).confirm_token;
-        apply_change(&active, &config, &target, "migrate", &token, &mut tokens).unwrap();
-        fs::write(target.join("only-on-target.txt"), b"keep").unwrap();
-
-        let err =
-            apply_change(&active, &config, &target, "overwrite", &token, &mut tokens).unwrap_err();
-        assert_eq!(err.code_str(), "VALIDATION");
-        assert!(target.join("only-on-target.txt").is_file());
         assert!(active.join("prompthub.db").is_file());
     }
 
@@ -1567,12 +1201,12 @@ mod tests {
         let source = tmp.path().join("source");
         seed_data(&source);
         let before = fs::read_dir(&source).unwrap().count();
-        let mut tokens = ConfirmTokenRegistry::default();
-        let preview = recovery_preview(&source, &mut tokens).unwrap();
-        assert!(preview.exists);
-        assert!(preview.has_prompt_hub_data);
-        assert!(!preview.markers.is_empty());
-        assert!(!preview.confirm_token.is_empty());
+        let state = crate::state::AppState::new(resolve_runtime_paths(&tmp.path().join("app")));
+        state.set_ready(true);
+        let preview =
+            crate::commands::data_path::maintenance::Preview::recovery(&state, &source, true)
+                .unwrap();
+        assert!(!preview.markers().is_empty());
         assert_eq!(fs::read_dir(&source).unwrap().count(), before);
     }
 
@@ -1584,13 +1218,7 @@ mod tests {
         let source = tmp.path().join("source");
         seed_data(&source);
         fs::write(source.join("recovered.txt"), b"R").unwrap();
-        let mut tokens = ConfirmTokenRegistry::default();
-        let token = recovery_preview(&source, &mut tokens)
-            .unwrap()
-            .confirm_token;
-
-        let result = recovery_apply(&active, &source, &token, &mut tokens).unwrap();
-        assert!(result.restart_required);
+        replace_data_directory(&source, &active).unwrap();
         assert!(active.join("recovered.txt").is_file());
         assert!(active.join("prompthub.db").is_file());
         // Source is left intact.
@@ -1604,49 +1232,10 @@ mod tests {
         seed_data(&active);
         let source = tmp.path().join("empty");
         fs::create_dir_all(&source).unwrap();
-        let mut tokens = ConfirmTokenRegistry::default();
-        let token = recovery_preview(&source, &mut tokens)
-            .unwrap()
-            .confirm_token;
-
-        let err = recovery_apply(&active, &source, &token, &mut tokens).unwrap_err();
-        assert_eq!(err.code_str(), "VALIDATION");
+        let failure = replace_data_directory(&source, &active).unwrap_err();
+        assert_eq!(failure.error.code_str(), "VALIDATION");
         // Active data unchanged.
         assert!(active.join("prompthub.db").is_file());
-    }
-
-    #[test]
-    fn recovery_apply_without_token_does_not_move_data() {
-        let tmp = TempDir::new().unwrap();
-        let active = tmp.path().join("active");
-        fs::create_dir_all(&active).unwrap();
-        let source = tmp.path().join("source");
-        seed_data(&source);
-        let mut tokens = ConfirmTokenRegistry::default();
-
-        let err = recovery_apply(&active, &source, "", &mut tokens).unwrap_err();
-        assert_eq!(err.code_str(), "VALIDATION");
-        assert!(!active.join("prompthub.db").exists());
-    }
-
-    #[test]
-    fn recovery_apply_with_reused_token_does_not_move_data() {
-        let tmp = TempDir::new().unwrap();
-        let active = tmp.path().join("active");
-        fs::create_dir_all(&active).unwrap();
-        let source = tmp.path().join("source");
-        seed_data(&source);
-        fs::write(source.join("recovered.txt"), b"R").unwrap();
-        let mut tokens = ConfirmTokenRegistry::default();
-        let token = recovery_preview(&source, &mut tokens)
-            .unwrap()
-            .confirm_token;
-        recovery_apply(&active, &source, &token, &mut tokens).unwrap();
-        fs::write(active.join("only-on-active.txt"), b"keep").unwrap();
-
-        let err = recovery_apply(&active, &source, &token, &mut tokens).unwrap_err();
-        assert_eq!(err.code_str(), "VALIDATION");
-        assert!(active.join("only-on-active.txt").is_file());
     }
 
     // --- runtime path allowlist ---

@@ -16,7 +16,7 @@ def main() -> int:
     print("Dashboard date regression: UTC, America/Chicago, Asia/Shanghai", flush=True)
     result = subprocess.run(
         [
-            "rustup", "run", "1.90.0", "cargo", "test", "--locked", "-p", "prompthub-core",
+            "cargo", "test", "--locked", "--workspace",
             "--lib", "--", "--exact", "--format", "pretty", "--color", "never", *TESTS,
         ],
         cwd=Path(__file__).resolve().parents[1],

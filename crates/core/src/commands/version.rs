@@ -24,18 +24,6 @@ pub fn prompt_version_list(
     })
 }
 
-pub fn prompt_version_create(
-    prompt_id: String,
-    note: Option<String>,
-    state: &AppState,
-) -> Result<PromptVersion, AppError> {
-    super::write_with_access(state, |conn, key| {
-        version::create_checked(conn, &prompt_id, note, None, key, |_, revision| {
-            prompt::present_version(revision, key)
-        })
-    })
-}
-
 pub fn prompt_version_rollback(
     prompt_id: String,
     version: i64,

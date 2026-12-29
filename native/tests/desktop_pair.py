@@ -1,4 +1,4 @@
-"""Exercise both real host startup adapters and the shipped launcher, without windows."""
+"""Exercise ordinary and existing-library GPUI startup and the skill without windows."""
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -7,7 +7,6 @@ import json
 import os
 from pathlib import Path
 from queue import Queue
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,22 +16,46 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[2]
 VERSION = tomllib.loads((ROOT / 'Cargo.toml').read_text(encoding='utf-8'))['workspace']['package']['version']
 APP = 'com.prompthub.desktop'
+ORDINARY = 'desktop_probe'
+EXISTING = 'existing_library_probe'
+
+
+def test_binaries():
+    # Use Cargo's exact artifacts, not a stale hash from target/debug/deps.
+    # Helper integration tests also build the real (non-test) console binary.
+    command = ['cargo', 'test', '--locked', '--workspace', '--no-run',
+               '--message-format=json-render-diagnostics']
+    startup = helper = None
+    with subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE) as cargo:
+        for line in cargo.stdout:
+            artifact = json.loads(line)
+            if artifact['reason'] != 'compiler-artifact' or not artifact['executable']:
+                continue
+            target = artifact['target']
+            if target['name'] == 'startup' and target['kind'] == ['test']:
+                startup = Path(artifact['executable'])
+            if target['name'] == 'prompthub-helper' and not artifact['profile']['test']:
+                helper = Path(artifact['executable'])
+        if cargo.wait():
+            raise subprocess.CalledProcessError(cargo.returncode, command)
+    if not startup or not helper:
+        raise RuntimeError('Cargo did not report the startup test and helper executables')
+    return startup, helper
 
 
 class Host:
     def __init__(self, stack, binary, test, cwd, base):
         env = os.environ.copy()
-        if base is None:
-            env.pop('PROMPTHUB_TEST_APP_DATA_ROOT', None)
-        else:
-            env['PROMPTHUB_TEST_APP_DATA_ROOT'] = str(base)
+        env.pop('PROMPTHUB_TEST_INSTALL_ROOT', None)
+        env['PROMPTHUB_TEST_APP_DATA_ROOT'] = str(base)
         self.process = subprocess.Popen(
             [binary, '--exact', test, '--ignored', '--nocapture'], cwd=cwd, env=env,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding='utf-8',
         )
         stack.callback(self.close)
         self.lines = Queue()
-        Thread(target=self.read, daemon=True).start()
+        self.reader = Thread(target=self.read, daemon=True)
+        self.reader.start()
 
     def read(self):
         for line in self.process.stdout:
@@ -45,13 +68,22 @@ class Host:
         self.process.stdin.flush()
 
     def expect(self, expected):
-        if self.lines.get(timeout=30) != expected:
-            raise AssertionError(f'Host did not report {expected}')
+        actual = self.lines.get(timeout=30)
+        if actual != expected:
+            raise AssertionError(f'Expected {expected}, received {actual}')
+
+    def crash(self):
+        if self.process.poll() is not None:
+            raise AssertionError('Owner exited before the forced shutdown')
+        self.process.kill()
+        if self.process.wait(timeout=10) == 0:
+            raise AssertionError('Expected abnormal owner exit')
 
     def close(self):
         if self.process.poll() is None:
             self.process.kill()
         self.process.wait(timeout=10)
+        self.reader.join()
         self.process.stdin.close()
         self.process.stdout.close()
 
@@ -68,19 +100,17 @@ class Host:
         self.finish()
 
 
-def main(args):
+def main():
+    if not __debug__:
+        raise RuntimeError('Run this test with Python assertions enabled')
+    startup, helper = test_binaries()
     with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
         stage = Path(directory).resolve()
         if stage.is_relative_to(ROOT):
             raise ValueError('Use a temporary directory outside the checkout')
         cwd = stage / 'unrelated working directory'
         cwd.mkdir()
-        install = stage / 'PromptHub'
-        install.mkdir()
-        shutil.copy2(args.desktop, install / args.desktop.name)
-        shutil.copy2(args.helper, install / ('prompthub-helper.exe' if os.name == 'nt' else 'prompthub-helper'))
-        skill = stage / 'skills' / 'prompthub'
-        shutil.copytree(ROOT / 'skills/prompthub', skill)
+        skill = ROOT / 'skills/prompthub'
         launcher = skill / 'scripts/invoke.py'
         mismatch = stage / 'other-release.py'
         source = launcher.read_text(encoding='utf-8')
@@ -92,8 +122,9 @@ def main(args):
         def invoke(action, payload=None, code=0, script=launcher):
             wire = {'protocolVersion': 1, 'action': action, 'input': payload or {}}
             result = subprocess.run(
-                [sys.executable, '-B', script], cwd=cwd, capture_output=True, timeout=65,
-                env=dict(os.environ, PROMPTHUB_TEST_INSTALL_ROOT=str(install), PROMPTHUB_TEST_APP_DATA_ROOT=str(base)),
+                [sys.executable, '-B', '-X', 'utf8', script], cwd=cwd, capture_output=True, timeout=65,
+                env=dict(os.environ, PROMPTHUB_TEST_INSTALL_ROOT=str(helper.parent),
+                         PROMPTHUB_TEST_APP_DATA_ROOT=str(base)),
                 input=json.dumps(wire).encode(),
             )
             if result.returncode != code or result.stderr:
@@ -122,41 +153,30 @@ def main(args):
                 assert data == expected, f'Example failed: {mode} {action}'
             return created
 
-        def host(kind, root):
-            if kind == 'legacy':
-                return Host(stack, args.legacy_test, 'tests::desktop_probe', cwd, root)
-            test = 'existing_library_probe' if kind == 'live' else 'desktop_probe'
-            return Host(stack, args.native_test, test, cwd, root)
+        def host(test, root):
+            return Host(stack, startup, test, cwd, root)
 
-        def start(kind, root=None):
-            instance = host(kind, root or base)
+        def start(test, root=None):
+            instance = host(test, root or base)
             instance.expect('waiting')
             instance.send('start')
             instance.expect('owner')
             return instance
 
-        for root in (None, base):
-            identities = []
-            for kind in ('legacy', 'native'):
-                instance = host(kind, root)
-                instance.expect('waiting')
-                instance.send('identity')
-                identities.append(json.loads(instance.lines.get(timeout=10)))
-                instance.finish()
-            assert identities[0] == identities[1]
-            app, version, path = identities[0]
+        for test in (ORDINARY, EXISTING):
+            instance = host(test, base)
+            instance.expect('waiting')
+            instance.send('identity')
+            app, version, path = json.loads(instance.lines.get(timeout=10))
+            instance.finish()
             assert (app, version) == (APP, VERSION)
-            assert Path(path).is_absolute()
-            if root is None:
-                assert Path(path).name == APP
-            else:
-                assert Path(path).samefile(root)
+            assert Path(path).is_absolute() and Path(path).samefile(base)
 
         assert invoke('status', code=1)['code'] == 'VALIDATION'
         assert not (base / 'data').exists()
         seed = stage / 'seed'
         seed.mkdir()
-        start('legacy', seed).stop()
+        start(ORDINARY, seed).stop()
         selected = seed / 'data'
         pointer = base / 'data/data-path.json'
         pointer.parent.mkdir()
@@ -168,8 +188,8 @@ def main(args):
             assert error['details']['reason'] == 'versionMismatch'
             assert invoke('search') == before
 
-        def contend(owner, kind):
-            other = host(kind, base / 'data' / '..')
+        def contend(owner, test):
+            other = host(test, base / 'data' / '..')
             other.expect('waiting')
             other.send('start')
             other.expect('activated')
@@ -179,7 +199,7 @@ def main(args):
             owner.send('activation')
             owner.expect('quiet')
 
-        native = start('live')
+        native = start(EXISTING)
         reject_mismatch()
         created = examples('online')
         native.send('private')
@@ -211,7 +231,8 @@ def main(args):
             check_visibility()
         native.send('activation')
         native.expect('quiet')
-        contend(native, 'legacy')
+        contend(native, ORDINARY)
+
         def append(tag):
             return invoke('tags.add', {'id': created, 'tags': [tag]})
 
@@ -238,16 +259,18 @@ def main(args):
 
         native.stop(check_released)
         reject_mismatch()
-        legacy = start('legacy')
-        contend(legacy, 'live')
+        ordinary = start(ORDINARY)
+        contend(ordinary, EXISTING)
         assert invoke('get', {'id': created}) == current
-        assert invoke('tags.add', {'id': created, 'tags': ['legacy']})['currentVersion'] == 6
-        legacy.close()
-        recovered = start('live')
+        assert append('before-crash')['currentVersion'] == 6
+        ordinary.crash()
+        recovered = start(EXISTING)
         recovered.send('browse')
         recovered.expect(f'visible:{created}:{hidden}:true')
         check_visibility()
-        assert invoke('get', {'id': created})['currentVersion'] == 6
+        assert invoke('get', {'id': created}) == dict(
+            current, currentVersion=6, tags=current['tags'] + ['before-crash']
+        )
 
         # Hold an admitted editor draft across an actual helper commit.
         def begin_edit(version):
@@ -261,7 +284,7 @@ def main(args):
         recovered.expect('saved:8')
         merged = invoke('get', {'id': created})
         assert merged['userPrompt'] == current['userPrompt'] + ' edited'
-        assert sorted(merged['tags']) == ['first', 'legacy', 'second', 'while-editing']
+        assert merged['tags'] == current['tags'] + ['before-crash', 'while-editing']
         assert merged['currentVersion'] == 8
 
         for attempt, receipt in [('unchanged', 'saved:8'), ('invalid', 'rejected')]:
@@ -291,48 +314,48 @@ def main(args):
         expected = dict(final, tags=['replacement'], currentVersion=11)
         assert invoke('get', {'id': created}) == expected
         recovered.stop()
-        legacy = start('legacy')
+        ordinary = start(ORDINARY)
         assert invoke('get', {'id': created}) == expected
-        legacy.stop()
+        ordinary.stop()
         assert not (base / 'data/prompthub.db').exists()
 
         # Repeat both orders without a redirect, using the same helper and app root.
         base = stage / 'default'
         base.mkdir()
-        legacy = start('legacy')
+        ordinary = start(ORDINARY)
         first = invoke('create', samples[1]['request']['input'])
-        contend(legacy, 'live')
-        legacy.stop()
-        for _ in range(2):
-            live = start('live')
+        contend(ordinary, EXISTING)
+        ordinary.stop()
+        for contender in (ORDINARY, EXISTING):
+            existing = start(EXISTING)
             assert invoke('status')['mode'] == 'online'
             assert invoke('get', {'id': first['id']})['id'] == first['id']
-            contend(live, 'legacy')
-            live.stop()
+            contend(existing, contender)
+            existing.stop()
         assert not (base / 'data/data-path.json').exists()
         assert invoke('status')['mode'] == 'offline'
 
         # Use a fresh library so published counts and offsets remain exact.
         base = stage / 'simultaneous'
         base.mkdir()
-        hosts = [host(kind, base) for kind in ('legacy', 'native')]
-        for instance in hosts:
-            instance.expect('waiting')
-        for instance in hosts:
-            instance.send('start')
-        outcomes = [instance.lines.get(timeout=15) for instance in hosts]
-        assert sorted(outcomes) == ['activated', 'owner']
-        hosts[outcomes.index('activated')].finish()
-        winner = hosts[outcomes.index('owner')]
-        winner.send('activation')
-        winner.expect('activated')
-        winner.stop()
+        # Race first-run creation, then race both launch policies on the same library.
+        for contender in (ORDINARY, EXISTING):
+            hosts = [host(ORDINARY, base), host(contender, base)]
+            for instance in hosts:
+                instance.expect('waiting')
+            for instance in hosts:
+                instance.send('start')
+            outcomes = [instance.lines.get(timeout=15) for instance in hosts]
+            assert sorted(outcomes) == ['activated', 'owner'], outcomes
+            hosts[outcomes.index('activated')].finish()
+            winner = hosts[outcomes.index('owner')]
+            winner.send('activation')
+            winner.expect('activated')
+            winner.stop()
         examples('offline')
-        print(f'{APP} {VERSION}: paired ownership, activation and six online/offline launcher examples passed')
+        print(f'{APP} {VERSION}: GPUI ownership, activation, crash recovery and online/offline skill examples passed')
 
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description=__doc__)
-    for name in ('desktop', 'helper', 'legacy-test', 'native-test'):
-        parser.add_argument('--' + name, type=Path, required=True)
-    main(parser.parse_args())
+    argparse.ArgumentParser(description=__doc__).parse_args()
+    main()

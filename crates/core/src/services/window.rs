@@ -1,68 +1,9 @@
-//! Window_Manager — window controls, tray, shortcuts, and notifications (Req 20).
-//!
-//! Like the sibling services, the Window_Manager keeps its **business rules pure**
-//! and free of any live-window dependency so they are unit- and property-testable
-//! without a running Tauri webview. Everything in this module is either a plain
-//! data type (event payloads, the runtime-paths report) or a pure decision
-//! function (shortcut conflict/cap rules, notification length validation, cache
-//! size over a directory, path-existence checks). The Command_Layer (task 17.1)
-//! is the thin adapter that owns the genuinely window-/OS-bound glue and calls
-//! into these rules.
-//!
-//! ## What is pure here vs. what is runtime glue
-//!
-//! Pure (implemented and tested below):
-//!
-//! - **Shortcut registry** ([`ShortcutRegistry`]): registering up to
-//!   [`MAX_SHORTCUTS`] (50) shortcuts in global/local mode, with conflict
-//!   rejection that returns `CONFLICT` and **leaves the previously registered set
-//!   unchanged** (Req 20.6, 20.11 — Property 40), plus accelerator normalization
-//!   so equivalent key combinations collide deterministically.
-//! - **Notification validation** ([`validate_notification`]): title ≤ 256 and
-//!   body ≤ 1000 characters, else `VALIDATION` (Req 20.7).
-//! - **Close-action decision** ([`CloseAction`] / [`CloseDecision`]): `ask` emits
-//!   a close-requested event, `minimize` hides, `exit` terminates (Req 20.4).
-//! - **Tray menu labels** ([`tray_menu_labels`]): Show / Exit strings for the
-//!   seven shipped locales, falling back to English.
-//! - **Runtime-paths report** ([`get_runtime_paths`]): the resolved data, database,
-//!   media, rule, backup, and log paths (Req 20.9).
-//! - **Cache size / clear** over a guarded cache directory (Req 20.8).
-//! - **Path-existence checks** ([`ensure_path_exists`]) and the open/reveal
-//!   allowlist ([`open_runtime_path`]) that require a RuntimePaths prefix and
-//!   reject executable suffixes (Req 20.10, 20.12).
-//! - **Platform capability degradation** ([`PlatformCapabilities`],
-//!   [`probe_capabilities`]): a per-feature availability probe for auto-launch,
-//!   tray, shortcuts, and notifications; unsupported features are reported through
-//!   the capability descriptor and the non-fatal [`CapabilityDegradation`] channel
-//!   so the app keeps running (Req 23.4, 23.5).
-//! - **Event payload shapes + names** for `fullscreen-changed`,
-//!   `visibility-changed`, `close-requested`, and `shortcut:triggered`
-//!   (Req 20.2, 20.3, 20.4, 20.6).
-//!
-//! Runtime glue (wired in the Command_Layer / startup, not here):
-//!
-//! - The actual window transitions (minimize/maximize/restore/close, enter/exit/
-//!   toggle fullscreen, toggle visibility) act on the live `tauri::WebviewWindow`;
-//!   this module supplies their event payloads and the close-action decision.
-//! - `set_auto_launch` is a direct call into `tauri-plugin-autostart` whose only
-//!   input is the requested enabled/disabled boolean — there is no additional pure
-//!   decision to model (Req 20.5).
-//! - Registering the accelerators with the OS and emitting `shortcut:triggered`
-//!   when one fires is done through `tauri-plugin-global-shortcut`; the registry
-//!   below is the source of truth for *which* shortcuts are accepted.
-//! - Displaying the validated notification (and observing an OS permission denial,
-//!   surfaced via [`notification_permission_denied`]) goes through
-//!   `tauri-plugin-notification` (Req 20.13).
-//! - Opening/revealing a path in the system shell happens after
-//!   [`open_runtime_path`] confirms the target is present, under RuntimePaths,
-//!   and is not an executable. The Command_Layer injects the OS opener.
-#![allow(dead_code)]
+//! Desktop policy for close actions, tray labels, shortcuts, notifications,
+//! runtime paths and cache access (Req 20). OS integration lives in the desktop.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-
-use serde::{Deserialize, Serialize};
 
 use crate::error::AppError;
 use crate::state::RuntimePaths;
@@ -78,56 +19,10 @@ pub const MAX_NOTIFICATION_TITLE: usize = 256;
 /// Maximum notification body length, in characters (Req 20.7).
 pub const MAX_NOTIFICATION_BODY: usize = 1000;
 
-/// Tauri event emitted when the window enters/exits fullscreen (Req 20.2).
-pub const EVENT_FULLSCREEN_CHANGED: &str = "window:fullscreen-changed";
-/// Tauri event emitted when the window's visibility toggles (Req 20.3).
-pub const EVENT_VISIBILITY_CHANGED: &str = "window:visibility-changed";
-/// Tauri event emitted when a close is attempted under the `ask` action (Req 20.4).
-pub const EVENT_CLOSE_REQUESTED: &str = "window:close-requested";
-/// Tauri event emitted when a registered shortcut fires (Req 20.6).
-pub const EVENT_SHORTCUT_TRIGGERED: &str = "shortcut:triggered";
-
-// ===========================================================================
-// Event payloads (Req 20.2, 20.3, 20.4, 20.6)
-// ===========================================================================
-
-/// Payload for [`EVENT_FULLSCREEN_CHANGED`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FullscreenChanged {
-    /// Whether the window is now fullscreen.
-    pub fullscreen: bool,
-}
-
-/// Payload for [`EVENT_VISIBILITY_CHANGED`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct VisibilityChanged {
-    /// Whether the window is now visible.
-    pub visible: bool,
-}
-
-/// Payload for [`EVENT_CLOSE_REQUESTED`] (carries no fields; serializes to `{}`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CloseRequested {}
-
-/// Payload for [`EVENT_SHORTCUT_TRIGGERED`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ShortcutTriggered {
-    /// The action identifier of the shortcut that fired.
-    pub action: String,
-}
-
-// ===========================================================================
-// Close action (Req 20.4)
-// ===========================================================================
-
-/// The behavior to apply when a window-close is attempted.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+/// The saved policy applied when the user closes a window (Req 20.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CloseAction {
-    /// Emit a close-requested event and keep the application running.
+    /// Ask the user whether to hide the window or exit.
     Ask,
     /// Hide the window and keep the application running.
     Minimize,
@@ -135,29 +30,8 @@ pub enum CloseAction {
     Exit,
 }
 
-/// What the Command_Layer should do when a close is attempted, derived from the
-/// configured [`CloseAction`] (Req 20.4).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CloseDecision {
-    /// Emit [`EVENT_CLOSE_REQUESTED`]; the app keeps running.
-    EmitCloseRequested,
-    /// Hide the window; the app keeps running.
-    Hide,
-    /// Terminate the application.
-    Terminate,
-}
-
 impl CloseAction {
-    /// Returns the action to take when a close is attempted under this setting.
-    pub fn decision(self) -> CloseDecision {
-        match self {
-            CloseAction::Ask => CloseDecision::EmitCloseRequested,
-            CloseAction::Minimize => CloseDecision::Hide,
-            CloseAction::Exit => CloseDecision::Terminate,
-        }
-    }
-
-    /// Canonical persisted / wire form (`ask` | `minimize` | `exit`).
+    /// Canonical persisted form (`ask` | `minimize` | `exit`).
     pub fn as_str(self) -> &'static str {
         match self {
             CloseAction::Ask => "ask",
@@ -182,8 +56,8 @@ pub fn parse_close_action(raw: &str) -> Result<CloseAction, AppError> {
 
 /// Native tray menu labels for Show / Exit, keyed by `settings.language`.
 ///
-/// Unknown codes fall back to English. The Command_Layer rebuilds the live
-/// tray menu from these strings; this lookup stays Tauri-free (Req 20, 21.1).
+/// The desktop rebuilds the tray menu when the language changes. Unknown
+/// language codes use English (Req 20, 21.1).
 pub fn tray_menu_labels(language: &str) -> (&'static str, &'static str) {
     match language {
         "zh" => ("显示 PromptHub", "退出"),
@@ -201,8 +75,7 @@ pub fn tray_menu_labels(language: &str) -> (&'static str, &'static str) {
 // ===========================================================================
 
 /// Whether a shortcut fires globally or only while the window has focus (Req 20.6).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShortcutMode {
     /// Fires regardless of which application has focus.
     Global,
@@ -212,10 +85,9 @@ pub enum ShortcutMode {
 
 /// A single keyboard shortcut: an action identifier, the accelerator (key
 /// combination) it is bound to, and its firing mode.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shortcut {
-    /// The action emitted (as [`ShortcutTriggered::action`]) when this fires.
+    /// The action to dispatch when this shortcut fires.
     pub action: String,
     /// The key combination, e.g. `CmdOrCtrl+Shift+K`.
     pub accelerator: String,
@@ -328,35 +200,14 @@ impl ShortcutRegistry {
         self.entries.insert(normalized, shortcut);
         Ok(())
     }
-
-    /// Builds a fresh registry from a full set of shortcuts (the "set up to 50
-    /// shortcuts" batch operation, Req 20.6).
-    ///
-    /// Rejects the whole batch — returning no registry, so the caller keeps its
-    /// prior set — when the batch exceeds [`MAX_SHORTCUTS`] (`VALIDATION`) or
-    /// contains two shortcuts that conflict (`CONFLICT`).
-    pub fn register_all(shortcuts: Vec<Shortcut>) -> Result<ShortcutRegistry, AppError> {
-        if shortcuts.len() > MAX_SHORTCUTS {
-            return Err(AppError::validation(format!(
-                "cannot register more than {MAX_SHORTCUTS} shortcuts (got {})",
-                shortcuts.len()
-            )));
-        }
-        let mut registry = ShortcutRegistry::new();
-        for shortcut in shortcuts {
-            registry.register(shortcut)?;
-        }
-        Ok(registry)
-    }
 }
 
 // ===========================================================================
 // Notifications (Req 20.7, 20.13)
 // ===========================================================================
 
-/// A validated notification ready to be displayed by the Command_Layer.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+/// A validated notification ready for OS delivery.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NotificationPayload {
     /// Notification title (≤ [`MAX_NOTIFICATION_TITLE`] characters).
     pub title: String,
@@ -389,8 +240,7 @@ pub fn validate_notification(title: &str, body: &str) -> Result<NotificationPayl
 }
 
 /// The error returned when the operating system denies notification permission
-/// (Req 20.13). The Command_Layer returns this instead of displaying the
-/// notification when the `tauri-plugin-notification` permission request fails.
+/// (Req 20.13).
 pub fn notification_permission_denied() -> AppError {
     AppError::unauthorized("notifications are not permitted by the operating system")
 }
@@ -399,9 +249,8 @@ pub fn notification_permission_denied() -> AppError {
 // Runtime paths (Req 20.9)
 // ===========================================================================
 
-/// The resolved absolute filesystem paths reported to the Frontend (Req 20.9).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+/// Absolute filesystem paths displayed in system settings (Req 20.9).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuntimePathsReport {
     /// The data directory.
     pub data: String,
@@ -437,7 +286,7 @@ pub fn get_runtime_paths(paths: &RuntimePaths) -> RuntimePathsReport {
     }
 }
 
-/// Renders a path as an owned `String` for the wire.
+/// Formats a path for display, never for opening a file.
 fn path_string(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
@@ -549,20 +398,6 @@ fn get_cache_size(dir: &Path) -> u64 {
 // Open / reveal path existence (Req 20.10, 20.12)
 // ===========================================================================
 
-/// Confirms that `path` exists before the Command_Layer opens or reveals it in
-/// the system shell, returning `NOT_FOUND` for a missing target (Req 20.10,
-/// 20.12).
-pub fn ensure_path_exists(path: &Path) -> Result<(), AppError> {
-    if path.exists() {
-        Ok(())
-    } else {
-        Err(AppError::not_found(format!(
-            "path `{}` does not exist",
-            path.display()
-        )))
-    }
-}
-
 const BLOCKED_EXECUTABLE_EXTENSIONS: &[&str] = &["exe", "bat", "cmd", "ps1", "msi", "com", "scr"];
 
 fn reject_executable_suffix(path: &Path) -> Result<(), AppError> {
@@ -585,7 +420,7 @@ fn reject_executable_suffix(path: &Path) -> Result<(), AppError> {
 /// Opens `path` after the RuntimePaths allowlist and executable-suffix checks.
 ///
 /// `opener` is injected so tests can record the allowed path without spawning
-/// a process. The Command_Layer supplies `open::that`.
+/// a process. The desktop supplies the platform-specific opener.
 pub fn open_runtime_path(
     path: &Path,
     runtime_paths: &RuntimePaths,
@@ -602,16 +437,8 @@ pub fn open_runtime_path(
 // Platform capability degradation (Req 23.4, 23.5)
 // ===========================================================================
 
-/// A platform-integration feature whose availability can vary across
-/// Target_Platforms (Req 23.4, 23.5).
-///
-/// These are exactly the four features Requirement 23.4/23.5 enumerates:
-/// auto-launch, tray, shortcuts, and notifications. Where the current platform
-/// supports a feature the Window_Manager applies the Requirement 20 handling
-/// (23.4); where it does not, the feature is skipped and reported through the
-/// non-fatal degradation channel (23.5).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
+/// Desktop integration checked before an OS operation (Req 23.4, 23.5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlatformFeature {
     /// Launch-on-login (autostart) integration.
     AutoLaunch,
@@ -624,14 +451,6 @@ pub enum PlatformFeature {
 }
 
 impl PlatformFeature {
-    /// Every platform feature, in a stable order for deterministic reporting.
-    pub const ALL: [PlatformFeature; 4] = [
-        PlatformFeature::AutoLaunch,
-        PlatformFeature::Tray,
-        PlatformFeature::Shortcuts,
-        PlatformFeature::Notifications,
-    ];
-
     /// A stable, human-readable label identifying the feature (Req 23.5).
     pub fn label(self) -> &'static str {
         match self {
@@ -643,16 +462,9 @@ impl PlatformFeature {
     }
 }
 
-/// The per-feature availability of platform integrations on the current
-/// Target_Platform — the capability descriptor referenced by the design (Req
-/// 23.4, 23.5).
-///
-/// Each field is `true` when the running platform supports the corresponding
-/// feature. The descriptor is produced by [`probe_capabilities`] at startup and
-/// drives both the features the Window_Manager attempts to apply and the
-/// non-fatal degradation notices it surfaces for the rest.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+/// Platform support does not imply that the user granted permission or
+/// that the current session has a working tray (Req 23.4, 23.5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlatformCapabilities {
     /// Whether launch-on-login is available.
     pub auto_launch: bool,
@@ -690,57 +502,9 @@ impl PlatformCapabilities {
             PlatformFeature::Notifications => self.notifications,
         }
     }
-
-    /// The non-fatal degradation notices for every unavailable feature, in the
-    /// stable [`PlatformFeature::ALL`] order (Req 23.5).
-    ///
-    /// An empty result means the platform supports every feature; a non-empty
-    /// result is the set of features the Window_Manager skips while keeping the
-    /// application running.
-    pub fn degradations(self) -> Vec<CapabilityDegradation> {
-        PlatformFeature::ALL
-            .into_iter()
-            .filter(|&feature| !self.is_available(feature))
-            .map(CapabilityDegradation::new)
-            .collect()
-    }
 }
 
-/// A non-fatal notice that a platform feature is unsupported on the current
-/// Target_Platform and was skipped (Req 23.5).
-///
-/// This is the payload the Command_Layer forwards on the non-fatal capability
-/// channel; it identifies the affected feature and carries a human-readable
-/// message, and never aborts the application.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CapabilityDegradation {
-    /// The unsupported feature that was skipped.
-    pub feature: PlatformFeature,
-    /// Human-readable description identifying the unsupported feature (Req 23.5).
-    pub message: String,
-}
-
-impl CapabilityDegradation {
-    /// Builds the degradation notice for a skipped `feature`.
-    pub fn new(feature: PlatformFeature) -> Self {
-        Self {
-            feature,
-            message: format!(
-                "{} is not supported on this platform; the feature was skipped",
-                feature.label()
-            ),
-        }
-    }
-}
-
-/// The structured error returned when the Command_Layer is asked to exercise a
-/// feature that is unavailable on the current platform (Req 23.5, consistent with
-/// 3.7).
-///
-/// Carries the stable `CAPABILITY_UNAVAILABLE` code and identifies the feature,
-/// so a capability-gated call surfaces a structured error instead of attempting
-/// an unsupported operation.
+/// Identify an unavailable integration without aborting startup (Req 23.5).
 pub fn capability_unavailable_error(feature: PlatformFeature) -> AppError {
     AppError::capability_unavailable(format!(
         "{} is not supported on this platform",
@@ -748,15 +512,7 @@ pub fn capability_unavailable_error(feature: PlatformFeature) -> AppError {
     ))
 }
 
-/// Probes the current Target_Platform for platform-integration feature
-/// availability (Req 23.4, 23.5).
-///
-/// The `tauri-plugin-autostart`, `tauri-plugin-global-shortcut`, and
-/// `tauri-plugin-notification` plugins, plus tray support, are available on all
-/// three desktop Target_Platforms (Windows, macOS, Linux), so each is reported
-/// available there. Any other (unrecognized) platform reports every feature
-/// unavailable, which the caller surfaces as non-fatal degradation notices while
-/// keeping the application running rather than aborting (Req 23.5).
+/// Report the integrations supported by this build target (Req 23.4, 23.5).
 pub fn probe_capabilities() -> PlatformCapabilities {
     probe_capabilities_for(std::env::consts::OS)
 }
@@ -774,38 +530,8 @@ fn probe_capabilities_for(os: &str) -> PlatformCapabilities {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
     use std::path::PathBuf;
     use tempfile::TempDir;
-
-    // --- event payloads (Req 20.2, 20.3, 20.4, 20.6) ---
-
-    #[test]
-    fn fullscreen_payload_serializes_camel_case() {
-        let value = serde_json::to_value(FullscreenChanged { fullscreen: true }).unwrap();
-        assert_eq!(value, json!({ "fullscreen": true }));
-    }
-
-    #[test]
-    fn visibility_payload_serializes_camel_case() {
-        let value = serde_json::to_value(VisibilityChanged { visible: false }).unwrap();
-        assert_eq!(value, json!({ "visible": false }));
-    }
-
-    #[test]
-    fn close_requested_payload_serializes_to_empty_object() {
-        let value = serde_json::to_value(CloseRequested {}).unwrap();
-        assert_eq!(value, json!({}));
-    }
-
-    #[test]
-    fn shortcut_triggered_payload_serializes_camel_case() {
-        let value = serde_json::to_value(ShortcutTriggered {
-            action: "toggle-window".into(),
-        })
-        .unwrap();
-        assert_eq!(value, json!({ "action": "toggle-window" }));
-    }
 
     // --- close action (Req 20.4) ---
 
@@ -823,16 +549,6 @@ mod tests {
     fn parse_close_action_rejects_unknown_value() {
         let err = parse_close_action("quit").unwrap_err();
         assert_eq!(err.code_str(), "VALIDATION");
-    }
-
-    #[test]
-    fn close_action_decisions_match_requirement() {
-        assert_eq!(
-            CloseAction::Ask.decision(),
-            CloseDecision::EmitCloseRequested
-        );
-        assert_eq!(CloseAction::Minimize.decision(), CloseDecision::Hide);
-        assert_eq!(CloseAction::Exit.decision(), CloseDecision::Terminate);
     }
 
     #[test]
@@ -940,46 +656,6 @@ mod tests {
         assert_eq!(reg.len(), MAX_SHORTCUTS);
     }
 
-    #[test]
-    fn register_all_accepts_up_to_fifty() {
-        let shortcuts: Vec<Shortcut> = (0..MAX_SHORTCUTS)
-            .map(|i| {
-                shortcut(
-                    &format!("a{i}"),
-                    &format!("Ctrl+F{i}"),
-                    ShortcutMode::Global,
-                )
-            })
-            .collect();
-        let reg = ShortcutRegistry::register_all(shortcuts).unwrap();
-        assert_eq!(reg.len(), MAX_SHORTCUTS);
-    }
-
-    #[test]
-    fn register_all_rejects_more_than_fifty() {
-        let shortcuts: Vec<Shortcut> = (0..=MAX_SHORTCUTS)
-            .map(|i| {
-                shortcut(
-                    &format!("a{i}"),
-                    &format!("Ctrl+F{i}"),
-                    ShortcutMode::Global,
-                )
-            })
-            .collect();
-        let err = ShortcutRegistry::register_all(shortcuts).unwrap_err();
-        assert_eq!(err.code_str(), "VALIDATION");
-    }
-
-    #[test]
-    fn register_all_rejects_internal_conflict() {
-        let shortcuts = vec![
-            shortcut("a", "Ctrl+A", ShortcutMode::Global),
-            shortcut("b", "a+ctrl", ShortcutMode::Local),
-        ];
-        let err = ShortcutRegistry::register_all(shortcuts).unwrap_err();
-        assert_eq!(err.code_str(), "CONFLICT");
-    }
-
     // --- notifications (Req 20.7, 20.13) ---
 
     #[test]
@@ -1039,30 +715,16 @@ mod tests {
         );
     }
 
-    #[test]
-    fn runtime_paths_report_serializes_camel_case() {
-        let report = get_runtime_paths(&sample_paths(Path::new("/app")));
-        let value = serde_json::to_value(&report).unwrap();
-        for key in ["data", "database", "media", "rule", "backup", "log"] {
-            assert!(value.get(key).is_some(), "missing key {key}");
-        }
-    }
-
     // --- open / reveal existence (Req 20.10, 20.12) ---
 
     #[test]
-    fn ensure_path_exists_ok_for_existing_target() {
+    fn open_runtime_path_rejects_missing_target_without_spawning() {
         let tmp = TempDir::new().unwrap();
-        let file = tmp.path().join("f.txt");
-        fs::write(&file, b"x").unwrap();
-        assert!(ensure_path_exists(&file).is_ok());
-        assert!(ensure_path_exists(tmp.path()).is_ok());
-    }
-
-    #[test]
-    fn ensure_path_exists_not_found_for_missing_target() {
-        let tmp = TempDir::new().unwrap();
-        let err = ensure_path_exists(&tmp.path().join("missing")).unwrap_err();
+        let paths = test_runtime_paths(&tmp);
+        let err = open_runtime_path(&paths.media.join("missing"), &paths, |_| {
+            panic!("opener must not run for a missing file");
+        })
+        .unwrap_err();
         assert_eq!(err.code_str(), "NOT_FOUND");
     }
 
@@ -1127,7 +789,6 @@ mod tests {
         for os in ["windows", "macos", "linux"] {
             let caps = probe_capabilities_for(os);
             assert_eq!(caps, PlatformCapabilities::ALL_AVAILABLE, "for {os}");
-            assert!(caps.degradations().is_empty(), "for {os}");
         }
     }
 
@@ -1135,14 +796,6 @@ mod tests {
     fn unknown_platform_degrades_every_feature_without_aborting() {
         let caps = probe_capabilities_for("haiku");
         assert_eq!(caps, PlatformCapabilities::NONE_AVAILABLE);
-        let degradations = caps.degradations();
-        // Every feature is reported, in the stable order, each identifying itself.
-        assert_eq!(degradations.len(), PlatformFeature::ALL.len());
-        let features: Vec<PlatformFeature> = degradations.iter().map(|d| d.feature).collect();
-        assert_eq!(features, PlatformFeature::ALL.to_vec());
-        for degradation in &degradations {
-            assert!(degradation.message.contains(degradation.feature.label()));
-        }
     }
 
     #[test]
@@ -1154,19 +807,15 @@ mod tests {
     }
 
     #[test]
-    fn degradations_list_only_unavailable_features() {
+    fn capability_checks_are_independent() {
         let caps = PlatformCapabilities {
             auto_launch: true,
             tray: false,
             shortcuts: true,
             notifications: false,
         };
-        let features: Vec<PlatformFeature> =
-            caps.degradations().into_iter().map(|d| d.feature).collect();
-        assert_eq!(
-            features,
-            vec![PlatformFeature::Tray, PlatformFeature::Notifications]
-        );
+        assert!(caps.is_available(PlatformFeature::Shortcuts));
+        assert!(!caps.is_available(PlatformFeature::Notifications));
         assert!(caps.is_available(PlatformFeature::AutoLaunch));
         assert!(!caps.is_available(PlatformFeature::Tray));
     }
@@ -1176,27 +825,5 @@ mod tests {
         let err = capability_unavailable_error(PlatformFeature::Tray);
         assert_eq!(err.code_str(), "CAPABILITY_UNAVAILABLE");
         assert!(err.message.contains("tray"));
-    }
-
-    #[test]
-    fn platform_feature_serializes_kebab_case() {
-        let value = serde_json::to_value(PlatformFeature::AutoLaunch).unwrap();
-        assert_eq!(value, json!("auto-launch"));
-    }
-
-    #[test]
-    fn capability_descriptor_serializes_camel_case() {
-        let value = serde_json::to_value(PlatformCapabilities::ALL_AVAILABLE).unwrap();
-        for key in ["autoLaunch", "tray", "shortcuts", "notifications"] {
-            assert_eq!(value.get(key), Some(&json!(true)), "missing key {key}");
-        }
-    }
-
-    #[test]
-    fn degradation_payload_serializes_camel_case() {
-        let value =
-            serde_json::to_value(CapabilityDegradation::new(PlatformFeature::Shortcuts)).unwrap();
-        assert_eq!(value.get("feature"), Some(&json!("shortcuts")));
-        assert!(value.get("message").is_some());
     }
 }

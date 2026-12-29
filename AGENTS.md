@@ -34,10 +34,8 @@ Managed by mini-trellis. Edits outside this block are preserved.
 `AGENTS.md` beside it.
 
 - Root `AGENTS.md` holds the rules for the whole repository.
-- `native/AGENTS.md` covers the NSH desktop. `crates/AGENTS.md` covers shared
-  operations and the helper. Read both when changing a native operation.
-- `src/AGENTS.md` covers React/TypeScript. `src-tauri/AGENTS.md` covers the
-  Tauri host. Read it too when a shared change affects that host.
+- `native/AGENTS.md` covers the desktop. `crates/AGENTS.md` covers core
+  operations and the helper. Read both when changing a desktop operation.
 - Codex loads one instruction file per directory, from the repository root down to
   your working directory. It does not load a file below that directory.
 - Claude Code loads the root `CLAUDE.md` at launch. It loads a nested `CLAUDE.md`
@@ -50,50 +48,36 @@ Managed by mini-trellis. Edits outside this block are preserved.
 
 ## What this repo is
 
-PromptHub Desktop manages prompts, versions and platform rules locally. The Rust
-desktop in `native/` uses NSH on GPUI Fast and calls core directly. The React
-frontend in `src/` calls `src-tauri/` through the Runtime Bridge
-(`src/runtime`). Both hosts and `crates/helper/` share `crates/core/`.
-`ref/PromptHub` is the read-only Electron reference.
+PromptHub Desktop manages prompts, versions and platform rules locally. The
+Rust desktop in `native/` uses NSH on GPUI Fast. It calls `crates/core/`
+directly and shares library ownership and a local protocol with `crates/helper/`.
 
 ## Navigation
 
 Read `./code_map.md` and use its search anchors before a repository-wide search.
-`src/` and `src-tauri/` each have their own `code_map.md`. Five-harness
-startup, recovery, and native limits: `docs/harness-workflows.md`.
+For project knowledge, start at `.trellis/index.md`.
 
 ## Verification gates
 
-Run every recipe from the repository root. Run `just --list` for the full recipe
-list.
+Run recipes from the repository root. `just help` lists the commands.
+Use `just check` for formatting, Clippy, the release dependency graph and
+instruction checks. `just fmt` writes changes. For one core test, use
+`cargo test --locked -p prompthub-core <name>`.
 
-| Change                   | Run before you report the work as done            |
-| ------------------------ | ------------------------------------------------- |
-| Frontend (`src/**`)      | `just frontend-build` and `just frontend-test`    |
-| Tauri host (`src-tauri/**`) | `just legacy-fmt-check`, `just legacy-clippy`, `just legacy-test-rust` |
-| Native desktop (`native/**`) | `just ci` |
-| Shared Rust (`crates/**`) or both desktops | `just ci` and `just legacy-ci` |
-| Harness / instructions | `just test-harness`, `just check-harness` and, in a full checkout, `just legacy-check-harness` |
-| Dashboard date handling | `just test-timezones` for GPUI, `just frontend-test-timezones` for React, plus the affected desktop gates |
-| Workflow YAML | `actionlint` plus the affected recipe checks |
-| Broad or cross-boundary | `just legacy-ci`, plus `just ci` when native or shared code changes |
-| Standalone build inputs or guidance | `just native-standalone OUTPUT` with a fresh external output directory |
+| Change | Verification |
+| --- | --- |
+| Desktop, core, helper, packaging or shared contracts | `just ci` |
+| Harness or instructions | `python -B -X utf8 scripts/check-harness-contracts.py` and `python -B -X utf8 -m unittest discover -s .trellis/scripts/tests` |
+| Dashboard date handling | `python scripts/test-native-timezones.py` for focused checks, also covered by `just ci` |
+| Workflow YAML | `actionlint` and the affected recipe checks |
 
-Keep unqualified desktop recipes on the GPUI toolchain in `native.just`.
-Use `frontend-*` or `legacy-*` for React and Tauri checks in the full checkout.
+## Workspace and boundaries
 
-While you iterate, use a narrower command: `npx vitest run <path>` for one
-frontend test file, or `cargo test --locked -p prompthub-core <name>`
-for one backend test.
-
-## Cross-boundary contract
-
-- Only the React frontend uses the Runtime Bridge. Keep all `@tauri-apps/api`
-  imports, backend calls and event subscriptions in `src/runtime`.
-- Tauri wire names are `domain.action`. These adapters return `CommandResult<T>`.
-  Preserve the string codes in `crates/core/src/error.rs` across both desktops
-  and the helper.
-- Keep `crates/core/` and `crates/helper/` independent of desktop runtimes.
+- Use the root `rust-toolchain.toml` (Rust 1.100.1), `Cargo.lock` and
+  `Cargo.toml`. All three packages inherit `workspace.package.version`.
+- Keep windowing and rendering in `native/`. Keep core and the helper
+  independent of UI libraries. Preserve the helper protocol and the string
+  codes in `crates/core/src/error.rs` across callers.
 
 ## Code conventions
 
@@ -105,23 +89,23 @@ for one backend test.
 ## Safety and permissions
 
 - Never edit `ref/PromptHub/**`. It is a read-only reference implementation.
-- Never hand-edit generated output: `dist/`, `target/`, `native/target/**`,
-  `src-tauri/target/` or `src-tauri/gen/schemas/`.
-- Treat `.trellis/workspace/**` as session and journal state. Use the Trellis
-  scripts for task lifecycle changes.
+- Do not hand-edit Cargo build outputs (`target/**` or an external target
+  directory) or developer journals under `.trellis/workspace/`.
+- Use synthetic data and disposable roots for automated tests. `just dev`
+  opens the existing library in place. It may write data and upgrade the
+  schema after a safety backup. Do not use it as a smoke test.
 - Outbound requests (AI calls, media download, sync) must pass the backend SSRF
   policy (`SSRF_BLOCKED`). Do not weaken it.
-- Updater signing keys (`*.key`, `*.pem`) are secrets and are gitignored. Never
-  commit them. The `pubkey` in `src-tauri/tauri.conf.json` is a placeholder.
+- Keep updater signing keys (`*.key`, `*.pem`) out of version control.
 - Ask before a destructive or production operation: a sync or backup delete, a
   data-path change, a schema change, updater signing, or work with real
   credentials.
 
 ## Scope
 
-This rewrite does not migrate old Electron data. The desktop distribution owns
-the limited local helper used by `skills/prompthub/`. General-purpose CLI and
-Web products remain outside the scope of this repository.
+The desktop distribution owns the limited local helper used by
+`skills/prompthub/`. Importing Electron data, a general-purpose CLI and a web
+product are outside the scope of this repository.
 
 ## Agent skills
 

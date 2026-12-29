@@ -70,15 +70,6 @@ fn identity(base: &Path, user: &str) -> Result<String, AppError> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-pub fn isolated_instance_id(base: &Path) -> Result<String, AppError> {
-    let user = platform::user_id()?;
-    // A short bundle identifier also fits macOS's native socket path limit.
-    Ok(format!(
-        "com.prompthub.fixture.r{}",
-        &identity(base, &user)?[..32]
-    ))
-}
-
 #[derive(Debug, Clone)]
 pub(crate) struct RootIdentity {
     pub user: String,

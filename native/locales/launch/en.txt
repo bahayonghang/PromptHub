@@ -1,2 +1,0 @@
-temporary=Temporary library · Open your Tauri library with just dev-live
-empty=Each just dev launch starts a fresh library. Earlier sessions stay in the folders printed at launch.

@@ -39,7 +39,7 @@
 //!
 //! [`init_fts`] is the standalone entry point and must be called once, on the
 //! same connection, immediately after [`crate::storage::init_schema`] has created
-//! the base `prompts` table (see `FTS_EXTENSION_POINT`). Initialization keeps
+//! the base `prompts` table. Initialization keeps
 //! the table and replaces its sync triggers. After the virtual table exists, if
 //! `prompts` has rows and the FTS row count does not match the non-private
 //! prompt count, non-private rows are inserted into the index. Private prompts

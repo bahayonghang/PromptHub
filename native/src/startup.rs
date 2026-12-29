@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 
 use prompthub_core::commands::startup::{
@@ -22,7 +23,7 @@ impl std::ops::Deref for Desktop {
     }
 }
 
-/// Resolve the same identity as Tauri and the helper before starting GPUI.
+/// Resolve the shared desktop and helper identity before starting GPUI.
 pub fn base() -> Result<std::path::PathBuf, AppError> {
     use prompthub_core::{identity, ownership};
     if !identity::matches(identity::APPLICATION_ID, env!("CARGO_PKG_VERSION")) {
@@ -35,43 +36,42 @@ pub fn claim() -> Result<Option<DesktopClaim>, AppError> {
     claim_desktop(base()?)
 }
 
-/// Explicit development switches never change the installed first-run policy.
+/// Only an ordinary first run may create the default library.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     Ordinary,
-    Temporary,
-    Live,
+    ExistingLibrary,
 }
 
 impl Mode {
     pub fn from_process() -> Self {
-        match std::env::args_os().nth(1).as_deref() {
-            Some(arg) if arg == "--dev-live" => Self::Live,
-            Some(arg) if arg == "--dev-temporary" => Self::Temporary,
-            _ => Self::Ordinary,
+        if std::env::args_os()
+            .skip(1)
+            .any(|arg| arg == "--existing-library")
+        {
+            Self::ExistingLibrary
+        } else {
+            Self::Ordinary
         }
     }
 
     pub fn claim(self) -> Result<Option<DesktopClaim>, AppError> {
-        let isolated = std::env::var_os("PROMPTHUB_TEST_APP_DATA_ROOT").is_some();
-        match self {
-            Self::Live if isolated => Err(AppError::validation(
-                "Unset PROMPTHUB_TEST_APP_DATA_ROOT before running just dev-live.",
-            )),
-            Self::Temporary if !isolated => Err(AppError::validation(
-                "A temporary launch requires PROMPTHUB_TEST_APP_DATA_ROOT.",
-            )),
-            _ => claim(),
+        if self == Self::ExistingLibrary
+            && std::env::var_os("PROMPTHUB_TEST_APP_DATA_ROOT").is_some()
+        {
+            return Err(AppError::validation(
+                "Unset PROMPTHUB_TEST_APP_DATA_ROOT before running just dev.",
+            ));
         }
+        claim()
     }
 
-    pub fn activated(self) -> std::process::ExitCode {
-        // The Release Windows subsystem has no console. Let the recipe report
+    pub fn activated(self) -> ExitCode {
+        // The release Windows subsystem has no console. Let the recipe report
         // the acknowledged activation, distinct from a normal window exit.
-        if self == Self::Live {
-            std::process::ExitCode::from(73)
-        } else {
-            std::process::ExitCode::SUCCESS
+        match self {
+            Self::ExistingLibrary => ExitCode::from(73),
+            Self::Ordinary => ExitCode::SUCCESS,
         }
     }
 }
@@ -79,11 +79,10 @@ impl Mode {
 /// The app, not a particular mounted view, owns the startup worker's result.
 pub struct Launch {
     state: Mutex<LaunchState>,
-    mode: Mode,
 }
 
 enum LaunchState {
-    Pending(DesktopClaim),
+    Pending(DesktopClaim, Mode),
     Opened(Result<Arc<Desktop>, AppError>),
     Closed,
 }
@@ -91,13 +90,8 @@ enum LaunchState {
 impl Launch {
     pub fn for_mode(claim: DesktopClaim, mode: Mode) -> Self {
         Self {
-            state: Mutex::new(LaunchState::Pending(claim)),
-            mode,
+            state: Mutex::new(LaunchState::Pending(claim, mode)),
         }
-    }
-
-    pub fn mode(&self) -> Mode {
-        self.mode
     }
 
     /// A failed claim can show a reason and quit, but it can never retry,
@@ -105,7 +99,6 @@ impl Launch {
     pub fn failed(error: AppError) -> Self {
         Self {
             state: Mutex::new(LaunchState::Opened(Err(error))),
-            mode: Mode::Ordinary,
         }
     }
 
@@ -114,25 +107,28 @@ impl Launch {
         if let LaunchState::Opened(opened) = &*launch {
             return opened.clone();
         }
-        let LaunchState::Pending(claim) = std::mem::replace(&mut *launch, LaunchState::Closed)
+        let LaunchState::Pending(claim, mode) =
+            std::mem::replace(&mut *launch, LaunchState::Closed)
         else {
             return Err(AppError::conflict("Desktop has closed"));
         };
-        let opened = bind(match self.mode {
-            Mode::Live => claim.into_existing_state(),
-            Mode::Ordinary | Mode::Temporary => claim.into_state(),
+        let opened = bind(match mode {
+            Mode::ExistingLibrary => claim.into_existing_state(),
+            Mode::Ordinary => claim.into_state(),
         });
         *launch = LaunchState::Opened(opened.clone());
         opened
     }
 
-    pub fn shutdown(&self) {
+    /// Closing an error window normally does not make startup successful.
+    pub fn shutdown(&self) -> ExitCode {
         let mut launch = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        if let LaunchState::Opened(Ok(desktop)) =
-            std::mem::replace(&mut *launch, LaunchState::Closed)
-        {
-            desktop.shutdown();
-        }
+        let LaunchState::Opened(Ok(desktop)) = std::mem::replace(&mut *launch, LaunchState::Closed)
+        else {
+            return ExitCode::FAILURE;
+        };
+        desktop.shutdown();
+        ExitCode::SUCCESS
     }
 }
 

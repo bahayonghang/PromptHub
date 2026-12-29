@@ -1,181 +1,91 @@
-# PromptHub Desktop task runner.
-# Run `just` (or `just --list`) to see all recipes.
-# GPUI desktop recipes live in native.just. Frontend and fallback checks stay separate.
-
 set windows-shell := ["cmd.exe", "/c"]
 
-# List available recipes.
-default:
-    @just --list
-
-# Show available recipes.
+# List desktop commands.
 help:
-    @just --list
+    @just --list --unsorted
 
-# --- Setup ---
+# Run Release against the installed library (writes and upgrades possible).
+[script("python", "-B", "-X", "utf8")]
+dev: build
+    import os, subprocess, sys
+    from pathlib import Path
 
-# Install legacy frontend dependencies.
-frontend-deps:
-    npm install
+    if "PROMPTHUB_TEST_APP_DATA_ROOT" in os.environ:
+        sys.exit("Unset PROMPTHUB_TEST_APP_DATA_ROOT before running just dev.")
+    env = os.environ.copy()
+    env.pop("PROMPTHUB_TEST_INSTALL_ROOT", None)
+    print("Warning: PromptHub can write to your installed library and may upgrade its schema after a safety backup.", flush=True)
+    desktop = Path("target/release") / ("prompthub-native.exe" if os.name == "nt" else "prompthub-native")
+    result = subprocess.run([str(desktop), "--existing-library"], env=env)
+    if result.returncode == 73:
+        print("Activated the running desktop. To restart, quit it fully, including the tray, then run just dev again.")
+    elif result.returncode:
+        sys.exit("Could not open the installed library or activate its owner. Check the startup error and quit any running desktop, including the tray.")
 
-# Restore locked project skills into .agents/skills/ and .claude/skills/ by default.
+# Build the Release desktop and matching helper.
+build: _graph
+    cargo build --locked --release --workspace --bins --target-dir target
+
+# Install both Release binaries into a new private prefix outside the checkout.
 [positional-arguments]
-[script("node")]
-skills-install agents="" *args:
-    const { spawnSync } = require("node:child_process");
+[script("python", "-B", "-X", "utf8")]
+install output="": build
+    import os, shutil, sys, tempfile
+    from pathlib import Path
 
-    const defaultAgents = ["universal", "claude-code"];
-    const rawArgs = process.argv.slice(2);
-    const selectedAgents = [];
-    const flags = [];
-    let expectingAgentValue = false;
+    if sys.argv[1]:
+        prefix = Path(sys.argv[1]).resolve()
+        if prefix.is_relative_to(Path.cwd()):
+            sys.exit("Choose a new installation directory outside the checkout.")
+        prefix.mkdir()
+    else:
+        prefix = Path(tempfile.mkdtemp(prefix="prompthub-"))
+    dest = prefix / "bin"
+    dest.mkdir()
+    for name in ("prompthub-native", "prompthub-helper"):
+        shutil.copy2(Path("target/release") / (name + (".exe" if os.name == "nt" else "")), dest)
+    print("Installed PromptHub desktop and helper in:", dest)
 
-    function pushAgents(value) {
-      const normalized = value.replace(/^agents?=/i, "");
-      let added = 0;
-      for (const part of normalized.split(/[\s,]+/)) {
-        if (part) {
-          if (!selectedAgents.includes(part)) selectedAgents.push(part);
-          added += 1;
-        }
-      }
-      return added;
-    }
-
-    for (const arg of rawArgs) {
-      if (arg === "-a" || arg === "--agent") {
-        if (expectingAgentValue) {
-          console.error("Missing agent name after -a/--agent");
-          process.exit(1);
-        }
-        expectingAgentValue = true;
-        continue;
-      }
-      if (/^(-a|--agent)=/.test(arg)) {
-        if (expectingAgentValue) {
-          console.error("Missing agent name after -a/--agent");
-          process.exit(1);
-        }
-        if (pushAgents(arg.slice(arg.indexOf("=") + 1)) === 0) {
-          console.error("Missing agent name in " + arg);
-          process.exit(1);
-        }
-        continue;
-      }
-      if (arg.startsWith("-")) {
-        if (expectingAgentValue) {
-          console.error("Missing agent name after -a/--agent");
-          process.exit(1);
-        }
-        flags.push(arg);
-        continue;
-      }
-      if (pushAgents(arg) === 0 && expectingAgentValue) {
-        console.error("Missing agent name after -a/--agent");
-        process.exit(1);
-      }
-      expectingAgentValue = false;
-    }
-
-    if (expectingAgentValue) {
-      console.error("Missing agent name after -a/--agent");
-      process.exit(1);
-    }
-
-    const showHelp = flags.includes("--help") || flags.includes("-h");
-    const targetAgents = selectedAgents.length > 0 ? selectedAgents : defaultAgents;
-    const command = process.platform === "win32" ? (process.env.ComSpec || "cmd.exe") : "npx";
-
-    function runSkills(args) {
-      const npxArgs = ["-y", "skills", ...args];
-      const commandArgs = process.platform === "win32" ? ["/d", "/c", "npx", ...npxArgs] : npxArgs;
-      const result = spawnSync(command, commandArgs, { stdio: "inherit" });
-      if (result.error) throw result.error;
-      if (result.status !== 0) process.exit(result.status ?? 1);
-    }
-
-    if (showHelp) {
-      runSkills(["experimental_install", ...flags]);
-      process.exit(0);
-    }
-
-    // Repository skills live outside skills-lock.json, so restore them separately.
-    runSkills(["experimental_install", "-a", ...targetAgents, ...flags]);
-    runSkills(["install", "./skills/prompthub", "-a", ...targetAgents, "-y", ...flags]);
-
-# --- Dev ---
-
-import 'native.just'
-
-# Frontend-only Vite server on http://localhost:5173.
-frontend:
-    npm run dev
-
-# --- Build ---
-
-# Legacy frontend only: TypeScript checks and Vite production build.
-frontend-build:
-    npm run build
-
-# --- Test ---
-
-# Legacy frontend Vitest suite.
-frontend-test:
-    npm run test
-
-# Independent, locked builds: the helper must not pull a desktop build script.
-[script("node")]
-legacy-check-shared:
-    const { execFileSync } = require("node:child_process");
-    for (const name of ["prompthub-core", "prompthub-helper"]) {
-      const args = ["--locked", "-p", name];
-      const graph = execFileSync("cargo", ["tree", ...args, "--edges", "normal,build", "--prefix", "none", "--format", "{p}"], { encoding: "utf8" });
-      const ui = graph.split(/\r?\n/).find(line => /^(tauri|wry|gpui|nsh|webview2|webkit2gtk)(-| |$)/.test(line));
-      if (ui) throw new Error(name + " must build without a UI runtime: " + ui);
-      execFileSync("cargo", ["build", ...args], { stdio: "inherit" });
-    }
-
-# Include standalone helper processes, core properties and legacy wire tests.
-legacy-test-rust: legacy-check-shared
-    cargo test --locked --workspace
-
-# Check the launcher, legacy sidecar and fallback release pairing.
-legacy-test-skill:
-    python -B -X utf8 -m unittest discover -s scripts/tests
-    python -B -X utf8 scripts/check-fallback-release.py
-
-# Skill installation recipe argument and failure handling.
-test-skills-install:
-    node --test scripts/skills-install.test.mjs
-
-# Check the full checkout, including React and Tauri instructions.
-legacy-check-harness:
-    python -B -X utf8 scripts/check-harness-contracts.py
-
-# Run React Dashboard date regressions in three separate timezone processes.
-frontend-test-timezones:
-    node scripts/test-dashboard-timezones.mjs
-
-# Static GitHub Actions validation; CI provisions actionlint 1.7.12.
-check-workflows:
-    actionlint
-
-# --- Legacy Rust workspace (including Tauri) ---
-
-legacy-fmt:
+# Format all Rust packages.
+fmt:
     cargo fmt --all
 
-legacy-fmt-check:
+# Check dependencies, instructions, formatting and all Rust targets.
+check: _graph
+    python -B -X utf8 scripts/check-harness-contracts.py
     cargo fmt --all --check
-
-legacy-clippy:
     cargo clippy --locked --workspace --all-targets -- -D warnings
 
-# Project a clean, committed source snapshot into a new external directory.
-native-standalone output:
-    python -B -X utf8 migration/native/standalone.py "{{output}}"
+# Run core, helper, desktop and package replay tests.
+test:
+    cargo test --locked --workspace
 
-# --- CI ---
+# Run all checks, isolated integration tests and the Release build.
+ci: check test _integration build
 
-# Keep the React and Tauri fallback checks independent of the GPUI gate.
-legacy-ci: test-harness legacy-check-harness legacy-test-skill test-skills-install frontend-test-timezones frontend-build frontend-test legacy-fmt-check legacy-clippy legacy-test-rust
+# Build Windows x64 NSIS and MSI packages.
+package-windows output: build
+    python -B -X utf8 native/package/windows/build.py "{{output}}"
+
+# Build the universal macOS app and DMG.
+package-macos output: _graph
+    python3 -B native/package/macos/build.py "{{output}}"
+
+# Build Linux deb and AppImage packages with a pinned Type 2 runtime.
+package-linux output runtime: build
+    python3 -B native/package/linux/build.py "{{output}}" --runtime "{{runtime}}"
+
+_graph:
+    python -B -X utf8 native/release_graph.py
+
+_integration:
+    python -B -X utf8 scripts/test-native-timezones.py
+    python -B -X utf8 -m unittest discover -s .trellis/scripts/tests
+    python -B -X utf8 -m unittest discover -s scripts/tests
+    python -B -X utf8 -m unittest discover -s native/tests
+    python -B -X utf8 -m unittest discover -s native/fixtures
+    python -B -X utf8 -m unittest discover -s native/capture
+    python -B -X utf8 -m unittest discover -s native/package/windows
+    python -B -X utf8 -m unittest discover -s native/package/macos
+    python -B -X utf8 -m unittest discover -s native/package/linux
+    python -B -X utf8 native/tests/desktop_pair.py

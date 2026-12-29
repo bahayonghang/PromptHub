@@ -36,7 +36,6 @@
 //! and a `&Mutex<EncryptionState>` for the cached in-memory key, so they are unit
 //! testable with `storage::create_memory_pool` + `init_schema` and a local
 //! [`EncryptionState`].
-#![allow(dead_code)]
 
 #[cfg(test)]
 use std::sync::Arc;
@@ -96,7 +95,7 @@ pub(crate) fn is_encrypted_value(value: &str) -> bool {
     value.starts_with(ENC_PREFIX)
 }
 
-/// Security status reported to the Frontend (Requirement 15.1).
+/// Security status reported to the desktop (Requirement 15.1).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SecurityStatus {
@@ -315,8 +314,8 @@ pub(crate) fn unlocked_key(
 ///
 /// Obtain a database connection before this guard when the operation writes
 /// SQLite. Do not hold a SQLite write transaction while waiting for this guard.
-/// `op` must not await and must not call `unlocked_key`, `cache_key`,
-/// `with_current_key`, `lock`, or this helper recursively.
+/// `op` must not await or re-enter the mutex through `unlocked_key`,
+/// `with_current_key`, `lock`, or this helper.
 pub(crate) fn with_encryption_guard<T>(
     encryption: &Mutex<EncryptionState>,
     op: impl FnOnce(&mut EncryptionState) -> Result<T, AppError>,
@@ -899,14 +898,6 @@ fn rekey_column(
     Ok(())
 }
 
-/// Caches the DEK in the encryption state (unlocked), zeroizing any previous key.
-fn cache_key(encryption: &Mutex<EncryptionState>, key: Vec<u8>) -> Result<(), AppError> {
-    with_encryption_guard(encryption, |state| {
-        state.replace_key(Some(key));
-        Ok(())
-    })
-}
-
 /// Locks the encryption-state mutex, mapping poisoning to an internal error.
 fn lock_state(
     encryption: &Mutex<EncryptionState>,
@@ -1389,7 +1380,9 @@ mod tests {
             }),
         )
         .unwrap();
-        cache_key(encryption, dek.to_vec()).unwrap();
+        lock_state(encryption)
+            .unwrap()
+            .replace_key(Some(dek.to_vec()));
     }
 
     fn user_version(conn: &Connection) -> i64 {

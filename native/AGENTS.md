@@ -1,21 +1,19 @@
 # Native desktop
 
-Use the root rules and `crates/AGENTS.md` for shared operations. This is the
-opt-in NSH host on GPUI Fast. Keep the UI in Rust and call typed core operations
-directly. Keep window handles, system integration and rendering out of core.
+Use the root rules and `crates/AGENTS.md` for shared operations. Build the
+desktop with NSH on GPUI Fast. Call typed core operations directly. Keep window
+handles, system integration and rendering out of core.
 
-- Run Cargo from `native/` with `--locked` so `native/rust-toolchain.toml` and
-  `native/Cargo.lock` select the host toolchain and dependency graph. Keep the
-  renderer and platform versions paired. Match the desktop, core and helper
-  release versions.
+- Use the locked root workspace. Keep the renderer and platform versions
+  paired and the approved platform features in `native/release_graph.py`.
 - For delayed reads, check the current view, selection and authorization at
   publication. Use `native/src/publication.rs` for superseded requests and
   lock transitions. Test a late completion after a lock and immediate unlock.
 - Update every affected catalog in `native/locales/`. Exercise Dashboard day
-  boundaries with `just native-timezones` from the repository root.
-- Use disposable roots and synthetic data. Keep update fixtures out of release
-  builds. A successful build or test does not qualify an installed desktop,
-  authorize an update or establish that the archived fallback works.
-
-Run `just native-ci` from the repository root. For changes to shared contracts
-or the standalone export, also follow the root verification table.
+  boundaries with `python scripts/test-native-timezones.py` from the root.
+- Keep `just dev` on the release `prompthub-native --existing-library` path.
+  Reject an inherited `PROMPTHUB_TEST_APP_DATA_ROOT`, remove
+  `PROMPTHUB_TEST_INSTALL_ROOT` from the child environment and warn before
+  opening the library. Exit code 73 means the running owner was activated.
+- Keep update fixtures out of release builds. `just ci` does not qualify an
+  installed desktop or authorize an update.

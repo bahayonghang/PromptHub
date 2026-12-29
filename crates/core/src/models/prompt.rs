@@ -1,8 +1,5 @@
-//! Prompt-related DTOs exchanged between the Command_Layer and the Frontend.
-//!
-//! Field names and value shapes mirror the existing TypeScript domain types
-//! (Requirement 2.5). Timestamps cross the wire as ISO_8601 strings
-//! (Requirement 4.9), so they are modeled as `String`.
+//! Prompt records and search results (Requirement 2.5). Timestamps use
+//! ISO_8601 strings (Requirement 4.9).
 
 use std::collections::BTreeMap;
 

@@ -1,23 +1,6 @@
-//! Property-based test for the Data_Path_Manager (task 14.2).
-//!
-//! Runs as an **integration test** against the public `prompthub_core` API
-//! (`services::data_path::preview_change`), so it needs no edits to any
-//! `mod.rs` — the same pattern used by the sibling `tests/*_properties.rs`
-//! files. Each case builds a fresh random directory tree under a per-case
-//! `tempfile` root and drives the *real* service function exactly as the
-//! Command_Layer (task 17.1) will.
-//!
-//! Property implemented (design "Testing Strategy"):
-//!   - Property 39: Data-path preview is read-only and well-formed
-//!
-//! *For any* target directory state — non-existent, empty, holding only
-//! non-marker files, holding PromptHub data markers, or being the active data
-//! directory itself — `preview_change` reports `exists`, `has_prompt_hub_data`,
-//! `is_current`, and a `recommended_action` in {migrate, switch} consistent with
-//! that state, and leaves both the target and the active data directory (indeed
-//! the whole tree) byte-for-byte unmodified.
-//!
-//! **Validates: Requirements 19.4**
+//! Property 39: a desktop path preview selects the correct action without
+//! changing any bytes. A nonempty directory without a valid database must
+//! not be treated as a migration destination (Requirement 19.4).
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -26,7 +9,10 @@ use std::path::Path;
 use proptest::prelude::*;
 use tempfile::TempDir;
 
-use prompthub_core::services::data_path::{preview_change, ConfirmTokenRegistry};
+use prompthub_core::commands::data_path::maintenance::{Action, Preview};
+use prompthub_core::commands::startup::{run_startup, state_from_base};
+use prompthub_core::services::data_path::DATABASE_FILE_NAME;
+use prompthub_core::storage;
 
 // ---------------------------------------------------------------------------
 // Known PromptHub data markers
@@ -34,8 +20,7 @@ use prompthub_core::services::data_path::{preview_change, ConfirmTokenRegistry};
 
 /// A representative set of the marker entries whose presence makes a directory
 /// "hold PromptHub data" (mirrors `data_path::DATA_MARKERS`, which is private).
-/// Seeding any one of these makes `has_prompt_hub_data` true; the test never
-/// relies on the full list, only that these names are genuine markers.
+/// These accompany the valid database required for switching libraries.
 const KNOWN_MARKERS: &[&str] = &[
     "data",
     "config",
@@ -46,7 +31,6 @@ const KNOWN_MARKERS: &[&str] = &[
     "rules",
     "shortcuts.json",
     "shortcut-mode.json",
-    "prompthub.db",
 ];
 
 // ---------------------------------------------------------------------------
@@ -216,95 +200,71 @@ proptest! {
 
     /// **Property 39: Data-path preview is read-only and well-formed.**
     ///
-    /// For *any* target directory state, `preview_change`:
-    ///   1. leaves the entire filesystem tree (target + active directory)
-    ///      byte-for-byte unchanged — in particular a non-existent target is not
-    ///      created (read-only);
-    ///   2. reports `exists` matching the target's real existence;
-    ///   3. reports `has_prompt_hub_data` exactly when markers were found
-    ///      (`has_prompt_hub_data == !markers.is_empty()`) and matching whether
-    ///      the target was seeded with PromptHub data;
-    ///   4. reports `is_current` true exactly when the target resolves to the
-    ///      active data directory;
-    ///   5. returns `recommended_action` that is exactly `switch` when the target
-    ///      holds PromptHub data and exactly `migrate` otherwise;
-    ///   6. echoes the previewed `target_path`.
-    ///
     /// **Validates: Requirements 19.4**
     #[test]
     fn preview_is_read_only_and_well_formed(scenario in scenario()) {
         let tmp = TempDir::new().unwrap();
         let root = tmp.path();
 
-        // Seed the active data directory — always holds PromptHub data.
-        let active = root.join("active");
-        seed_markers(&active, &scenario.active_markers);
-        seed_noise(&active, &scenario.active_noise);
+        let state = state_from_base(&root.join("app"));
+        run_startup(&state).unwrap();
+        let active = &state.paths.data;
+        seed_markers(active, &scenario.active_markers);
+        seed_noise(active, &scenario.active_noise);
 
-        // Materialize the target and derive the expected, independently-known
-        // observations for it.
-        let (target, expected_exists, expected_has_data, expected_is_current) =
-            match &scenario.target {
-                TargetSpec::NonExistent => {
-                    (root.join("target_missing"), false, false, false)
-                }
-                TargetSpec::Empty => {
-                    let target = root.join("target");
-                    fs::create_dir_all(&target).unwrap();
-                    (target, true, false, false)
-                }
-                TargetSpec::NonMarker(noise) => {
-                    let target = root.join("target");
-                    seed_noise(&target, noise);
-                    (target, true, false, false)
-                }
-                TargetSpec::WithData(markers, noise) => {
-                    let target = root.join("target");
-                    seed_markers(&target, markers);
-                    seed_noise(&target, noise);
-                    (target, true, true, false)
-                }
-                TargetSpec::Active => {
-                    // Target is the active directory itself: it exists, holds
-                    // data, and is the current directory.
-                    (active.clone(), true, true, true)
-                }
-            };
+        let mut target = root.join("target");
+        let expected = match &scenario.target {
+            TargetSpec::NonExistent => Some(Action::Migrate),
+            TargetSpec::Empty => {
+                fs::create_dir(&target).unwrap();
+                Some(Action::Migrate)
+            }
+            TargetSpec::NonMarker(noise) => {
+                seed_noise(&target, noise);
+                noise.is_empty().then_some(Action::Migrate)
+            }
+            TargetSpec::WithData(markers, noise) => {
+                seed_markers(&target, markers);
+                seed_noise(&target, noise);
+                let database = rusqlite::Connection::open(target.join(DATABASE_FILE_NAME)).unwrap();
+                storage::init_schema(&database).unwrap();
+                Some(Action::Switch)
+            }
+            TargetSpec::Active => {
+                target.clone_from(active);
+                Some(Action::Current)
+            }
+        };
 
-        // Snapshot the whole tree, run the preview, snapshot again.
         let before = snapshot(root);
-        let mut tokens = ConfirmTokenRegistry::default();
-        let result = preview_change(&active, &target, &mut tokens).unwrap();
-        let after = snapshot(root);
-
-        // (1) Read-only: nothing on disk changed.
-        prop_assert!(
-            before == after,
-            "preview_change must not modify the filesystem"
-        );
-
-        // (6) The previewed path is echoed back verbatim.
-        prop_assert_eq!(&result.target_path, &target.to_string_lossy().to_string());
-
-        // (2) Existence is reported correctly.
-        prop_assert_eq!(result.exists, expected_exists);
-
-        // (3) has_prompt_hub_data matches both the seeded state and the returned
-        // marker list.
-        prop_assert_eq!(result.has_prompt_hub_data, expected_has_data);
-        prop_assert_eq!(result.has_prompt_hub_data, !result.markers.is_empty());
-
-        // (4) is_current is true exactly when the target is the active directory.
-        prop_assert_eq!(result.is_current, expected_is_current);
-
-        // (5) recommended_action is well-formed and consistent with the data
-        // presence: exactly "switch" when data is present, else "migrate".
-        prop_assert!(
-            result.recommended_action == "switch" || result.recommended_action == "migrate",
-            "recommended_action `{}` must be exactly switch or migrate",
-            result.recommended_action
-        );
-        let expected_action = if result.has_prompt_hub_data { "switch" } else { "migrate" };
-        prop_assert_eq!(&result.recommended_action, expected_action);
+        let result = Preview::path(&state, &target, false);
+        prop_assert!(before == snapshot(root), "preview changed library files");
+        let Some(action) = expected else {
+            prop_assert_eq!(result.err().unwrap().code_str(), "VALIDATION");
+            return Ok(());
+        };
+        let preview = result.unwrap();
+        prop_assert_eq!(preview.action(), action);
+        let resolved = if target.exists() {
+            target.canonicalize().unwrap()
+        } else {
+            root.canonicalize().unwrap().join("target")
+        };
+        prop_assert_eq!(preview.target(), resolved.as_path());
+        let names = match &scenario.target {
+            TargetSpec::WithData(markers, _) => markers.as_slice(),
+            TargetSpec::Active => scenario.active_markers.as_slice(),
+            _ => &[],
+        };
+        let markers = preview.markers();
+        if names.is_empty() {
+            prop_assert!(markers.is_empty());
+        } else {
+            prop_assert_eq!(markers.len(), names.len() + 1);
+            prop_assert!(markers.iter().any(|m| m.name == DATABASE_FILE_NAME));
+            for name in names {
+                prop_assert!(markers.iter().any(|m| m.name == *name));
+            }
+        }
     }
 }

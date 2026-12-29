@@ -1,7 +1,7 @@
-//! Error model for the Tauri_Backend.
+//! Error model for desktop operations and the local helper.
 //!
-//! Every service returns `Result<T, AppError>`. The Command_Layer converts that
-//! into a [`CommandResult`] envelope so the Frontend can branch on a discriminated
+//! The desktop uses `Result<T, AppError>` directly. The helper serializes
+//! [`CommandResult`] over IPC and stdout as a discriminated
 //! `{ ok: true, data } | { ok: false, error }` shape (Requirements 2.2, 2.3, 2.7, 2.8).
 //!
 //! An [`AppError`] carries a stable string `code` (driven by [`ErrorCode`]), a
@@ -13,11 +13,8 @@ use std::fmt;
 use serde::ser::{Serialize, SerializeStruct, Serializer};
 use serde_json::Value;
 
-/// Stable, machine-readable error codes shared with the Frontend.
-///
-/// The string form (see [`ErrorCode::as_str`]) is the contract the Frontend
-/// branches on and must remain stable. Codes mirror the error taxonomy in the
-/// design document.
+/// Machine-readable desktop and helper errors. The helper protocol depends
+/// on the stable string representation returned by [`ErrorCode::as_str`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ErrorCode {
@@ -54,7 +51,7 @@ pub enum ErrorCode {
 }
 
 impl ErrorCode {
-    /// Returns the stable string representation sent to the Frontend.
+    /// Returns the stable error code for diagnostics and helper responses.
     pub const fn as_str(self) -> &'static str {
         match self {
             ErrorCode::Validation => "VALIDATION",
@@ -231,10 +228,7 @@ impl Serialize for AppError {
     }
 }
 
-/// Discriminated result envelope returned by every command in the Command_Layer.
-///
-/// Serializes to `{ ok: true, data }` on success or `{ ok: false, error }` on
-/// failure, matching the Frontend's `CommandResult<T>` type.
+/// Helper response envelope: `{ ok: true, data }` or `{ ok: false, error }`.
 #[derive(Debug, Clone)]
 pub enum CommandResult<T> {
     /// Successful result carrying the operation output.

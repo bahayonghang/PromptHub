@@ -49,10 +49,8 @@ regex = "1"
 # cross-platform. Media redirects are followed manually so every hop is checked
 # against the shared SSRF policy.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
-# AI_Client (Requirement 16): tokio-util provides the `CancellationToken` stored
-# in AppState's request registry so an in-flight AI request can be aborted and its
-# stream events stopped (16.7); futures-util's `StreamExt` drives reqwest's
-# streaming `bytes_stream()` response chunk-by-chunk (16.2).
+# Evaluation requests use cancellation tokens (Requirement 16.7). Evaluation
+# and media downloads read bounded response streams with StreamExt (16.2).
 tokio-util = "0.7"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 # Sync_Service (Requirement 17). WebDAV transport: `reqwest_dav` is an async
@@ -74,11 +72,7 @@ zip = { version = "4.2", default-features = false, features = ["deflate"] }
 # `Bucket` construction). Pinned to the 2.x line shared by reqwest/rusty-s3 so a
 # single `url::Url` type is used across the dependency graph.
 url = "2"
-# Version comparison / update-availability determination (Requirement 24.2): the
-# `semver` crate parses and orders version identifiers for the pure
-# availability comparator. `semver` is already in the dependency graph via the
-# tauri/updater stack; pinning it explicitly keeps a single `semver::Version`
-# type across the workspace.
+# Signed update manifests use semantic version precedence (Requirement 24.2).
 semver = "1"
 # System font enumeration (settings-appearance-redesign): `fontdb` is a pure-Rust,
 # in-memory font database. `list_system_fonts` loads the OS-installed font faces

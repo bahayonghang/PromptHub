@@ -1,14 +1,10 @@
 //! Timestamp utilities for the Storage_Engine (Requirement 4.9).
 //!
 //! Timestamps are stored in SQLite as integer epoch milliseconds in UTC and
-//! returned to the Frontend as ISO_8601 strings in the exact millisecond format
+//! mapped to domain records as ISO_8601 strings in the exact millisecond format
 //! `YYYY-MM-DDTHH:mm:ss.sssZ` (UTC, `Z` suffix, three-digit milliseconds). These
 //! helpers are the single conversion point so every row-to-domain mapping
 //! produces a consistent, well-formed timestamp.
-//!
-//! Some of these helpers are only consumed by later service tasks (and the unit
-//! tests below), so the module is allowed to carry currently-unused functions.
-#![allow(dead_code)]
 
 use chrono::{DateTime, Utc};
 

@@ -70,13 +70,6 @@ pub fn prompt_delete(id: String, state: &AppState) -> Result<(), AppError> {
     conn(state).and_then(|conn| prompt::delete(&conn, &id))
 }
 
-pub fn prompt_duplicate(id: String, state: &AppState) -> Result<Prompt, AppError> {
-    super::write_with_access(state, |conn, key| {
-        let duplicated = prompt::duplicate(conn, &id)?;
-        prompt::present_prompt(duplicated, key)
-    })
-}
-
 // Queued editor actions belong to the generation that admitted the draft,
 // not the one a worker happens to observe after acquiring a connection.
 fn editor_write<T>(
@@ -163,51 +156,7 @@ pub fn prompt_batch_at(
     }
     let connection = conn(state)?;
     state.with_admitted_key(submitted, |key| {
-        let ids = selected
-            .iter()
-            .map(|(id, version)| (id.as_str(), Some(*version)));
-        prompt::apply_batch(&connection, ids, change, key.is_some())
-    })
-}
-
-pub fn prompt_batch_move(
-    ids: Vec<String>,
-    folder_id: Option<String>,
-    state: &AppState,
-) -> Result<(), AppError> {
-    super::write_with_access(state, |conn, key| {
-        prompt::apply_batch(
-            conn,
-            prompt::unversioned(&ids),
-            prompt::BatchChange::Move(folder_id.as_deref()),
-            key.is_some(),
-        )
-    })
-}
-
-pub fn prompt_batch_tag(
-    ids: Vec<String>,
-    tags: Vec<String>,
-    state: &AppState,
-) -> Result<(), AppError> {
-    super::write_with_access(state, |conn, key| {
-        prompt::apply_batch(
-            conn,
-            prompt::unversioned(&ids),
-            prompt::BatchChange::AddTags(&tags),
-            key.is_some(),
-        )
-    })
-}
-
-pub fn prompt_batch_delete(ids: Vec<String>, state: &AppState) -> Result<(), AppError> {
-    super::write_with_access(state, |conn, key| {
-        prompt::apply_batch(
-            conn,
-            prompt::unversioned(&ids),
-            prompt::BatchChange::Delete,
-            key.is_some(),
-        )
+        prompt::apply_batch(&connection, selected, change, key.is_some())
     })
 }
 
@@ -236,10 +185,6 @@ pub fn reference_list(
     read_conn(state).and_then(|conn| crate::services::reference::list(&conn, &prompt_id))
 }
 
-pub fn prompt_tag_list(state: &AppState) -> Result<Vec<String>, AppError> {
-    read_conn(state).and_then(|conn| prompt::tag_list(&conn))
-}
-
 pub fn prompt_tag_at(
     old: &str,
     new: Option<&str>,
@@ -253,12 +198,4 @@ pub fn prompt_tag_at(
     state.with_admitted_key(submitted, |key| {
         prompt::apply_tag(&connection, old, new, key.is_some())
     })
-}
-
-pub fn prompt_tag_rename(old: String, new: String, state: &AppState) -> Result<(), AppError> {
-    prompt_tag_at(&old, Some(&new), state.authorization_snapshot()?, state)
-}
-
-pub fn prompt_tag_delete(tag: String, state: &AppState) -> Result<(), AppError> {
-    prompt_tag_at(&tag, None, state.authorization_snapshot()?, state)
 }

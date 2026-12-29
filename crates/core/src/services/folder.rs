@@ -14,10 +14,6 @@
 //! Errors follow the shared taxonomy: a missing folder or parent id yields
 //! [`AppError::not_found`] (Requirement 8.7); an invalid name or a cycle-inducing
 //! parent yields [`AppError::validation`] (Requirements 8.8, 8.9).
-//!
-//! Some functions are only reachable once the Command_Layer is wired (task
-//! 17.1), so the module allows currently-unused definitions.
-#![allow(dead_code)]
 
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -50,7 +46,7 @@ pub struct CreateFolderInput {
 /// Input for [`update`] (Requirement 8.3).
 ///
 /// Both fields are partial: an absent field is left unchanged. `parentId` is a
-/// double option so the Frontend can distinguish "not supplied" (`None`, leave
+/// double option so callers can distinguish "not supplied" (`None`, leave
 /// unchanged) from "set to root" (`Some(None)`, an explicit `null`).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

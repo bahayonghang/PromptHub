@@ -1,4 +1,4 @@
-//! Folder DTO exchanged between the Command_Layer and the Frontend (Requirement 8).
+//! Hierarchical prompt folders (Requirement 8).
 //!
 //! Fields follow the `folders` schema columns; timestamps cross the wire as
 //! ISO_8601 strings (Requirement 4.9).

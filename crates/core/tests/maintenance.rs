@@ -106,8 +106,19 @@ fn canceled_then_confirmed_backup_restore_and_delete_survive_restart() {
     let base = temp.path();
     let state = start(base);
     add(&state, "saved");
+    let missing = Preview::backup(&state, "nope", Action::Restore);
+    assert_eq!(missing.err().unwrap().code_str(), "NOT_FOUND");
+    assert_library(&state, "saved");
     let entry = sync_backup_create(&state).unwrap();
     add(&state, "later");
+    let extra = state.paths.data.join("extra.txt");
+    fs::write(&extra, "later").unwrap();
+    // A restore may replace the selected directory, not arbitrary siblings.
+    let siblings = [base.join("data.prev"), base.join("data.next")];
+    for sibling in &siblings {
+        fs::create_dir(sibling).unwrap();
+        fs::write(sibling.join("keep"), "unrelated").unwrap();
+    }
     drop(Preview::backup(&state, &entry.id, Action::Restore).unwrap());
     drop(Preview::backup(&state, &entry.id, Action::Delete).unwrap());
     assert_eq!(
@@ -121,6 +132,13 @@ fn canceled_then_confirmed_backup_restore_and_delete_survive_restart() {
     assert!(!state.publish_if_current(prior_library, || {}).unwrap());
     assert_pending(&state);
     assert_library(&state, "saved");
+    assert!(!extra.exists());
+    for sibling in siblings {
+        assert_eq!(
+            fs::read_to_string(sibling.join("keep")).unwrap(),
+            "unrelated"
+        );
+    }
     drop(state);
     let next = start(base);
     assert_library(&next, "saved");

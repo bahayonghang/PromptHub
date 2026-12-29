@@ -1,2 +1,0 @@
-temporary=暫存提示詞庫 · 執行 just dev-live 開啟 Tauri 提示詞庫
-empty=每次執行 just dev 都會建立新的提示詞庫。先前的內容仍保留在各次啟動時顯示的資料夾中。

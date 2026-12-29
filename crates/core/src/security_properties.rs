@@ -1,8 +1,7 @@
 //! Property-based tests for the Security_Service (task 7.2).
 //!
-//! These run as an **integration test** against the public `crate` API
 //! The rotation properties require the private key cache, so these tests live
-//! inside the core rather than exposing key access to either host. Each uses a fresh
+//! inside core rather than exposing key access to callers. Each uses a fresh
 //! in-memory database ([`create_memory_pool`] + [`init_schema`]) and a local
 //! [`EncryptionState`] behind a `Mutex`, then drives the service through its
 //! public functions exactly as the Command_Layer will.

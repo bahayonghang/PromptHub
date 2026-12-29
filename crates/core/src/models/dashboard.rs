@@ -1,18 +1,12 @@
-//! Dashboard statistics DTOs exchanged between the Command_Layer and the
-//! Frontend (task 09-10-dashboard-stats).
-//!
-//! Field names and value shapes mirror the TypeScript `DashboardStats` type.
-//! Following the module convention (Requirement 4.9), instants cross the wire
-//! as ISO_8601 strings; the trend's `day` is a local-date label of the form
-//! `YYYY-MM-DD` rather than an instant, so it is a plain string.
+//! Dashboard statistics use ISO 8601 timestamps for instants. A trend's `day`
+//! is a local calendar date (`YYYY-MM-DD`), not an instant.
 
 use serde::{Deserialize, Serialize};
 
 use super::enums::{PromptRevisionSource, PromptType};
 
 /// Marker name carried by the aggregated remainder bucket of the folder and
-/// tag distributions (Top-N + other). The Frontend renders a localized label
-/// for this entry.
+/// tag distributions (Top-N + other). The desktop localizes this bucket.
 pub const OTHER_BUCKET: &str = "other";
 
 /// Library-wide totals for the dashboard metric strip.
@@ -40,8 +34,7 @@ pub struct TypeDistributionEntry {
 /// One folder bucket of the folder distribution, ordered by count descending.
 ///
 /// The aggregated remainder carries `folder_id: None` and the
-/// [`OTHER_BUCKET`] marker as `name`; the Frontend renders a localized label
-/// for it.
+/// [`OTHER_BUCKET`] marker as `name`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FolderDistributionEntry {

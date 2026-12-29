@@ -1,9 +1,5 @@
-//! Rule file DTOs exchanged between the Command_Layer and the Frontend
-//! (Requirement 14).
-//!
-//! `RuleFileContent` flattens the rule descriptor fields and adds the current
-//! content plus its version history, mirroring the existing TypeScript
-//! `RuleFileContent` type (Requirement 2.5).
+//! Rule files (Requirement 14). `RuleFileContent` combines descriptor fields
+//! with the current content and version history (Requirement 2.5).
 
 use serde::{Deserialize, Serialize};
 

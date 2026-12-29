@@ -31,7 +31,6 @@
 //!
 //! Timestamps are stored as epoch milliseconds and read back as ISO_8601 strings
 //! through [`crate::storage::mapping::prompt_from_row`] (Requirement 4.9).
-#![allow(dead_code)]
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -228,7 +227,7 @@ pub fn create(conn: &Connection, input: PromptCreate) -> Result<Prompt, AppError
     create_inner(conn, input, scan)
 }
 
-pub fn create_inner(
+fn create_inner(
     conn: &Connection,
     input: PromptCreate,
     scan: crate::services::reference::ReferenceScan,
@@ -379,20 +378,11 @@ pub fn list(conn: &Connection) -> Result<Vec<Prompt>, AppError> {
 pub fn update(conn: &Connection, id: &str, patch: PromptUpdate) -> Result<Prompt, AppError> {
     let existing = get(conn, id)?;
     let scan = crate::services::reference::ReferenceScan::from_update(&patch, &existing);
-    update_inner(conn, id, patch, scan)
-}
-
-pub fn update_inner(
-    conn: &Connection,
-    id: &str,
-    patch: PromptUpdate,
-    scan: crate::services::reference::ReferenceScan,
-) -> Result<Prompt, AppError> {
     update_checked(conn, id, patch, scan, EditorGuard::default())
 }
 
-/// Native-only edit context, separate from the legacy wire patch where an
-/// absent folder preserves the assignment and tags have no compare base.
+/// Compare tags against the editor's original selection and distinguish an
+/// explicit folder removal from a patch that leaves the folder unchanged.
 #[derive(Default)]
 pub struct EditorGuard {
     pub previous_tags: Option<Vec<String>>,
@@ -1040,16 +1030,16 @@ pub enum BatchChange<'a> {
 
 /// Read targets only after acquiring the write lock. A stale, deleted or
 /// inaccessible target rolls back the whole set, including its snapshots.
-pub(crate) fn apply_batch<'a>(
+pub(crate) fn apply_batch(
     conn: &Connection,
-    ids: impl Iterator<Item = (&'a str, Option<i64>)>,
+    selected: &BTreeMap<String, i64>,
     change: BatchChange<'_>,
     unlocked: bool,
 ) -> Result<(), AppError> {
     let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
         .map_err(|e| db_err("failed to begin batch", e))?;
-    for (id, version) in ids {
-        apply_one(&tx, id, version, change, unlocked)?;
+    for (id, &version) in selected {
+        apply_one(&tx, id, Some(version), change, unlocked)?;
     }
     tx.commit().map_err(|e| db_err("failed to commit batch", e))
 }
@@ -1133,29 +1123,6 @@ pub(crate) fn apply_one(
         None,
     )?;
     Ok(())
-}
-
-pub(crate) fn unversioned(ids: &[String]) -> impl Iterator<Item = (&str, Option<i64>)> {
-    let mut seen = std::collections::HashSet::new();
-    ids.iter()
-        .filter(move |&id| seen.insert(id))
-        .map(|id| (id.as_str(), None))
-}
-
-pub fn batch_move(
-    conn: &Connection,
-    ids: &[String],
-    folder_id: Option<&str>,
-) -> Result<(), AppError> {
-    apply_batch(conn, unversioned(ids), BatchChange::Move(folder_id), true)
-}
-
-pub fn batch_tag(conn: &Connection, ids: &[String], tags: &[String]) -> Result<(), AppError> {
-    apply_batch(conn, unversioned(ids), BatchChange::AddTags(tags), true)
-}
-
-pub fn batch_delete(conn: &Connection, ids: &[String]) -> Result<(), AppError> {
-    apply_batch(conn, unversioned(ids), BatchChange::Delete, true)
 }
 
 // --- search (task 4.3; Req 5.3–5.10) ---------------------------------------
@@ -1406,8 +1373,7 @@ pub struct PromptUsage {
 ///
 /// Mirrors the Reference_App's resolved-content shape: the system prompt is
 /// optional, the user prompt is always present, and placeholders have been
-/// substituted in each. The Frontend decides how to combine them for the
-/// clipboard.
+/// substituted in each. The desktop combines them for the clipboard.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PromptCopy {
@@ -1522,7 +1488,7 @@ pub fn copy_secure(
 /// Increments `usage_count` by one for `id` without touching `updated_at`.
 ///
 /// Missing rows return `NOT_FOUND`. This is separate from [`copy`]: clipboard
-/// writes happen in the frontend, and a failed write must not count as a use.
+/// writes happen in the desktop, and a failed write must not count as a use.
 ///
 /// The increment and one `prompt_usage_events` row (schema v8) commit in a
 /// single transaction, so the event history always agrees with the counter.
@@ -2122,22 +2088,36 @@ mod tests {
             1
         );
 
-        let ids = vec![first.id.clone(), second.id.clone()];
-        batch_move(&conn, &ids, Some("folder")).unwrap();
-        batch_tag(&conn, &ids, &["shared".into()]).unwrap();
-        for id in &ids {
+        let mut selected = BTreeMap::from([
+            (first.id.clone(), first.current_version),
+            (second.id.clone(), second.current_version),
+        ]);
+        apply_batch(&conn, &selected, BatchChange::Move(Some("folder")), false).unwrap();
+        let tags = ["shared".into()];
+        let change = BatchChange::AddTags(&tags);
+        let stale = apply_batch(&conn, &selected, change, false).unwrap_err();
+        assert_eq!(stale.code, ErrorCode::Conflict);
+        for version in selected.values_mut() {
+            *version += 1;
+        }
+        apply_batch(&conn, &selected, change, false).unwrap();
+        for (id, version) in &mut selected {
             let prompt = get(&conn, id).unwrap();
             assert_eq!(prompt.folder_id.as_deref(), Some("folder"));
             assert!(prompt.tags.contains(&"shared".into()));
             assert_eq!(crate::services::version::list(&conn, id).unwrap().len(), 3);
+            *version = prompt.current_version;
         }
 
         let before = get(&conn, &first.id).unwrap();
-        let err = batch_move(&conn, &[first.id.clone(), "missing".into()], None).unwrap_err();
+        // The missing target sorts after both UUIDs, forcing rollback of the moves.
+        selected.insert("missing".into(), 1);
+        let err = apply_batch(&conn, &selected, BatchChange::Move(None), false).unwrap_err();
         assert_eq!(err.code, ErrorCode::NotFound);
         assert_eq!(get(&conn, &first.id).unwrap(), before);
 
-        batch_delete(&conn, &ids).unwrap();
+        selected.remove("missing");
+        apply_batch(&conn, &selected, BatchChange::Delete, false).unwrap();
         assert_eq!(get(&conn, &first.id).unwrap_err().code, ErrorCode::NotFound);
         assert_eq!(
             get(&conn, &second.id).unwrap_err().code,
@@ -2402,7 +2382,8 @@ mod tests {
         let conn = pool.get().unwrap();
         let target = create_tagged(&conn, "A", "body-a", &[]);
         let source = create_tagged(&conn, "S", "see @@A", &[]);
-        batch_delete(&conn, std::slice::from_ref(&target.id)).unwrap();
+        let selected = BTreeMap::from([(target.id, target.current_version)]);
+        apply_batch(&conn, &selected, BatchChange::Delete, false).unwrap();
         let listed = crate::services::reference::list(&conn, &source.id).unwrap();
         assert_eq!(listed.outgoing[0].resolution, "missing");
         assert!(listed.outgoing[0].target_prompt_id.is_none());

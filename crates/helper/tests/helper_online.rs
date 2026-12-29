@@ -5,8 +5,9 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 
+use prompthub_core::commands::data_path::maintenance::{Action, Preview};
 use prompthub_core::commands::startup::{run_startup, state_from_base};
-use prompthub_core::commands::{data_path as commands, sync as backup, CommandRuntimeState};
+use prompthub_core::commands::sync::sync_backup_create;
 use prompthub_core::helper::ipc::DesktopEndpoint;
 use prompthub_core::models::SearchQuery;
 use prompthub_core::services::{data_path, prompt, version};
@@ -129,12 +130,10 @@ fn assert_blocked(base: &Path, request: &Value) {
     assert_eq!(rejected["error"]["code"], "CONFLICT");
 }
 
-fn migrate(state: &AppState, target: &Path, action: &str) {
-    let runtime = CommandRuntimeState::default();
-    let preview =
-        commands::data_path_preview_change(target.to_str().unwrap().to_owned(), state, &runtime)
-            .unwrap();
-    commands::apply_change(state, &runtime, target, action, &preview.confirm_token).unwrap();
+fn migrate(state: &AppState, target: &Path, action: Action) {
+    let preview = Preview::path(state, target, action == Action::Overwrite).unwrap();
+    assert_eq!(preview.action(), action);
+    preview.confirm(state, true).unwrap();
 }
 
 #[test]
@@ -157,12 +156,7 @@ fn online_writes_share_backup_restore_recovery_and_return_to_default_admission()
         let mut receipt = case["response"].clone();
         receipt["data"]["id"] = json!(id);
         assert_eq!(response, receipt);
-        backup_id = {
-            let _lease = state.admit(true).unwrap();
-            prompthub_core::services::sync::backup_create(&state.paths.data, &state.paths.backup)
-                .unwrap()
-                .id
-        };
+        backup_id = sync_backup_create(&state).unwrap().id;
         let snapshot = state.paths.backup.join(&backup_id).join("data");
         verify_library(&snapshot, &id);
         for file in std::fs::read_dir(snapshot).unwrap() {
@@ -176,7 +170,7 @@ fn online_writes_share_backup_restore_recovery_and_return_to_default_admission()
         let lease = state.admit(false).unwrap();
         let active = state.clone();
         let path = custom.path().to_owned();
-        let moving = std::thread::spawn(move || migrate(&active, &path, "migrate"));
+        let moving = std::thread::spawn(move || migrate(&active, &path, Action::Migrate));
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while state.access_phase() == prompthub_core::state::AccessPhase::Running {
             assert!(std::time::Instant::now() < deadline);
@@ -208,33 +202,32 @@ fn online_writes_share_backup_restore_recovery_and_return_to_default_admission()
     }
     {
         let (state, _endpoint) = managed_desktop(base);
-        assert_eq!(state.paths.data, custom.path());
+        assert_eq!(state.paths.data, custom.path().canonicalize().unwrap());
         assert_eq!(invoke(base, create).0, 0);
-        backup::restore_backup(&state, &backup_id).unwrap();
+        Preview::backup(&state, &backup_id, Action::Restore)
+            .unwrap()
+            .confirm(&state, false)
+            .unwrap();
         assert_blocked(base, create);
         verify_library(custom.path(), &id);
     }
     {
         let (state, _endpoint) = managed_desktop(base);
-        let runtime = CommandRuntimeState::default();
-        let preview = commands::data_path_recovery_preview(
-            default.to_str().unwrap().to_owned(),
-            &state,
-            &runtime,
-        )
-        .unwrap();
-        commands::recover(&state, &runtime, &default, &preview.confirm_token).unwrap();
+        Preview::recovery(&state, &default, true)
+            .unwrap()
+            .confirm(&state, true)
+            .unwrap();
         assert_blocked(base, create);
         verify_library(custom.path(), &id);
     }
     {
         let (state, _endpoint) = managed_desktop(base);
-        migrate(&state, &default, "overwrite");
+        migrate(&state, &default, Action::Overwrite);
         assert_blocked(base, create);
         verify_library(&default, &id);
     }
     let (state, _endpoint) = managed_desktop(base);
-    assert_eq!(state.paths.data, default);
+    assert_eq!(state.paths.data, default.canonicalize().unwrap());
     verify_library(&default, &id);
     verify_library(custom.path(), &id);
 }

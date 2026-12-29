@@ -1,13 +1,5 @@
-//! Domain DTOs and shared types for the Command_Layer (Requirements 2.5, 4.9).
-//!
-//! Every struct derives `serde::{Serialize, Deserialize}` with
-//! `#[serde(rename_all = "camelCase")]` so field names map to the existing
-//! TypeScript domain types. Timestamps cross the wire as ISO_8601 strings and
-//! are therefore modeled as `String` (Requirement 4.9).
-//!
-//! These types are not all referenced yet (services are implemented in later
-//! tasks), so the module is allowed to carry currently-unused definitions.
-#![allow(dead_code)]
+//! Shared domain records (Requirements 2.5, 4.9). Preserve camelCase JSON
+//! keys and ISO_8601 timestamps in stored data, bundles and helper responses.
 
 mod dashboard;
 mod enums;

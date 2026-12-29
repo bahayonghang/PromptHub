@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <?if $(sys.BUILDARCH) != "x64" ?>
+    <?error This package requires candle -arch x64. ?>
+  <?endif?>
+  <?define DesktopGuid="7efae8f1-9e5a-5e73-9da7-63fed6f40207" ?>
+  <Product Id="*" Name="PromptHub" Language="1033" Manufacturer="prompthub"
+           Version="$(var.Version)" UpgradeCode="ee444147-0f98-5a7b-8173-4fd1973e1cdf">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="ProductIcon" SourceFile="$(var.Source)\icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="ProductIcon" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+    <Property Id="REINSTALLMODE" Value="amus" />
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
+    <Property Id="MSIDISABLERMRESTART" Value="1" />
+    <Condition Message="PromptHub requires a 64-bit per-machine installation.">VersionNT64 AND ALLUSERS = 1</Condition>
+
+    <!-- Remove inside the transaction so failure restores the entire installed release. -->
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of PromptHub is already installed." />
+    <!-- Resolve the destination from the registered machine component,
+         never from a user-writable preference or an NSIS key. -->
+    <Property Id="INSTALLDIR" Secure="yes">
+      <ComponentSearch Id="ExistingPromptHub" Guid="$(var.DesktopGuid)" Type="file" />
+    </Property>
+    <Property Id="DESKTOPSHORTCUTEXISTS" Secure="yes">
+      <DirectorySearch Id="DesktopShortcutSearch" Path="[DesktopFolder]" Depth="0">
+        <FileSearch Id="DesktopShortcutFile" Name="PromptHub.lnk" />
+      </DirectorySearch>
+    </Property>
+    <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLDIR]" After="CostFinalize" Sequence="execute" />
+
+    <!-- Run for quiet installs, major upgrades and removal, before file-in-use
+         handling or any removal. The DLL is embedded, not installed. -->
+    <Binary Id="Preflight" SourceFile="$(var.Source)\preflight.dll" />
+    <CustomAction Id="CheckPromptHub" BinaryKey="Preflight" DllEntry="CheckPromptHub"
+                  Execute="immediate" Return="check" />
+    <CustomAction Id="StopPromptHub" Error="[PromptHubBlocked]" />
+    <CustomAction Id="RequireRollback" Error="Enable Windows Installer rollback before changing PromptHub." />
+    <InstallExecuteSequence>
+      <Custom Action="CheckPromptHub" Before="StopPromptHub" />
+      <Custom Action="StopPromptHub" Before="InstallValidate">PromptHubBlocked</Custom>
+      <Custom Action="RequireRollback" Before="InstallInitialize">RollbackDisabled OR DISABLEROLLBACK</Custom>
+    </InstallExecuteSequence>
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="PromptHub" />
+      </Directory>
+      <Directory Id="DesktopFolder" />
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="ApplicationProgramsFolder" Name="PromptHub" />
+      </Directory>
+    </Directory>
+
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="Path" Guid="$(var.DesktopGuid)" Win64="yes">
+        <File Id="Path" Source="$(var.Source)\prompthub.exe" KeyPath="yes" Checksum="yes" />
+      </Component>
+      <Component Id="Helper" Guid="7da56ba9-2d5c-4ad8-944e-92b63689fe61" Win64="yes">
+        <File Id="Helper" Source="$(var.Source)\prompthub-helper.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="Launcher" Guid="559308ca-f21d-4792-b179-a6f6b203ffef" Win64="yes">
+        <File Id="Launcher" Source="$(var.Source)\invoke.py" KeyPath="yes" />
+      </Component>
+      <Component Id="Uninstaller" Guid="*" Win64="yes">
+        <Shortcut Id="UninstallShortcut" Name="Uninstall PromptHub"
+                  Target="[System64Folder]msiexec.exe" Arguments="/x [ProductCode]" />
+        <RemoveFolder Id="INSTALLDIR" On="uninstall" />
+        <RegistryValue Root="HKCU" Key="Software\prompthub\PromptHub" Name="Uninstaller Shortcut"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+    <DirectoryRef Id="ApplicationProgramsFolder">
+      <Component Id="StartMenuShortcut" Guid="*" Win64="yes">
+        <Shortcut Id="ApplicationStartMenuShortcut" Name="PromptHub"
+                  Target="[INSTALLDIR]prompthub.exe" Icon="ProductIcon" WorkingDirectory="INSTALLDIR">
+          <ShortcutProperty Key="System.AppUserModel.ID" Value="com.prompthub.desktop" />
+        </Shortcut>
+        <RemoveFolder Id="ApplicationProgramsFolder" On="uninstall" />
+        <RegistryValue Root="HKCU" Key="Software\prompthub\PromptHub" Name="Start Menu Shortcut"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+    <DirectoryRef Id="DesktopFolder">
+      <Component Id="DesktopShortcut" Guid="*" Win64="yes">
+        <Condition>NOT WIX_UPGRADE_DETECTED OR DESKTOPSHORTCUTEXISTS</Condition>
+        <Shortcut Id="ApplicationDesktopShortcut" Name="PromptHub"
+                  Target="[INSTALLDIR]prompthub.exe" Icon="ProductIcon" WorkingDirectory="INSTALLDIR">
+          <ShortcutProperty Key="System.AppUserModel.ID" Value="com.prompthub.desktop" />
+        </Shortcut>
+        <RegistryValue Root="HKCU" Key="Software\prompthub\PromptHub" Name="Desktop Shortcut"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+    <Feature Id="MainProgram" Title="PromptHub" Level="1" AllowAdvertise="no" Absent="disallow">
+      <ComponentRef Id="Path" />
+      <ComponentRef Id="Helper" />
+      <ComponentRef Id="Launcher" />
+      <ComponentRef Id="Uninstaller" />
+      <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="DesktopShortcut" />
+    </Feature>
+  </Product>
+</Wix>

@@ -32,7 +32,8 @@ fn require_recovery(state: &AppState, available: bool) -> Result<(), AppError> {
 
 pub fn scan(state: &AppState, available: bool) -> Result<Vec<RecoverySource>, AppError> {
     require_recovery(state, available)?;
-    super::data_path_recovery_scan(state)
+    let _lease = read_operation(state)?;
+    data_path::recovery_scan(&state.paths.data, &super::known_recovery_locations(state))
 }
 
 pub struct Preview {
@@ -166,9 +167,8 @@ impl Preview {
         if self.consumed.swap(true, Ordering::AcqRel) {
             return Err(AppError::validation("Confirmation already used"));
         }
-        let change = |name| {
-            super::handoff_change(state, &self.target, name, || self.validate(state)).map(drop)
-        };
+        let change =
+            |name| super::handoff_change(state, &self.target, name, || self.validate(state));
         match self.action {
             Action::Current => Err(AppError::validation("Already the active directory")),
             Action::Migrate => change("migrate"),

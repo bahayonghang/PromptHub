@@ -25,11 +25,11 @@ Window Mica cannot read the application's pre-modal layers.
   notices from Zed Industries and Longbridge, identify changed files and
   supply the license to recipients when redistributing. The published
   archive has no separate NOTICE. Do not replace Cargo's cached sources.
-- The native workspace patches only this package. Its Windows renderer
+- The workspace patches only this package. Its Windows renderer
   and platform stay paired with GPUI Fast 0.1.24, without renderer test,
-  benchmark or headless features. `just native-graph` verifies the Windows
+  benchmark or headless features. `just check` verifies the Windows
   D3D11 feature and requires every resolved renderer edge to use this local
-  source. Use `just native-build`. Any precompiled shader directory used when building
+  source. Use `just build`. Any precompiled shader directory used when building
   off Windows must come from this same patched shader source.
 
 ## What changed

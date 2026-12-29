@@ -29,7 +29,7 @@ A write receipt includes the record ID, current version and actual ordered tags.
 
 ## Permissions and rollback
 
-Starting a second desktop asks the current owner to show its window. The helper never sends that request. To switch between a native and a Tauri build, quit the running desktop, including its tray process. Keep the launcher with its matching desktop and helper. Before writing, check `status` from outside the checkout and verify the expected version and mode. If the release changes, select the matching skill explicitly. Do not replace the library with an older backup to roll back software.
+Starting a second desktop asks the current owner to show its window. The helper never sends that request. Quit the running desktop, including its tray process, before switching releases. Keep the launcher with its matching desktop and helper. Before writing, check `status` from outside the checkout and verify the expected version and mode. If the release changes, select the matching skill explicitly. Do not replace the library with an older backup to roll back software.
 
 Run Codex and PromptHub as the same OS user. The launcher calls only the matching local desktop helper. It needs access to the current user's initialized library and its ownership/IPC resources. The skill needs no cloud credentials or network access. Only the selected record may change. Keep personal prompt bodies off command lines and out of diagnostics; use synthetic records for acceptance.
 

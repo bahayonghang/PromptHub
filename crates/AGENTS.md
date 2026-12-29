@@ -1,9 +1,8 @@
 # Shared core and helper
 
 Apply the root rules. Keep both crates independent of desktop runtimes and UI
-libraries. Use locked builds with the shared Rust 1.90 toolchain. A change here
-can affect both hosts and the installed helper. Run `just ci` and
-`just legacy-ci` from the repository root.
+libraries. Use the locked root workspace and run `just ci` from the repository
+root. Changes here can affect both the desktop and the installed helper.
 
 - Put readiness, admission and authorization in `crates/core/src/commands/`.
   Keep domain rules in `crates/core/src/services/` behind injected I/O. Preserve

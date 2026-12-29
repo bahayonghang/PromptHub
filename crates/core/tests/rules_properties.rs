@@ -1,12 +1,7 @@
 //! Property-based tests for the Rules_Service (task 9.2).
 //!
-//! These run as an **integration test** against the public `prompthub_core` API
-//! (`services::rules::*`, `storage::*`, `models::*`, `error::*`), so they need no
-//! edits to any `mod.rs`. Each case builds a fresh in-memory database
-//! ([`create_memory_pool`] + [`init_schema`]) and a per-case `tempfile`
-//! directory, then drives the service through its public functions exactly as
-//! the Command_Layer (task 17.1) will. Snapshots are file-backed, so every
-//! `save` performs disk IO; case counts and save counts are kept modest.
+//! Each case uses an in-memory database and isolated managed files. Snapshots
+//! are file-backed, so case counts and save counts are kept modest.
 //!
 //! Property implemented (design "Testing Strategy"):
 //!   - Property 30: Rules version history cap and ordering
@@ -65,6 +60,45 @@ fn dirs() -> Dirs {
         versions,
         project_root,
     }
+}
+
+#[test]
+fn managed_rules_keep_history_through_scan_and_remove_only_the_selected_project() {
+    let pool = schema_pool();
+    let conn = pool.get().unwrap();
+    let d = dirs();
+    let add = |path: &std::path::Path| {
+        rules::add_project(
+            &conn,
+            AddProjectInput {
+                name: "Project".into(),
+                project_root_path: path.to_str().unwrap().into(),
+                initial_content: Some(INITIAL_CONTENT.into()),
+                description: None,
+                id: None,
+            },
+            &d.managed,
+            &d.versions,
+        )
+    };
+    let first = add(&d.project_root).unwrap();
+    assert_eq!(add(&d.project_root).unwrap_err().code_str(), "CONFLICT");
+    let other = TempDir::new().unwrap();
+    let second = add(other.path()).unwrap();
+    let id = &first.id;
+    let saved = rules::save(&conn, id, "next", None, &d.versions).unwrap();
+    assert_eq!(saved.versions.len(), 2);
+    assert!(rules::scan(&conn).unwrap().iter().any(|row| row.id == *id));
+    assert_eq!(rules::read(&conn, id).unwrap().content, "next");
+    let remaining = rules::delete_version(&conn, id, &first.versions[0].id).unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].content, "next");
+    rules::remove_project(&conn, id).unwrap();
+    assert_eq!(rules::read(&conn, id).unwrap_err().code_str(), "NOT_FOUND");
+    assert_eq!(
+        rules::read(&conn, &second.id).unwrap().content,
+        INITIAL_CONTENT
+    );
 }
 
 // ---------------------------------------------------------------------------

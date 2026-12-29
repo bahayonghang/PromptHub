@@ -11,7 +11,7 @@
 //! ## Defaults (19.1)
 //!
 //! [`get`] returns the stored settings, or [`defaults`] when nothing has been
-//! persisted yet. The defaults match the Frontend's expectations: system color mode
+//! persisted yet. The desktop defaults to system color mode
 //! (Requirement 22.5), English UI (Requirement 21.5), and auto-save enabled.
 //!
 //! ## Partial update (19.2)
@@ -28,7 +28,6 @@
 //! into [`crate::state::AppState`], so they are unit-testable with
 //! `storage::create_memory_pool` + `init_schema`. The Command_Layer (task 17.1)
 //! supplies a pooled connection.
-#![allow(dead_code)]
 
 use std::sync::Mutex;
 
@@ -47,8 +46,7 @@ const MAX_FONT_FAMILY_LENGTH: usize = 128;
 
 /// Default settings returned when nothing has been persisted yet (19.1).
 ///
-/// System color mode (22.5) and English UI (21.5) match the Frontend's startup
-/// fallbacks; auto-save defaults on. All optional fields default to absent.
+/// Use system color mode (22.5), English UI (21.5) and auto-save by default.
 fn defaults() -> Settings {
     Settings {
         theme: "system".to_string(),

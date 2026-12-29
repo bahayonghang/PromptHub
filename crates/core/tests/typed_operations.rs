@@ -1,6 +1,5 @@
 //! Exercise the same typed commands used by the desktop, without a window.
-use prompthub_core::commands::{media, rules, startup};
-use prompthub_core::services::rules::AddProjectInput;
+use prompthub_core::commands::{media, startup};
 use tempfile::TempDir;
 
 #[test]
@@ -48,48 +47,6 @@ fn editor_mutations_cannot_borrow_a_later_unlock_or_modify_locked_content() {
     assert!(copy.is_private);
     assert_eq!(copy.user_prompt, "Unchanged");
     prompt_delete_at(copy.id, current, &state).unwrap();
-}
-
-#[test]
-fn managed_rules_keep_history_through_scan_and_remove_only_the_selected_project() {
-    let root = TempDir::new().unwrap();
-    let state = startup::state_from_base(root.path());
-    startup::run_startup(&state).unwrap();
-    let project = TempDir::new().unwrap();
-    let add = || {
-        rules::rules_add_project(
-            AddProjectInput {
-                name: "Project".into(),
-                project_root_path: project.path().to_str().unwrap().into(),
-                initial_content: Some("initial".into()),
-                description: None,
-                id: None,
-            },
-            &state,
-        )
-    };
-    let first = add().unwrap();
-    assert_eq!(add().unwrap_err().code_str(), "CONFLICT");
-    let id = first.id;
-    let saved = rules::rules_save(id.clone(), "next".into(), None, &state).unwrap();
-    assert_eq!(saved.versions.len(), 2);
-    assert!(rules::rules_scan(&state)
-        .unwrap()
-        .iter()
-        .any(|row| row.id == id));
-    assert_eq!(
-        rules::rules_read(id.clone(), &state).unwrap().content,
-        "next"
-    );
-    let remaining =
-        rules::rules_delete_version(id.clone(), first.versions[0].id.clone(), &state).unwrap();
-    assert_eq!(remaining.len(), 1);
-    assert_eq!(remaining[0].content, "next");
-    rules::rules_remove_project(id.clone(), &state).unwrap();
-    assert_eq!(
-        rules::rules_read(id, &state).unwrap_err().code_str(),
-        "NOT_FOUND"
-    );
 }
 
 #[test]

@@ -1,4 +1,4 @@
-"""Check resolved normal edges, not unused entries in the cross-platform lockfiles."""
+"""Check resolved normal edges for the current platform and release pair."""
 
 import subprocess
 from pathlib import Path
@@ -80,14 +80,14 @@ def validate(native, helper):
         raise ValueError("Desktop and helper have different release versions")
 
 
-def graph(directory, *command):
+def graph(package):
     return subprocess.check_output(
-        [*command, "tree", "--locked", "--edges", "normal", "--prefix", "none",
-         "--format", "{p}|{f}", "-p", "prompthub-native" if directory == NATIVE else "prompthub-helper"],
-        cwd=directory, encoding="utf-8",
+        ["cargo", "tree", "--locked", "--edges", "normal", "--prefix", "none",
+         "--format", "{p}|{f}", "-p", package],
+        cwd=NATIVE.parent, encoding="utf-8",
     )
 
 
 if __name__ == "__main__":
-    validate(graph(NATIVE, "cargo"), graph(NATIVE.parent, "rustup", "run", "1.90.0", "cargo"))
+    validate(graph("prompthub-native"), graph("prompthub-helper"))
     print("Locked desktop and helper graphs passed: NSH 0.11.0 on GPUI Fast 0.1.24.")

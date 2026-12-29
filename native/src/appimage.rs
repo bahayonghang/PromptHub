@@ -169,7 +169,7 @@ fn check_release(file: &File, role: &str) -> io::Result<()> {
 }
 
 // Match Python's stat fields, including in-place changes and same-path upgrades.
-// Attach the stamp to image-path itself: a legacy rollback replaces that inode.
+// Replacing the image-path inode also invalidates its attached stamp.
 fn stamp(info: &Metadata) -> [i128; 5] {
     let ns = |sec: i64, subsec: i64| i128::from(sec) * 1_000_000_000 + i128::from(subsec);
     [
@@ -289,7 +289,7 @@ fn publish(
     if stamp(&image.symlink_metadata()?) != stamp(source) {
         return Err(invalid());
     }
-    // One rename is the commit point, including for an existing Tauri pair.
+    // Publish the launcher, helper and image identity with one rename.
     renameat_with(
         &parent,
         stage.path().file_name().ok_or_else(invalid)?,

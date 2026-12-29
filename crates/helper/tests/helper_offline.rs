@@ -20,9 +20,7 @@ mod reads;
 mod tag_edits;
 
 fn initialize(base: &Path) {
-    let paths = startup::resolve_runtime_paths(base);
-    startup::ensure_directories(&paths).unwrap();
-    drop(startup::initialize_storage(&paths).unwrap());
+    startup::run_startup(&startup::state_from_base(base)).unwrap();
 }
 
 fn helper(base: &Path) -> Child {
@@ -306,9 +304,12 @@ fn offline_create_is_visible_in_the_selected_desktop_store_with_history_referenc
         } else {
             (root.path(), other.path())
         };
-        let paths = startup::resolve_runtime_paths(selected);
-        let pool = startup::initialize_storage(&paths).unwrap();
-        let desktop = pool.get().unwrap();
+        let paths = data_path::resolve_runtime_paths(selected);
+        let desktop = Connection::open_with_flags(
+            data_path::database_path(&paths),
+            OpenFlags::SQLITE_OPEN_READ_WRITE,
+        )
+        .unwrap();
         let target = prompt::create(
             &desktop,
             prompt::PromptCreate {
@@ -319,7 +320,6 @@ fn offline_create_is_visible_in_the_selected_desktop_store_with_history_referenc
         )
         .unwrap();
         drop(desktop);
-        drop(pool);
         let (code, receipt) = invoke(
             root.path(),
             &request(

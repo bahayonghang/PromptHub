@@ -34,11 +34,10 @@
 //!
 //! ## File-name safety
 //!
-//! Read/size/delete operations resolve the supplied file name through
+//! Read, existence and delete operations resolve the supplied file name through
 //! [`safe_join`], which rejects anything other than a bare file name (no path
 //! separators, no `..`), so a caller cannot escape the media directory. A missing
-//! file on read/size/delete yields `NOT_FOUND` (Req 18.7).
-#![allow(dead_code)]
+//! file on read or delete yields `NOT_FOUND` (Req 18.7).
 
 use std::collections::HashSet;
 use std::ffi::OsStr;
@@ -199,7 +198,7 @@ fn is_session_path(allowed: &HashSet<PathBuf>, path: &Path) -> bool {
 }
 
 // ===========================================================================
-// Shared store operations (Req 18.3, 18.6, 18.7)
+// Shared store operations (Req 18.3, 18.7)
 // ===========================================================================
 
 /// Lists the stored file names in `dir` whose extension is one of `allowed_exts`
@@ -251,20 +250,6 @@ pub fn exists(dir: &Path, name: &str) -> bool {
     }
 }
 
-/// Returns the size in bytes of a stored media file (Req 18.3).
-///
-/// Returns `NOT_FOUND` when the named file does not exist (Req 18.7).
-pub fn get_size(dir: &Path, name: &str) -> Result<u64, AppError> {
-    let path = safe_join(dir, name)?;
-    if !path.is_file() {
-        return Err(AppError::not_found(format!(
-            "media file `{name}` not found"
-        )));
-    }
-    let meta = fs::metadata(&path).map_err(|e| io_err("failed to stat media file", e))?;
-    Ok(meta.len())
-}
-
 /// Deletes a stored media file (Req 18.3).
 ///
 /// Returns `NOT_FOUND` when the named file does not exist (Req 18.7), leaving the
@@ -277,22 +262,6 @@ pub fn delete(dir: &Path, name: &str) -> Result<(), AppError> {
         )));
     }
     fs::remove_file(&path).map_err(|e| io_err("failed to delete media file", e))
-}
-
-/// Removes every file in the media directory (Req 18.6).
-///
-/// A non-existent directory is a no-op. Subdirectories are left untouched.
-pub fn clear(dir: &Path) -> Result<(), AppError> {
-    if !dir.is_dir() {
-        return Ok(());
-    }
-    for entry in fs::read_dir(dir).map_err(|e| io_err("failed to read media directory", e))? {
-        let entry = entry.map_err(|e| io_err("failed to read directory entry", e))?;
-        if entry.file_type().map(|t| t.is_file()).unwrap_or(false) {
-            fs::remove_file(entry.path()).map_err(|e| io_err("failed to delete media file", e))?;
-        }
-    }
-    Ok(())
 }
 
 // ===========================================================================
@@ -378,7 +347,7 @@ fn decode_base64(data: &str) -> Result<Vec<u8>, AppError> {
 }
 
 // ===========================================================================
-// Video saves (Req 18.1, 18.2)
+// Video saves (Req 18.1)
 // ===========================================================================
 
 /// Returns the canonical lowercase extension for a session-selected video path,
@@ -427,7 +396,8 @@ pub fn save_videos(
 ///
 /// The extension must be a supported video type; an unsupported extension is
 /// rejected with `VALIDATION` and nothing is written.
-pub fn save_video_buffer(dir: &Path, ext: &str, bytes: &[u8]) -> Result<String, AppError> {
+#[cfg(test)]
+pub(crate) fn save_video_buffer(dir: &Path, ext: &str, bytes: &[u8]) -> Result<String, AppError> {
     let ext = ext.trim_start_matches('.').to_ascii_lowercase();
     if !VIDEO_EXTENSIONS.contains(&ext.as_str()) {
         return Err(AppError::validation(
@@ -435,15 +405,6 @@ pub fn save_video_buffer(dir: &Path, ext: &str, bytes: &[u8]) -> Result<String, 
         ));
     }
     write_new_file(dir, &ext, bytes)
-}
-
-/// Saves a base64-encoded video under the given extension (Req 18.2).
-///
-/// Data that cannot be decoded, or an unsupported extension, is rejected with
-/// `VALIDATION` and nothing is written.
-pub fn save_video_base64(dir: &Path, ext: &str, data: &str) -> Result<String, AppError> {
-    let bytes = decode_base64(data)?;
-    save_video_buffer(dir, ext, &bytes)
 }
 
 // ===========================================================================
@@ -771,19 +732,25 @@ mod tests {
         assert!(!dir.exists() || list(&dir, IMAGE_EXTENSIONS).unwrap().is_empty());
     }
 
-    // --- videos (Req 18.1, 18.2) -------------------------------------------
+    // --- videos (Req 18.1) -------------------------------------------------
 
     #[test]
     fn save_videos_copies_session_selected_files() {
         let base = TempDir::new().unwrap();
-        let src = base.path().join("clip.mp4");
-        fs::write(&src, b"\x00\x00\x00\x18ftypmp42").unwrap();
-        let allowed: HashSet<PathBuf> = [src.clone()].into_iter().collect();
+        let paths = [base.path().join("clip.mp4"), base.path().join("clip.webm")];
+        let mp4 = b"\x00\x00\x00\x18ftypmp42";
+        let webm = b"\x1aE\xdf\xa3 webm-ish bytes";
+        fs::write(&paths[0], mp4).unwrap();
+        fs::write(&paths[1], webm).unwrap();
+        let allowed = paths.iter().cloned().collect();
         let dir = videos_dir(base.path());
 
-        let names = save_videos(&dir, &allowed, &[src]).unwrap();
-        assert_eq!(names.len(), 1);
+        let names = save_videos(&dir, &allowed, &paths).unwrap();
+        assert_eq!(names.len(), 2);
         assert!(names[0].ends_with(".mp4"));
+        assert!(names[1].ends_with(".webm"));
+        assert_eq!(read(&dir, &names[0]).unwrap(), mp4);
+        assert_eq!(read(&dir, &names[1]).unwrap(), webm);
     }
 
     #[test]
@@ -799,24 +766,7 @@ mod tests {
         assert!(!dir.exists() || list(&dir, VIDEO_EXTENSIONS).unwrap().is_empty());
     }
 
-    #[test]
-    fn save_video_base64_round_trips() {
-        let base = TempDir::new().unwrap();
-        let payload = b"\x1aE\xdf\xa3 webm-ish bytes";
-        let encoded = BASE64.encode(payload);
-        let name = save_video_base64(base.path(), "webm", &encoded).unwrap();
-        assert!(name.ends_with(".webm"));
-        assert_eq!(read(base.path(), &name).unwrap(), payload);
-    }
-
-    #[test]
-    fn save_video_base64_rejects_undecodable() {
-        let base = TempDir::new().unwrap();
-        let err = save_video_base64(base.path(), "mp4", "@@not base64@@").unwrap_err();
-        assert_eq!(err.code, ErrorCode::Validation);
-    }
-
-    // --- list / read / exists / get_size / delete / clear (Req 18.3, 18.6, 18.7) ---
+    // --- list / read / exists / delete (Req 18.3, 18.7) --------------------
 
     #[test]
     fn list_returns_only_matching_extensions_sorted() {
@@ -852,24 +802,11 @@ mod tests {
     }
 
     #[test]
-    fn get_size_returns_byte_length() {
-        let base = TempDir::new().unwrap();
-        let dir = images_dir(base.path());
-        ensure_dir(&dir).unwrap();
-        fs::write(dir.join("img.png"), png()).unwrap();
-        assert_eq!(get_size(&dir, "img.png").unwrap(), png().len() as u64);
-    }
-
-    #[test]
-    fn read_get_size_delete_missing_return_not_found() {
+    fn read_and_delete_missing_return_not_found() {
         let base = TempDir::new().unwrap();
         let dir = images_dir(base.path());
         ensure_dir(&dir).unwrap();
         assert_eq!(read(&dir, "x.png").unwrap_err().code, ErrorCode::NotFound);
-        assert_eq!(
-            get_size(&dir, "x.png").unwrap_err().code,
-            ErrorCode::NotFound
-        );
         assert_eq!(delete(&dir, "x.png").unwrap_err().code, ErrorCode::NotFound);
     }
 
@@ -881,23 +818,6 @@ mod tests {
         fs::write(dir.join("gone.png"), png()).unwrap();
         delete(&dir, "gone.png").unwrap();
         assert!(!dir.join("gone.png").exists());
-    }
-
-    #[test]
-    fn clear_removes_all_files() {
-        let base = TempDir::new().unwrap();
-        let dir = videos_dir(base.path());
-        ensure_dir(&dir).unwrap();
-        fs::write(dir.join("a.mp4"), b"a").unwrap();
-        fs::write(dir.join("b.webm"), b"b").unwrap();
-        clear(&dir).unwrap();
-        assert!(list(&dir, VIDEO_EXTENSIONS).unwrap().is_empty());
-    }
-
-    #[test]
-    fn clear_missing_dir_is_noop() {
-        let base = TempDir::new().unwrap();
-        assert!(clear(&images_dir(base.path())).is_ok());
     }
 
     // --- download SSRF rejection (Req 18.5) --------------------------------

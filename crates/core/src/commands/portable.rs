@@ -60,21 +60,6 @@ pub fn prompt_bundle_export(
     })
 }
 
-pub fn prompt_bundle_preview(
-    file_path: String,
-    state: &AppState,
-) -> Result<BundlePreview, AppError> {
-    Ok(prepare_bundle(file_path.into(), state)?.preview)
-}
-
-pub fn prompt_bundle_import(
-    file_path: String,
-    policy: ImportConflictPolicy,
-    state: &AppState,
-) -> Result<PortableImportResult, AppError> {
-    apply_bundle(prepare_bundle(file_path.into(), state)?, policy, state)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -159,7 +144,10 @@ mod tests {
         let managed = crate::services::media::images_dir(&target.paths.media).join(name);
         std::fs::create_dir_all(managed.parent().unwrap()).unwrap();
         std::fs::write(&managed, b"existing").unwrap();
-        let apply = || prompt_bundle_import(path.clone(), ImportConflictPolicy::Skip, &target);
+        let apply = || {
+            let prepared = prepare_bundle(PathBuf::from(&path), &target)?;
+            apply_bundle(prepared, ImportConflictPolicy::Skip, &target)
+        };
         assert_eq!(apply().unwrap_err().code_str(), "VALIDATION");
         assert!(prompt::prompt_list(&target).unwrap().is_empty());
         assert_eq!(std::fs::read(&managed).unwrap(), b"existing");
@@ -206,7 +194,8 @@ mod tests {
         let target_dir = tempfile::tempdir().unwrap();
         let target = startup::state_from_base(target_dir.path());
         startup::run_startup(&target).unwrap();
-        prompt_bundle_import(exported.file_path, ImportConflictPolicy::Skip, &target).unwrap();
+        let prepared = prepare_bundle(exported.file_path.into(), &target).unwrap();
+        apply_bundle(prepared, ImportConflictPolicy::Skip, &target).unwrap();
         assert_eq!(media::media_image_read(image, &target).unwrap(), bytes);
         assert_eq!(media::media_video_read(video, &target).unwrap(), b"video");
     }

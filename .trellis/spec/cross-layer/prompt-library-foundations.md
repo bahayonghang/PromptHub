@@ -6,62 +6,70 @@
 
 Use this contract when changing prompt persistence, search reachability,
 revision history, portable bundles, or private prompt fields. These features
-cross SQLite storage, Rust services, Tauri commands, the Runtime Bridge,
-Zustand state, and React UI.
+cross SQLite storage, Rust services, typed operations and the GPUI workbench.
+For the narrower skill surface, see [helper dispatch](./data-path-startup.md#local-desktop-helper).
 
 ### 2. Signatures
 
-Wire commands and their TypeScript mirrors:
+The desktop calls `crates/core/src/commands/` directly. These signatures
+show the success type; failures are `AppError`.
 
 ```text
-prompt.search({ query: SearchQuery }) -> PromptPage
-prompt.copy({ id, values }) -> PromptCopy
-prompt.incrementUsage({ id }) -> PromptUsage
-promptType.list() -> PromptTypeDefinition[]
-promptType.create({ input: { name, baseKind } }) -> PromptTypeDefinition
-version.list({ promptId }) -> PromptVersion[]
-version.create({ promptId, note? }) -> PromptVersion
-version.rollback({ promptId, version }) -> Prompt
-prompt.bundleExport({ destination? }) -> PortableExportResult
-prompt.bundlePreview({ filePath }) -> BundlePreview
-prompt.bundleImport({ filePath, policy }) -> PortableImportResult
+prompt_search(SearchQuery, &AppState) -> PromptPage
+prompt_update_fields_at(&str, PromptUpdate, EditorGuard, AuthorizationSnapshot, &AppState) -> Prompt
+prompt_batch_at(&BTreeMap<String, i64>, BatchChange, AuthorizationSnapshot, &AppState) -> ()
+prompt_type_list(&AppState) -> Vec<PromptTypeDefinition>
+prompt_type_create(PromptTypeCreate, &AppState) -> PromptTypeDefinition
+prompt_version_list(String, &AppState) -> Vec<PromptVersion>
+prompt_version_create_at(&str, String, i64, AuthorizationSnapshot, &AppState) -> Prompt
+prompt_version_rollback_at(&str, i64, i64, AuthorizationSnapshot, &AppState) -> Prompt
+prompt_bundle_export(Option<String>, &AppState) -> PortableExportResult
+prepare_bundle(PathBuf, &AppState) -> PreparedBundle
+apply_bundle(PreparedBundle, ImportConflictPolicy, &AppState) -> PortableImportResult
 ```
 
-`PromptCopy` is substituted system/user/messages plus `unexpanded` reference tokens.
-`PromptUsage` is `{ id, usageCount }`. `prompt.copy` is read-only. `prompt.incrementUsage`
-adds one to `usage_count`, does not write `updated_at`, and appends one
-`prompt_usage_events` row in the same transaction (see Dashboard Stats).
+Named snapshots require a nonblank note. Snapshot and restore take the
+expected head version and return the new head without a second read. Restore
+also takes the selected older version. Show conflicts instead of applying a
+stale decision. For clipboard preparation and usage see the next scenario.
 
-`PromptTypeDefinition` is `{ id, name, baseKind, createdAt }`, where `baseKind`
-is `text`, `image`, or `video`. Prompt create/update carries the existing
-`promptType` plus nullable `typeDefinitionId`.
+`PromptTypeDefinition` contains `id`, `name`, `base_kind` and `created_at`.
+The base kind is text, image or video. Prompt create/update pairs
+`prompt_type` with the optional `type_definition_id`. Preserve their
+camelCase names in serialized records.
 
 SQLite evolution is owned by `storage::CURRENT_SCHEMA_VERSION`, the ordered
 `MIGRATIONS` list, and `PRAGMA user_version`. Version 1 adopts the legacy
 desktop schema, version 2 expands immutable prompt revisions, and version 3
 adds private flags to prompts and revisions. Version 4 adds chat/evaluation
-storage. Version 5 adds immutable prompt type definitions, nullable Prompt
-references, and definition snapshots on revisions. Version 6 adds prompt
-references, version 7 adds evaluation test sets, and version 8 adds
-`prompt_usage_events` for the Dashboard usage trend (see Dashboard Stats).
+storage. Version 5 adds immutable type definitions, optional links from
+prompts to definitions, and type snapshots on revisions. Version 6 adds prompt
+references. Version 7 removes orphaned evaluation records and adds cascading
+relationships for labels, prompt runs, matrices and cells. Version 8 adds
+`prompt_usage_events` for the [Dashboard usage trend](./dashboard-stats.md).
 
 ### 3. Contracts
 
-- `PromptPage` contains `items`, `total`, `limit`, `offset`, and `hasMore`.
+- `SearchQuery` defaults to latest update first, limit 50, offset 0.
+  Cards omit system, user and message bodies. Keep filtered no-match results
+  distinct from an empty library and offer a way to clear filters.
+- `PromptPage` contains `items`, `total`, `limit`, `offset`, and `has_more`.
   Count and fetch use one SQLite read snapshot per page. A concurrent write
   appears on refresh, never between the count and the rows. Ordering uses
   prompt id ascending as a stable secondary key in both sort directions.
 - Helper `search` applies `is_private = 0` before counting, ordering and paging
   the result. It reuses FTS and exact conjunctive tag filters and returns only
-  id, title, tags and current version for each item. Desktop `prompt.search`
-  keeps its existing `SearchQuery` and presents private library cards according
-  to the desktop lock state.
+  `id`, `title`, `tags` and `currentVersion` for each item. Desktop
+  `prompt_search` presents private cards according to the lock state.
+  Invalidate superseded queries and return focus by identity, not row index.
+  Batch changes act on an explicit nonempty map of IDs to captured versions,
+  never on whatever a refreshed query happens to return.
 - Helper `get` uses the same non-private scope regardless of desktop lock state.
   Private and absent IDs return the same `NOT_FOUND`. A successful read returns
   the stored system/user text and ordered messages with literal references and
   placeholders. Reads leave usage and revision history unchanged.
 - `PromptVersion` snapshots title, description, type, system/user prompts,
-  variables, tags, folder, media references, favorite/pinned/private flags,
+  ordered messages, variables, tags, folder, media references, favorite/pinned/private flags,
   source, notes, AI response, provenance, parent revision, and timestamp.
 - Custom prompt types are organizational metadata only. `prompt_type` remains
   the authoritative execution format; a referenced definition must have the
@@ -85,6 +93,10 @@ references, version 7 adds evaluation test sets, and version 8 adds
   references to its id. A same-name/different-base definition returns
   `CONFLICT` before backup or writes; prompt conflict policy never silently
   changes type semantics.
+- `prepare_bundle` retains the inspected archive and authorization snapshot,
+  not a key. Show summary counts; `apply_bundle` uses that prepared input,
+  not a reopened path. Recheck access before staging and at commit without
+  holding the encryption mutex across backup or staging.
 - Import order is parse, validate, preview, private-key validation, safety
   backup, media staging, transactional database apply, media install, commit.
   Returned installation or commit errors roll back database writes. Track new
@@ -93,22 +105,25 @@ references, version 7 adds evaluation test sets, and version 8 adds
   fails, retain the original import error and log each exact residual path;
   do not claim deletion succeeded. Stage on the destination filesystem and
   commit SQLite only after media installation. Crash atomicity is separate scope.
-  Applicability: Claude Code, Codex, Grok Build, Kimi Code, and OMP.
 - Conflict policy is `skip`, `duplicate`, or `replace`. Replace appends a new
   revision; it does not overwrite existing revision history.
-- Private content fields are description, system prompt, user prompt, source,
-  notes, and last AI response. They use AES-256-GCM `ENC::` envelopes at rest,
-  are redacted while locked, and are excluded from FTS.
+- Private content includes description, system prompt, user prompt, message
+  content, source, notes and last AI response. Use AES-256-GCM `ENC::` envelopes at rest,
+  redact content while locked and exclude private prompts from FTS.
 - Capture the access state and generation together with `AppState::authorization_snapshot`
   before starting a read. Use `publish_if_current` for the synchronous result swap.
   Lock, unlock and successful key replacement invalidate earlier results, even
   when the next observed state is unlocked. A subscription reports owned
   snapshots, not keys or a borrow that could prevent revocation.
-- The native editor passes the draft's authorization snapshot to
-  `prompt_update_at`, `prompt_duplicate_at` and `prompt_delete_at`.
+- The editor passes its authorization snapshot to `prompt_create_at`,
+  `prompt_update_fields_at`, `prompt_duplicate_at` and `prompt_delete_at`.
   Check it after acquiring the connection and before writing. A later
   unlock cannot authorize a queued private edit, even a title-only change.
-  See `crates/core/tests/typed_operations.rs`.
+  `EditorGuard.previous_tags` accompanies only explicit tag replacements.
+  Use `clear_folder` for removal, not alongside a destination folder ID.
+  Omitted fields preserve concurrent changes; retain edits made during save
+  when merging the receipt. See `native/tests/editor.rs` and
+  `crates/core/tests/typed_operations.rs`.
 - Encrypted private bundles are key-bound. Import requires the library to be
   unlocked with the same derived key that encrypted every private prompt and
   revision. A different key fails before backup or writes.
@@ -136,7 +151,7 @@ references, version 7 adds evaluation test sets, and version 8 adds
 | Private field is plaintext in a private bundle | `VALIDATION`; write nothing |
 | Private bundle is locked or uses another key | `UNAUTHORIZED`; no backup or writes |
 | Private prompt is read while locked | Return metadata with `isLocked=true` and redacted content |
-| `security.setMasterPassword` when a verifier already exists | `CONFLICT`; verifier and `ENC::` rows unchanged. Re-key only through `security.changeMasterPassword`. The typed command uses `set_initial_master_password` to check the verifier under the key-replacement lock. |
+| `security_set_master_password` when a verifier already exists | `CONFLICT`; verifier and `ENC::` rows unchanged. `set_initial_master_password` checks under the key-replacement lock. Re-key only through `security_change_master_password`. |
 | Create or update private content while locked | `UNAUTHORIZED`; no Prompt write |
 
 ### 5. Good / Base / Bad Cases
@@ -144,9 +159,9 @@ references, version 7 adds evaluation test sets, and version 8 adds
 - Good: page through 250 prompts with a stable sort and observe every id once;
   create a Storyboard/image type, edit a prompt, diff the new revision, then
   rollback and retain both the custom name and image execution behavior.
-- Base: export/import an empty or public-only library; repeated startup and
-  repeated preview remain read-only and idempotent. A version 1 bundle and a
-  built-in prompt with a null definition id retain legacy behavior.
+- Base: export/import an empty or public-only library. Repeated preview is
+  read-only; reopening must not duplicate revisions. A version 1 bundle and a
+  built-in prompt with a null definition id retain their original behavior.
 - Bad: import a ZIP containing `../escape`, a cyclic folder tree, mismatched
   media bytes, a missing/mismatched type definition, plaintext private fields,
   or ciphertext from another key. The original database and media remain
@@ -160,6 +175,7 @@ references, version 7 adds evaluation test sets, and version 8 adds
 - Search: a 250-row fixture asserting total, window boundaries, unique ids, and
   reachability after create/update/delete.
 - Revisions: full-field round trip, no-op save, monotonic numbering, structured
+  diff, stale-head conflict and append-only rollback with provenance.
 - Type definitions: trim/case uniqueness, all three base kinds, empty/overlong/
   unknown-base validation, missing-id and mismatch atomicity, duplicate/batch/
   private-lock metadata preservation, and evaluation rendering regression.
@@ -173,173 +189,103 @@ references, version 7 adds evaluation test sets, and version 8 adds
   unlink fails. Keep native import smoke as a separate acceptance boundary.
 - Privacy: ciphertext-at-rest scans, locked redaction, FTS exclusion, unlock,
   atomic password re-key for prompts plus revisions, second
-  `setMasterPassword` leaving the verifier unchanged, and locked
+  `security_set_master_password` leaving the verifier unchanged, and locked
   create/update writing nothing.
-- Bridge: command names, camelCase argument names, DTO nullability, Rust command
-  registration, and frontend API/store tests.
-- Finish with `just ci`, `just legacy-ci` and an isolated Tauri export/preview/import smoke.
+- Desktop: delayed results after lock/unlock, concurrent helper tag writes,
+  versioned multi-selection, and confirmation after archive replacement or
+  authorization change. Run `just ci`; exercise export, preview and import
+  separately with isolated data before claiming desktop coverage.
 
 ### 7. Wrong vs Correct
 
-#### Wrong
+Wrong: reopen the file path on confirmation. The user may have reviewed a
+different archive, or the library may have locked since preview.
 
-```rust
-// Imports source ciphertext without proving that the target can decrypt it.
-portable::import_bundle(&conn, &path, policy, &data, &backup, &media, None)?;
-```
+Correct: pass the inspected `PreparedBundle` to `apply_bundle`. Validate
+private envelopes with the admitted key before creating a safety backup,
+staging media or starting the database transaction.
 
-#### Correct
+Wrong: parse a custom type name as a new executable modality.
 
-```rust
-let key = security::unlocked_key(&state.encryption)?;
-portable::import_bundle(
-    &conn,
-    &path,
-    policy,
-    &data,
-    &backup,
-    &media,
-    key.as_deref(),
-)?;
-```
-
-The portable service validates every private envelope with that key before it
-creates a safety backup, stages media, or starts the database transaction.
-
-#### Wrong
-
-```rust
-// Treating a custom name as a new executable modality breaks every base-kind consumer.
-prompt.prompt_type = parse_arbitrary_string(input.name)?;
-```
-
-#### Correct
-
-```rust
-let definition = prompt_type::get(conn, definition_id)?;
-ensure_requested_base_matches(definition.base_kind, input.prompt_type)?;
-prompt.type_definition_id = Some(definition.id);
-prompt.prompt_type = definition.base_kind;
-```
-
-The service owns the pair invariant in the same transaction as the Prompt
-mutation. Frontend selection and validation improve feedback but are never the
-authority for execution behavior.
+Correct: resolve the definition and check its base kind in the same transaction
+as the prompt mutation. Editor validation cannot change execution semantics.
 
 ## Scenario: Recording a clipboard copy as usage
 
 ### 1. Scope / Trigger
 
 Use this contract when changing Prompt copy, clipboard write, the library
-usage column, or `usage_count`. Copy spans `prompt.copy` (read-only expansion),
-the frontend clipboard write, `prompt.incrementUsage`, and the prompt store
-patch. Do not treat copy as a content edit.
+usage column, or `usage_count`. `native/src/copy/work.rs` prepares text and
+handles the clipboard. `crates/core/src/commands/prompt_copy.rs` owns the
+authorization check, admitted connection and independent usage transaction.
 
 ### 2. Signatures
 
 ```text
-prompt.copy({ id: string, values: Record<string, string> }) -> PromptCopy
-prompt.incrementUsage({ id: string }) -> { id: string, usageCount: number }
+prepare(&AppState, AuthorizationSnapshot, &Source) -> Result<(Session, Definition), AppError>
+Definition::render(self, &HashMap<String, String>) -> PromptCopy
+Session::commit(self, &AppState, transfer) -> Result<Option<Result<PromptUsage, AppError>>, AppError>
 ```
 
-SQL for increment (one transaction: counter plus usage event):
-
-```sql
-UPDATE prompts SET usage_count = usage_count + 1 WHERE id = ?1
-RETURNING usage_count;
-INSERT INTO prompt_usage_events (id, prompt_id, used_at) VALUES (?2, ?1, ?3);
-```
+The outer error means the transfer failed or was rejected. After transfer,
+`None` means draft, `Some(Ok(usage))` carries the committed ID and count,
+and `Some(Err(_))` means the clipboard succeeded but bookkeeping failed.
 
 ### 3. Contracts
 
-- The Tauri frontend formats `PromptCopy` with `formatCopiedPrompt`.
-  The native list expands stored references before filling variables and
-  preserves the same text and message formatting. Release the read snapshot
-  while waiting for input. Check authorization again at clipboard transfer.
-  On Windows, only a successful `SetClipboardData` counts as a write.
-- Increment only after the clipboard write succeeds and only when a
-  persisted `promptId` is present. In the native host, keep the operation
-  lease through the usage transaction. A failed increment does not undo
-  or reclassify the clipboard write.
-- Increment does not write `updated_at`, does not append a revision, and does
-  not reload `prompt.search`. It appends one `prompt_usage_events` row in the
-  same transaction (the Dashboard trend source). The store patches `prompts`
-  and `selectedPrompt`.
-- Create-draft copy (no `promptId`) writes the clipboard and does not increment.
-- Keyboard copy (`Ctrl+Enter` / `Cmd+Enter`) and fill-and-copy of a persisted
-  Prompt increment once per successful write.
-- Success feedback is in-control `Check` plus a `ToastHost` success toast with
-  `replaceGroup: "prompt-copy"`. Failure stays on the control and may push a
-  danger toast in the same group. Increment failure after a successful write
-  must not flip the control to failed.
+- Scan system, user and Chat bodies for `@@Title with spaces@@` before
+  shorthand `@@Title` through end of line. Empty titles and a trailing `@@`
+  alone stay literal. Save resolved edges by ID so target renames do not
+  break them. No partial public-only backfill: older bodies, including
+  encrypted private content, acquire edges when saved.
+- For `Source::Saved`, read the prompt, variables and stored reference edges
+  in one SQLite snapshot. Expand references to depth 3 before substituting
+  variables once. Preserve literal tokens for cycles, missing, ambiguous,
+  locked and too-deep targets. Report distinct reasons without titles or
+  prompt text. `Source::Draft` has no stored edges or usage. A dirty preview
+  can show a draft, but Copy for an existing ID uses the saved prompt.
+- Include undeclared placeholders introduced by expansion. Names use ASCII
+  letters, digits, `_`, `.` and `-`. Preserve explicit optional declarations.
+  Use defaults for absent values; ask for missing required values. Drop the
+  session before waiting for input and prepare afresh after submission.
+- Without messages, copy user text alone or `[System]` and `[User]` sections
+  if system text is nonblank. Join Chat messages in order with blank lines;
+  label each role unless all messages are user messages.
+- Stage the payload outside the key mutex. Recheck cancellation and the
+  admitted authorization at final transfer. On Windows only a successful
+  `SetClipboardData` counts. Keep the lease through usage recording.
+- After one successful saved transfer, `prompt::increment_usage` updates
+  `usage_count` with `RETURNING` and inserts one UUID/timestamp event in
+  the same transaction. Leave `updated_at`, revisions and search untouched.
+  `Feedback` tracks per-ID counts and a replaceable copy notice independent
+  of save feedback. A previous dismissal cannot clear a newer notice.
 
 ### 4. Validation & Error Matrix
 
-| Condition | Error / behavior |
-|-----------|------------------|
-| Increment id is missing | `NOT_FOUND`; no row created |
-| Copy of a locked private Prompt | `UNAUTHORIZED`; no clipboard write; no increment |
-| Clipboard write fails after `prompt.copy` | In-control failed + danger toast; no increment |
-| Increment fails after a successful write | Copy toast stays; `usageCount` may stay stale until the next load |
-| `prompt.update({ usageCount })` used to count a copy | Forbidden: that path stamps `updated_at` |
+| Condition | Behavior |
+|-----------|----------|
+| Locked private source or stale access | `UNAUTHORIZED`; no transfer or increment |
+| Embedded NUL, cancelled request, staging or transfer failure | No increment; do not report success |
+| ID gone at increment | `NOT_FOUND`; no event |
+| Pending restart | A read-only copy can succeed; recording usage returns `CONFLICT` |
+| Increment or event insertion fails | Roll back both database changes; keep copy success with a usage warning |
 
 ### 5. Good / Base / Bad Cases
 
-- Good: copy an unlocked Prompt with `usageCount` 0, then again; stored counts
-  are 1 then 2 and `updated_at` is unchanged.
-- Base: create-draft copy writes the clipboard and does not call increment.
-- Bad: increment inside `prompt.copy` before the clipboard write; a failed
-  write would still count a use.
+- Good: two successful copies advance 0 → 1 → 2 without changing edit time.
+- Base: a new draft writes only the clipboard.
+- Bad: preview, cancellation or clipboard denial increments a saved prompt.
 
 ### 6. Tests Required
 
-- Service: 0→1→2, `updated_at` unchanged, missing id → `NOT_FOUND`, `copy`
-  leaves `usage_count` unchanged, each increment writes exactly one
-  `prompt_usage_events` row (none on `NOT_FOUND`).
-- Bridge: `prompt.incrementUsage` wire name and `{ id }` args.
-- Store: patches list + selected usage; failure returns `null` without a view error.
-- Control: increment after `writeText`; locked / no `promptId` / write failure
-  do not increment; `replaceGroup` replaces copy toasts and keeps save toasts.
+Use `native/tests/copy.rs` and the core service tests. Cover required values,
+reference warnings, saved-ID expansion after fill, lock followed by immediate
+unlock between staging and transfer, repeated activation, missing IDs,
+transaction rollback and an old timeout racing a new notice. Exercise
+keyboard Copy (`mod+enter`) only outside composition and modal decisions.
 
 ### 7. Wrong vs Correct
 
-#### Wrong
-
-```rust
-// Counting a use inside read-only copy, and stamping updated_at.
-pub fn copy_secure(...) -> Result<PromptCopy, AppError> {
-    let prompt = get_secure(...)?;
-    conn.execute(
-        "UPDATE prompts SET usage_count = usage_count + 1, updated_at = ?1 WHERE id = ?2",
-        params![now_millis(), id],
-    )?;
-    Ok(build_copy(prompt))
-}
-```
-
-#### Correct
-
-```rust
-pub fn increment_usage(conn: &Connection, id: &str) -> Result<PromptUsage, AppError> {
-    let tx = conn.unchecked_transaction()?;
-    let usage_count: i64 = tx
-        .query_row(
-            "UPDATE prompts SET usage_count = usage_count + 1 WHERE id = ?1 RETURNING usage_count",
-            [id],
-            |row| row.get(0),
-        )
-        .optional()?
-        .ok_or_else(|| AppError::not_found(format!("prompt `{id}` not found")))?;
-    tx.execute(
-        "INSERT INTO prompt_usage_events (id, prompt_id, used_at) VALUES (?1, ?2, ?3)",
-        params![uuid::Uuid::new_v4().to_string(), id, now_millis()],
-    )?;
-    tx.commit()?;
-    Ok(PromptUsage { id: id.to_string(), usage_count })
-}
-```
-
-Counter and event row commit together, so the Dashboard trend always agrees
-with the usage column.
-
-Frontend order: `prompt.copy` → `writeText` → `prompt.incrementUsage`.
+Wrong: increment during expansion or save the prompt to record usage.
+Correct: give `Session::commit` the final transfer and report transfer and
+usage outcomes separately. A failed event insert cannot undo the clipboard.

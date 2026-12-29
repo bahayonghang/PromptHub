@@ -9,7 +9,6 @@ pub mod portable;
 pub mod prompt;
 pub mod prompt_copy;
 pub mod prompt_type;
-pub mod rules;
 pub mod security;
 pub mod settings;
 pub mod startup;
@@ -26,15 +25,13 @@ use r2d2::PooledConnection;
 use r2d2_sqlite::SqliteConnectionManager;
 
 use crate::error::AppError;
-use crate::services::data_path::ConfirmTokenRegistry;
 use crate::state::{AppState, OperationLease};
 
-/// Process-local authorization for media selection, export and handoff requests.
+/// Process-local media selections and the active export slot.
 #[derive(Default)]
 pub struct CommandRuntimeState {
     export_cancel: Mutex<Weak<AtomicBool>>,
     selected_media_paths: Mutex<HashSet<PathBuf>>,
-    confirm_tokens: Mutex<ConfirmTokenRegistry>,
 }
 
 pub fn ensure_ready(state: &AppState) -> Result<(), AppError> {
@@ -178,10 +175,9 @@ pub(crate) fn open_readonly_pool(state: &AppState) -> Result<(), AppError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::commands::startup::{
-        database_path, ensure_directories, resolve_runtime_paths, run_startup,
-    };
+    use crate::commands::startup::run_startup;
     use crate::error::ErrorCode;
+    use crate::services::data_path::{database_path, ensure_directories, resolve_runtime_paths};
     use tempfile::TempDir;
 
     #[test]
@@ -273,18 +269,13 @@ mod tests {
             &std::collections::HashMap::new()
         )
         .is_ok());
-        for _ in [
-            "rules.scan",
-            "security.unlock",
-            "prompt.incrementUsage",
-            "settings.update",
-        ] {
-            let mut entered = false;
-            let result = conn(&state).map(|_| {
-                entered = true;
-            });
-            assert_eq!(result.unwrap_err().code_str(), "CONFLICT");
-            assert!(!entered);
-        }
+        let denied = prompt::prompt_increment_usage(prompt.id.clone(), &state).unwrap_err();
+        assert_eq!(denied.code, ErrorCode::Conflict);
+        assert_eq!(
+            crate::services::prompt::get(&read, &prompt.id)
+                .unwrap()
+                .usage_count,
+            prompt.usage_count
+        );
     }
 }

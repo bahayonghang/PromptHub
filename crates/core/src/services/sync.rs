@@ -1,48 +1,17 @@
-//! Sync_Service: remote backup/sync transports, local export, and upgrade
-//! backups (Requirement 17).
+//! Storage connection tests, local export, and upgrade backups (Requirement 17).
 //!
-//! This module owns four responsibilities. Like the sibling services it is
-//! written against *injected* dependencies (configuration values, explicit
-//! directory `&Path`s, a borrowed cancellation flag) rather than reaching into
-//! global [`crate::state::AppState`], so the rules are unit-testable without a
-//! live window or a real remote server:
+//! [`webdav_test`] and [`s3_test`] use a 30-second timeout (17.1, 17.3, 17.9).
+//! [`validate_webdav_config`] and [`validate_s3_config`] reject malformed
+//! configurations before any outbound request (17.13, Property 37). Connection
+//! failures are classified without exposing credentials or signed URLs (17.10).
 //!
-//! 1. **WebDAV transport** ([`webdav_test`], [`webdav_upload`],
-//!    [`webdav_download`], [`webdav_stat`], [`webdav_ensure_dir`]) — issued from
-//!    Rust so browser cross-origin restrictions never apply (17.9). The
-//!    connection test uses a 30-second timeout and returns an explicit pass/fail
-//!    result (17.1).
-//! 2. **S3 transport** ([`s3_test`], [`s3_upload`], [`s3_download`], [`s3_stat`])
-//!    — built on the Sans-IO [`rusty_s3`] signer, with the signed request issued
-//!    through `reqwest`. The connection test uses a 30-second timeout (17.3).
-//! 3. **Local export** ([`export_zip`], [`selected_categories`]) — builds a ZIP
-//!    of exactly the data categories named by the selected scope and returns the
-//!    archive's absolute path (17.5); a cancellation produces no archive (17.11).
-//! 4. **Upgrade backups** ([`backup_create`], [`backup_restore`],
-//!    [`backup_list`], [`backup_delete`]) — snapshot the live SQLite database
-//!    with the online Backup API, copy non-database files separately, and restore
-//!    via a sidecar directory replace. `create` returns `{ id, createdAt }`
-//!    (17.6), `restore` reports restart-required (17.7), and an unknown backup
-//!    id yields `NOT_FOUND` with the stored data/backups left unchanged (17.12).
+//! [`export_zip`] archives only the [`selected_categories`] and leaves no
+//! archive on cancellation (17.5, 17.11).
 //!
-//! ## Configuration validation (security/robustness — 17.13)
-//!
-//! Every outbound entry point validates its configuration *first*, before any
-//! client is built or any address is contacted. A malformed WebDAV or S3
-//! configuration is rejected with `VALIDATION` and **no outbound request is
-//! issued** (17.13, Property 37). [`validate_webdav_config`] and
-//! [`validate_s3_config`] are pure (no I/O) and are the single gate the transport
-//! functions call before doing anything else.
-//!
-//! ## Error handling (17.10)
-//!
-//! Transport and backup failures map to structured [`AppError`]s (`NETWORK`,
-//! `TIMEOUT`, `NOT_FOUND`, `IO`, …). Connection *tests* never surface a transport
-//! failure as an error: they return [`ConnectionTestResult`] with `success:
-//! false` and a human-readable message so the Frontend can show an explicit
-//! pass/fail (17.1, 17.3). Failures never delete or corrupt existing stored data
-//! or backups (17.10, 17.12).
-#![allow(dead_code)]
+//! [`backup_create`] snapshots SQLite with the online Backup API and copies
+//! other files separately (17.6). [`backup_list`] and [`backup_delete`] manage
+//! snapshots (17.8, 17.12). Restore runs through exclusive data-path maintenance
+//! and requires a restart (17.7).
 
 use std::ffi::OsStr;
 use std::fs;
@@ -53,7 +22,7 @@ use std::time::Duration;
 
 use rusqlite::Connection;
 
-use reqwest_dav::{Auth, ClientBuilder, DecodeError, Depth, Error as DavError};
+use reqwest_dav::{Auth, ClientBuilder, Depth, Error as DavError};
 use rusty_s3::{Bucket, Credentials, S3Action, UrlStyle};
 use serde::{Deserialize, Serialize};
 use url::Url;
@@ -72,8 +41,6 @@ use crate::storage::time::{millis_to_iso8601, now_millis};
 
 /// Connection-test request timeout for both WebDAV and S3 (17.1, 17.3).
 const TEST_TIMEOUT: Duration = Duration::from_secs(30);
-/// Request timeout applied to data-transfer operations (upload/download/stat).
-const TRANSFER_TIMEOUT: Duration = Duration::from_secs(300);
 /// Validity window of a presigned S3 URL. Independent of the request timeout; it
 /// only needs to outlast the time between signing and issuing the request.
 const PRESIGN_EXPIRY: Duration = Duration::from_secs(15 * 60);
@@ -82,16 +49,9 @@ const PRESIGN_EXPIRY: Duration = Duration::from_secs(15 * 60);
 // Shared result DTOs
 // ===========================================================================
 
-/// Explicit pass/fail outcome of a connection test (17.1, 17.3).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ConnectionTestResult {
-    /// Whether the connection attempt succeeded.
-    pub success: bool,
-    /// Human-readable description of the outcome.
-    pub message: String,
-    /// Native presentation can localize without parsing the legacy wire message.
-    #[serde(skip)]
+    /// `None` indicates a successful connection.
     pub failure: Option<ConnectionFailure>,
 }
 
@@ -105,23 +65,11 @@ pub enum ConnectionFailure {
 
 impl ConnectionTestResult {
     fn ok() -> Self {
-        Self {
-            success: true,
-            message: "Connection successful".to_string(),
-            failure: None,
-        }
+        Self { failure: None }
     }
 
     fn fail(failure: ConnectionFailure) -> Self {
-        let message = match failure {
-            ConnectionFailure::Denied => "Authentication failed, please check your credentials",
-            ConnectionFailure::Redirect => "Connection failed: redirects are not allowed",
-            ConnectionFailure::Timeout => "Connection failed: request timed out",
-            ConnectionFailure::Network => "Connection failed: check the endpoint and network",
-        };
         Self {
-            success: false,
-            message: message.into(),
             failure: Some(failure),
         }
     }
@@ -143,18 +91,6 @@ impl ConnectionTestResult {
             ConnectionFailure::Network
         })
     }
-}
-
-/// Result of a `stat` request: whether the remote object exists and, when known,
-/// its last-modified timestamp as an ISO_8601 string.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct StatResult {
-    /// Whether the remote object exists.
-    pub exists: bool,
-    /// Last-modified timestamp (ISO_8601, UTC), when reported by the server.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_modified: Option<String>,
 }
 
 // ===========================================================================
@@ -190,7 +126,7 @@ pub fn same_storage_origin(saved: &str, edited: &str) -> bool {
     }
 }
 
-/// WebDAV server configuration supplied by the Frontend.
+/// WebDAV server configuration for connection tests.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WebDavConfig {
@@ -227,19 +163,18 @@ pub fn validate_webdav_config(config: &WebDavConfig) -> Result<Url, AppError> {
     Ok(url)
 }
 
-/// Builds a `reqwest_dav` client for `config` with the given request timeout.
+/// Builds a `reqwest_dav` client for a connection test.
 ///
 /// The configuration must already have been validated by
 /// [`validate_webdav_config`]; this only constructs the transport after the
 /// shared SSRF pin.
 async fn build_dav_client(
     config: &WebDavConfig,
-    timeout: Duration,
     allow_private_network: bool,
 ) -> Result<reqwest_dav::Client, AppError> {
     let (_url, agent) = crate::services::network_safety::prepare_public_url(
         config.url.trim(),
-        timeout,
+        TEST_TIMEOUT,
         allow_private_network,
     )
     .await?;
@@ -258,42 +193,17 @@ async fn build_dav_client(
         .map_err(|e| AppError::network(format!("failed to build WebDAV client: {e}")))
 }
 
-/// Returns the HTTP status code carried by a `reqwest_dav` server error, if any.
-fn dav_status_code(error: &DavError) -> Option<u16> {
-    match error {
-        DavError::Decode(DecodeError::Server(server)) => Some(server.response_code),
-        _ => None,
-    }
-}
-
-/// Maps a `reqwest_dav` error to a structured [`AppError`] (17.10).
-fn map_dav_err(context: &str, error: DavError) -> AppError {
-    if let DavError::Reqwest(ref e) = error {
-        if e.is_timeout() {
-            return AppError::timeout(format!("{context}: request timed out"));
-        }
-    }
-    if let Some(code) = dav_status_code(&error) {
-        if code == 404 {
-            return AppError::not_found(format!("{context}: remote path not found"));
-        }
-        return AppError::network(format!("{context}: server returned HTTP {code}"));
-    }
-    AppError::network(format!("{context}: {error}"))
-}
-
 /// Tests a WebDAV connection with a 30-second timeout, returning an explicit
 /// pass/fail result (17.1).
 ///
 /// A malformed configuration is rejected with `VALIDATION` and issues no request
-/// (17.13). Network, auth, and server failures are reported as `success: false`
-/// rather than as an error, so the Frontend always receives a definite outcome.
+/// (17.13). Network, auth, and server failures are classified in the result.
 pub async fn webdav_test(
     config: &WebDavConfig,
     allow_private_network: bool,
 ) -> Result<ConnectionTestResult, AppError> {
     validate_webdav_config(config)?;
-    let client = build_dav_client(config, TEST_TIMEOUT, allow_private_network).await?;
+    let client = build_dav_client(config, allow_private_network).await?;
 
     // list_rsp prints XML errors (including untrusted response text). Use the
     // same parser and entity validation without emitting provider diagnostics.
@@ -326,110 +236,11 @@ pub async fn webdav_test(
     })
 }
 
-/// Uploads `data` to the WebDAV server at `remote_path` (17.2).
-///
-/// Rejects malformed config with `VALIDATION` before any request (17.13).
-pub async fn webdav_upload(
-    config: &WebDavConfig,
-    remote_path: &str,
-    data: Vec<u8>,
-    allow_private_network: bool,
-) -> Result<(), AppError> {
-    validate_webdav_config(config)?;
-    let client = build_dav_client(config, TRANSFER_TIMEOUT, allow_private_network).await?;
-    client
-        .put(remote_path, data)
-        .await
-        .map_err(|e| map_dav_err("WebDAV upload failed", e))
-}
-
-/// Downloads the WebDAV object at `remote_path`, returning its bytes (17.2).
-///
-/// Returns `NOT_FOUND` when the remote object does not exist, and rejects
-/// malformed config with `VALIDATION` before any request (17.13).
-pub async fn webdav_download(
-    config: &WebDavConfig,
-    remote_path: &str,
-    allow_private_network: bool,
-) -> Result<Vec<u8>, AppError> {
-    validate_webdav_config(config)?;
-    let client = build_dav_client(config, TRANSFER_TIMEOUT, allow_private_network).await?;
-    let response = client
-        .get(remote_path)
-        .await
-        .map_err(|e| map_dav_err("WebDAV download failed", e))?;
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|e| AppError::network(format!("WebDAV download failed: {e}")))?;
-    Ok(bytes.to_vec())
-}
-
-/// Retrieves metadata for the WebDAV object at `remote_path` (17.2).
-///
-/// Returns `{ exists: false }` when the object is absent, and rejects malformed
-/// config with `VALIDATION` before any request (17.13).
-pub async fn webdav_stat(
-    config: &WebDavConfig,
-    remote_path: &str,
-    allow_private_network: bool,
-) -> Result<StatResult, AppError> {
-    validate_webdav_config(config)?;
-    let client = build_dav_client(config, TRANSFER_TIMEOUT, allow_private_network).await?;
-    match client.list(remote_path, Depth::Number(0)).await {
-        Ok(entities) => {
-            let last_modified = entities.first().map(|entity| match entity {
-                reqwest_dav::list_cmd::ListEntity::File(file) => {
-                    millis_to_iso8601(file.last_modified.timestamp_millis())
-                }
-                reqwest_dav::list_cmd::ListEntity::Folder(folder) => {
-                    millis_to_iso8601(folder.last_modified.timestamp_millis())
-                }
-            });
-            Ok(StatResult {
-                exists: true,
-                last_modified,
-            })
-        }
-        Err(e) => match dav_status_code(&e) {
-            Some(404) => Ok(StatResult {
-                exists: false,
-                last_modified: None,
-            }),
-            _ => Err(map_dav_err("WebDAV stat failed", e)),
-        },
-    }
-}
-
-/// Ensures the WebDAV collection at `remote_path` exists, creating it when absent
-/// (17.2).
-///
-/// Rejects malformed config with `VALIDATION` before any request (17.13).
-pub async fn webdav_ensure_dir(
-    config: &WebDavConfig,
-    remote_path: &str,
-    allow_private_network: bool,
-) -> Result<(), AppError> {
-    validate_webdav_config(config)?;
-    let client = build_dav_client(config, TRANSFER_TIMEOUT, allow_private_network).await?;
-
-    match client.list(remote_path, Depth::Number(0)).await {
-        Ok(_) => Ok(()), // Already exists.
-        Err(e) => match dav_status_code(&e) {
-            Some(404) => client
-                .mkcol(remote_path)
-                .await
-                .map_err(|e| map_dav_err("WebDAV directory creation failed", e)),
-            _ => Err(map_dav_err("WebDAV directory check failed", e)),
-        },
-    }
-}
-
 // ===========================================================================
 // S3 configuration (17.13)
 // ===========================================================================
 
-/// S3 (or S3-compatible) bucket configuration supplied by the Frontend.
+/// S3 (or S3-compatible) bucket configuration.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct S3Config {
@@ -489,55 +300,26 @@ pub fn validate_s3_config(config: &S3Config) -> Result<Bucket, AppError> {
     .map_err(|e| AppError::validation(format!("invalid S3 bucket configuration: {e}")))
 }
 
-/// Returns the [`Credentials`] for `config` (call only after validation).
-fn s3_credentials(config: &S3Config) -> Credentials {
-    Credentials::new(
-        config.access_key_id.trim().to_string(),
-        config.secret_access_key.trim().to_string(),
-    )
-}
-
-/// Builds a DNS-pinned `reqwest` client for S3 requests with the given timeout.
-async fn build_s3_agent(
-    endpoint: &str,
-    timeout: Duration,
-    allow_private_network: bool,
-) -> Result<reqwest::Client, AppError> {
-    let (_url, client) = crate::services::network_safety::prepare_public_url(
-        endpoint,
-        timeout,
-        allow_private_network,
-    )
-    .await?;
-    Ok(client)
-}
-
-/// Normalizes an object key by stripping leading slashes (mirrors the reference).
-fn normalize_key(key: &str) -> &str {
-    key.trim_start_matches('/')
-}
-
-/// Maps a `reqwest` transport error to a structured [`AppError`] (17.10).
-fn map_reqwest_err(context: &str, e: reqwest::Error) -> AppError {
-    if e.is_timeout() {
-        AppError::timeout(format!("{context}: request timed out"))
-    } else {
-        AppError::network(format!("{context}: {e}"))
-    }
-}
-
 /// Tests an S3 connection with a 30-second timeout, returning an explicit
 /// pass/fail result (17.3).
 ///
 /// A malformed configuration is rejected with `VALIDATION` and issues no request
-/// (17.13). Transport/auth failures are reported as `success: false`.
+/// (17.13). Transport and authentication failures are classified in the result.
 pub async fn s3_test(
     config: &S3Config,
     allow_private_network: bool,
 ) -> Result<ConnectionTestResult, AppError> {
     let bucket = validate_s3_config(config)?;
-    let credentials = s3_credentials(config);
-    let agent = build_s3_agent(&config.endpoint, TEST_TIMEOUT, allow_private_network).await?;
+    let credentials = Credentials::new(
+        config.access_key_id.trim().to_string(),
+        config.secret_access_key.trim().to_string(),
+    );
+    let (_, agent) = crate::services::network_safety::prepare_public_url(
+        &config.endpoint,
+        TEST_TIMEOUT,
+        allow_private_network,
+    )
+    .await?;
 
     let signed = bucket.head_bucket(Some(&credentials)).sign(PRESIGN_EXPIRY);
 
@@ -545,130 +327,6 @@ pub async fn s3_test(
         Ok(response) if response.status().is_success() => ConnectionTestResult::ok(),
         Ok(response) => ConnectionTestResult::rejected(response.status()),
         Err(error) => ConnectionTestResult::transport(error),
-    })
-}
-
-/// Uploads `data` to the S3 object `key` (17.4).
-///
-/// Rejects malformed config with `VALIDATION` before any request (17.13).
-pub async fn s3_upload(
-    config: &S3Config,
-    key: &str,
-    data: Vec<u8>,
-    allow_private_network: bool,
-) -> Result<(), AppError> {
-    let bucket = validate_s3_config(config)?;
-    let credentials = s3_credentials(config);
-    let agent = build_s3_agent(&config.endpoint, TRANSFER_TIMEOUT, allow_private_network).await?;
-
-    let signed = bucket
-        .put_object(Some(&credentials), normalize_key(key))
-        .sign(PRESIGN_EXPIRY);
-
-    let response = agent
-        .put(signed)
-        .body(data)
-        .send()
-        .await
-        .map_err(|e| map_reqwest_err("S3 upload failed", e))?;
-
-    if response.status().is_success() {
-        Ok(())
-    } else {
-        Err(AppError::network(format!(
-            "S3 upload failed: server returned HTTP {}",
-            response.status().as_u16()
-        )))
-    }
-}
-
-/// Downloads the S3 object `key`, returning its bytes (17.4).
-///
-/// Returns `NOT_FOUND` when the object does not exist, and rejects malformed
-/// config with `VALIDATION` before any request (17.13).
-pub async fn s3_download(
-    config: &S3Config,
-    key: &str,
-    allow_private_network: bool,
-) -> Result<Vec<u8>, AppError> {
-    let bucket = validate_s3_config(config)?;
-    let credentials = s3_credentials(config);
-    let agent = build_s3_agent(&config.endpoint, TRANSFER_TIMEOUT, allow_private_network).await?;
-
-    let signed = bucket
-        .get_object(Some(&credentials), normalize_key(key))
-        .sign(PRESIGN_EXPIRY);
-
-    let response = agent
-        .get(signed)
-        .send()
-        .await
-        .map_err(|e| map_reqwest_err("S3 download failed", e))?;
-
-    let status = response.status();
-    if status.as_u16() == 404 {
-        return Err(AppError::not_found(format!("S3 object `{key}` not found")));
-    }
-    if !status.is_success() {
-        return Err(AppError::network(format!(
-            "S3 download failed: server returned HTTP {}",
-            status.as_u16()
-        )));
-    }
-
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|e| map_reqwest_err("S3 download failed", e))?;
-    Ok(bytes.to_vec())
-}
-
-/// Retrieves metadata for the S3 object `key` (17.4).
-///
-/// Returns `{ exists: false }` when the object is absent, and rejects malformed
-/// config with `VALIDATION` before any request (17.13).
-pub async fn s3_stat(
-    config: &S3Config,
-    key: &str,
-    allow_private_network: bool,
-) -> Result<StatResult, AppError> {
-    let bucket = validate_s3_config(config)?;
-    let credentials = s3_credentials(config);
-    let agent = build_s3_agent(&config.endpoint, TRANSFER_TIMEOUT, allow_private_network).await?;
-
-    let signed = bucket
-        .head_object(Some(&credentials), normalize_key(key))
-        .sign(PRESIGN_EXPIRY);
-
-    let response = agent
-        .head(signed)
-        .send()
-        .await
-        .map_err(|e| map_reqwest_err("S3 stat failed", e))?;
-
-    let status = response.status();
-    if status.as_u16() == 404 {
-        return Ok(StatResult {
-            exists: false,
-            last_modified: None,
-        });
-    }
-    if !status.is_success() {
-        return Err(AppError::network(format!(
-            "S3 stat failed: server returned HTTP {}",
-            status.as_u16()
-        )));
-    }
-
-    let last_modified = response
-        .headers()
-        .get(reqwest::header::LAST_MODIFIED)
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_string);
-
-    Ok(StatResult {
-        exists: true,
-        last_modified,
     })
 }
 
@@ -872,16 +530,6 @@ pub struct BackupEntry {
     pub created_at: String,
 }
 
-/// Result of a restore request: whether the app must restart (17.7).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RestoreResult {
-    /// The restored backup's identifier.
-    pub id: String,
-    /// Whether a restart is required to complete the restore (always `true`).
-    pub restart_required: bool,
-}
-
 /// Returns `true` when `id` is a safe backup identifier: non-empty and composed
 /// only of ASCII alphanumerics, `-`, or `_`.
 ///
@@ -997,43 +645,6 @@ fn snapshot_library(
         snapshot_database(&conn, &target)?;
     }
     copy_non_database_entries(data_dir, dest)
-}
-
-fn sidecar_dir(data_dir: &Path, suffix: &str) -> Result<PathBuf, AppError> {
-    let parent = data_dir
-        .parent()
-        .ok_or_else(|| AppError::io("data directory must have a parent for restore"))?;
-    let name = data_dir
-        .file_name()
-        .ok_or_else(|| AppError::io("data directory must have a file name for restore"))?;
-    let mut sidecar = name.to_os_string();
-    sidecar.push(suffix);
-    Ok(parent.join(sidecar))
-}
-
-fn remove_dir_if_exists(path: &Path) -> Result<(), AppError> {
-    if path.exists() {
-        fs::remove_dir_all(path)
-            .map_err(|e| AppError::io(format!("failed to remove `{}`: {e}", path.display())))?;
-    }
-    Ok(())
-}
-
-/// Clears a leftover `.next` copy. Recovers `.prev` when `data_dir` is missing so
-/// an interrupted restore cannot delete the only remaining live data. A stale
-/// `.prev` next to an intact `data_dir` is leftover and is removed.
-fn prepare_restore_sidecars(data_dir: &Path, next: &Path, prev: &Path) -> Result<(), AppError> {
-    remove_dir_if_exists(next)?;
-    if data_dir.exists() {
-        remove_dir_if_exists(prev)?;
-    } else if prev.exists() {
-        fs::rename(prev, data_dir).map_err(|e| {
-            AppError::io(format!(
-                "failed to recover data directory from sidecar: {e}"
-            ))
-        })?;
-    }
-    Ok(())
 }
 
 /// Reads and parses the manifest for the backup at `backup_dir`.
@@ -1175,71 +786,6 @@ pub fn backup_delete(backup_root: &Path, id: &str) -> Result<(), AppError> {
         .map_err(|e| AppError::io(format!("failed to delete backup `{id}`: {e}")))
 }
 
-/// Restores the upgrade backup `id` into `data_dir` and reports restart-required
-/// (17.7).
-///
-/// Returns `NOT_FOUND` for a malformed or unknown id, leaving stored data and
-/// backups unchanged (17.12). The snapshot is copied into a sidecar (`data.next`)
-/// and swapped into place; the live directory is never deleted first. On
-/// promotion failure the original directory remains and the error is `IO`.
-/// Callers that hold a connection pool should unload it before this call.
-pub fn backup_restore(
-    data_dir: &Path,
-    backup_root: &Path,
-    id: &str,
-) -> Result<RestoreResult, AppError> {
-    if !is_valid_backup_id(id) {
-        return Err(AppError::not_found(format!("backup `{id}` not found")));
-    }
-    let backup_dir = backup_root.join(id);
-    if !backup_dir.is_dir() {
-        return Err(AppError::not_found(format!("backup `{id}` not found")));
-    }
-    let data_snapshot = backup_dir.join("data");
-    if !data_snapshot.is_dir() {
-        return Err(AppError::not_found(format!(
-            "backup `{id}` has no data snapshot"
-        )));
-    }
-
-    prepare_restore_sidecars(
-        data_dir,
-        &sidecar_dir(data_dir, ".next")?,
-        &sidecar_dir(data_dir, ".prev")?,
-    )?;
-    crate::services::data_path::replace_data_directory(&data_snapshot, data_dir)
-        .map_err(|failure| failure.error)?;
-    Ok(RestoreResult {
-        id: id.to_string(),
-        restart_required: true,
-    })
-}
-
-/// The command uses the detailed failure to keep admission closed after failed rollback.
-pub(crate) fn backup_restore_for_handoff(
-    data_dir: &Path,
-    backup_root: &Path,
-    id: &str,
-) -> Result<RestoreResult, crate::services::data_path::TransitionFailure> {
-    if !is_valid_backup_id(id) {
-        return Err(AppError::not_found(format!("backup {id} not found")).into());
-    }
-    let source = backup_root.join(id).join("data");
-    if !source.is_dir() {
-        return Err(AppError::not_found(format!("backup {id} has no data snapshot")).into());
-    }
-    prepare_restore_sidecars(
-        data_dir,
-        &sidecar_dir(data_dir, ".next")?,
-        &sidecar_dir(data_dir, ".prev")?,
-    )?;
-    crate::services::data_path::replace_data_directory(&source, data_dir)?;
-    Ok(RestoreResult {
-        id: id.to_string(),
-        restart_required: true,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1261,10 +807,7 @@ mod tests {
             drop(endpoint);
         };
         let (result, ()) = tokio::join!(s3_test(&config, true), close);
-        let outcome = result.unwrap();
-        assert!(!outcome.success);
-        assert!(!outcome.message.contains("X-Amz-"));
-        assert!(!outcome.message.contains("synthetic-"));
+        assert_eq!(result.unwrap().failure, Some(ConnectionFailure::Network));
     }
 
     // --- WebDAV config validation (17.13) ---------------------------------
@@ -1408,7 +951,7 @@ mod tests {
         .await
         .unwrap();
         assert!(
-            !result.success,
+            result.failure.is_some(),
             "private URL must be attempted after policy: {result:?}"
         );
     }
@@ -1680,39 +1223,6 @@ mod tests {
     }
 
     #[test]
-    fn backup_restore_reports_restart_required_and_restores_data() {
-        let tmp = TempDir::new().unwrap();
-        let (data, backup_root) = backup_dirs(tmp.path());
-        let entry = backup_create(&data, &backup_root).unwrap();
-
-        // Mutate the live data after the backup.
-        seed_sqlite(&data.join(DATABASE_FILE_NAME), "CHANGED");
-        fs::write(data.join("extra.txt"), b"new").unwrap();
-
-        let result = backup_restore(&data, &backup_root, &entry.id).unwrap();
-        assert!(result.restart_required);
-        assert_eq!(result.id, entry.id);
-
-        // The snapshot's contents are restored; the post-backup file is gone.
-        assert_eq!(read_marker(&data.join(DATABASE_FILE_NAME)), "DBDATA");
-        assert!(!data.join("extra.txt").exists());
-        assert!(!sidecar_dir(&data, ".next").unwrap().exists());
-        assert!(!sidecar_dir(&data, ".prev").unwrap().exists());
-    }
-
-    #[test]
-    fn backup_restore_unknown_returns_not_found_and_leaves_data() {
-        let tmp = TempDir::new().unwrap();
-        let (data, backup_root) = backup_dirs(tmp.path());
-        fs::create_dir_all(&backup_root).unwrap();
-
-        let err = backup_restore(&data, &backup_root, "nope").unwrap_err();
-        assert_eq!(err.code, ErrorCode::NotFound);
-        // Existing data is unchanged (17.12).
-        assert_eq!(read_marker(&data.join(DATABASE_FILE_NAME)), "DBDATA");
-    }
-
-    #[test]
     fn backup_create_snapshot_is_consistent_under_wal_writes() {
         let tmp = TempDir::new().unwrap();
         let data = tmp.path().join("data");
@@ -1808,74 +1318,26 @@ mod tests {
         let pool = crate::storage::create_pool(data.join(DATABASE_FILE_NAME)).unwrap();
         let _held = pool.get().unwrap();
 
-        match backup_restore(&data, &backup_root, &entry.id) {
-            Ok(result) => {
-                assert!(result.restart_required);
+        let snapshot = backup_directory(&backup_root, &entry.id)
+            .unwrap()
+            .join("data");
+        match crate::services::data_path::replace_data_directory(&snapshot, &data) {
+            Ok(()) => {
                 assert_eq!(read_marker(&data.join(DATABASE_FILE_NAME)), "DBDATA");
                 assert!(!data.join("marker.txt").exists());
             }
-            Err(err) => {
-                assert_eq!(err.code, ErrorCode::Io);
+            Err(failure) => {
+                assert_eq!(failure.error.code, ErrorCode::Io);
+                assert!(!failure.rollback_failed);
                 assert_eq!(fs::read_to_string(data.join("marker.txt")).unwrap(), "LIVE");
                 assert_eq!(read_marker(&data.join(DATABASE_FILE_NAME)), "CHANGED");
             }
         }
-        assert!(!sidecar_dir(&data, ".next").unwrap().exists());
-    }
-
-    #[test]
-    fn prepare_restore_sidecars_recovers_prev_when_data_missing() {
-        let tmp = TempDir::new().unwrap();
-        let data = tmp.path().join("data");
-        let prev = tmp.path().join("data.prev");
-        let next = tmp.path().join("data.next");
-        fs::create_dir_all(&prev).unwrap();
-        fs::write(prev.join("keep.txt"), b"ORIG").unwrap();
-        fs::create_dir_all(&next).unwrap();
-        fs::write(next.join("stale.txt"), b"NEXT").unwrap();
-
-        prepare_restore_sidecars(&data, &next, &prev).unwrap();
-
-        assert_eq!(fs::read_to_string(data.join("keep.txt")).unwrap(), "ORIG");
-        assert!(!prev.exists());
-        assert!(!next.exists());
-    }
-
-    #[test]
-    fn prepare_restore_sidecars_drops_stale_prev_when_data_exists() {
-        let tmp = TempDir::new().unwrap();
-        let data = tmp.path().join("data");
-        let prev = tmp.path().join("data.prev");
-        let next = tmp.path().join("data.next");
-        fs::create_dir_all(&data).unwrap();
-        fs::write(data.join("live.txt"), b"LIVE").unwrap();
-        fs::create_dir_all(&prev).unwrap();
-        fs::write(prev.join("old.txt"), b"OLD").unwrap();
-
-        prepare_restore_sidecars(&data, &next, &prev).unwrap();
-
-        assert_eq!(fs::read_to_string(data.join("live.txt")).unwrap(), "LIVE");
-        assert!(!prev.exists());
-        assert!(!data.join("old.txt").exists());
-    }
-
-    #[test]
-    fn backup_restore_recovers_prev_sidecar_when_data_missing() {
-        let tmp = TempDir::new().unwrap();
-        let (data, backup_root) = backup_dirs(tmp.path());
-        let entry = backup_create(&data, &backup_root).unwrap();
-        seed_sqlite(&data.join(DATABASE_FILE_NAME), "CHANGED");
-        fs::write(data.join("marker.txt"), b"LIVE").unwrap();
-        let prev = sidecar_dir(&data, ".prev").unwrap();
-        fs::rename(&data, &prev).unwrap();
-        assert!(!data.exists());
-
-        let result = backup_restore(&data, &backup_root, &entry.id).unwrap();
-        assert!(result.restart_required);
-        assert_eq!(read_marker(&data.join(DATABASE_FILE_NAME)), "DBDATA");
-        assert!(!data.join("marker.txt").exists());
-        assert!(!prev.exists());
-        assert!(!sidecar_dir(&data, ".next").unwrap().exists());
+        assert!(!fs::read_dir(tmp.path()).unwrap().any(|entry| {
+            let name = entry.unwrap().file_name();
+            let name = name.to_string_lossy();
+            name.starts_with(".prompthub-staging-") || name.starts_with(".prompthub-backup-")
+        }));
     }
 
     #[test]

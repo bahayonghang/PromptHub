@@ -123,7 +123,6 @@ fn main() -> ExitCode {
         .app_id(APPLICATION_ID)
         .capabilities(capabilities)
         .main_window(window);
-    let claim_failed = base.is_none();
     let context = nsh_core::element::EngineContext::default().with(launch);
     let options = AppOptions {
         title: "PromptHub".into(),
@@ -136,8 +135,9 @@ fn main() -> ExitCode {
     };
     let result = run_app(AppSource::Rust(root), options);
     // The renderer has exited; join any startup or in-flight helper worker here.
-    context.get::<startup::Launch>().unwrap().shutdown();
-    if claim_failed {
+    let status = context.get::<startup::Launch>().unwrap().shutdown();
+    // Only a successful activation before starting the renderer may return 73.
+    if status != ExitCode::SUCCESS || result == startup::Mode::ExistingLibrary.activated() {
         return ExitCode::FAILURE;
     }
     prompthub_native::update::exit_code(result)

@@ -1,11 +1,16 @@
 [workspace]
-resolver = "2"
-members = ["crates/core", "crates/helper", "src-tauri"]
+resolver = "3"
+members = ["native", "crates/core", "crates/helper"]
+exclude = ["native/vendor/gpui-fast-d3d11"]
+
+# See native/vendor/README.md for provenance and the Windows renderer patch.
+[patch.crates-io]
+gpui-fast-d3d11 = { path = "native/vendor/gpui-fast-d3d11" }
 
 [workspace.package]
 version = "1.0.0"
 edition = "2021"
-rust-version = "1.90"
+rust-version = "1.100"
 
 [workspace.dependencies]
 dirs = "7"
@@ -14,10 +19,3 @@ rusqlite = { version = "0.37", features = ["backup", "bundled"] }
 serde_json = "1"
 tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
-
-[profile.release]
-panic = "abort"
-codegen-units = 1
-lto = true
-opt-level = "s"
-strip = true

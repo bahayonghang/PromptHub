@@ -279,8 +279,7 @@ fn recent_daily(
         .map_err(|_| AppError::internal("recent-daily window bucket count mismatch"))
 }
 
-/// Native counterpart of the Runtime Bridge client's localDayLabel. Calendar
-/// labels are already local dates, whereas revision timestamps are instants.
+/// Calendar labels are already local dates, whereas revision timestamps are instants.
 pub fn local_day_label(value: &str) -> String {
     label_in(value, &Local)
 }

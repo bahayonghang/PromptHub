@@ -177,8 +177,8 @@ impl Draft {
                 Some(ConnectionFailure::Denied) => TestOutcome::Denied,
                 Some(ConnectionFailure::Redirect) => TestOutcome::Redirect,
                 Some(ConnectionFailure::Timeout) => TestOutcome::Timeout,
-                None if result.success => TestOutcome::Connected,
-                _ => TestOutcome::Failed,
+                Some(ConnectionFailure::Network) => TestOutcome::Failed,
+                None => TestOutcome::Connected,
             },
         }
     }

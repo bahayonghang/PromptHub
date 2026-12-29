@@ -2,7 +2,7 @@
 //!
 //! [`AppState`] holds the process-wide resources that operations and services
 //! depend on: the SQLite connection pool, the resolved [`RuntimePaths`],
-//! the in-memory encryption state, the in-flight AI/sync request registry,
+//! the in-memory encryption state, the in-flight evaluation request registry,
 //! and a `ready` flag that gates command
 //! execution until startup initialization completes (design: "Application State
 //! and Startup Sequence"; Requirements 2.2, 4.6, 4.7).
@@ -21,11 +21,8 @@ use crate::error::AppError;
 use crate::logging;
 use crate::storage::DbPool;
 
-/// Handle for an in-flight cancellable request (AI/sync).
-///
-/// A [`CancellationToken`] the AI_Client (task 11.1) registers when an outbound
-/// request starts and cancels to abort that request and stop emitting further
-/// events for it (Requirement 16.7).
+/// Cancellation token for a specific evaluation request. Reusing a request
+/// ID cannot give an old handle control over a later run (Requirement 16.7).
 #[derive(Debug, Clone)]
 pub struct RequestHandle {
     token: CancellationToken,
@@ -61,8 +58,6 @@ impl Drop for RegisteredRequest<'_> {
 ///
 /// These mirror the five directories the Data_Path_Manager resolves under the
 /// platform's per-user application-data root (data, media, rule, backup, log).
-/// Defined minimally here; task 23.1 wires up the real resolution and
-/// writability checks.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RuntimePaths {
     /// Structured application data (SQLite database) directory.
@@ -269,12 +264,12 @@ pub struct AppState {
     operations: Arc<OperationGate>,
     /// In-memory encryption key and authorization generation.
     pub encryption: Mutex<EncryptionState>,
-    /// Registry of in-flight AI/sync requests keyed by request id.
+    /// Registry of in-flight evaluation requests keyed by request ID.
     pub requests: Mutex<HashMap<String, RequestHandle>>,
     /// Gates command execution; `false` until startup initialization succeeds.
     ready: AtomicBool,
     /// Fatal initialization error, set when the startup sequence fails so the
-    /// Frontend can surface it (Requirements 4.7, 23.3). `None` while startup is
+    /// desktop can surface it (Requirements 4.7, 23.3). `None` while startup is
     /// in progress or has succeeded. Stores the original [`AppError`] so
     /// `ensure_ready` can return the original [`ErrorCode`] instead of wrapping
     /// the message as `INTERNAL`.
@@ -474,7 +469,7 @@ impl AppState {
     }
 
     /// Records a fatal initialization error and clears the `ready` flag so every
-    /// command stays gated and the Frontend can surface the failure
+    /// command stays gated and the desktop can surface the failure
     /// (Requirements 4.7, 23.3). Recovers a poisoned mutex so the original code
     /// is still available to `ensure_ready`.
     pub fn set_init_error(&self, error: AppError) {
@@ -537,28 +532,6 @@ impl AppState {
             id: id.to_owned(),
             handle: self.register_request(id)?,
         })
-    }
-
-    /// Cancels the in-flight request registered under `request_id`, if any, and
-    /// removes it from the registry. Returns `true` when a request was found and
-    /// cancelled (Requirement 16.7).
-    pub fn cancel_request(&self, request_id: &str) -> Result<bool, AppError> {
-        let token = logging::lock_mutex(&self.requests, "request registry")?.remove(request_id);
-        Ok(match token {
-            Some(token) => {
-                token.cancel();
-                true
-            }
-            None => false,
-        })
-    }
-
-    /// Removes a request from the registry without cancelling it. Called when a
-    /// request finishes normally so completed ids do not accumulate. A no-op when
-    /// the id is absent (already cancelled/removed).
-    pub fn finish_request(&self, request_id: &str) -> Result<(), AppError> {
-        logging::lock_mutex(&self.requests, "request registry")?.remove(request_id);
-        Ok(())
     }
 }
 
@@ -768,18 +741,13 @@ mod tests {
     }
 
     #[test]
-    fn cancel_request_cancels_and_removes_the_token() {
+    fn cancelled_registration_stays_owned_until_completion() {
         let state = AppState::default();
-        let token = state.register_request("req-1").unwrap();
-        assert!(state.cancel_request("req-1").unwrap());
-        assert!(token.is_cancelled());
-        assert!(!state.requests.lock().unwrap().contains_key("req-1"));
-    }
-
-    #[test]
-    fn cancel_request_returns_false_for_unknown_id() {
-        let state = AppState::default();
-        assert!(!state.cancel_request("missing").unwrap());
+        let pending = state.register_owned_request("req-1").unwrap();
+        pending.handle.cancel();
+        assert!(state.requests.lock().unwrap()["req-1"].is_cancelled());
+        drop(pending);
+        assert!(state.requests.lock().unwrap().is_empty());
     }
 
     #[test]
@@ -792,10 +760,11 @@ mod tests {
     }
 
     #[test]
-    fn finish_request_removes_without_cancelling() {
+    fn completion_removes_without_cancelling() {
         let state = AppState::default();
-        let token = state.register_request("req-1").unwrap();
-        state.finish_request("req-1").unwrap();
+        let pending = state.register_owned_request("req-1").unwrap();
+        let token = pending.handle.clone();
+        drop(pending);
         assert!(!token.is_cancelled());
         assert!(!state.requests.lock().unwrap().contains_key("req-1"));
     }
@@ -809,10 +778,6 @@ mod tests {
         }));
         assert!(state.requests.lock().is_err());
         let err = state.register_request("req-1").unwrap_err();
-        assert_eq!(err.code_str(), "INTERNAL");
-        let err = state.cancel_request("req-1").unwrap_err();
-        assert_eq!(err.code_str(), "INTERNAL");
-        let err = state.finish_request("req-1").unwrap_err();
         assert_eq!(err.code_str(), "INTERNAL");
     }
 
@@ -940,11 +905,11 @@ mod tests {
         let new = state.register_owned_request("same").unwrap();
         assert!(old.handle.is_cancelled());
         drop(old);
-        assert!(state.cancel_request("same").unwrap());
-        assert!(new.handle.is_cancelled());
-        assert!(state.requests.lock().unwrap().is_empty());
+        new.handle.cancel();
+        assert!(state.requests.lock().unwrap()["same"].is_cancelled());
         assert!(state.begin_handoff(Duration::ZERO).is_err());
         drop(new);
+        assert!(state.requests.lock().unwrap().is_empty());
         drop(new_lease);
         assert!(state.begin_handoff(Duration::ZERO).is_err());
         drop(old_lease);

@@ -1,17 +1,15 @@
 # Five-harness project workflows
 
-Observed 2026-09-30 (historical audit baseline), subsequently migrated to
-`mini-trellis`. Under `mini-trellis`, `.trellis/` acts as a memory layer only
-(spec, research inbox, and developer journals); it does not create or drive
-tasks, and legacy task/workflow runtime files (the old version marker, workflow
-guide, `task.py`, and `cli_adapter.py`) were retired. Managed memory-layer
-assets are tracked in `.trellis/.mini-trellis-manifest.json`.
+This repository uses mini-trellis for project memory. Start at
+[the knowledge catalog](../.trellis/index.md). The managed assets are listed
+in `.trellis/.mini-trellis-manifest.json`. Work assignments and permissions
+come from the live session.
 
 ## Shared authority and reconstruction
 
 Applicability: Claude Code, Codex, Grok Build, Kimi Code, and Oh My Pi (OMP).
-`AGENTS.md` owns application rules. The root, `native/`, `crates/`, `src/` and
-`src-tauri/` each require an `AGENTS.md` and a `CLAUDE.md` that imports it.
+`AGENTS.md` owns application rules. The root, `native/` and `crates/` each
+require an `AGENTS.md` and a `CLAUDE.md` that imports it.
 Only the root import file may add a loading note. Read the scoped rules before
 editing a layer, including `crates/AGENTS.md` for the shared core and helper.
 
@@ -26,69 +24,41 @@ target and authorization.
 
 ## Entrypoints and context routes
 
-| Harness | Local entrypoint and role files | Task context |
+| Harness | Entry point | Context boundary |
 | --- | --- | --- |
-| Claude Code | `CLAUDE.md`; `.claude/agents/trellis-{implement,check,research}.md`; `.claude/settings.json` | Hook injection when hooks actually fire; otherwise explicit role fallback. |
-| Codex | Root-to-cwd `AGENTS.md`; `.codex/agents/trellis-{implement,check,research}.toml`; `.codex/hooks.json`; `.agents/skills/` | Trusted SubagentStart injection or role-specific pull. Nested instructions below cwd require an explicit read. |
-| Grok Build | `AGENTS.md` and `CLAUDE.md` discovered by inspect; `.grok/agents/trellis-{implement,check,research}.md` | Explicit pull; the nine local Claude-compatible project hooks were disabled. |
-| Kimi Code | `.kimi-code/agents/trellis-{implement,check,research}.md` plus matching `.kimi-code/skills/trellis-*/SKILL.md` | Current definitions request custom-agent dispatch and explicit pull. File presence does not prove native discovery or invocation. |
-| OMP | `.omp/agents/trellis-{implement,check,research}.md`; `.omp/commands/`; `.omp/extensions/trellis/index.ts` | Extension injection when active; otherwise explicit role fallback. |
+| Claude Code | Root `CLAUDE.md`, then nested imports when files are read | Check whether hooks ran before relying on injected context. |
+| Codex | `AGENTS.md` from the root to the working directory | Read deeper instructions explicitly. Trust and hook approval are local. |
+| Grok Build | The audit found both instruction names and three local roles | Nine project hooks were disabled. Inspect the current session before relying on hooks. |
+| Kimi Code | Local agent definitions and matching role skills | File presence does not prove native discovery or invocation. |
+| OMP | Local agent definitions, commands and extensions | Use injected context only when the extension is active. |
 
-Every dispatch begins with `Active task: <path>`. Implement/check children must
-be told they already have that role and must not recursively spawn the same role.
-
-### Implement and check fallback
-
-Follow the selected native role. Use a complete injected payload when available.
-If a saved full-hook-output path is advertised, read that file first. Otherwise
-use the dispatch task path; use `task.py current --source` only where the native
-role allows that fallback. Ask the coordinator if neither resolves. Read the
-corresponding `implement.jsonl` or `check.jsonl`, skipping seed rows without a
-`file` field, then `prd.md`, `design.md`, and `implement.md` when present.
-For an uncurated manifest, list relevant specs with
-`python .trellis/scripts/get_context.py --mode packages` and select by scope.
-
-### Research fallback
-
-Research has a separate context and write boundary. The current Codex research
-role accepts injected research context or the explicit dispatch task path. It
-prohibits `task.py current` and loading `implement.jsonl` or `check.jsonl`.
-Ask the coordinator for a missing path. Read the research question, relevant
-source/specs and write findings only under `<task>/research/`. Do not apply the
-implement/check fallback to a role that prohibits it.
+Give each worker the assignment, allowed paths, relevant specs and verification
+authority. If injection is incomplete, read the supplied source or ask the
+coordinator for the missing scope. Do not infer a task path from a different
+session. Keep research separate from implementation and do not recursively
+dispatch the same role. The memory layer does not create tasks or supply task
+manifests.
 
 ## Workflow renderer contract
 
-`.trellis/scripts/common/workflow_phase.py` remains shipped in `mini-trellis`
-and maps canonical short IDs (`claude`, `kimi`, `omp`, `dsh`) to their display
-marker labels (`Claude Code`, `Kimi Code`, `Oh My Pi`, `DeepSeek Harness`),
-while Codex defaults to `codex-sub-agent` and explicit inline mode selects
-`codex-inline`. Because `mini-trellis` retired the legacy workflow guide,
-`test_workflow_phase.py` verifies `resolve_effective_platform`,
-`filter_platform`, `_parse_marker`, and fixture-backed extraction directly
-without assuming a repository workflow guide.
+The packaged `.trellis/scripts/common/workflow_phase.py` helpers can render
+platform-specific sections from a supplied document. Resolve the platform with
+`resolve_effective_platform` before calling `filter_platform`. A short ID such
+as `omp` does not match a display marker such as `Oh My Pi` on its own.
+Codex auto and explicit inline dispatch select different blocks.
 
-Use `resolve_effective_platform` before `filter_platform`. A direct low-level
-filter call with an unresolved short ID intentionally omits display-label
-blocks.
-
-```sh
-python -B -X utf8 -m unittest discover -s .trellis/scripts/tests -p 'test_*.py'
-```
-
-Run the tests after updates. Preserve historical failure receipts.
+`.trellis/scripts/tests/test_workflow_phase.py` supplies its own workflow
+fixtures. It checks meaningful step content and missing-input errors without
+depending on any machine's workflow file.
 
 ## Kimi generator conflict
 
 Applicability: observed local beta.4 adapters and Kimi Code 2.0.0. These ignored
 adapter definitions are separate from the committed beta.3 scaffold.
-Generated custom-agent Markdown and role skills now describe custom-agent
-routing. The generated meta reference at
-`.agents/skills/trellis-meta/references/platform-files/platform-map.md` still
-claims Kimi has no agent directory. That skills-only claim is stale for this
-checkout. Use the observed role definitions and explicit pull route above;
-native acceptance remains **UNVERIFIED**. Repairing the external generator is
-separate scope. An ignored edit would not make the correction reproducible.
+The audit found custom-agent Markdown and role skills even though the local
+generator reference described a skills-only route. Native acceptance remains
+**UNVERIFIED**. Repairing the external generator is separate scope. An ignored
+edit would not make the correction reproducible.
 Kimi uses session `-m/--model`; do not infer model selection from Claude YAML.
 
 ## Model selection and work assignment
@@ -114,12 +84,10 @@ current help and inspect receipts do not enumerate those built-in role tools.
 Keep that older statement historical until a current native-role inspection
 establishes the capability.
 
-## Permissions and CLIAdapter argv (historical)
+## Permissions and launch arguments (historical)
 
-The legacy `CLIAdapter` helper (`cli_adapter.py`) was retired during the
-`mini-trellis` migration because `mini-trellis` does not spawn CLI agents. The
-native CLI permission observations recorded on 2026-09-30 remain below as
-dated reference; native mode execution still requires its own approved scenario.
+The table records the 2026-09-30 adapter's argument mapping, not a current
+launcher. Running a harness with changed permissions requires explicit approval.
 
 | Harness/action | False | True or omitted default |
 | --- | --- | --- |
@@ -130,9 +98,8 @@ Grok help has no `--yolo`. Kimi `--auto` means Never Ask and must not replace
 `--yolo`. The shared Boolean does not imply equivalent native permissions.
 Grok named resume uses `--resume <exact session_id>` with no approval flag;
 `--continue` selects the most recent session. Kimi resume keeps
-`--session <session_id>`. OMP uses native `task`; CLIAdapter refuses agent launch.
-Other platforms retain their established argv, including the Claude true-path
-`--dangerously-skip-permissions` token.
+`--session <session_id>`. The audit recorded native `task` dispatch for OMP
+and `--dangerously-skip-permissions` on the Claude true path.
 
 OMP 18.4.4 exposes `--approval-mode=always-ask|write|yolo` and `--auto-approve`.
 Select permission changes only within an approved native scenario. Its
@@ -151,7 +118,7 @@ approval; fresh-session acceptance remains unverified.
 
 ## Review authority
 
-All local `trellis-check` roles inspect and self-fix. Independent read-only
+The audited `trellis-check` roles could inspect and self-fix. Independent read-only
 review needs explicit read-only dispatch authority. A task or a question is not
 implementation approval. Apply explicit approval only to agreed files and
 behavior; changed shared contracts reopen review.
@@ -166,14 +133,13 @@ Legacy implementation receipts live in each archived topic's `legacy/execution/`
 | --- | --- | --- |
 | Audited working copy / PATH Trellis | beta.4 / 0.6.17 mismatch; committed scaffold beta.3 | Historical 2026-09-30 observation prior to mini-trellis migration. |
 | Claude / Grok / Kimi / OMP | 2.1.284 / 1.0.45 / 2.0.0 / 18.4.4 | Help/version only. |
-| PATH Codex npm launcher | 0.159.2 package lacks Windows optional executable | Launcher failure; cause of missing package unknown. |
+| PATH Codex launcher | 0.159.2 package lacks Windows optional executable | Launcher failure; cause of missing package unknown. |
 | Explicit desktop Codex binary | 0.159.2 help/version pass | Separate working entrypoint; no PATH repair. |
 | Five tools x three phase steps | 15/15 meaningful outputs | Local static context rendering. |
 | Grok inspect | Rules + three roles; nine project hooks disabled | Discovery only; projectTrusted does not prove fresh trust. |
 | Kimi roles / OMP model declarations | Present in local source | Native invocation/model resolution unverified. |
 | Five fresh sessions, hooks, permissions, resume | Not run | **UNVERIFIED**. |
-| Native WebView, isolated migration/import, installer/updater | Not run | **UNVERIFIED**. |
-| Supported Node 22 / Rust 1.88 acceptance | Not run in audit | Node 26.7.0 / Rust 1.98.0 results are supplemental. |
+| Installed application and updater | Not run | **UNVERIFIED**. |
 
 The 2026-09-07 beta.3 reconstruction receipt is historical. Its original guide
 is retained at
@@ -183,59 +149,37 @@ assumptions are not current acceptance.
 
 ### Approved implementation acceptance on 2026-09-30
 
-The final approved T08-A run used isolated Node 22.23.3, npm 10.9.9 and
-Rust 1.88.0. `npm ci` and the complete `just ci` passed. The gate ran 35 Python
-tests, 26 calendar tests in each of three timezones, the frontend build and
-512 frontend tests, Rust formatting/Clippy, and 586 Rust tests. One existing
-live-provider test remains ignored because it needs explicit credentials and
-provider approval. No authenticated harness or native app session ran.
-
-The result and exact receipt paths are recorded in
+The approved T08-A run passed the local checks in effect on that date.
+Its historical results are in
 `.trellis/research/archive/2026-09/09-30-audit-native-acceptance/legacy/execution/result.md`.
-The parent implementation report and independent review are under
+The parent report and independent review are under
 `.trellis/research/archive/2026-09/09-30-evergreen-five-harness-audit/legacy/execution/`.
-The user subsequently approved T05's expanded handoff and pointer-preserving
-promotion. Its deterministic implementation and the final reviewer regression
-pass the complete gate. The parent report records exact receipts and source
-fingerprints. Hosted CI and T08-B/C native scenarios remain unverified; passing
-local checks and task archival do not close them.
+These ignored receipts may be absent in another checkout. They do not establish
+current CI, authenticated sessions or installed application behavior.
 
 ## Deterministic and scheduled gates
 
-`just test-harness` runs the Python regressions. `just check-harness` checks
-the native source tree, including the shared crates. `just legacy-check-harness`
-checks all five required scopes, additional tracked and nonignored instructions,
-and documented repository paths. It does not require ignored adapters. Missing
-React or Tauri instructions fail the full check even when both directories are gone.
-
-Run `just legacy-ci` for Tauri, including the React Dashboard check
-(`just frontend-test-timezones`). Run `just ci` for the GPUI host. It
-combines `just native-check`, `just native-timezones` and shared checks without
-building the web frontend. Both Dashboard checks cover UTC, America/Chicago and
-Asia/Shanghai. Run both gates for shared changes. Workflow syntax has a separate
-actionlint check.
-
-For a standalone rehearsal, run `just native-standalone OUTPUT` from the
-checkout with a fresh external directory. To repeat the instruction check
-against that export, run:
+Run `just check` from the workspace root for formatting, Clippy, release graph
+and instruction checks. `just ci` also runs the regression tests. To isolate
+the harness steps, run these commands in the Git checkout:
 
 ```sh
-python -B -X utf8 scripts/check-harness-contracts.py --root OUTPUT --native-only
+python -B -X utf8 scripts/check-harness-contracts.py
+python -B -X utf8 -m unittest discover -s .trellis/scripts/tests
 ```
 
-The export needs both instruction files at the root, in `native/` and in
-`crates/`, plus `docs/harness-workflows.md` and
-`.trellis/spec/cross-layer/harness-contracts.md`. Include the checker itself
-to run it from the export. This explicit mode needs no Git index. It checks
-sibling imports, Markdown links and concrete paths in the nested rules. In
-shared documents it checks inline paths starting with `native/` or `crates/`;
-the full checkout gate checks the remaining repository paths. This rehearsal
-does not replace either CI gate or verify an installed rollback.
+The checker requires all three instruction pairs, this guide and the
+[harness contract](../.trellis/spec/cross-layer/harness-contracts.md).
+It also checks additional tracked and nonignored instructions in the working
+tree, sibling imports, local Markdown links and concrete repository paths.
+Generated adapters are not prerequisites. The tests use disposable repositories
+and renderer fixtures. Neither command launches an AI session.
 
-The security-audit workflow has independent npm/Cargo jobs with weekly and manual
-triggers. Both retain command/version/revision/exit receipts and raw audit output.
-No provider credentials or hosted dispatch are part of local verification.
-A YAML or actionlint pass does not establish an actual hosted run.
+For Dashboard changes, `python scripts/test-native-timezones.py` checks UTC,
+America/Chicago and Asia/Shanghai. Workflow syntax has a separate `actionlint`
+check. The independent security audit checks the root `Cargo.lock` on its
+weekly or manual trigger. Keep the command, version, revision, exit status and
+raw audit output. A local syntax check does not establish hosted execution.
 
 ## Sources and durable writeback
 

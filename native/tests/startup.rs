@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
 use prompthub_core::commands::evaluation::run_get;
 use prompthub_core::commands::prompt::{prompt_create, prompt_search};
@@ -27,7 +28,7 @@ fn desktop_probe() {
 #[ignore = "desktop_pair.py supplies a disposable root instead of the real profile"]
 fn existing_library_probe() {
     assert!(std::env::var_os("PROMPTHUB_TEST_APP_DATA_ROOT").is_some());
-    serve_owner(Mode::Live);
+    serve_owner(Mode::ExistingLibrary);
 }
 
 fn serve_owner(mode: Mode) {
@@ -36,8 +37,8 @@ fn serve_owner(mode: Mode) {
         return;
     }
     let Some(claim) = startup::claim().unwrap() else {
-        let expected = if mode == Mode::Live { 73 } else { 0 };
-        assert_eq!(mode.activated(), std::process::ExitCode::from(expected));
+        let expected = if mode == Mode::ExistingLibrary { 73 } else { 0 };
+        assert_eq!(mode.activated(), ExitCode::from(expected));
         return probe::report("activated");
     };
     let launch = Launch::for_mode(claim, mode);
@@ -52,18 +53,21 @@ fn serve_owner(mode: Mode) {
         },
         || desktop.shutdown(),
     );
-    launch.shutdown();
+    assert_eq!(launch.shutdown(), ExitCode::SUCCESS);
     assert!(events.has_changed().is_err());
     drop(desktop);
     probe::released();
 }
 
 #[test]
-fn live_launch_rejects_an_inherited_test_root_before_claiming_it() {
-    const CHILD: &str = "PROMPTHUB_LIVE_GUARD_PROBE";
+fn existing_library_rejects_an_inherited_test_root_before_claiming_it() {
+    const CHILD: &str = "PROMPTHUB_EXISTING_LIBRARY_GUARD_PROBE";
     if std::env::var_os(CHILD).is_some() {
         assert!(std::env::var_os("PROMPTHUB_TEST_APP_DATA_ROOT").is_some());
-        let error = Mode::Live.claim().err().expect("test root accepted");
+        let error = Mode::ExistingLibrary
+            .claim()
+            .err()
+            .expect("test root accepted");
         assert_eq!(error.code, ErrorCode::Validation);
         assert!(error.message.contains("PROMPTHUB_TEST_APP_DATA_ROOT"));
         return;
@@ -74,7 +78,7 @@ fn live_launch_rejects_an_inherited_test_root_before_claiming_it() {
         let result = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "live_launch_rejects_an_inherited_test_root_before_claiming_it",
+                "existing_library_rejects_an_inherited_test_root_before_claiming_it",
             ])
             .env(CHILD, "1")
             .env("PROMPTHUB_TEST_APP_DATA_ROOT", path)
@@ -90,13 +94,15 @@ fn live_launch_rejects_an_inherited_test_root_before_claiming_it() {
 fn native_owner_serves_the_console_until_shutdown() {
     const PROBE: &str = "PROMPTHUB_NATIVE_PROBE";
     if let Ok(expected) = std::env::var(PROBE) {
+        let base = prompthub_core::ownership::isolated_base().unwrap().unwrap();
+        assert_eq!(base.canonicalize().unwrap(), fs::canonicalize(".").unwrap());
         let mut reply = Vec::new();
         let code = prompthub_core::helper::run(
             &br#"{"protocolVersion":1,"action":"status","input":{}}"#[..],
             &mut reply,
         );
         let response: serde_json::Value = serde_json::from_slice(&reply).unwrap();
-        assert_eq!(code, std::process::ExitCode::SUCCESS, "{response}");
+        assert_eq!(code, ExitCode::SUCCESS, "{response}");
         assert_eq!(response["data"]["mode"], expected);
         assert_eq!(response["data"]["helperVersion"], env!("CARGO_PKG_VERSION"));
         return;
@@ -153,7 +159,7 @@ fn missing_pointer_opens_an_empty_library_and_saved_titles_survive_restart() {
 
 fn open_existing(base: &Path) -> Result<std::sync::Arc<Desktop>, AppError> {
     let claim = prompthub_core::commands::startup::claim_desktop(base.into())?.unwrap();
-    Launch::for_mode(claim, Mode::Live).open()
+    Launch::for_mode(claim, Mode::ExistingLibrary).open()
 }
 
 fn assert_failure(base: &Path, code: ErrorCode, reason: &str, summary: &str) {
@@ -166,25 +172,32 @@ fn assert_failure(base: &Path, code: ErrorCode, reason: &str, summary: &str) {
     };
     check(open(base).err().expect("ordinary startup should fail"));
     if code != ErrorCode::Conflict {
-        check(open_existing(base).err().expect("live startup should fail"));
+        check(
+            open_existing(base)
+                .err()
+                .expect("existing library should fail"),
+        );
     }
 }
 
 #[test]
-fn live_launch_missing_default_is_visible_and_never_creates_a_database() {
+fn missing_default_fails_existing_library_startup_without_creating_a_database() {
     let root = TempDir::new().unwrap();
-    let error = open_existing(root.path())
-        .err()
-        .expect("unexpected first run");
+    let claim = prompthub_core::commands::startup::claim_desktop(root.path().into())
+        .unwrap()
+        .unwrap();
+    let launch = Launch::for_mode(claim, Mode::ExistingLibrary);
+    let error = launch.open().err().expect("unexpected first run");
     let message = LibraryText::for_tag("en").failure_message(&error);
     assert!(message.contains("The selected database is missing"));
     assert!(!message.contains(root.path().to_string_lossy().as_ref()));
+    assert_eq!(launch.shutdown(), ExitCode::FAILURE);
     assert!(!root.path().join("data").exists());
 }
 
 #[cfg(windows)]
 #[test]
-fn live_launch_denied_write_access_does_not_replace_or_fall_back() {
+fn existing_library_denied_write_access_does_not_replace_or_fall_back() {
     use std::os::windows::fs::OpenOptionsExt;
 
     for redirected in [false, true] {
@@ -221,7 +234,7 @@ fn live_launch_denied_write_access_does_not_replace_or_fall_back() {
 }
 
 #[test]
-fn live_launch_reopens_the_same_writable_library_twice() {
+fn existing_library_reopens_the_same_writable_library_twice() {
     for redirected in [false, true] {
         let root = TempDir::new().unwrap();
         let selected = TempDir::new().unwrap();
@@ -321,7 +334,7 @@ fn failed_claim_cannot_open_the_library_even_after_the_owner_exits() {
     assert!(reason.contains("Could not activate"));
     assert!(reason.contains("tray"));
     assert!(!root.path().join("data").exists());
-    launch.shutdown();
+    assert_eq!(launch.shutdown(), ExitCode::FAILURE);
     drop(open(root.path()).unwrap());
 }
 

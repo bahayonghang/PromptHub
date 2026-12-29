@@ -13,51 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  gate:
-    # Windows matches the development machine and needs no extra system
-    # libraries for the Tauri crates. A Linux runner would also need the
-    # Tauri v2 webkit2gtk packages.
-    runs-on: windows-latest
-
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-
-      - uses: extractions/setup-just@v2
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.14.7'
-
-      - name: Select Rust 1.90
-        run: |
-          rustup toolchain install 1.90 --profile minimal --component clippy --component rustfmt --no-self-update
-          rustup default 1.90
-
-      - name: Show selected toolchains
-        run: |
-          node --version
-          rustc --version
-          cargo --version
-          python --version
-          just --version
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: .
-
-      - run: npm ci
-
-      # Preserve the React and Tauri fallback gate.
-      - run: just legacy-ci
-
-  native:
+  desktop:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -67,26 +23,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14.7'
-      - name: Install the standalone helper toolchain
-        run: rustup toolchain install 1.90.0 --profile minimal --component clippy --component rustfmt --no-self-update
-      - name: Resolve the native toolchain from its workspace
-        working-directory: native
+      - name: Resolve the pinned workspace toolchain
         run: |
           rustc --version
           cargo --version
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            .
-            native
-      - name: Test and build from the native-only source tree
-        shell: pwsh
-        run: |
-          $dest = Join-Path $env:RUNNER_TEMP "prompthub-native"
-          just native-standalone "$dest"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Set-Location $dest
-          just ci
+      - run: just ci
 
   workflows:
     runs-on: ubuntu-latest

@@ -969,10 +969,6 @@ impl BundleImport {
     }
 }
 
-pub fn preview_bundle(conn: &Connection, path: &Path) -> Result<BundlePreview, AppError> {
-    Ok(inspect_bundle(conn, path)?.preview())
-}
-
 fn insert_folder(
     tx: &Transaction<'_>,
     folder: &Folder,
@@ -1149,27 +1145,6 @@ fn import_references(
         )?;
     }
     Ok(())
-}
-
-pub fn import_bundle(
-    conn: &Connection,
-    path: &Path,
-    policy: ImportConflictPolicy,
-    data_root: &Path,
-    backup_root: &Path,
-    media_root: &Path,
-    encryption_key: Option<&[u8]>,
-) -> Result<PortableImportResult, AppError> {
-    let bundle = inspect_bundle(conn, path)?;
-    bundle.authorize(policy, encryption_key)?;
-    let staged = bundle.stage(
-        conn,
-        policy,
-        data_root,
-        backup_root,
-        ImportMedia::new(media_root, &FsImportMediaIo),
-    )?;
-    staged.commit()
 }
 
 pub(crate) struct StagedImport<'a> {
@@ -1595,6 +1570,31 @@ mod tests {
     use std::cell::{Cell, RefCell};
     use std::collections::BTreeMap;
     use std::sync::Mutex;
+
+    fn preview_bundle(conn: &Connection, path: &Path) -> Result<BundlePreview, AppError> {
+        Ok(inspect_bundle(conn, path)?.preview())
+    }
+
+    fn import_bundle(
+        conn: &Connection,
+        path: &Path,
+        policy: ImportConflictPolicy,
+        data_root: &Path,
+        backup_root: &Path,
+        media_root: &Path,
+        encryption_key: Option<&[u8]>,
+    ) -> Result<PortableImportResult, AppError> {
+        let bundle = inspect_bundle(conn, path)?;
+        bundle.authorize(policy, encryption_key)?;
+        let staged = bundle.stage(
+            conn,
+            policy,
+            data_root,
+            backup_root,
+            ImportMedia::new(media_root, &FsImportMediaIo),
+        )?;
+        staged.commit()
+    }
 
     struct AtomicityFixture {
         root: tempfile::TempDir,
