@@ -375,6 +375,20 @@ static class GpuiChecks
             (a, due) => a.Down = due == 0 ? origin : due + (a.Name == "appearance" ? late : 0));
         if (cases[1].Down != origin + step + late || cases[2].Down != origin + 2 * step)
             throw new InvalidDataException();
+        // An intermediate read ending at or after the next down must stop
+        // the local run before any further input, even inside readyMs.
+        foreach (long overrun in new[] { 0L, late })
+        {
+            int sent = 0;
+            try
+            {
+                GpuiReplay.Schedule(cases, System.Text.Json.JsonSerializer.SerializeToElement(new[] { 140, 140 }),
+                    (a, due) => { a.Down = due == 0 ? origin : due; sent++; },
+                    (previous, _, due) => previous.Checked = due + overrun);
+                throw new InvalidDataException("Late observation accepted");
+            }
+            catch (TimeoutException) when (sent == 1) { }
+        }
     }
 
     static void WorkbenchCommands()
@@ -442,6 +456,7 @@ static class GpuiChecks
                     current.Expect(last.Outcome, 0);
                     current.Expect(next.Source, 0);
                     if (due <= last.Down) throw new InvalidDataException();
+                    last.Checked = due - 1;
                     observed++;
                 });
             else foreach (var action in actions) Click(action, 0);

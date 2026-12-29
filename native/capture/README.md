@@ -104,8 +104,9 @@ require the selected Commands tab, focused visible prompt lookup and real
 Back to library, then click Back and require the original Library state.
 Run one round trip and a four-click burst (two more trips). Match the live
 hit chain, not just a rectangle. During local page bursts that use Back,
-check each intermediate destination and the next target before its scheduled
-down. Do not replay missing clicks or extend deadlines. Keep the sealed v3
+finish each intermediate read and the next live hit check strictly before
+the scheduled down. If either is late, stop before sending another click.
+Do not replay missing clicks or extend deadlines. Keep the sealed v3
 modal targets and scores separate: these are not old palette timings.
 
 For local workbench candidates, opening Settings requires **General & System**

@@ -196,7 +196,13 @@ sealed class GpuiReplay(Desktop? desktop, Input input, nint window, int size, St
             if (i > 0)
             {
                 offset += Ms(intervals[i-1].GetInt32());
-                observe?.Invoke(attempts[i-1], attempts[i], attempts[0].Down + offset);
+                if (observe != null)
+                {
+                    long due = attempts[0].Down + offset;
+                    var previous = attempts[i-1];
+                    observe(previous, attempts[i], due);
+                    if (previous.Checked is not long end || end >= due) throw new TimeoutException();
+                }
             }
             fire(attempts[i], i == 0 ? 0 : attempts[0].Down + offset);
         }
@@ -231,6 +237,7 @@ sealed class GpuiReplay(Desktop? desktop, Input input, nint window, int size, St
             a.Unhovered = single.Unhovered;
         }
         if (first.Area != attempts[0].Control!.Area) throw new InvalidDataException();
+        bool checkPages = Workbench && attempts.Any(a => a.Target == "back");
         Schedule(attempts, intervals, (a, due) => {
             if (!a.Search)
             {
@@ -238,12 +245,13 @@ sealed class GpuiReplay(Desktop? desktop, Input input, nint window, int size, St
                 a.Aim = Now;
                 input.Move(a.X, a.Y);
                 GpuiView.LiveHit(a.Control!, a.X, a.Y, Workbench);
+                if (checkPages && due != 0 && Now >= due) throw new TimeoutException();
             }
             Until(due);
             a.Ready = Now;
             if (a.Ready > a.Began + Duration("readyMs")) throw new TimeoutException();
             Send(a, true);
-        }, Workbench && attempts.Any(a => a.Target == "back") ? ObservePage : null);
+        }, checkPages ? ObservePage : null);
         Verify(attempts[^1], source);
     }
 
