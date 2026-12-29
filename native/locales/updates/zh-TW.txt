@@ -25,3 +25,6 @@ retry=重新檢查
 saving=正在儲存頻道…
 saved=更新頻道已儲存。
 fixture=隔離測試版，只接受本機測試套件。
+licenses=Kubai Icons 授權條款
+hide_licenses=收合授權條款
+read_licenses=MIT 授權條款與第三方聲明。使用方向鍵或 Page Up、Page Down 捲動閱讀。

@@ -25,3 +25,6 @@ retry=Relancer la recherche
 saving=Enregistrement du canal…
 saved=Canal enregistré.
 fixture=Version de test isolée. Seuls les paquets de test locaux sont autorisés.
+licenses=Licences de Kubai Icons
+hide_licenses=Masquer les licences
+read_licenses=Licence MIT et mentions de tiers. Utilisez les flèches ou les touches Page précédente et Page suivante pour faire défiler le texte.

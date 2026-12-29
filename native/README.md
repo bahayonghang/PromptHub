@@ -305,6 +305,24 @@ without a remaining restriction. Require immediate opaque output while blocked
 and restoration only when eligible. Verify caption drag, Snap, resize, taskbar
 and close behavior. Mark unavailable scenes unverified.
 
+### Functional icons and offline notices (#72)
+
+Use the staged development pair offline, without a checkout or sidecar
+notices beside the executables. From Settings, open version information
+and reach the Kubai licenses with the keyboard. Read through the end,
+compare with the pinned MIT license and applicable third-party notices,
+then return by keyboard. Repeat after changing language. Do not launch an
+update check or a browser. Verify independently of OS or tray branding.
+
+At expanded and icon-only rail widths inspect navigation, toolbar, List,
+Grid, Dashboard, editor, Playground, Settings and dialogs. Compare light,
+dark and solid high contrast, long translations and enlarged text. Check
+Line alignment, unclipped status marks, 36-unit action hit areas including
+their edges, localized names, tooltips, Tab stops and focus return. Check
+sort direction, lock and pin, selected and unselected checks, Favorite and
+Copy success/failure. Hover, hold, release and idle with normal and reduced
+motion: control feedback may change, but the glyph must not animate.
+
 ### Editor material (#64)
 
 Use a disposable Windows Release window. Record the commit, binary hash,

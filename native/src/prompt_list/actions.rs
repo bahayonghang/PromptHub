@@ -2,16 +2,14 @@ use super::{ListText, ListView, Row};
 use crate::{
     controls::{choice_feedback, focus_ref},
     copy::CopyStatus,
-    workbench::rail::tooltip,
+    workbench::rail::{Icon, tooltip},
 };
 use nsh_core::{
     Checked,
-    canvas::{FillRule, LineCap, LineJoin, Path, svg_path},
     element::keystroke_label,
     keymap::{Key, Keystroke},
     prelude::*,
 };
-use std::sync::LazyLock;
 
 pub(super) const BUTTON: f32 = 36.;
 
@@ -34,42 +32,18 @@ impl Action {
         busy || (matches!(self, Self::Edit | Self::Info) && batch) || (self == Self::Copy && locked)
     }
 
-    fn icon(self, ink: u32, filled: bool, status: Option<CopyStatus>) -> impl IntoElement {
-        static STAR: LazyLock<Path> = LazyLock::new(|| {
-            svg_path(
-                "M10 1.8 L12.6 7 L18.4 7.8 L14.2 12 L15.2 17.8 L10 15 L4.8 17.8 L5.8 12 L1.6 7.8 L7.4 7 Z",
-            )
-        });
-        static EDIT: LazyLock<Path> =
-            LazyLock::new(|| svg_path("M3 17L4 13L14.5 2.5L17.5 5.5L7 16Z M12 5L15 8"));
-        static INFO: LazyLock<Path> = LazyLock::new(|| {
-            svg_path("M2 10A8 8 0 1 0 18 10A8 8 0 1 0 2 10 M10 6V6.5 M9 9H10V14 M9 14H11")
-        });
-        static COPY: LazyLock<Path> = LazyLock::new(|| svg_path("M7 7H17V18H7Z M4 14H3V3H13V4"));
-        static CHECK: LazyLock<Path> = LazyLock::new(|| svg_path("M3 10L8 15L17 5"));
-        static FAILED: LazyLock<Path> = LazyLock::new(|| svg_path("M4 4L16 16M4 16L16 4"));
-        let path = match self {
-            Self::Favorite => &*STAR,
-            Self::Edit => &*EDIT,
-            Self::Info => &*INFO,
+    fn icon(self, ink: u32, starred: bool, status: Option<CopyStatus>) -> AnyElement {
+        let icon = match self {
+            Self::Favorite => return Icon::favorite(ink, starred).into_element(),
+            Self::Edit => Icon::Edit,
+            Self::Info => Icon::Info,
             Self::Copy => match status {
-                Some(CopyStatus::Copied) => &*CHECK,
-                Some(CopyStatus::Failed) => &*FAILED,
-                None => &*COPY,
+                Some(CopyStatus::Copied) => Icon::Check,
+                Some(CopyStatus::Failed) => Icon::Failed,
+                None => Icon::Copy,
             },
         };
-        let mark = Painter::new()
-            .stroke_color(rgb(ink))
-            .line_width(1.5)
-            .line_cap(LineCap::Round)
-            .line_join(LineJoin::Round)
-            .stroke_path(path);
-        let mark = if filled {
-            mark.fill_color(rgb(ink)).fill_path(path, FillRule::NonZero)
-        } else {
-            mark
-        };
-        canvas(mark).size(px(20.))
+        icon.draw(ink).into_element()
     }
 }
 
@@ -193,7 +167,7 @@ impl ListView {
             })
             .focusable(true)
             .disabled(disabled)
-            .disabled_style(|s| s.bg(rgb(colors.well())))
+            .map(|button| crate::workbench::rail::disabled_mark(button, colors))
             .capture_keys(keys.clone())
             .on_key_down(move |event: &KeyEvent| {
                 if event.default_prevented && !event.is_composing && !event.repeat {
@@ -221,11 +195,7 @@ impl ListView {
             .map(|button| choice_feedback(button, colors));
         let name = format!("{label}: {}", row.title);
         if action != Action::Copy || locked {
-            return button.label(name).child(action.icon(
-                ink,
-                action == Action::Favorite && starred,
-                None,
-            ));
+            return button.label(name).child(action.icon(ink, starred, None));
         }
         // Keep the named button and its focus stable while only its mark changes.
         let id = row.id.clone();

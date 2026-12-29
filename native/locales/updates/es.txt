@@ -25,3 +25,6 @@ retry=Volver a buscar
 saving=Guardando el canal…
 saved=Canal guardado.
 fixture=Prueba aislada. Solo se admiten paquetes de prueba locales.
+licenses=Licencias de Kubai Icons
+hide_licenses=Ocultar licencias
+read_licenses=Licencia MIT y avisos de terceros. Usa las flechas o Re Pág y Av Pág para desplazarte.

@@ -416,7 +416,7 @@ fn rail(
                 .px_3()
                 .gap_2()
                 .style_when(compact, |s| s.px_0().justify_center())
-                .child(rail::Icon::Hub.draw(colors.accent))
+                .child(rail::brand(colors.accent))
                 .child(
                     text("PromptHub")
                         .font_weight(FontWeight::SEMIBOLD)

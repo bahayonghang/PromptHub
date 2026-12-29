@@ -19,9 +19,6 @@ the corresponding pending rule.
   locked prompt. Drop the pencil. Only the upper-right Multi-select checkbox
   enables batch gestures. Add pages within one search scope; show off-page
   counts and clear with notice when the committed search or filters change.
-- Use static Kubai Line functional icons.
-  Embed Kubai's MIT license and applicable third-party notices in the desktop
-  app. Make them readable offline under General & System, in version information.
 - Group Settings into General & System (including updates), Appearance,
   Security, Data & Backups and Commands. Fit complete groups in two columns
   when space permits. Keep search jumps and destructive confirmations distinct.
@@ -53,6 +50,15 @@ one-unit divider. Use a 4-unit spacing rhythm, small control corners and at
 most 8 units on overlays. Menus and text wells stay opaque.
 Use immediate press, selection and keyboard focus feedback without idle
 animation or subtree opacity.
+
+Use [static Kubai Line](https://github.com/bahayonghang/PromptHub/issues/72)
+for functional marks. Keep app and tray branding, OS controls and platform
+shortcut notation. Use a 20-unit standard mark with a 1.5-unit stroke,
+smaller status marks and 36-unit action targets. Localize names and tooltips
+on the control; the drawing adds no focus stop or hover animation. Use a
+named text action for a missing glyph. Keep the MIT license and applicable
+third-party notices embedded and keyboard-readable offline in version
+information.
 
 For the [top blocking panel](https://github.com/bahayonghang/PromptHub/issues/67)
 on active Windows 11 build 22621+

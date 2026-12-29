@@ -13,7 +13,7 @@ use prompthub_native::{
 
 use super::{Design, Navigation, Palette, Session, Surface, preferences};
 use crate::{
-    controls::{FocusMemory, focus_ref, quiet, remember_focus, text_input},
+    controls::{FocusMemory, focus_ref, remember_focus, text_input},
     return_point::{Invoker, Viewport},
 };
 
@@ -358,7 +358,9 @@ impl Picker {
                             .font_weight(FontWeight::SEMIBOLD),
                     )
                     .child(
-                        quiet("×", words.close, design, close)
+                        super::rail::Icon::Close
+                            .button(words.close, design)
+                            .on_press(close)
                             .test_id("palette-close")
                             .hint(key_label("escape")),
                     ),

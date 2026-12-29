@@ -8,31 +8,12 @@ use nsh_core::{
 use prompthub_core::models::{PromptPage, SortField, SortOrder};
 
 use crate::{
-    controls::{
-        action, choice_feedback, focus_ref, quiet, remember_focus, text_input, track_focus,
-    },
+    controls::{action, choice_feedback, focus_ref, remember_focus, text_input, track_focus},
     design::Palette,
     workbench::rail::{Icon, tooltip},
 };
 
 use super::{Change, Screen, Session, Words};
-
-pub(super) fn icon_button(label: &'static str, icon: Icon, colors: Palette) -> View {
-    view()
-        .element_ref(&focus_ref())
-        .focusable(true)
-        .accessible(true)
-        .role(AccessibilityRole::Button)
-        .label(label)
-        .tooltip(tooltip(label, colors))
-        .flex_none()
-        .size(px(36.))
-        .items_center()
-        .justify_center()
-        .rounded(px(6.))
-        .map(|item| choice_feedback(item, colors))
-        .child(icon.draw(colors.ink))
-}
 
 impl Session {
     pub fn search_box(self: &Rc<Self>) -> View {
@@ -95,11 +76,13 @@ impl Session {
             .child(dynamic(move || {
                 (!empty.get()).then(|| {
                     let clear = clear.clone();
-                    quiet("×", words.clear, theme, move || {
-                        clear.change(Change::Clear);
-                        clear.search_field.focus();
-                    })
-                    .test_id("search-clear")
+                    Icon::Close
+                        .button(words.clear, theme)
+                        .on_press(move || {
+                            clear.change(Change::Clear);
+                            clear.search_field.focus();
+                        })
+                        .test_id("search-clear")
                 })
             }))
     }
@@ -230,20 +213,17 @@ impl Session {
                     .child(text(short).text_sm())
                     // Reserve the direction even when inactive. Neither the
                     // clicked target nor its neighbours move on reversal.
-                    .child(
-                        text(move || {
-                            if !selected.get() {
-                                ""
-                            } else if sort.get().1 == SortOrder::Asc {
-                                "↑"
-                            } else {
-                                "↓"
-                            }
-                        })
-                        .w(px(16. * scale))
-                        .text_sm()
-                        .text_right(),
-                    ),
+                    .child(view().w(px(16. * scale.max(1.))).items_end().child(dynamic(
+                        move || {
+                            selected.get().then(|| {
+                                let icon = match sort.get().1 {
+                                    SortOrder::Asc => Icon::Ascending,
+                                    SortOrder::Desc => Icon::Descending,
+                                };
+                                icon.small(colors.accent)
+                            })
+                        },
+                    ))),
             );
         }
         view()
@@ -331,24 +311,25 @@ impl Session {
             .checked_add(page.limit)
             .filter(|_| page.has_more);
         for (target, id, arrow, label) in [
-            (previous, "page-previous", "←", words.previous),
-            (next, "page-next", "→", words.next),
+            (previous, "page-previous", Icon::Previous, words.previous),
+            (next, "page-next", Icon::Next, words.next),
         ] {
             let live = self.clone();
             buttons = buttons.child(
-                quiet(arrow, label, colors, move || {
-                    if let Some(offset) = target {
-                        live.change(Change::Page(offset));
-                        // The pager leaves the tree during the read. A successful
-                        // page resumes its first row; failures keep search usable.
-                        let search = live.search_field;
-                        after_render(move || search.focus());
-                    }
-                })
-                .test_id(id)
-                .disabled(target.is_none())
-                .disabled_style(|s| s.bg(rgb(colors.well())))
-                .focusable(target.is_some()),
+                arrow
+                    .button(label, colors)
+                    .on_press(move || {
+                        if let Some(offset) = target {
+                            live.change(Change::Page(offset));
+                            // The pager leaves the tree during the read. A successful
+                            // page resumes its first row; failures keep search usable.
+                            let search = live.search_field;
+                            after_render(move || search.focus());
+                        }
+                    })
+                    .test_id(id)
+                    .disabled(target.is_none())
+                    .focusable(target.is_some()),
             );
         }
         footer.child(buttons)

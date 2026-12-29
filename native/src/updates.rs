@@ -1,3 +1,5 @@
+mod notices;
+
 use std::{cell::RefCell, rc::Rc};
 
 use nsh_core::{Checked, LiveRegion, prelude::*};
@@ -23,6 +25,9 @@ crate::catalog!(
     Words,
     "updates",
     installed,
+    licenses,
+    hide_licenses,
+    read_licenses,
     channel,
     stable,
     preview,
@@ -279,7 +284,9 @@ pub fn section(panel: Panel, editor: Rc<Editor>) -> AnyElement {
             Phase::Idle
         });
     });
-    dynamic(move || {
+    // The installed version and its reader must outlive updater probes and jobs.
+    let version = notices::version(&session.panel);
+    let updates = dynamic(move || {
         let panel = &session.panel;
         let w = Words::for_tag(panel.language.get());
         let colors = panel.design.get().colors;
@@ -291,16 +298,7 @@ pub fn section(panel: Panel, editor: Rc<Editor>) -> AnyElement {
             }
         });
         let status = phase.get();
-        let mut body = view().flex_col().flex_none().gap_3().child(
-            text(format!(
-                "{}: {} · {} {}",
-                w.installed,
-                identity::VERSION,
-                get_platform(),
-                std::env::consts::ARCH
-            ))
-            .font_weight(FontWeight::SEMIBOLD),
-        );
+        let mut body = view().flex_col().flex_none().gap_3();
         if cfg!(feature = "update-fixture") {
             body = body.child(text(w.fixture).text_color(rgb(colors.muted)));
         }
@@ -345,11 +343,7 @@ pub fn section(panel: Panel, editor: Rc<Editor>) -> AnyElement {
                 let change = session.clone();
                 channels = channels.child(
                     action(
-                        if chosen {
-                            format!("● {label}")
-                        } else {
-                            label.to_owned()
-                        },
+                        label,
                         format!("{}: {label}", w.channel),
                         colors,
                         move || {
@@ -359,6 +353,7 @@ pub fn section(panel: Panel, editor: Rc<Editor>) -> AnyElement {
                         },
                     )
                     .element_ref(&targets[usize::from(choice == Channel::Preview)])
+                    .map(|button| crate::workbench::rail::marked(button, move || chosen, colors))
                     .disabled(busy)
                     .accessibility_state(AccessibilityState {
                         pressed: Some(if chosen {
@@ -404,6 +399,12 @@ pub fn section(panel: Panel, editor: Rc<Editor>) -> AnyElement {
             );
         }
         body
-    })
-    .into_element()
+    });
+    view()
+        .flex_col()
+        .flex_none()
+        .gap_3()
+        .child(version)
+        .child(updates)
+        .into_element()
 }

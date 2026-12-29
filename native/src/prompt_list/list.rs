@@ -41,7 +41,7 @@ impl ListView {
                         .test_id(&format!("prompt-{name}-{}", row.id))
                         .flex_none()
                         .tooltip(tooltip(label, colors))
-                        .child(icon.draw(colors.muted)),
+                        .child(icon.small(colors.muted)),
                 );
             }
         }

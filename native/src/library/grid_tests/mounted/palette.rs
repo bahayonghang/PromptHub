@@ -12,6 +12,7 @@ use prompthub_core::commands::{
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 
 mod dashboard;
+mod icons;
 mod settings;
 
 impl Window {
@@ -105,6 +106,7 @@ fn add(state: &AppState, title: &str) -> String {
 pub(super) struct Workbench(pub(super) nsh_core::element::Environment);
 pub(super) struct WatchAccess;
 pub(super) struct TrackWrites(pub Arc<std::sync::atomic::AtomicBool>);
+pub(super) struct ObserveIcons;
 
 fn desktop(os: nsh_core::platform::Os) -> EngineContext {
     EngineContext::default().with(Workbench(nsh_core::element::Environment {

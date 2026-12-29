@@ -25,3 +25,6 @@ retry=Check again
 saving=Saving channel…
 saved=Channel saved.
 fixture=Isolated test build. Only local test packages are accepted.
+licenses=Kubai Icons licenses
+hide_licenses=Hide licenses
+read_licenses=MIT license and third-party notices. Use the arrow keys or Page Up and Page Down to scroll.

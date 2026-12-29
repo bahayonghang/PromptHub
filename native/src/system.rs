@@ -480,13 +480,8 @@ impl Session {
             .zip(targets)
             .map(|((job, name), target)| {
                 let chosen = current == job;
-                let caption = if chosen {
-                    format!("● {name}")
-                } else {
-                    name.to_owned()
-                };
                 let session = self.clone();
-                self.button(caption, format!("{title}: {name}"), c, job)
+                self.button(name, format!("{title}: {name}"), c, job)
                     .element_ref(&target)
                     .accessibility_state(move || AccessibilityState {
                         pressed: Some(if chosen {
@@ -497,7 +492,7 @@ impl Session {
                         disabled: session.busy(),
                         ..Default::default()
                     })
-                    .when(chosen, |button| button.bg(rgb(c.rail)))
+                    .map(|button| crate::workbench::rail::marked(button, move || chosen, c))
             });
         flow().children(buttons)
     }

@@ -8,7 +8,7 @@ use prompthub_core::models::{PromptCounts, SearchQuery};
 use prompthub_native::locale::LibraryText;
 
 use crate::{
-    controls::{action, choice_feedback, focus_ref, quiet, track_focus},
+    controls::{action, choice_feedback, focus_ref, track_focus},
     design::{self, Palette},
     workbench::rail,
 };
@@ -238,7 +238,9 @@ impl Session {
                     .justify_between()
                     .child(text(words.filters).font_weight(FontWeight::SEMIBOLD))
                     .child(
-                        quiet("×", cancel, design, move || close.close_context())
+                        rail::Icon::Close
+                            .button(cancel, design)
+                            .on_press(move || close.close_context())
                             .test_id("nav-context-close")
                             .element_ref(&target),
                     ),
@@ -649,5 +651,6 @@ fn chip(
         .rounded_full()
         .map(|chip| choice_feedback(chip, colors))
         .child(text(label.to_owned()).flex_1().min_w(px(0.)).truncate())
-        .child(text("×").text_color(rgb(colors.accent)))
+        .min_h(px(36.))
+        .child(rail::Icon::Close.small(colors.accent))
 }

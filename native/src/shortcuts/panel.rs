@@ -260,18 +260,9 @@ fn choices<T: Copy + Eq + 'static>(
         targets.push((value, target));
         let name = label(value);
         let chosen = move || selected.get() == value;
-        action(
-            move || {
-                if chosen() {
-                    format!("● {name}")
-                } else {
-                    name.to_owned()
-                }
-            },
-            format!("{title}: {name}"),
-            colors,
-            move || selected.set(value),
-        )
+        action(name, format!("{title}: {name}"), colors, move || {
+            selected.set(value)
+        })
         .element_ref(&target)
         .disabled(move || busy.get())
         .accessibility_state(move || AccessibilityState {
@@ -283,7 +274,7 @@ fn choices<T: Copy + Eq + 'static>(
             disabled: busy.get(),
             ..Default::default()
         })
-        .style_when(chosen, |s| s.bg(rgb(colors.rail)))
+        .map(|button| crate::workbench::rail::marked(button, chosen, colors))
     }));
     item.resolve(move |hit| {
         Ok(targets

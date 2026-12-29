@@ -1,14 +1,31 @@
+use kubai_icons_nsh::{LineVariant, line, line_icon};
 use nsh_core::{
     canvas::{LineCap, LineJoin},
     prelude::*,
 };
 use prompthub_native::routes::Location;
 
-use crate::{controls::choice_feedback, design::Palette};
+use crate::{
+    controls::{choice_feedback, focus_ref},
+    design::{Colors, Palette},
+};
+
+// PromptHub's identity is not a functional icon.
+pub(crate) fn brand(ink: u32) -> impl IntoElement {
+    canvas(
+        Painter::new()
+            .stroke_color(rgb(ink))
+            .line_width(1.5)
+            .line_cap(LineCap::Round)
+            .line_join(LineJoin::Round)
+            .stroke_svg("M3 3H17V14H10L5 18V14H3Z M6 7L9 9L6 11 M11 11H14"),
+    )
+    .size(px(20.))
+    .flex_none()
+}
 
 #[derive(Clone, Copy)]
 pub(crate) enum Icon {
-    Hub,
     Create,
     Commands,
     Settings,
@@ -31,79 +48,147 @@ pub(crate) enum Icon {
     Pinned,
     Recent,
     Context,
+    Edit,
+    Info,
+    Copy,
+    Close,
+    Failed,
+    Ascending,
+    Descending,
+    Previous,
+    Next,
+    Manage,
     Destination(Location),
 }
 
 impl Icon {
-    // All marks use the same 20-unit canvas and stroke as the prompt star.
-    pub(crate) fn draw(self, ink: u32) -> impl IntoElement {
+    fn source(self) -> &'static line::Icon {
         use Location::*;
-        let path = match self {
-            Self::Hub => "M3 3H17V14H10L5 18V14H3Z M6 7L9 9L6 11 M11 11H14",
-            Self::Create => "M10 3V17 M3 10H17",
-            Self::Language => {
-                "M2 10A8 8 0 1 0 18 10A8 8 0 0 0 2 10 M2 10H18 M10 2C5 5 5 15 10 18C15 15 15 5 10 2"
-            }
-            Self::Save => "M3 3H14L17 6V17H3Z M6 3V8H13V3 M6 17V12H14V17",
-            Self::Launch => "M3 4H10 M3 4V17H16V10 M9 11L17 3 M12 3H17V8",
-            Self::Minimize => "M3 3H17V17H3Z M6 13H14",
-            Self::Chevron => "M5 8L10 13L15 8",
-            Self::Commands => "M3 4H17V16H3Z M6 8L8 10L6 12 M10 12H14",
-            Self::Settings => {
-                "M3 5H7 M11 5H17 M3 10H12 M16 10H17 M3 15H5 M9 15H17 M7 3H11V7H7Z M12 8H16V12H12Z M5 13H9V17H5Z"
-            }
-            Self::Favorites => {
-                "M10 1.8L12.6 7L18.4 7.8L14.2 12L15.2 17.8L10 15L4.8 17.8L5.8 12L1.6 7.8L7.4 7Z"
-            }
-            Self::Recent => "M3 10A7 7 0 1 0 10 3A7 7 0 0 0 3 10 M10 6V10L13 12",
-            Self::Context => "M2 4H8L10 6H18V16H2Z M6 10H14 M6 13H11",
-            Self::Destination(Library) => "M3 3H7V17H3Z M10 3V17 M13 4L17 16",
-            Self::Destination(Dashboard) => "M3 16V10 M8 16V4 M13 16V8 M17 16V6",
-            Self::Destination(General) => "M3 3H17V17H3Z M3 7H17 M8 7V17",
-            Self::Destination(Appearance) => {
-                "M2 10A8 8 0 1 0 18 10A8 8 0 0 0 2 10 M10 2V18 M13 6V14 M16 8V12"
-            }
-            Self::Check => "M4 10L8 14L16 6",
-            Self::SelectPage => "M3 3H17V17H3Z M6 10L9 13L14 7",
-            Self::ClearSelection => "M3 3H17V17H3Z M7 7L13 13 M13 7L7 13",
-            Self::Move => "M2 16V4H8L10 6H18V16H2Z M7 11H13 M11 9L13 11L11 13",
-            Self::AddTags => "M2 3H9L17 11L10 18L2 10Z M6 7H6.2 M13 4H18 M15.5 1.5V6.5",
-            Self::Delete => "M3 5H17 M7 5V3H13V5 M5 5L6 17H14L15 5 M8 8V14 M12 8V14",
-            Self::List => "M3 4H4 M7 4H17 M3 10H4 M7 10H17 M3 16H4 M7 16H17",
-            Self::Grid => "M3 3H8V8H3Z M12 3H17V8H12Z M3 12H8V17H3Z M12 12H17V17H12Z",
-            Self::Pinned => "M6 3H14 M7 3V8L4 12H16L13 8V3 M10 12V18",
-            Self::Private => "M4 9H16V17H4Z M6 9V6A4 4 0 0 1 14 6 M10 12V14",
-            Self::Locked | Self::Destination(Security) => {
-                "M4 9H16V17H4Z M6 9V6A4 4 0 0 1 14 6V9 M10 12V14"
-            }
-            Self::Destination(Storage) => {
-                "M3 5C3 1 17 1 17 5V15C17 19 3 19 3 15Z M3 5C3 9 17 9 17 5 M3 10C3 14 17 14 17 10"
-            }
-            Self::Destination(Backup) => "M3 8A7 7 0 1 1 4 14 M3 3V8H8 M10 6V10L13 12",
-            Self::Destination(DataPath) => "M2 4H8L10 6H18V16H2Z M2 9H18",
-            Self::Destination(System) => "M2 3H18V14H2Z M10 14V17 M6 17H14",
-            Self::Destination(Shortcuts) => "M2 5H18V15H2Z M5 8H6 M9 8H10 M13 8H14 M6 12H14",
-            Self::Destination(Updates) => "M10 2V12 M6 8L10 12L14 8 M3 13V17H17V13",
+        match self {
+            Self::Create => line::plus(),
+            Self::Commands => line::square_terminal(),
+            Self::Settings => line::settings(),
+            Self::Language => line::globe(),
+            Self::Save => line::save(),
+            Self::Launch => line::external_link(),
+            Self::Minimize => line::minimize(),
+            Self::Chevron => line::chevron_down(),
+            Self::Favorites => line::star(),
+            Self::Check => line::check(),
+            Self::SelectPage => line::checkbox(),
+            Self::ClearSelection => line::square_x(),
+            Self::Move => line::folder_input(),
+            Self::AddTags => line::tags(),
+            Self::Delete => line::trash(),
+            Self::List => line::list(),
+            Self::Grid => line::grid(),
+            Self::Locked | Self::Destination(Security) => line::lock(),
+            Self::Private => line::lock_open(),
+            Self::Pinned => line::pin(),
+            Self::Recent => line::clock(),
+            Self::Context => line::folder(),
+            Self::Edit => line::pencil(),
+            Self::Info => line::info(),
+            Self::Copy => line::copy(),
+            Self::Close => line::x(),
+            Self::Failed => line::circle_x(),
+            Self::Ascending => line::arrow_up(),
+            Self::Descending => line::arrow_down(),
+            Self::Previous => line::arrow_left(),
+            Self::Next => line::arrow_right(),
+            Self::Manage => line::more_horizontal(),
+            Self::Destination(Library) => line::bookshelf(),
+            Self::Destination(Dashboard) => line::chart_bar(),
+            Self::Destination(General) => line::layout_dashboard(),
+            Self::Destination(Appearance) => line::palette(),
+            Self::Destination(Storage) => line::database(),
+            Self::Destination(Backup) => line::history(),
+            Self::Destination(DataPath) => line::folder_open(),
+            Self::Destination(System) => line::monitor(),
+            Self::Destination(Shortcuts) => line::keyboard(),
+            Self::Destination(Updates) => line::download(),
+        }
+    }
+
+    fn mark(self, ink: u32, size: f32, variant: LineVariant) -> impl IntoElement {
+        // Stroke widths are in Kubai's 24-unit grid, not rendered points.
+        // No label: the parent owns the accessible name and the entire hit area.
+        line_icon()
+            .icon(self.source())
+            .size(size)
+            .stroke_width(1.5 * 24. / size)
+            .color(Some(Hsla::from(rgb(ink))))
+            .variant(variant)
+            .hover(false)
+    }
+
+    pub(crate) fn draw(self, ink: u32) -> impl IntoElement {
+        self.mark(ink, 20., LineVariant::Outline)
+    }
+
+    pub(crate) fn small(self, ink: u32) -> impl IntoElement {
+        self.mark(ink, 16., LineVariant::Outline)
+    }
+
+    pub(crate) fn favorite(ink: u32, starred: bool) -> impl IntoElement {
+        let variant = if starred {
+            LineVariant::Fill
+        } else {
+            LineVariant::Outline
         };
-        canvas(
-            Painter::new()
-                .stroke_color(rgb(ink))
-                .line_width(1.5)
-                .line_cap(LineCap::Round)
-                .line_join(LineJoin::Round)
-                .stroke_svg(path),
-        )
-        .size(px(20.))
-        .flex_none()
+        Self::Favorites.mark(ink, 20., variant)
+    }
+
+    pub(crate) fn button(self, label: impl Into<SharedString>, theme: impl Colors) -> View {
+        let label = label.into();
+        view()
+            .element_ref(&focus_ref())
+            .focusable(true)
+            .accessible(true)
+            .role(AccessibilityRole::Button)
+            .label(label.clone())
+            .tooltip(tooltip(label, theme))
+            .flex_none()
+            .size(px(36.))
+            .items_center()
+            .justify_center()
+            .rounded(px(6.))
+            .map(|item| choice_feedback(item, theme))
+            .map(|item| disabled_mark(item, theme))
+            .child(dynamic(move || self.draw(theme.colors().ink)))
     }
 }
 
-pub(crate) fn tooltip(label: impl IntoReactive<SharedString>, colors: Palette) -> View {
-    crate::design::overlay(colors)
+// A well alone disappears in system monochrome. Keep the same outer hit area.
+pub(crate) fn disabled_mark(button: View, theme: impl Colors) -> View {
+    button.disabled_style(|s| {
+        s.bg(move || rgb(theme.colors().well()))
+            .border_1()
+            .border_dashed()
+            .border_color(move || rgb(theme.colors().edge()))
+    })
+}
+
+pub(crate) fn marked(
+    item: View,
+    chosen: impl Fn() -> bool + Copy + 'static,
+    theme: impl Colors,
+) -> View {
+    item.flex_row()
+        .flex_wrap()
+        .gap_2()
+        .style_when(chosen, |s| s.bg(move || rgb(theme.colors().rail)))
+        .child(dynamic(move || {
+            chosen().then(|| Icon::Check.small(theme.colors().accent))
+        }))
+}
+
+pub(crate) fn tooltip(label: impl IntoReactive<SharedString>, theme: impl Colors) -> View {
+    crate::design::overlay(theme)
         .px_2()
         .py_1()
         .max_w(px(360.))
-        .child(text(label).text_color(rgb(colors.ink)))
+        .child(text(label).text_color(move || rgb(theme.colors().ink)))
 }
 
 pub(super) fn rule(colors: Palette) -> View {

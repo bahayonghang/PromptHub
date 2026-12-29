@@ -25,3 +25,6 @@ retry=重新检查
 saving=正在保存通道…
 saved=更新通道已保存。
 fixture=隔离测试版，仅接受本地测试包。
+licenses=Kubai Icons 许可协议
+hide_licenses=收起许可协议
+read_licenses=MIT 许可协议和第三方声明。使用方向键或 Page Up、Page Down 滚动阅读。

@@ -608,21 +608,9 @@ fn choice(
     chosen: bool,
     press: impl Fn() + 'static,
 ) -> View {
-    let item = action(caption, label, design, press).max_w_full();
-    if !chosen {
-        return item;
-    }
-    item.flex_row()
-        .gap_2()
-        .bg(move || rgb(design.get().colors.rail))
-        .child(
-            view()
-                .flex_none()
-                .w(px(8.))
-                .h(px(8.))
-                .rounded(px(4.))
-                .bg(move || rgb(design.get().colors.accent)),
-        )
+    action(caption, label, design, press)
+        .max_w_full()
+        .map(|item| crate::workbench::rail::marked(item, move || chosen, design))
 }
 
 fn switch_button(

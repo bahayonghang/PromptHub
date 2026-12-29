@@ -222,7 +222,7 @@ impl Session {
             let mode = self.layout;
             let current = computed(move || mode.get() == layout);
             group = group.child(
-                super::toolbar::icon_button(label, icon, colors)
+                icon.button(label, colors)
                     .test_id(id)
                     .accessibility_state(move || AccessibilityState {
                         selected: current.get(),

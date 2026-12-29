@@ -302,7 +302,7 @@ impl Session {
         // Keep all five commands visible without displacing the first row
         // when translated captions grow to several lines at larger scales.
         if self.panel.design.get().enlarged {
-            super::toolbar::icon_button(label, icon, colors)
+            icon.button(label, colors)
                 .bg(rgb(colors.control()))
                 .on_press(press)
         } else {
@@ -406,15 +406,11 @@ impl Session {
     ) -> View {
         let target = focus_ref();
         let live = self.clone();
-        action("…", label, colors, move || {
-            live.begin_organization(goal.clone(), target)
-        })
-        .element_ref(&target)
-        .test_id(id)
-        .border(px(0.))
-        .py_1()
-        .px_2()
-        .flex_none()
+        Icon::Manage
+            .button(label, colors)
+            .on_press(move || live.begin_organization(goal.clone(), target))
+            .element_ref(&target)
+            .test_id(id)
     }
 
     fn confirm_removal(&self, request: &Request, goal: Goal) {

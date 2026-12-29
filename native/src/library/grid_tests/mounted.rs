@@ -187,6 +187,7 @@ struct Window {
     applied: HashMap<NodeId, u32>,
     text: HashMap<NodeId, String>,
     fills: HashMap<NodeId, u32>,
+    drawings: Option<HashMap<NodeId, Arc<nsh_core::canvas::Drawing>>>,
     wake: mpsc::Receiver<()>,
     _runtime: tokio::runtime::Runtime,
 }
@@ -230,6 +231,7 @@ impl Window {
             applied: HashMap::new(),
             text: HashMap::new(),
             fills: HashMap::new(),
+            drawings: engine_context::<palette::ObserveIcons>().map(|_| HashMap::new()),
             wake,
             _runtime: runtime,
         };
@@ -279,6 +281,11 @@ impl Window {
                     MountItem::ViewStyle { id, style } => {
                         self.fills.insert(id, style.background_color.0);
                     }
+                    MountItem::Canvas { id, drawing } => {
+                        if let Some(drawings) = &mut self.drawings {
+                            drawings.insert(id, drawing);
+                        }
+                    }
                     MountItem::ViewProps { id, props } => {
                         self.nodes.insert(id, props);
                     }
@@ -290,6 +297,9 @@ impl Window {
                         self.nodes.remove(&id);
                         self.text.remove(&id);
                         self.fills.remove(&id);
+                        if let Some(drawings) = &mut self.drawings {
+                            drawings.remove(&id);
+                        }
                     }
                     MountItem::Command {
                         id,

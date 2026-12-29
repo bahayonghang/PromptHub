@@ -45,8 +45,18 @@ fn only_context_scrolls_and_compact_filters_preserve_the_active_task() {
     window.render();
     assert_eq!(window.id("nav-library"), library);
     assert!(window.nodes[&library].accessibility.state.selected);
-    window.press("nav-context");
-    assert_eq!(window.focus, Some(window.id("nav-context-close")));
+    // The compact dialog is taller than the rail. Acknowledge its restored
+    // offset at the new scroll limit before inspecting culled tag controls.
+    let open_filters = |window: &mut Window| {
+        window.press("nav-context");
+        assert_eq!(window.focus, Some(window.id("nav-context-close")));
+        let list = window.id("nav-context-list");
+        let (_, content, frame, _) = window.core.scroll_listener(list).unwrap();
+        let restored = window.scroll[&list].min(content.height.0 - frame.height.0);
+        assert!(restored > 0.);
+        window.scroll_to("nav-context-list", restored);
+    };
+    open_filters(&mut window);
     assert!(
         window.nodes[&window.id("filter-tag-alpha")]
             .accessibility
@@ -55,7 +65,7 @@ fn only_context_scrolls_and_compact_filters_preserve_the_active_task() {
     );
     window.command("escape");
     assert_eq!(window.focus, Some(window.id("nav-context")));
-    window.press("nav-context");
+    open_filters(&mut window);
     window.press("filter-tag-beta");
     assert!(window.find("nav-context-close").is_none());
     window.core.set_viewport(size(px(761.), px(600.)));

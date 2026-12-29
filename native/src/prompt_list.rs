@@ -810,11 +810,11 @@ impl ListView {
                         })
                         .items_center()
                         .justify_center()
-                        .child(
-                            text(move || if chosen.get() { "✓" } else { "" })
-                                .text_sm()
-                                .text_color(rgb(colors.on_accent())),
-                        )
+                        .child(dynamic(move || {
+                            chosen.get().then(|| {
+                                crate::workbench::rail::Icon::Check.draw(colors.on_accent())
+                            })
+                        }))
                 })
             }));
         let actions = self.actions(index, row, busy);

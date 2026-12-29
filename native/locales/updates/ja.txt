@@ -25,3 +25,6 @@ retry=再確認
 saving=チャンネルを保存中…
 saved=チャンネルを保存しました。
 fixture=隔離テスト版です。ローカルのテストパッケージのみ使用できます。
+licenses=Kubai Icons のライセンス
+hide_licenses=ライセンスを隠す
+read_licenses=MIT ライセンスと第三者の著作権表示。矢印キーまたは Page Up、Page Down でスクロールできます。

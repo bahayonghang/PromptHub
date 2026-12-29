@@ -25,3 +25,6 @@ retry=Erneut suchen
 saving=Kanal wird gespeichert…
 saved=Kanal gespeichert.
 fixture=Isolierter Testbetrieb. Nur lokale Testpakete sind zulässig.
+licenses=Lizenzen für Kubai Icons
+hide_licenses=Lizenzen ausblenden
+read_licenses=MIT-Lizenz und Hinweise zu Drittanbietern. Mit den Pfeiltasten oder Bild auf und Bild ab blättern.

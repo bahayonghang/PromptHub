@@ -24,6 +24,7 @@ test = true
 prompthub-core.workspace = true
 nsh-core = { version = "=0.11.0", default-features = false }
 nsh-platform-gpui = { version = "=0.11.0", default-features = false }
+kubai-icons-nsh = "=0.36.0"
 # The adapter accepts semver upgrades. Keep its renderer and platform on one tested pair.
 # NSH shows a hidden window after its first frame. The Windows backend must
 # release pending requests while hidden and re-arm them when shown.

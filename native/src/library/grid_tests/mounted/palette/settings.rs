@@ -2,6 +2,57 @@ use super::*;
 use nsh_core::desktop::{WindowMode, WindowState};
 
 #[test]
+fn kubai_notices_are_complete_and_keyboard_readable_without_an_update_source() {
+    use sha2::{Digest, Sha256};
+
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let mut window = workbench(state.state.clone());
+    window.press("nav-settings");
+    window.type_text("settings-search", "Kubai Icons", 1);
+    window.command("enter");
+    let toggle = window.id("icon-notices");
+    assert_eq!(window.focus, Some(toggle));
+    assert!(window.find("icon-reader").is_none());
+    assert!(window.nodes[&toggle].focus_stop(true));
+    assert_eq!(window.label("icon-notices"), "Kubai Icons licenses");
+    window.press("icon-notices");
+    let reader = window.id("icon-reader");
+    assert_eq!(window.focus, Some(reader));
+    assert_eq!(
+        window.nodes[&toggle].accessibility.state.expanded,
+        Some(true)
+    );
+
+    // Published kubai-icons-nsh 0.36.0 LICENSE and THIRD-PARTY-NOTICES.txt (LF).
+    for (id, digest) in [
+        (
+            "icon-license",
+            "c9daa1ee13a93e317b7c8a28fe36bcb9960365cd5a01662c215801c38a8b414e",
+        ),
+        (
+            "icon-third-party",
+            "4248a1980fafc19e1b67541718ee0810e441727ba8c29981d83c178f39b9b981",
+        ),
+    ] {
+        let visible = window.text[&window.id(id)].replace("\r\n", "\n");
+        assert_eq!(hex::encode(Sha256::digest(visible.as_bytes())), digest);
+    }
+    let viewport = window.id("icon-notices-scroll");
+    window.key("icon-reader", "PageDown");
+    assert!(window.scroll[&viewport] > 0.);
+    window.key("icon-reader", "Home");
+    assert_eq!(window.scroll[&viewport], 0.);
+    window.press("icon-notices");
+    assert!(window.find("icon-reader").is_none());
+    assert_eq!(window.focus, Some(toggle));
+    assert_eq!(
+        window.nodes[&toggle].accessibility.state.expanded,
+        Some(false)
+    );
+}
+
+#[test]
 fn settings_search_focuses_the_matching_zoom_without_applying_it() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();

@@ -3388,6 +3388,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
+name = "kubai-icons"
+version = "0.36.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "316d196ceb737a1fb20dfcb0834b42fff458c6f398a8177995e6af8078bad23b"
+dependencies = [
+ "miniz_oxide 0.8.9",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "kubai-icons-nsh"
+version = "0.36.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f0d519501698a1059214607819951d7ea9297db4aca82de8ba93f7d088b9cbce"
+dependencies = [
+ "kubai-icons",
+ "nsh-core",
+ "roxmltree",
+]
+
+[[package]]
 name = "kurbo"
 version = "0.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4992,6 +5014,7 @@ dependencies = [
  "gpui-fast-d3d11",
  "gpui-fast-platform",
  "hex",
+ "kubai-icons-nsh",
  "libc",
  "nsh-core",
  "nsh-platform-gpui",

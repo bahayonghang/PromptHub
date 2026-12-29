@@ -110,6 +110,7 @@ pub(crate) enum Item {
     Scope,
     Keys,
     Active,
+    Licenses,
     Channel,
     Check,
 }
@@ -360,6 +361,7 @@ pub(crate) fn matches(
             }
             Location::Updates => {
                 let w = crate::updates::Words::for_tag(tag);
+                add(Licenses, w.licenses, w.read_licenses, &[]);
                 add(Channel, w.channel, w.ready, &[w.stable, w.preview]);
                 add(
                     Check,
