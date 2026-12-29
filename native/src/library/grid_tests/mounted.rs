@@ -69,6 +69,13 @@ impl Component for Fixture {
                 }
             });
         }
+        if let Some(busy) = engine_context::<palette::TrackWrites>() {
+            let host = surface.host;
+            effect(move || {
+                busy.0
+                    .store(host.has_submissions(), std::sync::atomic::Ordering::Relaxed)
+            });
+        }
         let panel = Panel {
             host: surface.host,
             owner: Owner::current(),

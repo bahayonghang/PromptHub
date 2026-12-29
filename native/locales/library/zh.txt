@@ -40,6 +40,6 @@ retry=重试
 selected=已选中
 range=第 {first} 至 {last} 条，共 {total} 条
 navigation_width=导航栏宽度
-resize_help=按左右方向键调整宽度，按 Home 键重置。
+resize_help=拖动或按左右方向键调整宽度。双击或按 Home 重置，按 Esc 取消拖动。
 navigation_read_failed=无法读取导航栏宽度，已使用默认宽度。
 navigation_save_failed=无法保存导航栏宽度，本次调整仅在当前会话中生效。

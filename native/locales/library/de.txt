@@ -40,6 +40,6 @@ retry=Erneut versuchen
 selected=Ausgewählt
 range={first} bis {last} von {total}
 navigation_width=Breite der Navigation
-resize_help=Mit den Pfeiltasten links und rechts anpassen. Mit Pos1 zurücksetzen.
+resize_help=Breite durch Ziehen oder mit den Pfeiltasten links und rechts ändern. Mit Doppelklick oder Pos1 zurücksetzen. Mit Esc das Ziehen abbrechen.
 navigation_read_failed=Breite der Navigation konnte nicht gelesen werden. Die Standardbreite wird verwendet.
 navigation_save_failed=Breite der Navigation konnte nicht gespeichert werden. Die Änderung gilt nur für diese Sitzung.

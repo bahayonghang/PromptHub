@@ -40,6 +40,6 @@ retry=重試
 selected=已選取
 range=第 {first} 至 {last} 筆，共 {total} 筆
 navigation_width=導覽列寬度
-resize_help=按左右方向鍵調整寬度，按 Home 鍵重設。
+resize_help=拖曳或按左右方向鍵調整寬度。按兩下或按 Home 重設，按 Esc 取消拖曳。
 navigation_read_failed=無法讀取導覽列寬度，已使用預設寬度。
 navigation_save_failed=無法儲存導覽列寬度，本次調整僅在目前的工作階段生效。

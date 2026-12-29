@@ -395,11 +395,13 @@ pub fn font_family(settings: &Settings, language: &str) -> SharedString {
 
     let mut stack = interface_fonts(settings);
     stack.retain(|family| *family != "System");
-    for name in locale.iter().copied().chain(platform).chain([
-        "Segoe UI Symbol",
-        "Apple Symbols",
-        "Noto Sans Symbols 2",
-    ]) {
+    // Windows CJK UI faces also cover Latin and digits. Let Segoe UI set
+    // those runs before consulting the locale's face for missing glyphs.
+    #[cfg(windows)]
+    let fallbacks = platform.into_iter().chain(locale.iter().copied());
+    #[cfg(not(windows))]
+    let fallbacks = locale.iter().copied().chain(platform);
+    for name in fallbacks.chain(["Segoe UI Symbol", "Apple Symbols", "Noto Sans Symbols 2"]) {
         if !stack.iter().any(|other| other.eq_ignore_ascii_case(name)) {
             stack.push(name);
         }
@@ -712,7 +714,9 @@ mod tests {
             display_font: Some("Legacy heading".into()),
             ..Default::default()
         };
-        assert!(font_family(&settings, "ja").starts_with("\"Legacy body\", \"Yu Gothic UI\""));
+        let family = font_family(&settings, "ja");
+        assert!(family.starts_with("\"Legacy body\", "));
+        assert!(family.contains("\"Yu Gothic UI\""));
         settings.interface_font_stack = Some(vec![
             " Missing, \"Display\" ".into(),
             "Missing, \"Display\"".into(),
@@ -726,21 +730,32 @@ mod tests {
                 names.push(name.to_string());
             }
         });
-        assert_eq!(
-            &names[..3],
-            [
-                "Missing, \"Display\"",
-                "Second Font",
-                "Microsoft JhengHei UI"
-            ]
-        );
+        assert_eq!(&names[..2], ["Missing, \"Display\"", "Second Font"]);
+        assert!(names.iter().any(|name| name == "Microsoft JhengHei UI"));
         assert!(!names.iter().any(|name| name == "System"));
         assert!(family.ends_with("system-ui, sans-serif"));
         settings.interface_font_stack = Some(vec!["\n".into()]);
-        assert!(
-            font_family(&settings, "zh")
-                .starts_with("\"Figtree\", \"Noto Sans SC\", \"Microsoft YaHei UI\"")
-        );
+        let family = font_family(&settings, "zh");
+        assert!(family.starts_with("\"Figtree\", \"Noto Sans SC\", "));
+        assert!(family.contains("\"Microsoft YaHei UI\""));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_font_stack_keeps_personal_choices_before_the_latin_and_local_script_faces() {
+        let settings = Settings {
+            interface_font_stack: Some(vec!["Studio Sans".into(), "Studio CJK".into()]),
+            ..Default::default()
+        };
+        for (language, face) in [
+            ("zh", "Microsoft YaHei UI"),
+            ("zh-TW", "Microsoft JhengHei UI"),
+            ("ja", "Yu Gothic UI"),
+        ] {
+            let list = font_family(&settings, language);
+            let expected = format!("\"Studio Sans\", \"Studio CJK\", \"Segoe UI\", \"{face}\"");
+            assert!(list.starts_with(&expected), "{list}");
+        }
     }
 
     #[test]

@@ -106,6 +106,15 @@ pub(crate) fn tooltip(label: impl IntoReactive<SharedString>, colors: Palette) -
         .child(text(label).text_color(rgb(colors.ink)))
 }
 
+pub(super) fn rule(colors: Palette) -> View {
+    view()
+        .flex_none()
+        .mx_3()
+        .my_1()
+        .h(px(1.))
+        .bg(rgb(colors.line))
+}
+
 pub(crate) fn highlight(item: View, selected: Memo<bool>, colors: Palette) -> View {
     item.relative()
         .style_when(selected, |s| s.bg(rgb(colors.rail)))
@@ -154,6 +163,7 @@ pub(crate) fn item(
         .child(icon.draw(ink))
         .child(
             text(label)
+                .text_sm()
                 .flex_1()
                 .min_w(px(0.))
                 .truncate()

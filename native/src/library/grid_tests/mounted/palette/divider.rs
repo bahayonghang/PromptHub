@@ -3,6 +3,29 @@ use nsh_core::TouchPhase;
 
 const DIVIDER: &str = "workbench-divider";
 
+// On Windows even a short-lived reader can prevent atomic replacement of the
+// previous preference. Observe the window's shutdown barrier before opening it.
+fn writing_window(state: Arc<AppState>) -> (Window, Arc<std::sync::atomic::AtomicBool>) {
+    let busy = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let window = Window::with_context(
+        state,
+        by_title(),
+        desktop(nsh_core::platform::Os::Windows).with(TrackWrites(busy.clone())),
+    );
+    (window, busy)
+}
+
+fn saved(
+    window: &mut Window,
+    busy: &std::sync::atomic::AtomicBool,
+    path: &std::path::Path,
+    expected: &str,
+) {
+    window.until(|_| !busy.load(std::sync::atomic::Ordering::Relaxed));
+    assert!(window.find("navigation-width-error").is_none());
+    assert_eq!(std::fs::read_to_string(path).unwrap(), expected);
+}
+
 fn width(window: &Window) -> f32 {
     window
         .core
@@ -52,16 +75,54 @@ fn divider_adjusts_the_main_rail_from_the_keyboard_and_accessibility_tree() {
     window.press("nav-dashboard");
     assert_eq!(width(&window), 240.);
     window.press("nav-settings");
-    assert_eq!(width(&window), 232.);
-    assert!(window.find(DIVIDER).is_none());
-    window.press("nav-back");
     assert_eq!(width(&window), 240.);
+    window.key(DIVIDER, "ArrowRight");
+    assert_eq!(width(&window), 248.);
     window.key(DIVIDER, "Home");
+    window.press("nav-back");
     assert_eq!(width(&window), 232.);
 }
 
 fn pointer(window: &mut Window, phase: TouchPhase, x: f32) {
     window.pointer(window.id(DIVIDER), phase, point(px(x), px(100.)));
+}
+
+#[test]
+fn divider_drag_follows_each_destination_and_reopens_at_the_settings_width() {
+    use TouchPhase::*;
+    let root = tempfile::tempdir().unwrap();
+    {
+        let state = startup::open(root.path()).unwrap();
+        let path = state.config_path.with_file_name("native-navigation-width");
+        let (mut window, busy) = writing_window(state.state.clone());
+        for (route, start, end) in [
+            ("nav-library", 232., 304.),
+            ("nav-dashboard", 304., 190.),
+            ("nav-settings", 190., 410.),
+        ] {
+            window.press(route);
+            assert_eq!(width(&window), start, "{route}");
+            let edge = window.core.measure(window.id(DIVIDER)).unwrap();
+            assert_eq!(edge.frame.size.width.0, 12.);
+            assert_eq!(edge.page.x.0, start - 6.);
+            assert_eq!(edge.page.y.0, 0.);
+            assert_eq!(edge.frame.size.height.0, 800.);
+            pointer(&mut window, Start, start);
+            pointer(&mut window, Move, end - 3.);
+            assert_eq!(width(&window), end - 3.);
+            pointer(&mut window, End, end);
+            assert_eq!(width(&window), end);
+            let content = window.core.measure(window.id("workbench-content")).unwrap();
+            assert_eq!(content.page.x.0, end);
+            assert_eq!(content.frame.size.width.0, 1200. - end);
+        }
+        saved(&mut window, &busy, &path, "410");
+    }
+    let state = startup::open(root.path()).unwrap();
+    let mut window = workbench(state.state.clone());
+    assert_eq!(width(&window), 410.);
+    window.press("nav-settings");
+    assert_eq!(width(&window), 410.);
 }
 
 #[test]
@@ -137,14 +198,14 @@ fn divider_double_click_restores_default_despite_small_pointer_motion() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
     let path = state.config_path.with_file_name("native-navigation-width");
-    let mut window = workbench(state.state.clone());
+    let (mut window, busy) = writing_window(state.state.clone());
     pointer(&mut window, TouchPhase::Start, 232.);
     pointer(&mut window, TouchPhase::End, 319.);
     divider_click(&mut window, 1, &[], 319.);
     assert_eq!(width(&window), 319.);
     assert_eq!(divider_click(&mut window, 2, &[318.], 318.), 319.);
     assert_eq!(width(&window), 232.);
-    window.until(|_| std::fs::read_to_string(&path).as_deref().ok() == Some("232"));
+    saved(&mut window, &busy, &path, "232");
 }
 
 #[test]
@@ -161,6 +222,117 @@ fn divider_keeps_fine_drags_and_rejects_late_clicks_after_a_drag_returns() {
     divider_click(&mut window, 1, &[], 234.);
     divider_click(&mut window, 2, &[], 234.);
     assert_eq!(width(&window), 232.);
+}
+
+fn display_scale(window: &mut Window, scale: f32) {
+    window.core.set_environment(nsh_core::element::Environment {
+        os: nsh_core::platform::Os::Windows,
+        idiom: nsh_core::platform::Idiom::Desktop,
+        pixel_ratio: scale,
+        reduce_motion: true,
+        screen_reader: true,
+        ..Default::default()
+    });
+    window.render();
+}
+
+#[test]
+fn divider_aborts_an_interrupted_settings_drag_without_losing_the_search_draft() {
+    use TouchPhase::*;
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let mut window = workbench(state.state.clone());
+    window.press("nav-settings");
+    window.command("mod+f");
+    let input = window.id("settings-search");
+    window
+        .core
+        .set_states(input, nsh_core::tailwind::state::FOCUSED);
+    window.type_text("settings-search", "Zoom for this window", 1);
+    for scale in [1.25, 1.5, 1.] {
+        pointer(&mut window, Start, 232.);
+        pointer(&mut window, Move, 460.);
+        assert_eq!(width(&window), 460.);
+        display_scale(&mut window, scale);
+        assert_eq!(width(&window), 232.);
+        pointer(&mut window, End, 460.);
+        assert_eq!(width(&window), 232.);
+        assert_eq!(window.id("settings-search"), input);
+        assert_eq!(window.focus, Some(input));
+        assert!(window.find("settings-result-zoom").is_some());
+    }
+    pointer(&mut window, Start, 232.);
+    pointer(&mut window, Move, 342.);
+    window.command("escape");
+    pointer(&mut window, End, 342.);
+    assert_eq!(width(&window), 232.);
+    assert!(window.find("settings-result-zoom").is_some());
+    window.command("enter");
+    assert!(
+        window.nodes[&window.id("nav-appearance")]
+            .accessibility
+            .state
+            .selected
+    );
+    assert!(
+        !state
+            .config_path
+            .with_file_name("native-navigation-width")
+            .exists()
+    );
+}
+
+#[test]
+fn divider_keeps_settings_input_at_fractional_dpi_across_the_collapse_boundary() {
+    use TouchPhase::*;
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let (send, reading) = tokio::sync::watch::channel(Reading::default());
+    let mut window = Window::with_context(
+        state.state.clone(),
+        by_title(),
+        desktop(nsh_core::platform::Os::Windows)
+            .with("de")
+            .with(reading),
+    );
+    window.press("nav-settings");
+    pointer(&mut window, Start, 232.);
+    pointer(&mut window, Move, 401.);
+    pointer(&mut window, End, 401.);
+    send.send(Reading {
+        percent: 200,
+        contrast: false,
+    })
+    .unwrap();
+    window.core.set_font_scale(2.);
+    window.render();
+    window.command("mod+f");
+    let input = window.id("settings-search");
+    window.type_text("settings-search", "Entwurf 长文本 123", 1);
+    for scale in [1., 1.25, 1.5] {
+        display_scale(&mut window, scale);
+        for nominal in [1200., 761., 760., 759., 720., 759., 760., 761., 1200.] {
+            let client = (nominal * scale).round() / scale;
+            window.core.set_viewport(size(px(client), px(600.)));
+            window.render();
+            let expected = if nominal <= 760. {
+                56.
+            } else {
+                (client - 481.).min(401.)
+            };
+            assert!((width(&window) - expected).abs() < 1.);
+            assert_eq!(window.find(DIVIDER).is_some(), nominal > 760.);
+            assert_eq!(window.focus, Some(input));
+            assert_eq!(window.id("settings-search"), input);
+            assert!(window.find("settings-empty").is_some());
+            let search = window.core.measure(input).unwrap();
+            assert!(search.page.x.0 >= expected + 6.);
+            assert!(search.page.x.0 + search.frame.size.width.0 <= client + 1.);
+            let general = window.core.measure(window.id("nav-general")).unwrap();
+            assert!(general.page.x.0 + general.frame.size.width.0 <= expected - 6. + 1.);
+            assert!(!window.label("nav-general").is_empty());
+        }
+    }
 }
 
 #[test]
@@ -200,7 +372,7 @@ fn divider_preserves_only_the_committed_preference_on_clamp_collapse_and_restart
         let state = startup::open(root.path()).unwrap();
         let path = state.config_path.with_file_name("native-navigation-width");
         let original = settings_get(&state).unwrap();
-        let mut window = workbench(state.state.clone());
+        let (mut window, busy) = writing_window(state.state.clone());
         pointer(&mut window, Start, 232.);
         pointer(&mut window, Move, 637.);
         assert_eq!(width(&window), 637.);
@@ -208,12 +380,12 @@ fn divider_preserves_only_the_committed_preference_on_clamp_collapse_and_restart
         pointer(&mut window, End, 637.);
         window.key(DIVIDER, "ArrowLeft");
         window.key(DIVIDER, "ArrowLeft");
-        window.until(|_| std::fs::read_to_string(&path).as_deref().ok() == Some("621"));
+        saved(&mut window, &busy, &path, "621");
         pointer(&mut window, Start, 621.);
         pointer(&mut window, Move, 220.);
         pointer(&mut window, Cancel, 220.);
         window.press("nav-settings");
-        assert_eq!(width(&window), 232.);
+        assert_eq!(width(&window), 621.);
         window.press("nav-back");
         assert_eq!(settings_get(&state).unwrap(), original);
     }
@@ -351,6 +523,60 @@ fn divider_keeps_the_page_and_reading_anchor_across_successive_grid_reflows() {
 }
 
 #[test]
+fn divider_reflows_the_same_focused_action_and_exposes_truncated_folder_names() {
+    use TouchPhase::*;
+    use nsh_core::{platform::InputModality, tailwind::state::FOCUSED};
+    use prompthub_core::{commands::folder::folder_create, services::folder::CreateFolderInput};
+
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let ids = seed(&state, 25);
+    let name = "Project 42 跨语言 · 長いフォルダー名 · 123 次";
+    let folder = folder_create(
+        CreateFolderInput {
+            name: name.into(),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap();
+    let mut window = Window::with_context(
+        state.state.clone(),
+        by_title(),
+        desktop(nsh_core::platform::Os::Windows),
+    );
+    window.core.set_input_modality(InputModality::Keyboard);
+    let copy = format!("prompt-copy-{}", ids[4]);
+    let target = window.id(&copy);
+    window.core.set_states(target, FOCUSED);
+    window
+        .core
+        .component_event(target, EventKind::Focus, &EventPayload::None);
+    window.focus = Some(target);
+    window.render();
+    pointer(&mut window, Start, 232.);
+    for x in [719., 184., 719., 184.] {
+        pointer(&mut window, Move, x);
+        assert_eq!(window.focus, Some(window.id(&copy)));
+        let bounds = |id: &str| {
+            let item = window.core.measure(window.id(id)).unwrap();
+            Bounds::new(item.page, item.frame.size)
+        };
+        assert!(bounds(&copy).is_contained_within(&bounds("prompt-list")));
+    }
+    pointer(&mut window, End, 184.);
+    let filter = format!("filter-folder-{}", folder.id);
+    let full = format!("{name} · 0");
+    assert_eq!(window.label(&filter), full);
+    let target = window.id(&filter);
+    window.core.set_input_modality(InputModality::Keyboard);
+    window.core.set_states(window.id(&copy), 0);
+    window.core.set_states(target, FOCUSED);
+    window.render();
+    assert!(window.text.values().any(|label| label == &full));
+}
+
+#[test]
 fn divider_keeps_list_position_and_scrollable_context_at_large_text() {
     use TouchPhase::*;
     use prompthub_core::{commands::folder::folder_create, services::folder::CreateFolderInput};
@@ -382,6 +608,11 @@ fn divider_keeps_list_position_and_scrollable_context_at_large_text() {
     let scroller = window.id("nav-context-list");
     let (_, content, frame, _) = window.core.scroll_listener(scroller).unwrap();
     window.scroll_to("nav-context-list", content.height.0 - frame.height.0);
+    let context_anchor = |w: &Window| {
+        let tag = w.core.measure(w.id("filter-tag-alpha")).unwrap();
+        tag.page.y - w.core.measure(scroller).unwrap().page.y
+    };
+    let tag_offset = context_anchor(&window);
     let utilities = |w: &Window| {
         ["nav-identity", "nav-palette", "nav-settings"]
             .map(|name| w.core.measure(w.id(name)).unwrap().page.y.0)
@@ -414,6 +645,7 @@ fn divider_keeps_list_position_and_scrollable_context_at_large_text() {
                 && row.page.x + row.frame.size.width <= viewport.page.x + viewport.frame.size.width
         );
         assert_eq!(window.id("nav-context-list"), scroller);
+        assert_eq!(context_anchor(&window), tag_offset);
         assert_eq!(utilities(&window), pinned);
         assert_eq!(window.focus, Some(search));
         assert_eq!(window.id("search-results"), summary);

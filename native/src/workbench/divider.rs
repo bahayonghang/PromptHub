@@ -13,6 +13,7 @@ const STEP: f32 = 8.;
 #[derive(Clone, Copy, PartialEq)]
 struct Drag {
     client: f32,
+    pixel_ratio: f32,
     scale: Option<f32>,
     origin: Point<Points>,
     second_click: bool,
@@ -114,6 +115,9 @@ impl Divider {
             if let Some(drag) = self.drag.get()
                 && (!self.enabled.get()
                     || self.client.get() != drag.client
+                    // A surface can change DPI before the window publishes
+                    // its new bounds, or without a separate desktop window.
+                    || pixel_ratio() != drag.pixel_ratio
                     || window.state().is_some_and(|s| {
                         !s.focused
                             || !s.visible
@@ -176,6 +180,16 @@ impl Divider {
                         }
                     })
                     .cursor(Cursor::EwResize)
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        view()
+                            .pointer_events(PointerEvents::None)
+                            .w(px(4.))
+                            .h(px(32.))
+                            .rounded_full()
+                            .bg(rgb(colors.muted)),
+                    )
                     .claim_touches(TouchClaim::on_start())
                     .keep_touches(true)
                     .on_responder_grant(move |event: &ResponderEvent| {
@@ -186,6 +200,7 @@ impl Divider {
                         suppress_click.replace(true);
                         self.drag.set(Some(Drag {
                             client: self.client.get_untracked(),
+                            pixel_ratio: pixel_ratio(),
                             scale: client.state().map(|s| s.scale_factor),
                             origin: event.page,
                             second_click: false,

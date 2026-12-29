@@ -40,6 +40,6 @@ retry=Reintentar
 selected=Seleccionado
 range=Del {first} al {last} de {total}
 navigation_width=Ancho de navegación
-resize_help=Usa las flechas izquierda y derecha para ajustar el ancho. Pulsa Inicio para restablecerlo.
+resize_help=Arrastra o usa las flechas izquierda y derecha para ajustar el ancho. Haz doble clic o pulsa Inicio para restablecerlo. Pulsa Esc para cancelar el arrastre.
 navigation_read_failed=No se pudo leer el ancho de navegación. Se usa el ancho predeterminado.
 navigation_save_failed=No se pudo guardar el ancho de navegación. El cambio solo se aplica a esta sesión.

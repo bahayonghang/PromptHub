@@ -104,6 +104,7 @@ fn add(state: &AppState, title: &str) -> String {
 
 pub(super) struct Workbench(pub(super) nsh_core::element::Environment);
 pub(super) struct WatchAccess;
+pub(super) struct TrackWrites(pub Arc<std::sync::atomic::AtomicBool>);
 
 fn desktop(os: nsh_core::platform::Os) -> EngineContext {
     EngineContext::default().with(Workbench(nsh_core::element::Environment {

@@ -64,7 +64,7 @@ Use List to scan titles, summaries and usage counts. Choose Updated, Created, Ti
 
 Use Grid to compare descriptions in up to four columns. Prompts without a description show their available type, update date and tags. Zooming or resizing the window changes how many cards fit across the pane. The count and actions stay at the bottom of each card.
 
-Drag the divider to resize navigation in the library and Dashboard. Press Escape to cancel a drag. Tab to the divider and use Left or Right to adjust it. Home or a double-click restores the default width. The native desktop remembers the width locally across restarts. At 760 logical pixels or narrower, navigation switches to icons and restores your choice when space permits. Settings keeps its own fixed layout.
+Drag the divider to resize navigation across the library, Dashboard and Settings. Press Escape to cancel a drag. Tab to the divider and use Left or Right to adjust it. Home or a double-click restores the default width. The desktop remembers one width locally across restarts. At 760 logical pixels or narrower, navigation switches to icons and restores your choice when space permits.
 
 Dashboard separates lifetime totals from local-day activity. Use the command palette to find a prompt or switch views.
 

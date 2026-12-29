@@ -224,11 +224,20 @@ password and an encrypted private prompt as in [#29](#private-prompts-in-the-rel
    Grid at 1200×800 and shrink to 800×600. Keep its Copy target and the
    whole card visible. Repeat after scrolling past the selection and verify
    the viewport stays with the new reading position.
-3. Drag through Grid column changes to the 184 minimum and the maximum
-   leaving 480 usable units after the divider. Try Escape and interrupted
-   capture. Use Left, Right, Home and double-click. Save a wide choice,
-   shrink through the 56-unit icon rail and restore. Visit Dashboard and
-   Settings, go Back and restart. Only Settings keeps its own 232/56 rule.
+3. In Library, Dashboard and Settings, press the 12-unit divider band, drag
+   to 184 and to client width minus 481, then release. Verify 480 usable
+   units beyond the one-unit rule at maximum. Check resize cursor, grip,
+   hover, keyboard focus and adjacent clicks. Try Escape, interrupted capture
+   and a scale change mid-drag: no saved change. Left/Right step by 8;
+   Home and double-click reset to 232. Save a wide choice, visit all three
+   areas, cross 761/760/759 both ways and restart. Expect the same saved
+   choice after temporary clamps and the 56-unit icon rail. Keep the visible
+   prompt, focused action, active field, draft and independent scroll anchors.
+   Check mixed CJK/Latin labels and short numeric units, long names, grouping,
+   keyboard tooltips and pinned actions at default and 200% text. Compare
+   resolved faces (including Segoe UI and Microsoft YaHei UI where available)
+   with installed faces, the requested stack and an explicit personal order.
+   Report actual glyph alignment separately from font availability.
 4. At size 10000 set `later_page=True`. Filter by folder 1, sort by Created
    descending and move to page two (PH00051–PH00100). Select PH00051,
    scroll beyond it, resize, switch List and Grid, and select again.

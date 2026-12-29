@@ -40,6 +40,6 @@ retry=Réessayer
 selected=Sélectionné
 range=De {first} à {last} sur {total}
 navigation_width=Largeur de la navigation
-resize_help=Utilisez les flèches gauche et droite pour régler la largeur. Appuyez sur Début pour la rétablir.
+resize_help=Faites glisser le séparateur ou utilisez les flèches gauche et droite pour régler la largeur. Double-cliquez ou appuyez sur Début pour la rétablir. Échap annule le glissement.
 navigation_read_failed=Impossible de lire la largeur de la navigation. La largeur par défaut est utilisée.
 navigation_save_failed=Impossible d’enregistrer la largeur de la navigation. La modification vaut uniquement pour cette session.

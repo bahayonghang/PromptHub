@@ -19,9 +19,7 @@ the corresponding pending rule.
   locked prompt. Drop the pencil. Only the upper-right Multi-select checkbox
   enables batch gestures. Add pages within one search scope; show off-page
   counts and clear with notice when the committed search or filters change.
-- Share the adjustable rail and its saved width with Settings. Separate
-  navigation groups with quiet rules. Keep compact mixed-script typography,
-  personal font choices and static Kubai Line functional icons.
+- Use static Kubai Line functional icons.
   Embed Kubai's MIT license and applicable third-party notices in the desktop
   app. Make them readable offline under General & System, in version information.
 - Use one system Acrylic backdrop for eligible Windows Native Glass windows.
@@ -107,19 +105,26 @@ observation, not a nominal rail width.
 
 The library rail pins identity, primary navigation and bottom utilities around
 independently scrolling folders and tags. Settings replaces these with its
-categories. At a client width of 760 or less, both rails use 56 logical units
-for accessible icons. Above 760, Settings keeps its fixed 232-unit category
-rail.
+categories. Use quiet one-unit separators between groups. Keep icon centers,
+label starts and trailing counts aligned. Distinguish New from the marked
+current location. At a client width of 760 or less, use a 56-unit icon rail
+with accessible names.
 
-[Library and Dashboard](https://github.com/bahayonghang/PromptHub/issues/62)
+[Library, Dashboard and Settings](https://github.com/bahayonghang/PromptHub/issues/73)
 share a preferred width of 232 logical units by default. Above 760, drag
 continuously from 184 to the width that leaves 480 usable units for content.
 The one-unit divider is the left border of the content Region. Its 12-unit
 hit area overlays the boundary. Show hover, horizontal resize and keyboard
 focus feedback. Left and Right adjust by 8 units. Home or a double-click
-resets to 232. Escape or interrupted capture cancels the gesture.
-Save committed widths locally for the next session. Temporary limits and
-automatic collapse leave the preference intact.
+resets to 232. Escape, a scale change or interrupted capture cancels the
+gesture. Save committed widths locally for the next session and report save
+failure. Temporary limits and automatic collapse leave the preference intact.
+
+At default scale target 14 units for body and navigation, 16 for emphasized
+titles, 12–14 for secondary text and 18 for headings. Keep Latin, CJK and
+tabular counts on a common baseline. Measure with the same faces used to
+paint. Preserve personal font order, size, zoom and density; truncate with
+the full label available rather than shrinking type to fit.
 
 Back restores an authorized library visit once. An explicit Favorites or View
 command takes precedence. Dismissing an overlay returns focus to its opener

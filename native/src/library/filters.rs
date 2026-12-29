@@ -63,6 +63,15 @@ fn count_label(
     }
 }
 
+fn rail_count(amount: impl IntoReactive<SharedString>, ink: u32) -> Text {
+    text(amount)
+        .text_sm()
+        .text_right()
+        .tabular_nums()
+        .flex_none()
+        .text_color(rgb(ink))
+}
+
 impl Session {
     pub fn collection_count(
         &self,
@@ -70,10 +79,9 @@ impl Session {
         compact: Memo<bool>,
     ) -> impl IntoElement + use<> {
         let counts = self.context.counts.value;
-        text(move || counts.with(|v| count_label(v, |c| Some(c.total))))
+        let total = move || counts.with(|v| count_label(v, |c| Some(c.total)));
+        rail_count(total, colors.muted)
             .test_id("library-total")
-            .tabular_nums()
-            .text_color(rgb(colors.muted))
             .style_when(compact, |s| s.hidden())
     }
 
@@ -127,12 +135,10 @@ impl Session {
                     )
                 });
                 let name = move || format!("{label} · {}", amount.get());
-                row = row.label(name).tooltip(rail::tooltip(name, colors)).child(
-                    text(amount)
-                        .tabular_nums()
-                        .text_color(rgb(colors.muted))
-                        .style_when(compact, |s| s.hidden()),
-                );
+                row = row
+                    .label(name)
+                    .tooltip(rail::tooltip(name, colors))
+                    .child(rail_count(amount, colors.muted).style_when(compact, |s| s.hidden()));
             } else {
                 row = row.tooltip(rail::tooltip(label, colors));
             }
@@ -488,14 +494,15 @@ impl Session {
             path.to_owned().into()
         };
         let target = focus_ref();
+        let full_name = computed(move || SharedString::from(format!("{name} · {}", amount.get())));
         view()
             .test_id(id)
             .element_ref(&target)
             .focusable(true)
             .accessible(true)
             .role(AccessibilityRole::Button)
-            .tooltip(rail::tooltip(name.clone(), colors))
-            .label(move || format!("{name} · {}", amount.get()))
+            .tooltip(rail::tooltip(full_name, colors))
+            .label(full_name)
             .accessibility_state(move || AccessibilityState {
                 selected: selected.get(),
                 ..Default::default()
@@ -521,22 +528,19 @@ impl Session {
             .flex_row()
             .items_center()
             .gap_2()
-            .px_1()
+            .px_2()
             .py_1()
             .rounded(px(6.))
             .map(|item| rail::highlight(choice_feedback(item, colors), selected, colors))
             .child(
                 text(label)
+                    .text_sm()
                     .flex_1()
                     .min_w(px(0.))
                     .truncate()
                     .style_when(selected, |s| s.underline()),
             )
-            .child(
-                text(amount)
-                    .tabular_nums()
-                    .text_color(rgb(self.context_caption(colors))),
-            )
+            .child(rail_count(amount, self.context_caption(colors)))
     }
 
     fn chips(self: &Rc<Self>, words: &'static Words, colors: Palette) -> Option<View> {
@@ -598,9 +602,10 @@ impl Session {
 }
 
 fn section(label: &str, caption: u32) -> View {
-    view().flex_col().gap_2().pt_1().child(
+    view().flex_col().gap_1().pt_2().child(
         text(label.to_owned())
-            .px_1()
+            .px_2()
+            .text_xs()
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(rgb(caption)),
     )

@@ -148,6 +148,11 @@ impl Host {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn has_submissions(self) -> bool {
+        self.submitted.get() != 0
+    }
+
     fn begin_drain(self, saving: bool, maintenance: bool) -> Option<Exit> {
         let exit = self
             .phase

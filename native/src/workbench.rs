@@ -45,6 +45,7 @@ impl Navigation {
     fn navigate(self, destination: &'static Destination, focus: bool) {
         let previous = self.current.get_untracked().location;
         if previous != destination.location {
+            self.divider.cancel();
             let returning = batch(|| {
                 let returning = self.session.get_untracked().is_some_and(|session| {
                     session.navigate(destination.location == Location::Library)
@@ -288,9 +289,7 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                 )
                 .child(dynamic(move || {
                     surface.session.get()?;
-                    if navigation.compact.get()
-                        || navigation.current.get().settings_section.is_some()
-                    {
+                    if navigation.compact.get() {
                         return None;
                     }
                     Some(
@@ -390,8 +389,6 @@ fn rail(
         .w(move || {
             px(if compact.get() {
                 56.
-            } else if current.settings_section.is_some() {
-                232.
             } else {
                 navigation.divider.width()
             })
@@ -406,7 +403,7 @@ fn rail(
                 .test_id("nav-identity")
                 .flex_none()
                 .flex_row()
-                .h(px(36.))
+                .min_h(px(36.))
                 .items_center()
                 .px_3()
                 .gap_2()
@@ -415,7 +412,8 @@ fn rail(
                 .child(
                     text("PromptHub")
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_size(px(16.))
+                        .text_base()
+                        .min_w(px(0.))
                         .truncate()
                         .style_when(compact, |s| s.hidden()),
                 ),
@@ -432,14 +430,18 @@ fn rail(
             ));
         }
         return rail
+            .child(rail::rule(colors))
             .child(
                 text(copy.settings)
+                    .text_xs()
+                    .text_color(rgb(colors.muted))
                     .font_weight(FontWeight::SEMIBOLD)
                     .px_3()
                     .truncate()
                     .style_when(compact, |s| s.hidden()),
             )
             .child(scroll().flex_1().min_h(px(0.)).child(items))
+            .child(rail::rule(colors))
             .child(navigation.palette_button(session, colors));
     }
     let general =
@@ -460,19 +462,25 @@ fn rail(
         rail = rail.child(session.rail_create(colors, compact));
         library = library.child(session.collection_count(colors, compact));
     }
-    rail = rail.child(library).child(destination_link(
-        &routes::DASHBOARD,
-        current,
-        copy,
-        navigation,
-        colors,
-    ));
+    rail = rail
+        .child(rail::rule(colors))
+        .child(library)
+        .child(destination_link(
+            &routes::DASHBOARD,
+            current,
+            copy,
+            navigation,
+            colors,
+        ));
     if current.location == Location::Library {
-        rail = rail.child(session.filters(copy, colors, compact));
+        rail = rail
+            .child(rail::rule(colors))
+            .child(session.filters(copy, colors, compact));
     } else {
         rail = rail.child(view().flex_1());
     }
-    rail.child(navigation.palette_button(session, colors))
+    rail.child(rail::rule(colors))
+        .child(navigation.palette_button(session, colors))
         .child(settings)
 }
 
