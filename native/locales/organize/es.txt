@@ -1,6 +1,5 @@
-start=Seleccionar
-exit=Salir
-toggle_help=Pulsa Intro para cambiar la selección.
+multi_select=Selección múltiple
+toggle_help=Pulsa Intro o Espacio para cambiar la selección.
 selected=Selección
 hidden=Fuera de página
 scope_cleared=La búsqueda ha cambiado. Se ha borrado la selección.

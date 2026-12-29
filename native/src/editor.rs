@@ -13,7 +13,7 @@ use nsh_core::{
 use prompthub_core::{error::AppError, state::AuthorizationSnapshot};
 
 use crate::{
-    controls::{Panel, action, focus_ref, primary, quiet, switch_track},
+    controls::{Panel, action, dialog_button, focus_ref, primary, quiet, switch_track},
     copy::CopyFlow,
     design::{Design, overlay},
     privacy,
@@ -301,7 +301,7 @@ impl Editor {
         if commit {
             primary(caption, caption, design, press)
         } else if dismiss {
-            quiet(caption, caption, design, press)
+            dialog_button(caption, design, false, press)
         } else {
             action(caption, caption, design, press)
         }
@@ -626,7 +626,7 @@ impl Editor {
                     .min_w(px(56.)),
             )
             .child(
-                primary(w.save, w.save, design, move || {
+                dialog_button(w.save, design, true, move || {
                     if exposed.get_untracked() && !composing.get_untracked() {
                         save.act(Action::Save);
                     }

@@ -15,9 +15,6 @@ approved target, not implemented behavior. The baseline below still describes
 the existing desktop. As each slice lands, update its baseline and remove
 the corresponding pending rule.
 
-- Open Content on the first List or Grid body click, or public Info for a
-  locked prompt. Drop the pencil. Only the upper-right Multi-select checkbox
-  enables batch gestures.
 - Group Settings into General & System (including updates), Appearance,
   Security, Data & Backups and Commands. Fit complete groups in two columns
   when space permits. Keep search jumps and destructive confirmations distinct.
@@ -168,11 +165,13 @@ the title without shrinking the text. Measure List rows and Grid bands
 independently. Wait for IME composition to finish before searching. Keep
 protected text out of accessible labels.
 
-[Library actions #63](https://github.com/bahayonghang/PromptHub/issues/63)
-share compact localized usage counts, a leading selection mark and tint,
-and persistent, named Favorite, Edit or locked Info, and Copy icons.
-A single body click selects and focuses. Edit, a same-body double-click
-and Enter open Content directly. Keep the full title and description,
+[Library actions #70](https://github.com/bahayonghang/PromptHub/issues/70)
+share compact localized usage counts and two independent actions: Favorite
+and Copy. A first body click, Enter or accessible default invocation opens
+Content once. Do not wait for a second click. Arrow movement, Tab, assistive
+focus or selection, Space and Shift+Enter never open it. Lead accessible
+names with the public title, then the localized action and state. Do not
+expose internal IDs. Keep the full title and description,
 types, tags, status, precise update time, usage and revision in the editor.
 For locked prompts, show only public metadata and unlock guidance in
 read-only Info. Keep Copy visible and disabled. Preserve draft protection
@@ -180,10 +179,12 @@ and return focus to the invoker or a surviving neighbor. Show copy success
 or failure on the matching button and in its accessible name. A failed
 usage update does not undo a successful clipboard write.
 
-In batch mode, disable Edit and Info without hiding them. A body click
-toggles membership immediately. Ignore the second click of a double-click
-on the same body. Enter toggles once per press. Favorite and Copy act
-independently when permitted and never toggle membership.
+Only the labeled Multi-select checkbox beside List/Grid at the upper right
+enables batch gestures. Clear checks when entering or leaving. Show the
+membership check at the start of a row or top right of a card, clear of the
+title, lock and pin. The check, body, Enter and Space toggle once, never
+opening Content or Info. Ignore the second click on the same body, not a
+quick click on another ID. Favorite and Copy never toggle membership.
 
 [Select this page](https://github.com/bahayonghang/PromptHub/issues/71)
 adds the current authorized page without replacing captured versions. Show
@@ -204,8 +205,8 @@ truncated title. Separate rows with a single quiet rule. Keep the hover
 edge, press edge, focus outline, selection mark and batch check distinct.
 
 Keep the four sort keys together and reserve room for the direction arrow.
-Repeat the active key to reverse the order. Group Batch and the List/Grid
-selector separately. Reflow whole groups first, then wrap sort choices
+Repeat the active key to reverse the order. Keep Select this page separate
+from Multi-select. Reflow whole groups first, then wrap sort choices
 as needed. At larger text sizes, keep batch commands in view with named
 icons and localized tooltips.
 
@@ -227,7 +228,7 @@ and scroll fraction across column, text scale and layout changes.
 
 At default density, check for at least 10 complete list rows at 1200×800
 and 6 at 800×600 logical client size. For each ID verify the whole row,
-two-line reading block, count and three distinct action targets. Exclude
+two-line reading block, count and two distinct action targets. Exclude
 clipped rows and overscan.
 These are [reading and focus checks](native/README.md#reading-and-focus-replay-43),
 not measured results. Verify speech and presented frames separately on each

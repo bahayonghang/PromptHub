@@ -198,7 +198,7 @@ pub fn primary(
     colors: impl Colors,
     press: impl Fn() + 'static,
 ) -> View {
-    button(caption, label, colors, press, true)
+    button(caption, label, colors, move |_| press(), true)
 }
 
 pub fn quiet(
@@ -207,14 +207,36 @@ pub fn quiet(
     colors: impl Colors,
     press: impl Fn() + 'static,
 ) -> View {
-    button(caption, label, colors, press, false)
+    button(caption, label, colors, move |_| press(), false)
+}
+
+// The second click on a prompt can land on an entirely new dialog control.
+// Keep keyboard and assistive activation (zero clicks) and fresh clicks.
+pub(crate) fn dialog_button(
+    caption: impl Into<SharedString>,
+    colors: impl Colors,
+    primary: bool,
+    press: impl Fn() + 'static,
+) -> View {
+    let caption = caption.into();
+    button(
+        caption.clone(),
+        caption,
+        colors,
+        move |event| {
+            if event.clicks <= 1 {
+                press();
+            }
+        },
+        primary,
+    )
 }
 
 fn button(
     caption: impl IntoReactive<SharedString>,
     label: impl Into<SharedString>,
     colors: impl Colors,
-    press: impl Fn() + 'static,
+    press: impl Fn(&PressEvent) + 'static,
     primary: bool,
 ) -> View {
     view()

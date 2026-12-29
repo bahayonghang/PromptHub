@@ -169,7 +169,7 @@ fn compare_visible_previews_and_complete_footers_in_seven_languages() {
                 assert!(in_view(&w, &cell, &format!("prompt-count-{id}")));
                 assert!(reading.page.y + reading.frame.size.height <= count.page.y);
                 let mut right = count.page.x + count.frame.size.width;
-                for key in ["favorite", "edit", "copy"] {
+                for key in ["favorite", "copy"] {
                     let action = measurement(key, id);
                     assert!(in_view(&w, &cell, &format!("prompt-{key}-{id}")));
                     assert_eq!(action.page.y, footer);
@@ -203,7 +203,7 @@ fn zoom_preserves_the_visible_page_two_anchor_and_recycled_keyboard_targets() {
     );
     w.press("layout-grid");
     let card = |i: usize| format!("prompt-card-{}", page[i]);
-    w.press(&card(0));
+    w.key(&card(0), "Home");
     let (_, content, _, _) = w.core.scroll_listener(w.id("prompt-grid")).unwrap();
     w.scroll_to("prompt-grid", 5.25 * content.height.0 / 14.);
     for (percent, bands) in [(200, 42), (100, 14)] {
@@ -225,7 +225,7 @@ fn zoom_preserves_the_visible_page_two_anchor_and_recycled_keyboard_targets() {
         let y = first.page.y.0 - w.core.measure(grid).unwrap().page.y.0;
         assert!((y + band / 4. - 8.).abs() < 1., "{percent}: {y}, {band}");
     }
-    w.press(&card(19));
+    w.key(&card(18), "ArrowRight");
     w.key(&card(19), "ArrowDown");
     assert_eq!(w.focus, Some(w.id(&card(22))));
     w.key(&card(22), "End");

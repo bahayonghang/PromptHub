@@ -30,7 +30,7 @@ impl Window {
         );
         self.render();
     }
-    fn type_value(&mut self, id: &str, value: &str) {
+    pub(super) fn type_value(&mut self, id: &str, value: &str) {
         let id = self.id(id);
         self.core.input_changed(id, value, 1);
         self.core.component_event(

@@ -22,21 +22,17 @@ impl ListText {
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Action {
     Favorite,
-    Edit,
-    Info,
     Copy,
 }
 
 impl Action {
-    pub(super) fn disabled(self, busy: bool, batch: bool, locked: bool) -> bool {
-        busy || (matches!(self, Self::Edit | Self::Info) && batch) || (self == Self::Copy && locked)
+    pub(super) fn disabled(self, busy: bool, locked: bool) -> bool {
+        busy || (self == Self::Copy && locked)
     }
 
     fn icon(self, ink: u32, starred: bool, status: Option<CopyStatus>) -> AnyElement {
         let icon = match self {
             Self::Favorite => return Icon::favorite(ink, starred).into_element(),
-            Self::Edit => Icon::Edit,
-            Self::Info => Icon::Info,
             Self::Copy => match status {
                 Some(CopyStatus::Copied) => Icon::Check,
                 Some(CopyStatus::Failed) => Icon::Failed,
@@ -68,26 +64,13 @@ impl ListView {
             })
     }
 
-    pub(super) fn actions(self, index: usize, row: &Row, busy: Memo<bool>) -> [View; 3] {
-        let open = if row.locked {
-            Action::Info
-        } else {
-            Action::Edit
-        };
-        [Action::Favorite, open, Action::Copy].map(|action| self.button(action, index, row, busy))
+    pub(super) fn actions(self, index: usize, row: &Row, busy: Memo<bool>) -> [View; 2] {
+        [Action::Favorite, Action::Copy].map(|action| self.button(action, index, row, busy))
     }
 
     fn button(self, action: Action, index: usize, row: &Row, busy: Memo<bool>) -> View {
         let colors = self.design.colors;
-        let words = self.words;
-        let (grid, batch, edit, copy) = self.session.with(|s| {
-            (
-                s.grid_words(),
-                s.organize.batch,
-                s.editor.edit_label(),
-                s.copy.words(),
-            )
-        });
+        let (grid, copy) = self.session.with(|s| (s.grid_words(), s.copy.words()));
         let locked = row.locked;
         let starred = row.favorite;
         let (name, label, shortcut) = match action {
@@ -97,8 +80,6 @@ impl ListView {
                 if starred { grid.remove } else { grid.add },
                 Some("f"),
             ),
-            Action::Edit => ("edit", edit, Some("enter")),
-            Action::Info => ("show-info", words.info, Some("enter")),
             Action::Copy if locked => ("copy", copy.locked, None),
             Action::Copy => ("copy", copy.copy, Some("mod+enter")),
         };
@@ -110,11 +91,8 @@ impl ListView {
             !nsh_core::input::presses_focused_control(stroke.key, stroke.modifiers)
         })));
         let shortcut = shortcut.map(keystroke_label);
-        let disabled = move || action.disabled(busy.get(), batch.get(), locked);
+        let disabled = move || action.disabled(busy.get(), locked);
         let hint = computed(move || {
-            if matches!(action, Action::Edit | Action::Info) && batch.get() {
-                return words.exit_batch.to_owned();
-            }
             if !disabled()
                 && let Some(key) = &shortcut
             {
@@ -138,7 +116,6 @@ impl ListView {
             }
             match action {
                 Action::Favorite => self.favorite(index),
-                Action::Edit | Action::Info => self.open(index, target),
                 Action::Copy => self.copy(index, target),
             }
         };
@@ -193,7 +170,7 @@ impl ListView {
             .justify_center()
             .rounded(px(6.))
             .map(|button| choice_feedback(button, colors));
-        let name = format!("{label}: {}", row.title);
+        let name = format!("{} · {label}", row.title);
         if action != Action::Copy || locked {
             return button.label(name).child(action.icon(ink, starred, None));
         }

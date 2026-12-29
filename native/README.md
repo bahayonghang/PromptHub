@@ -95,7 +95,7 @@ horizontal band. Use the ordered fixture page and an independently specified
 column count. With the default rail, density and text size, expect three
 columns at 1200×800 and two at 800×600. Exercise one column with enlarged
 text and four in a wide window. Check title and preview bounds, count, and
-all three footer actions inside each card. A short final band must match
+both footer actions inside each card. A short final band must match
 the remaining page IDs. Verify a missing neighbor or clipped Copy fails
 the observation. Keep these checks separate from sealed timing runs.
 
@@ -108,13 +108,15 @@ on the last Favorites page. Never change a sealed timing fixture.
 
 Use the Release pair from `just build`.
 Start with an isolated interactive sample of 25. In the library, Tab to a row, press
-End, move back to a locked title and Tab to its Info action. Check the
-reader's spoken text separately from UIA selection and the visible focus
-ring. In both List and Grid, a single body click or accessibility selection
-must focus and select immediately. Enter, Edit or a same-body double-click
-opens Content once. A locked Prompt opens only read-only Info with public
-metadata and unlock guidance. Escape returns to the invoker or a surviving
-neighbor. Check Home, Down and Enter
+End, then move back to a locked title. Check spoken text separately from UIA
+selection and visible focus. In List and Grid, test assistive focus and
+selection, Tab, arrows, Space and Shift+Enter: no editor and no batch.
+Invoke the accessible default action separately, not a zero-click press.
+Click a title or summary once, double-click and press Enter in separate
+trials. Each opens Content exactly once, or public read-only Info and unlock
+guidance when locked. Check the matching ID, title-first accessible name,
+lock, disabled Copy and absence of a pencil or Info button. Escape returns
+to the invoker or a surviving neighbor. Exercise Home, Down and Enter
 after recycling. Count only whole rows at offset zero, excluding
 window chrome and clipped cells. Check that opening and leaving Settings
 keeps the folder scope until explicitly cleared.
@@ -129,10 +131,12 @@ change the clipboard or usage. Use a public Prompt containing `{{topic}}` to
 check empty input, cancellation and a confirmed substitution. After exit,
 check usage events, revision count and update time in the same test library.
 
-In batch mode, capture the selected synthetic IDs immediately after a click,
-a same-body double-click, quick clicks on two IDs and non-repeating Enter.
-The second click of a double-click on the same body must leave membership
-unchanged. Keep Edit and Info visible and disabled. Check that Favorite
+Check Multi-select beside List/Grid, separate from Select this page. Start
+empty. Check the leading List and upper-right Grid marks do not cover text,
+pin or lock. Capture checked synthetic IDs after a body click, check click,
+same-body double-click, quick clicks on two IDs and single or held Enter
+and Space. Toggle once per gesture, never opening a prompt. Exit and
+re-enter with no checks. Check that Favorite
 and Copy preserve membership and that blocked actions never write. Record
 the selected IDs, open target, copy outcome and usage before and after each
 case separately for List and Grid. Check the same gestures on a recycled
@@ -199,7 +203,8 @@ with closing(sqlite3.connect(path)) as db:
                 description=CASE WHEN rowid%4=0 THEN NULL ELSE
                 'Compare this entry across sessions and check the result. A second sentence completes the example.' END,
                 tags='["guide","Test"]', folder_id='1'""")
-            db.execute("UPDATE prompts SET title='Matching prompt' WHERE id IN ('PH00002','PH00003')")
+            db.execute("""UPDATE prompts SET title='Matching prompt', user_prompt='Synthetic '||id
+                          WHERE id IN ('PH00002','PH00003')""")
             db.execute("UPDATE prompts SET type_definition_id='t1' WHERE id='PH00001'")
             db.execute("""UPDATE prompts SET is_private=1, description='NEVER_SHOW_SENTINEL',
                 user_prompt='HIDDEN_SENTINEL' WHERE id='PH00004' OR (id='PH00061' AND ?)""",
@@ -237,8 +242,11 @@ password and an encrypted private prompt as in [#29](#private-prompts-in-the-rel
    default text and density. Expect PH00001 through PH00025 in order by
    Updated descending. PH00002 and PH00003 deliberately share a title.
    Compare ordered IDs, including the last one-card band at three columns.
-   Require every complete cell's reading block, count and three distinct
-   actions to fit as in [#43](#reading-and-focus-replay-43).
+   Require every complete cell's reading block, count and two distinct
+   actions to fit as in [#43](#reading-and-focus-replay-43). Click PH00002
+   and PH00003 separately in each layout. Their titles match: compare the
+   opened body privately with the fixture, and verify a disposable save
+   changes exactly the intended ID and revision. Record only IDs and deltas.
 2. Record the actual window DPI and client, navigation, content and results
    bounds from the window and accessibility tree. Convert physical to
    logical coordinates with the observed DPI. Resize 1200×800 → 800×600 →
@@ -263,8 +271,8 @@ password and an encrypted private prompt as in [#29](#private-prompts-in-the-rel
    with installed faces, the requested stack and an explicit personal order.
    Report actual glyph alignment separately from font availability.
 4. At size 10000 set `later_page=True`. Filter by folder 1, sort by Created
-   descending and move to page two (PH00051–PH00100). Select PH00051,
-   scroll beyond it, resize, switch List and Grid, and select again.
+   descending and move to page two (PH00051–PH00100). Focus PH00051 by
+   keyboard, scroll beyond it, resize, switch List and Grid and navigate back.
    Use PH00058–PH00061 for the [batch and direct editing trials](#native-workbench-checks-23-26-27-32-33-39-40-41).
    Require exactly one result per eligible activation in both views.
    Check read-only Info and the disabled Copy slot on PH00061, including
@@ -537,9 +545,9 @@ Do not enable the screen reader during timing runs.
    logical client sizes count only rows entirely between toolbar and footer
    (minimum 10 and 6). Record the ordered IDs of every complete row. Use
    the full `prompt-cell-<id>` bounds inside `prompt-list` and require its
-   `prompt-reading-<id>`, `prompt-count-<id>`, Favorite, Edit or locked
-   Info, and Copy bounds to be nonempty, contained and pairwise disjoint.
-   The selectable `prompt-row-<id>` alone excludes the action strip. Reject
+   `prompt-reading-<id>`, `prompt-count-<id>`, Favorite and Copy bounds
+   to be nonempty, contained and pairwise disjoint. The `prompt-row-<id>`
+   body includes the reading block and excludes both actions. Reject
    a clipped Copy target even when the title fits. Exclude mounted overscan.
    Check title baselines, then repeat at 100/125/150/200%, both light and
    dark, increased and OS contrast, with and without reduced motion. Distinguish
@@ -554,8 +562,9 @@ Do not enable the screen reader during timing runs.
    set. Compare ordered IDs against the fixture, not the number of mounted nodes.
 3. Choose each sort key, then repeat the active one. Check the direction,
    active filters and result range. Verify that reversing the sort, entering
-   Batch and switching layouts keep toolbar targets under the pointer.
-   Select a mixed-script row. Change to Grid, navigate to an adjacent item,
+   Multi-select and switching layouts keep toolbar targets under the pointer.
+   Leave Multi-select. Focus a mixed-script row by keyboard. Change to Grid,
+   navigate to an adjacent item,
    open Content, cancel, and verify spoken focus, selection and scroll offset.
    Switch back, edit and cancel; then copy with the shortcut and the adjacent
    row's button. Only the intended public owner should gain an event and use;

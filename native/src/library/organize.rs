@@ -32,8 +32,7 @@ use crate::{
 crate::catalog!(
     Labels,
     "organize",
-    start,
-    exit,
+    multi_select,
     toggle_help,
     selected,
     hidden,
@@ -248,8 +247,7 @@ impl Session {
         let w = self.organization_words();
         let live = self.clone();
         let mode = self.organize.batch;
-        let caption = move || if mode.get() { w.exit } else { w.start };
-        action(w.start, w.start, colors, move || {
+        action(w.multi_select, w.multi_select, colors, move || {
             if !live.modal_active() {
                 batch(|| {
                     let exiting = mode.get_untracked();
@@ -269,10 +267,10 @@ impl Session {
         })
         .element_ref(&self.organize.toggle)
         .test_id("batch-toggle")
-        .label(caption)
-        .tooltip(tooltip(caption, colors))
+        .role(AccessibilityRole::Checkbox)
+        .tooltip(tooltip(w.multi_select, colors))
         .accessibility_state(move || AccessibilityState {
-            pressed: Some(if mode.get() {
+            checked: Some(if mode.get() {
                 Checked::True
             } else {
                 Checked::False

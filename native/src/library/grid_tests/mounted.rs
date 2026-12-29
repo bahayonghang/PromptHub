@@ -360,6 +360,28 @@ impl Window {
         self.render();
     }
 
+    // GPUI maps AccessKit Click to the declared "activate" action, not
+    // to a generic keyboard Press. UIA Select targets the outer option.
+    fn invoke(&mut self, name: &str) {
+        let id = self.id(name);
+        assert!(
+            self.nodes[&id]
+                .accessibility
+                .actions
+                .iter()
+                .any(|action| action.name.as_ref() == "activate")
+        );
+        assert!(self.core.component_event(
+            id,
+            EventKind::AccessibilityAction,
+            &EventPayload::Map(vec![(
+                "actionName",
+                nsh_core::PayloadValue::Str("activate".into())
+            )])
+        ));
+        self.render();
+    }
+
     fn enter(&mut self, value: &str) {
         let id = self.id("organize-input");
         self.core.input_changed(id, value, 1);
@@ -500,8 +522,47 @@ fn accessible_selection_moves_the_keyboard_to_the_exact_row_or_card() {
     let mut window = Window::new(state.state.clone(), by_title());
     for (prefix, index) in [("row", 1), ("card", 0)] {
         let name = format!("prompt-{prefix}-{}", ids[index]);
+        let option = format!("prompt-cell-{}", ids[index]);
+        assert_eq!(
+            window.nodes[&window.id(&option)].accessibility.role,
+            AccessibilityRole::Option
+        );
+        let node = window.id(&name);
+        window
+            .core
+            .component_event(node, EventKind::Focus, &EventPayload::None);
         window.press(&name);
-        assert_eq!(window.focus, Some(window.id(&name)));
+        window.invoke(&option);
+        assert_eq!(window.focus, Some(node));
+        assert!(
+            window.nodes[&window.id(&option)]
+                .accessibility
+                .state
+                .selected
+        );
+        let body = &window.nodes[&node].accessibility;
+        assert_eq!(body.role, AccessibilityRole::Button);
+        assert!(!body.state.selected && body.state.checked.is_none());
+        assert!(window.find("prompt-editor").is_none());
+        assert!(window.find("batch-count").is_none());
+        assert!(
+            window
+                .label(&name)
+                .starts_with(&format!("Atlas {index:02}"))
+        );
+        assert!(window.label(&name).contains(" · Edit prompt · "));
+        assert!(!window.label(&name).contains(&ids[index]));
+        window.invoke(&name);
+        window.until(|w| w.find("editor-body").is_some());
+        assert!(window.text[&window.id("editor-title")].starts_with(&format!("Atlas {index:02}")));
+        window.press("editor-close");
+        assert_eq!(window.focus, Some(node));
+        window.press("batch-toggle");
+        window.invoke(&option);
+        assert_eq!(window.label("batch-count"), "Selected: 0 · Off page: 0");
+        window.invoke(&name);
+        assert_eq!(window.label("batch-count"), "Selected: 1 · Off page: 0");
+        window.press("batch-toggle");
         if prefix == "row" {
             window.press("layout-grid");
         }
@@ -523,8 +584,8 @@ fn organize_batch_unions_pages_and_deletes_only_reviewed_ids() {
     let row = |i: usize| format!("prompt-row-{}", ids[i]);
     let card = |i: usize| format!("prompt-card-{}", ids[i]);
     window.press("batch-toggle");
-    window.press(&row(0));
-    window.press(&row(1));
+    window.invoke(&row(0));
+    window.invoke(&row(1));
     window.press("page-next");
     window.until(|w| w.find(&row(3)).is_some());
     for _ in 0..2 {
@@ -560,7 +621,7 @@ fn organize_batch_unions_pages_and_deletes_only_reviewed_ids() {
     window.press("batch-page");
     window.press("batch-clear");
     assert_eq!(window.label("batch-count"), "Selected: 0 · Off page: 0");
-    window.press(&card(6));
+    window.invoke(&card(6));
     window.press("batch-toggle");
     window.press("batch-toggle");
     assert_eq!(window.label("batch-count"), "Selected: 0 · Off page: 0");
@@ -591,13 +652,13 @@ fn organize_batch_changes_only_selected_snapshots_and_rejects_stale_deletes() {
     let row = |i: usize| format!("prompt-row-{}", ids[i]);
     window.press("batch-toggle");
     for destination in [folder.id.as_str(), "none"] {
-        window.press(&row(1));
+        window.invoke(&row(1));
         window.press("batch-move");
         window.press(&format!("organize-destination-{destination}"));
         window.confirm();
     }
     for _ in 0..2 {
-        window.press(&row(1));
+        window.invoke(&row(1));
         window.press("batch-add");
         window.enter("delta, beta, delta, 文本");
         window.confirm();
@@ -613,8 +674,8 @@ fn organize_batch_changes_only_selected_snapshots_and_rejects_stale_deletes() {
     );
     assert_eq!(history(0).len(), 1);
     assert_eq!(history(2).len(), 1);
-    window.press(&row(0));
-    window.press(&row(1));
+    window.invoke(&row(0));
+    window.invoke(&row(1));
     window.press("batch-delete");
     prompt_update(
         ids[1].clone(),
@@ -871,7 +932,7 @@ fn organize_rolled_back_batch_keeps_the_exact_selection_and_editable_input() {
     ordered.sort();
     window.press("batch-toggle");
     for i in [0, 2] {
-        window.press(&format!("prompt-row-{}", ordered[i]));
+        window.invoke(&format!("prompt-row-{}", ordered[i]));
     }
     window.press("batch-add");
     let input = window.id("organize-input");
@@ -992,7 +1053,7 @@ fn remount_retains_identity_order_focus_and_keyboard_and_pointer_favorites() {
     let row = format!("prompt-row-{}", ids[1]);
     let card = format!("prompt-card-{}", ids[1]);
     let star = format!("prompt-favorite-{}", ids[1]);
-    window.press(&row);
+    window.key(&format!("prompt-row-{}", ids[0]), "ArrowDown");
     window.press("layout-grid");
     assert_eq!(window.titles("prompt-card-"), ids);
     assert!(window.label(&card).contains("Selected"));
@@ -1006,7 +1067,7 @@ fn remount_retains_identity_order_focus_and_keyboard_and_pointer_favorites() {
     );
     window.key(&card, "f");
     window.until(|w| w.label("filter-favorites") == "Favorites · 6");
-    assert!(window.label(&star).starts_with("Add to favorites"));
+    assert!(window.label(&star).ends_with(" · Add to favorites"));
     window.press("layout-list");
     assert_eq!(window.titles("prompt-row-"), ids);
     assert_eq!(window.focus, Some(window.id(&row)));
@@ -1038,7 +1099,7 @@ fn rejected_favorite_keeps_persisted_star_and_retry_only_reads_affected_metadata
     drop(db);
     window.press(&star);
     window.until(|w| w.find("favorite-retry").is_some());
-    assert!(window.label(&star).starts_with("Remove from favorites"));
+    assert!(window.label(&star).ends_with(" · Remove from favorites"));
     assert_eq!(window.label("filter-favorites"), "Favorites · 2");
     assert!(fetch_page(by_title(), &state).unwrap().items[0].is_favorite);
 
@@ -1056,7 +1117,7 @@ fn rejected_favorite_keeps_persisted_star_and_retry_only_reads_affected_metadata
     window.press("favorite-retry");
     window.until(|w| w.label("filter-favorites") == "Favorites · 1");
     assert!(window.find("favorite-retry").is_none());
-    assert!(window.label(&star).starts_with("Add to favorites"));
+    assert!(window.label(&star).ends_with(" · Add to favorites"));
     assert_eq!(window.id("filter-tag-alpha"), tag);
     let tables = reads.lock().unwrap();
     assert!(tables.contains("prompts") && tables.contains("prompt_versions"));
@@ -1086,7 +1147,7 @@ fn removing_the_final_favorite_on_a_later_page_selects_the_nearest_survivor() {
     );
     window.press("layout-grid");
     let last = format!("prompt-card-{}", ids[2]);
-    window.press(&last);
+    window.key(&last, "Home");
     window.key(&last, "f");
     let survivor = format!("prompt-card-{}", ids[1]);
     window.until(|w| w.find(&survivor).is_some());
@@ -1119,7 +1180,7 @@ fn a_scrolled_page_keeps_the_anchor_and_fractional_offset_across_a_round_trip() 
     let original = row_height * 13.25;
     window.scroll_to("prompt-list", original);
     let active = format!("prompt-row-{}", ids[15]);
-    window.press(&active);
+    window.key(&format!("prompt-row-{}", ids[14]), "ArrowDown");
     window.press("layout-grid");
     let grid = window.id("prompt-grid");
     let (_, cards, _, _) = window.core.scroll_listener(grid).unwrap();
@@ -1147,7 +1208,7 @@ fn grid_arrows_follow_physical_rows_and_do_not_wrap_the_partial_last_band() {
     let mut window = Window::new(state.state.clone(), by_title());
     let card = |i: usize| format!("prompt-card-{}", ids[i]);
     window.press("layout-grid");
-    window.press(&card(1));
+    window.key(&card(0), "ArrowRight");
     window.key(&card(1), "ArrowDown");
     assert!(window.label(&card(4)).contains("Selected"));
     window.key(&card(4), "ArrowDown");
@@ -1293,7 +1354,7 @@ fn updated_sort_reorders_on_save_without_losing_the_selected_prompt() {
         [ids[1].as_str(), ids[0].as_str()]
     );
     let row = format!("prompt-row-{}", ids[0]);
-    window.press(&row);
+    window.key(&row, "End");
     window.key(&row, "f");
     window.until(|w| w.titles("prompt-row-") == ids);
     assert_eq!(window.focus, Some(window.id(&row)));

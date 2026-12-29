@@ -60,9 +60,9 @@ For a first launch, run `target/release/prompthub-native` (add `.exe` on Windows
 
 The library supports paged search, list and grid views, favorites and batch editing. Folders and tags scroll separately from the main navigation. Back restores your place in the library unless you changed views, lost access or the prompt disappeared.
 
-Select this page adds to earlier choices. Check the total and off-page counts before confirming. Sorting, refreshing and changing views keep your choices. A different search or filter clears them with a notice. Recent clears them only if it removes a filter.
+Use List to scan titles, summaries and usage counts. Choose Updated, Created, Title or Uses to sort in either view. Choose the same heading again to reverse the direction. Check Multi-select beside List and Grid to select multiple prompts. At larger text sizes, hover over a batch command for its name.
 
-Use List to scan titles, summaries and usage counts. Choose Updated, Created, Title or Uses to sort in either view. Choose the same heading again to reverse the direction. Toggle Batch beside the List and Grid icons to select multiple prompts. At larger text sizes, hover over a batch command for its name.
+Select this page adds to earlier choices. Check the total and off-page counts before confirming. Sorting, refreshing and changing views keep your choices. A different search or filter clears them with a notice. Recent clears them only if it removes a filter.
 
 Use Grid to compare descriptions in up to four columns. Prompts without a description show their available type, update date and tags. Zooming or resizing the window changes how many cards fit across the pane. The count and actions stay at the bottom of each card.
 
@@ -70,7 +70,7 @@ Drag the divider to resize navigation across the library, Dashboard and Settings
 
 Dashboard separates lifetime totals from local-day activity. Use the command palette to find a prompt or switch views.
 
-Click a row or card once to select it. Choose Edit, double-click its body or press Enter to open Content. Check usage, update time and revision in Metadata. Locked prompts offer read-only Info and keep Copy disabled until you unlock. In Batch, a click, a double-click or a single Enter press toggles membership once. Edit and Info stay disabled. Favorite and Copy leave membership unchanged.
+Click a row or card once to open Content, or navigate with the arrow keys and press Enter. Check usage, update time and revision in Metadata. Locked prompts open read-only Info and keep Copy disabled until you unlock. In Multi-select, click the body or its check, or press Enter or Space, to toggle membership instead. Favorite and Copy leave membership unchanged.
 
 Switch editor tabs with the arrow keys without losing the draft. History compares saved revisions and asks before restoring one. Playground runs a saved version, not your unsaved edits. Choose Local echo to try it without a network request or API key.
 

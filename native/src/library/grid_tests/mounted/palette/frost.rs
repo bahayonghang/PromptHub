@@ -203,12 +203,12 @@ fn frost_tracks_library_choosers_and_preserves_the_folder_input() {
         .with(receiver)
         .with(reading);
     let mut w = Window::with_context(state.state.clone(), SearchQuery::default(), context);
-    let open = format!("prompt-show-info-{id}");
+    let open = format!("prompt-row-{id}");
     w.command("mod+k");
-    w.press(&open);
+    w.invoke(&open);
     assert!(w.find(&format!("prompt-info-{id}")).is_none());
     w.command("escape");
-    w.press(&open);
+    w.invoke(&open);
     assert!(requested());
     assert!(w.find(&format!("prompt-info-{id}")).is_some());
     assert!(w.find("prompt-editor").is_none());
@@ -306,7 +306,7 @@ fn frost_revocation_retires_private_fields_and_the_covering_search() {
     .unwrap()
     .id;
     let (mut w, _effects) = mounted(state.state.clone());
-    w.press(&format!("prompt-edit-{id}"));
+    w.invoke(&format!("prompt-row-{id}"));
     w.until(|w| w.find("editor-body").is_some());
     let body = w.id("editor-body");
     w.command("mod+k");

@@ -1,6 +1,5 @@
-start=批量
-exit=退出批量
-toggle_help=按 Enter 切换选中状态。
+multi_select=多选
+toggle_help=按 Enter 或空格键切换选中状态。
 selected=已选
 hidden=不在本页
 scope_cleared=搜索条件已更改，已清空选择。

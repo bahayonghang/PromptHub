@@ -8,8 +8,8 @@ impl ListView {
         main: View,
         row: &Row,
         usage: Memo<i64>,
-        chosen: Memo<bool>,
-        [favorite, open, copy]: [View; 3],
+        frame: View,
+        [favorite, copy]: [View; 2],
     ) -> View {
         let colors = self.design.colors;
         let scale = self.design.scale;
@@ -64,11 +64,10 @@ impl ListView {
             );
         let count = self.usage_count(row, usage).flex_none().w(px(80. * scale));
         let main = main.child(view().flex_1().min_w(px(0.)).child(reading));
-        let cell = view()
+        let cell = frame
             .key(row.id.clone())
             .h(px(self.geometry.height))
-            .border_b(px(1.))
-            .map(|cell| self.cell_feedback(cell, row, chosen));
+            .border_b(px(1.));
         if self.geometry.stacked {
             cell.flex_col().child(main).child(
                 view()
@@ -81,7 +80,6 @@ impl ListView {
                     .pb_1()
                     .child(count)
                     .child(favorite)
-                    .child(open)
                     .child(copy),
             )
         } else {
@@ -91,7 +89,6 @@ impl ListView {
                 .pr(px(16.))
                 .child(main.h_full().child(count))
                 .child(favorite)
-                .child(open)
                 .child(copy)
         }
     }

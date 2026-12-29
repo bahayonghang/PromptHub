@@ -92,7 +92,7 @@ fn filtered(state: Arc<AppState>) -> (Window, Vec<String>, f32) {
         .unwrap();
     let offset = content.height.0 / 40. * 13.25;
     window.scroll_to("prompt-list", offset);
-    window.press(&format!("prompt-row-{}", ids[15]));
+    window.key(&format!("prompt-row-{}", ids[14]), "ArrowDown");
     (window, ids, offset)
 }
 
@@ -157,13 +157,13 @@ fn editor_opened_while_returning_follows_its_prompt_when_the_page_shrinks() {
         desktop(nsh_core::platform::Os::Windows),
     );
     let last = &ids[2];
-    window.press(&format!("prompt-row-{last}"));
+    window.key(&format!("prompt-row-{last}"), "End");
     window.press("nav-dashboard");
     prompt_delete(ids[0].clone(), &state).unwrap();
     let pool = state.pool.lock().unwrap().clone().unwrap();
     let held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
     window.press("nav-library");
-    window.press(&format!("prompt-edit-{last}"));
+    window.invoke(&format!("prompt-row-{last}"));
     drop(held);
     window.until(|w| w.titles("prompt-row-").len() == 2);
     window.until(|w| w.find("editor-body").is_some());
@@ -183,13 +183,13 @@ fn a_removed_editor_target_returns_focus_to_a_surviving_unselected_row() {
         by_title(),
         desktop(nsh_core::platform::Os::Windows),
     );
-    window.press(&format!("prompt-row-{}", ids[1]));
+    window.key(&format!("prompt-row-{}", ids[0]), "ArrowDown");
     window.press("nav-dashboard");
     prompt_delete(ids[1].clone(), &state).unwrap();
     let pool = state.pool.lock().unwrap().clone().unwrap();
     let held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
     window.press("nav-library");
-    window.press(&format!("prompt-edit-{}", ids[1]));
+    window.invoke(&format!("prompt-row-{}", ids[1]));
     assert!(window.find(&format!("prompt-info-{}", ids[1])).is_none());
     drop(held);
     window.until(|w| w.titles("prompt-row-").len() == 1);
@@ -209,7 +209,7 @@ fn a_filtered_empty_page_returns_to_the_invoker_not_a_retired_row() {
         by_title(),
         desktop(nsh_core::platform::Os::Windows),
     );
-    window.press(&format!("prompt-row-{id}"));
+    window.key(&format!("prompt-row-{id}"), "Home");
     window.press("filter-favorites");
     window.until(|w| w.find("search-reset").is_some());
     window.press("nav-settings");
@@ -346,7 +346,7 @@ fn late_refresh_leaves_a_newer_toolbar_or_palette_focus_alone() {
             by_title(),
             desktop(nsh_core::platform::Os::Windows),
         );
-        window.press(&format!("prompt-row-{}", ids[0]));
+        window.key(&format!("prompt-row-{}", ids[0]), "Home");
         window.press("nav-settings");
         prompt_delete(ids[1].clone(), &state).unwrap();
         let pool = state.pool.lock().unwrap().clone().unwrap();
@@ -422,7 +422,7 @@ fn back_preserves_a_scrolled_past_selection_and_an_explicit_batch() {
     let (mut window, ids, offset) = filtered(state.state.clone());
     window.press("batch-toggle");
     for id in &ids[15..17] {
-        window.press(&format!("prompt-row-{id}"));
+        window.invoke(&format!("prompt-row-{id}"));
     }
     let top = offset / 6.;
     window.scroll_to("prompt-list", top);
@@ -521,7 +521,7 @@ fn removing_the_last_filtered_favorite_moves_the_keyboard_to_search() {
         desktop(nsh_core::platform::Os::Windows),
     );
     let row = format!("prompt-row-{id}");
-    window.press(&row);
+    window.key(&row, "Home");
     window.key(&row, "f");
     window.until(|w| w.find("prompt-list").is_none() && w.find("search-reset").is_some());
     assert_eq!(window.focus, Some(window.id("search-input")));

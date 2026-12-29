@@ -8,7 +8,7 @@ use super::{
     Action, Editor, Intent, Layer, Screen, Session, Status, Words, session::Draft, words::Labels,
 };
 use crate::{
-    controls::{action, choice_feedback, focus_ref, quiet, text_input},
+    controls::{action, choice_feedback, dialog_button, focus_ref, text_input},
     design::Design,
 };
 use nsh_core::{
@@ -145,8 +145,7 @@ impl Form {
                 after_render(move || origin.focus());
             }
         });
-        let caption = caption.into();
-        quiet(caption.clone(), caption, self.design, move || {
+        dialog_button(caption, self.design, false, move || {
             if self.live() && !self.composing.get_untracked() {
                 editor.act(Action::Go(intent.clone()));
                 if owner.is_live() && self.layer.get_untracked() != Layer::None {

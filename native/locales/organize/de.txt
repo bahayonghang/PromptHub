@@ -1,6 +1,5 @@
-start=Auswählen
-exit=Beenden
-toggle_help=Eingabetaste schaltet die Auswahl um.
+multi_select=Mehrfachauswahl
+toggle_help=Eingabe- oder Leertaste schaltet die Auswahl um.
 selected=Ausgewählt
 hidden=Nicht auf der Seite
 scope_cleared=Suche geändert. Auswahl aufgehoben.

@@ -38,7 +38,7 @@ fn resizing_keeps_the_focused_grid_card_and_its_actions_in_view() {
     let target = format!("prompt-card-{id}");
     let cell = format!("prompt-cell-{id}");
     let copy = format!("prompt-copy-{id}");
-    w.press(&target);
+    w.key(&format!("prompt-card-{}", ids[4]), "ArrowRight");
     for scale in [1., 1.25, 1.5] {
         for width in [
             1200., 800., 761., 760., 759., 720., 759., 760., 761., 800., 1200.,
@@ -64,7 +64,7 @@ fn reflow_keeps_the_tabbed_action_on_its_prompt_even_after_reverse_tab() {
     let ids = seed(&state, 25);
     let (mut w, writes) = counting_window(state.state.clone(), desktop());
     w.press("layout-grid");
-    w.press(&format!("prompt-card-{}", ids[6]));
+    w.key(&format!("prompt-card-{}", ids[5]), "ArrowRight");
     let copy = format!("prompt-copy-{}", ids[5]);
     // Shift+Tab from the next card reaches Copy without selecting this card.
     tab_to(&mut w, &copy);
@@ -85,27 +85,29 @@ fn reflow_keeps_the_tabbed_action_on_its_prompt_even_after_reverse_tab() {
 }
 
 #[test]
-fn batch_reflow_falls_back_to_the_same_body_only_for_disabled_actions() {
+fn batch_reflow_keeps_the_tabbed_body_and_independent_actions() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
     let ids = seed(&state, 3);
     let mut w = library(state.state.clone(), by_title());
-    let edit = format!("prompt-edit-{}", ids[1]);
     let card = format!("prompt-card-{}", ids[1]);
-    w.press(&format!("prompt-row-{}", ids[0]));
-    tab_to(&mut w, &edit);
+    w.key(&format!("prompt-row-{}", ids[0]), "Home");
     w.press("batch-toggle");
+    tab_to(&mut w, &format!("prompt-row-{}", ids[1]));
     w.press("layout-grid");
-    assert!(w.nodes[&w.id(&edit)].accessibility.state.disabled);
     focus(&mut w, &card);
     key_input(&mut w, &card, "enter", KeyState::Down);
     key_input(&mut w, &card, "enter", KeyState::Repeat);
-    assert!(w.nodes[&w.id(&card)].accessibility.state.selected);
-    assert!(
-        !w.nodes[&w.id(&format!("prompt-card-{}", ids[0]))]
+    assert_eq!(
+        w.nodes[&w.id(&card)].accessibility.state.checked,
+        Some(Checked::True)
+    );
+    assert_eq!(
+        w.nodes[&w.id(&format!("prompt-card-{}", ids[0]))]
             .accessibility
             .state
-            .selected
+            .checked,
+        Some(Checked::False)
     );
     assert!(w.find("prompt-editor").is_none());
     for (name, layout) in [("copy", "layout-list"), ("favorite", "layout-grid")] {
@@ -162,7 +164,7 @@ fn resizing_after_scrolling_does_not_pull_a_previous_selection_back() {
     );
     w.press("layout-grid");
     let target = format!("prompt-card-{}", page[5]);
-    w.press(&target);
+    w.key(&format!("prompt-card-{}", page[4]), "ArrowRight");
     focus(&mut w, &target);
     let grid = "prompt-grid";
     let (_, content, _, _) = w.core.scroll_listener(w.id(grid)).unwrap();
@@ -177,7 +179,7 @@ fn resizing_after_scrolling_does_not_pull_a_previous_selection_back() {
     assert!(y(&w, &row) < y(&w, "prompt-list"));
     let next = format!("prompt-row-{}", page[16]);
     assert!(in_view(&w, "prompt-list", &next));
-    w.press(&next);
+    w.key(&row, "ArrowDown");
     w.press("layout-grid");
     let next = format!("prompt-card-{}", page[16]);
     assert_eq!(w.focus, Some(w.id(&next)));
@@ -217,7 +219,11 @@ fn whole_cells(
         if cell.is_empty() || !cell.is_contained_within(&viewport) {
             continue;
         }
-        let parts = ["reading", "count", "favorite", "edit", "copy"].map(part);
+        let parts = ["reading", "count", "favorite", "copy"].map(part);
+        let body = part(if grid { "card" } else { "row" });
+        assert!(body.is_contained_within(&cell));
+        assert!(parts[0].is_contained_within(&body));
+        assert!(parts[2..].iter().all(|button| !button.intersects(&body)));
         assert!(
             complete(viewport, cell, &parts),
             "{scale} {id}: {cell:?} {parts:?}"

@@ -79,16 +79,32 @@ sealed partial class GpuiView
         var reading = Required("reading");
         var count = Required("count");
         var favorite = Required("favorite");
-        var edit = Required("edit");
         var copy = Required("copy");
-        if (!Contains(body.Area, reading.Area) || !favorite.Enabled || !edit.Enabled || !copy.Enabled)
+        if (workbench)
+        {
+            // The fixed fixture puts the synthetic ID in the title. A recycled
+            // cell with correct bounds but another title is not a matching hit.
+            int number = int.Parse(id.AsSpan(2));
+            string suffix = number % Step("ab") == 0 ? " a ab" : number % Step("a") == 0 ? " a" : " x";
+            string edit = "prompt-edit-" + id, info = "prompt-info-" + id;
+            string prefix = id + suffix + " · ";
+            if (body.Kind != System.Windows.Automation.ControlType.Button ||
+                !body.Name.StartsWith(prefix, StringComparison.Ordinal) ||
+                !favorite.Name.StartsWith(prefix, StringComparison.Ordinal) ||
+                !copy.Name.StartsWith(prefix, StringComparison.Ordinal) ||
+                nodes.Any(n => n.Id == edit || n.Id == info))
+                throw new InvalidDataException("Unexpected title or action");
+        }
+        // Paired v3 observations still require the original action strip.
+        GpuiNode[] parts = workbench ? [reading, count, favorite, copy] :
+            [reading, count, favorite, Required("edit"), copy];
+        if (!Contains(body.Area, reading.Area))
             throw new InvalidDataException("Unavailable action");
-        GpuiNode[] parts = [reading, count, favorite, edit, copy];
         for (int i = 0; i < parts.Length; i++)
         {
             for (int j = 0; j < i; j++)
                 if (Overlap(parts[i].Area, parts[j].Area)) throw new InvalidDataException("Overlapping parts");
-            if (i >= 2 && (Overlap(body.Area, parts[i].Area) ||
+            if (i >= 2 && (!parts[i].Enabled || Overlap(body.Area, parts[i].Area) ||
                 grid && (parts[i].Area.Y < Bottom(body.Area) || parts[i].Area.Y != copy.Area.Y)))
                 throw new InvalidDataException("Incorrect action position");
         }

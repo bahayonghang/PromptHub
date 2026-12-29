@@ -6,9 +6,10 @@ sealed record GpuiNode(string Id, string Name, Box Area, bool Enabled, bool Focu
 
 // Keep UIA extraction separate from semantic decisions: the same decisions run
 // on synthetic trees. Never retain provider strings or coordinates in reports.
-sealed partial class GpuiView(Box client, GpuiNode[] nodes, bool baseline = false, uint dpi = 96)
+sealed partial class GpuiView(Box client, GpuiNode[] nodes, bool baseline = false, uint dpi = 96,
+    bool workbench = false)
 {
-    internal static GpuiView Read(nint window, Input input, bool baseline)
+    internal static GpuiView Read(nint window, Input input, bool baseline, bool workbench)
     {
         var client = input.Client();
         var root = AutomationElement.FromHandle(window);
@@ -32,7 +33,7 @@ sealed partial class GpuiView(Box client, GpuiNode[] nodes, bool baseline = fals
             string? value = c.AutomationId == "search-input" ? e.GetCachedPropertyValue(ValuePattern.ValueProperty, true) as string : null;
             visible.Add(new(c.AutomationId, c.Name, area, c.IsEnabled, c.HasKeyboardFocus, selected, toggled, value, e, c.ControlType));
         }
-        return new(client, visible.ToArray(), baseline, input.Dpi);
+        return new(client, visible.ToArray(), baseline, input.Dpi, workbench);
     }
 
     static int Px(double v) => checked((int)Math.Round(v));

@@ -47,19 +47,20 @@ impl ListView {
         self,
         row: &Row,
         body: View,
-        chosen: Memo<bool>,
+        frame: View,
         usage: Memo<i64>,
-        [favorite, open, copy]: [View; 3],
+        [favorite, copy]: [View; 2],
     ) -> View {
         let colors = self.design.colors;
         let preview = self.preview(row);
+        let title = row.title.clone();
         let reading = view()
             .test_id(&format!("prompt-reading-{}", row.id))
             // A grouped label inside the activatable body is flattened by
             // the adapter. A named Cell keeps its own bounds and full text.
             .role(AccessibilityRole::Cell)
             .accessible(true)
-            .label(move || preview.get())
+            .label(move || format!("{title} · {}", preview.get()))
             .flex_1()
             .min_w(px(0.))
             .flex_col()
@@ -91,17 +92,15 @@ impl ListView {
             .pb_2()
             .child(count)
             .child(favorite)
-            .child(open)
             .child(copy);
         let material = self.session.with(|s| s.panel.host.material);
-        let cell = view()
+        let cell = frame
             .flex_1()
             .min_h(px(0.))
             .flex_col()
             .rounded(px(6.))
             .border_1()
             .bg(move || material.get().background(colors.sheet))
-            .map(|cell| self.cell_feedback(cell, row, chosen))
             .child(body.child(reading))
             .child(footer);
         view()

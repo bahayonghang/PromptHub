@@ -16,4 +16,4 @@ row_help=Enter キーで編集します。
 info_help=Enter キーで情報を表示します。
 unlock=編集やコピーを行うには「設定 > セキュリティ」でロックを解除してください。
 compact={n}回
-exit_batch=一括選択モードを終了するとプロンプトを開けます。
+toggle=選択を切り替え

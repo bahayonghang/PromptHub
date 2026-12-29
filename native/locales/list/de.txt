@@ -16,4 +16,4 @@ row_help=Zum Bearbeiten die Eingabetaste drücken.
 info_help=Eingabetaste für Informationen drücken.
 unlock=Zum Bearbeiten oder Kopieren die Bibliothek unter Einstellungen > Sicherheit entsperren.
 compact={n}×
-exit_batch=Zum Öffnen den Mehrfachauswahlmodus verlassen.
+toggle=Auswahl umschalten

@@ -18,7 +18,7 @@ sealed class GpuiReplay(Desktop? desktop, Input input, nint window, int size, St
     GpuiView Read()
     {
         if (input.Client() != client) throw new InvalidDataException();
-        return GpuiView.Read(window, input, baseline);
+        return GpuiView.Read(window, input, baseline, workbench: desktop == null && !baseline);
     }
 
     object? timeout;

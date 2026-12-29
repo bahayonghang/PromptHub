@@ -474,7 +474,7 @@ fn divider_keeps_the_page_and_reading_anchor_across_successive_grid_reflows() {
         },
         desktop(nsh_core::platform::Os::Windows),
     );
-    window.press(&format!("prompt-row-{}", ids[42]));
+    window.key(&format!("prompt-row-{}", ids[42]), "Home");
     window.press("layout-grid");
     let search = window.id("search-input");
     window.command("mod+f");
@@ -621,7 +621,7 @@ fn divider_keeps_list_position_and_scrollable_context_at_large_text() {
     let search = window.id("search-input");
     let summary = window.id("search-results");
     let chosen = format!("prompt-row-{}", ids[1]);
-    window.press(&chosen);
+    window.key(&format!("prompt-row-{}", ids[0]), "ArrowDown");
     window.command("mod+f");
     window
         .core

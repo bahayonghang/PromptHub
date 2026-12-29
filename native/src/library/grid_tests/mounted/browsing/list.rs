@@ -16,7 +16,7 @@ pub(super) fn check_complete_rows(w: &Window, minimum: usize) {
         if !cell.is_contained_within(&viewport) {
             continue;
         }
-        let mut parts = ["reading", "count", "favorite", "edit", "copy"].map(part);
+        let mut parts = ["reading", "count", "favorite", "copy"].map(part);
         assert!(
             complete(viewport, cell, &parts),
             "{id}: {cell:?}, {parts:?}"
@@ -39,7 +39,7 @@ pub(super) fn check_complete_rows(w: &Window, minimum: usize) {
 
         // A title-only observer would still count the last item if Copy
         // extended one point past the bottom of the visible list.
-        parts[4].origin.y = viewport.bottom() - parts[4].size.height + px(1.);
+        parts[3].origin.y = viewport.bottom() - parts[3].size.height + px(1.);
         assert!(!complete(viewport, cell, &parts));
     }
     assert!(full.len() >= minimum, "{viewport:?}: {full:?}");
@@ -99,8 +99,7 @@ fn list_keeps_status_and_summary_visible_with_large_multilingual_titles() {
         for (i, prompt) in prompts.iter().enumerate() {
             let node = |role| format!("prompt-{role}-{}", prompt.id);
             let part = |role| frame(&w, &node(role));
-            let open = if i == 0 { "edit" } else { "show-info" };
-            let parts = ["reading", "count", "favorite", open, "copy"].map(part);
+            let parts = ["reading", "count", "favorite", "copy"].map(part);
             let cell = part("cell");
             assert!(
                 part("reading").size.height >= px(72.),
@@ -128,6 +127,11 @@ fn list_keeps_status_and_summary_visible_with_large_multilingual_titles() {
         }
         w.press("batch-toggle");
         assert_eq!(toolbar(&w), initial);
+        for prompt in &prompts {
+            let part = |role| frame(&w, &format!("prompt-{role}-{}", prompt.id));
+            assert!(part("check").right() <= part("reading").left());
+            assert!(part("check").is_contained_within(&part("row")));
+        }
         let viewport = frame(&w, "prompt-list");
         assert!(
             viewport.size.height >= px(140.),

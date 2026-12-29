@@ -84,7 +84,11 @@ fails preflight. The timing protocol still requires process-wide setup.
 
 Both GPUI modes check the candidate against the ordered first-page IDs.
 The default 1200-unit client requires a three-column Grid. For each complete
-row or card, check the reading block, usage count and three action bounds.
+row or card the local workbench diagnostic checks the body ID and synthetic
+title prefix, reading block, usage count and separate Favorite and Copy
+bounds. A remaining Edit or Info control fails the check. Actual opening
+identity requires the separate attended replay, not a geometry observation.
+The sealed v3 candidate still requires its historical three-action strip.
 Ignore overscan and clipped items. Round the four physical edges for both
 cached and live UIA bounds. Derive the Grid gutter from 16 logical units
 at the verified window DPI. A scroll offset never changes the band stride.

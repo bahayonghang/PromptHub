@@ -8,6 +8,7 @@ pub(crate) use layout::{Layout, Position};
 use std::{fmt::Write, rc::Rc, sync::LazyLock};
 
 use nsh_core::{
+    AccessibilityActionDef, Checked,
     element::{after_render, modal, on_key_with},
     keymap::{Key, Keystroke, Modifiers},
     prelude::*,
@@ -16,7 +17,7 @@ use prompthub_core::models::{PromptListItem, PromptPage, PromptType};
 use prompthub_native::locale::LibraryText;
 
 use crate::{
-    controls::{quiet, track_focus},
+    controls::{dialog_button, track_focus},
     design::{Design, overlay},
     library::Session,
 };
@@ -24,7 +25,7 @@ use crate::{
 crate::catalog!(
     ListText, "list", info, close, kind, text_kind, image_kind, video_kind, updated, uses,
     revision, tags, pinned, favorite, private, locked, row_help, info_help, unlock, compact,
-    exit_batch,
+    toggle,
 );
 
 // Only public metadata and an authorized description cross into the cell
@@ -99,13 +100,13 @@ impl Row {
         id == Some(self.id.as_str())
     }
 
-    fn name(&self, words: &ListText, selected: bool, selected_label: &str) -> SharedString {
-        let mut name = self.title.to_string();
+    fn name(&self, words: &ListText, action: &str, selected: Option<&str>) -> SharedString {
+        let mut name = format!("{} · {action}", self.title);
         for status in self.status(words) {
             write!(name, " · {status}").unwrap();
         }
-        if selected {
-            write!(name, " · {selected_label}").unwrap();
+        if let Some(label) = selected {
+            write!(name, " · {label}").unwrap();
         }
         name.into()
     }
@@ -168,13 +169,20 @@ fn first_line(value: &str) -> &str {
 // additionally require the same mounted body and the same selection mode.
 #[derive(Clone, Copy, Default)]
 struct BodyClicks {
-    first: Option<(usize, nsh_core::NodeId, bool)>,
-    down: Option<Point<Points>>,
+    first: Option<Body>,
+    down: Option<(Body, Point<Points>)>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct Body {
+    index: usize,
+    node: nsh_core::NodeId,
+    batch: bool,
 }
 
 impl BodyClicks {
     fn moved(self, point: Point<Points>) -> bool {
-        self.down.is_some_and(|start| {
+        self.down.is_some_and(|(_, start)| {
             (start.x.0 - point.x.0).abs() > 4. || (start.y.0 - point.y.0).abs() > 4.
         })
     }
@@ -203,7 +211,6 @@ struct ListView {
     rows: Stored<Vec<Row>>,
     selected: Signal<Option<String>>,
     details: Signal<Option<SharedString>>,
-    info_invoker: Stored<Option<ElementRef>>,
     list: ElementRef,
     list_focused: Stored<bool>,
     targets: Stored<Vec<ElementRef>>,
@@ -291,7 +298,6 @@ pub fn content(
             selected,
             list,
             list_focused,
-            info_invoker: stored(None),
             targets: stored((0..count).map(|_| element_ref()).collect()),
             visible,
             pending_focus: stored(focus),
@@ -458,6 +464,13 @@ impl ListView {
     }
 }
 
+fn default_action() -> Vec<AccessibilityActionDef> {
+    vec![AccessibilityActionDef {
+        name: "activate".into(),
+        label: None,
+    }]
+}
+
 fn navigation_keys() -> impl Iterator<Item = Key> {
     [
         Key::Up,
@@ -506,12 +519,10 @@ impl ListView {
             && row == index
             && self.cursor.get().and_then(|c| c.action) == Some(action)
         {
-            // Sample availability at focus delivery. Busy and batch changes
-            // must not remount the virtual list or refocus it by themselves.
+            // Sample availability at focus delivery without remounting on busy changes.
             let busy = untracked(|| self.actions_busy());
-            let batch = self.session.with(|s| s.organize.batch.get_untracked());
             let locked = self.rows.with(|rows| rows[index].locked);
-            if !action.disabled(busy, batch, locked) {
+            if !action.disabled(busy, locked) {
                 return target;
             }
         }
@@ -539,36 +550,31 @@ impl ListView {
             .with(|rows| self.session.with(|s| s.accepts_row(index, &rows[index].id)))
     }
 
+    fn focus_body(self, index: usize) {
+        self.select(index);
+        self.pending_focus.replace(None);
+        self.target(index).focus();
+    }
+
     fn activate(self, index: usize) {
         if !self.current(index) {
             return;
         }
-        self.select(index);
-        // UIA Select does not carry the pointer's implicit keyboard focus.
-        // The next arrow, edit or copy must belong to the selected cell.
-        self.pending_focus.replace(None);
-        self.target(index).focus();
-        self.session.with(|s| {
-            if s.organize.batch.get_untracked() && !s.modal_active() {
-                self.rows.with(|rows| {
-                    let row = &rows[index];
-                    s.organize.toggle(&row.id, row.revision);
-                });
-            }
-        });
-    }
-
-    fn open(self, index: usize, origin: ElementRef) {
-        if !self.current(index)
-            || self
-                .session
-                .with(|s| s.organize.batch.get_untracked() || s.favorite_pending())
-        {
+        if self.session.with(|s| s.organize.batch.get_untracked()) {
+            self.focus_body(index);
+            self.rows.with(|rows| {
+                let row = &rows[index];
+                self.session
+                    .with(|s| s.organize.toggle(&row.id, row.revision));
+            });
+            return;
+        }
+        if self.session.with(|s| s.favorite_pending()) {
             return;
         }
         self.select(index);
+        let origin = self.target(index);
         if !self.rows.with(|rows| rows[index].editable()) {
-            self.info_invoker.replace(Some(origin));
             self.details
                 .set(Some(self.rows.with(|rows| rows[index].id.clone())));
             return;
@@ -597,13 +603,13 @@ impl ListView {
             "Enter" if !event.repeat && event.modifiers.holds_shortcut() => {
                 return self.copy(index, self.target(index));
             }
-            " " if !event.repeat => return self.activate(index),
-            "Enter" if !event.repeat => {
-                if event.modifiers.shift || self.session.with(|s| s.organize.batch.get_untracked())
+            "Enter" | " " if !event.repeat => {
+                if (event.key.as_str() == "Enter" && !event.modifiers.shift)
+                    || self.session.with(|s| s.organize.batch.get_untracked())
                 {
-                    return self.activate(index);
+                    self.activate(index);
                 }
-                return self.open(index, self.target(index));
+                return;
             }
             key => match self.geometry.destination(key, index, end, (first, last)) {
                 Some(target) => target,
@@ -647,11 +653,26 @@ impl ListView {
         });
     }
 
-    fn cell_feedback(self, cell: View, row: &Row, chosen: Memo<bool>) -> View {
+    fn cell_frame(self, index: usize, row: &Row, chosen: Memo<bool>) -> View {
         let colors = self.design.colors;
-        cell.test_id(&format!("prompt-cell-{}", row.id))
-            .role(AccessibilityRole::Group)
+        // UIA sends both Select and Invoke as AccessKit Click. An Option
+        // owns selection only; its separate Button can always expose Invoke.
+        view()
+            .test_id(&format!("prompt-cell-{}", row.id))
+            .role(AccessibilityRole::Option)
             .label(row.title.clone())
+            .accessibility_state(move || AccessibilityState {
+                selected: self
+                    .selected
+                    .with(|id| self.rows.with(|rows| rows[index].selected(id.as_deref()))),
+                ..Default::default()
+            })
+            .accessibility_actions(default_action())
+            .on_accessibility_action(move |action: &str| {
+                if action == "activate" && self.current(index) {
+                    self.focus_body(index);
+                }
+            })
             .border_color(rgb(colors.line))
             .hover(|s| {
                 s.border_color(rgb(colors.edge()))
@@ -694,8 +715,20 @@ impl ListView {
         let id = row.id.clone();
         let initial = row.usage;
         let locked = row.locked;
+        let open = if locked {
+            words.info
+        } else {
+            self.session.with(|s| s.editor.edit_label())
+        };
         let usage = computed(move || self.session.with(|s| s.copy.count(&id, initial)));
         let busy = computed(move || self.actions_busy());
+        let mounted = move || {
+            Some(Body {
+                index,
+                node: target.node()?,
+                batch: batch.get_untracked(),
+            })
+        };
         let main = view()
             .test_id(&format!("{prefix}-{}", row.id))
             .element_ref(&target)
@@ -704,15 +737,18 @@ impl ListView {
                 target.set_accessibility_focus();
             })
             .accessible(true)
-            .role(if grid {
-                AccessibilityRole::Cell
-            } else {
-                AccessibilityRole::Option
+            .role(AccessibilityRole::Button)
+            .accessibility_actions(default_action())
+            .on_accessibility_action(move |action: &str| {
+                if action == "activate" {
+                    self.activate(index);
+                }
             })
             .label(move || {
-                let selected = chosen.get();
+                let action = if batch.get() { words.toggle } else { open };
+                let selected = chosen.get().then_some(self.library.selected);
                 self.rows
-                    .with(|rows| rows[index].name(words, selected, self.library.selected))
+                    .with(|rows| rows[index].name(words, action, selected))
             })
             .hint(move || {
                 if busy.get() {
@@ -733,7 +769,13 @@ impl ListView {
                 }
             })
             .accessibility_state(move || AccessibilityState {
-                selected: chosen.get(),
+                checked: batch.get().then(|| {
+                    if chosen.get() {
+                        Checked::True
+                    } else {
+                        Checked::False
+                    }
+                }),
                 ..Default::default()
             })
             .focusable(true)
@@ -741,7 +783,7 @@ impl ListView {
             .on_key_down(move |event: &KeyEvent| self.navigate(index, event))
             .on_press_down(move |e: &PressEvent| {
                 self.clicks.replace(BodyClicks {
-                    down: Some(e.page_position),
+                    down: mounted().map(|body| (body, e.page_position)),
                     first: self.clicks.get().first.filter(|_| e.clicks == 2),
                 });
             })
@@ -752,24 +794,23 @@ impl ListView {
             })
             .on_press(move |e: &PressEvent| {
                 let previous = self.clicks.replace(BodyClicks::default());
-                if e.clicks == 0 {
-                    return self.activate(index);
-                }
-                if previous.down.is_none() || previous.moved(e.page_position) {
+                let Some((body, _)) = previous.down else {
+                    return;
+                };
+                if e.clicks == 0
+                    || mounted() != Some(body)
+                    || previous.moved(e.page_position)
+                    || (e.clicks == 2 && previous.first == Some(body))
+                {
                     return;
                 }
-                let Some(node) = target.node() else { return };
-                let body = (index, node, batch.get_untracked());
-                if e.clicks == 2 && previous.first == Some(body) {
-                    return self.open(index, target);
-                }
-                self.activate(index);
                 if e.clicks == 1 {
                     self.clicks.replace(BodyClicks {
                         first: Some(body),
                         down: None,
                     });
                 }
+                self.activate(index);
             })
             // Reserve the press edge inside the existing eight-unit inset.
             // It stays visible alongside keyboard focus in monochrome.
@@ -794,12 +835,24 @@ impl ListView {
             .style_when(grid, |s| s.rounded_t(px(6.)))
             .map(|body| crate::workbench::rail::highlight(body, chosen, colors))
             .pl(px(if grid { 12. } else { 16. }))
-            .flex_row()
+            .map(|s| {
+                if grid {
+                    s.flex_row_reverse()
+                } else {
+                    s.flex_row()
+                }
+            })
             .items_center()
             .gap_2()
             .child(dynamic(move || {
                 batch.get().then(|| {
                     view()
+                        .test_id(
+                            &self
+                                .rows
+                                .with(|rows| format!("prompt-check-{}", rows[index].id)),
+                        )
+                        .map(|s| if grid { s.self_start().mt_2() } else { s })
                         .size(px(24. * self.design.scale))
                         .flex_none()
                         .border_1()
@@ -817,11 +870,12 @@ impl ListView {
                         }))
                 })
             }));
+        let frame = self.cell_frame(index, row, chosen);
         let actions = self.actions(index, row, busy);
         if grid {
-            self.grid_card(row, main, chosen, usage, actions)
+            self.grid_card(row, main, frame, usage, actions)
         } else {
-            self.list_row(main, row, usage, chosen, actions)
+            self.list_row(main, row, usage, frame, actions)
         }
     }
 
@@ -833,10 +887,7 @@ impl ListView {
             if host.covers_content() {
                 return;
             }
-            let origin = self
-                .info_invoker
-                .replace(None)
-                .unwrap_or(self.target(index));
+            let origin = self.target(index);
             self.details.set(None);
             self.session
                 .with(|s| crate::return_point::Invoker::Control(origin).restore(s.search_field));
@@ -916,8 +967,11 @@ impl ListView {
             .gap_4()
             .child(fields)
             .child(
-                commands
-                    .child(quiet(words.close, words.close, colors, close).element_ref(&dismiss)),
+                commands.child(
+                    dialog_button(words.close, colors, false, close)
+                        .test_id("prompt-info-close")
+                        .element_ref(&dismiss),
+                ),
             );
         let backdrop = self
             .session
@@ -925,6 +979,7 @@ impl ListView {
         modal()
             .animation(ModalAnimation::None)
             .close_on_escape(false)
+            .close_on_backdrop_press(false)
             .on_cancel(close)
             .child(backdrop.p_6())
     }
@@ -983,7 +1038,7 @@ mod tests {
         });
         let selected = Some("row-8");
         for row in [&first, &second, &first] {
-            let name = row.name(words, row.selected(selected), "Selected");
+            let name = row.name(words, "Open", row.selected(selected).then_some("Selected"));
             assert!(name.contains("跨语言 · Release notes"));
             assert_eq!(name.contains("Selected"), row.id.as_str() == "row-8");
             assert_eq!(name.contains("Locked"), row.id.as_str() == "row-8");

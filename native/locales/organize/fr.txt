@@ -1,6 +1,5 @@
-start=Sélection
-exit=Terminer
-toggle_help=Appuyez sur Entrée pour modifier la sélection.
+multi_select=Sélection multiple
+toggle_help=Appuyez sur Entrée ou Espace pour modifier la sélection.
 selected=Sélection
 hidden=Hors page
 scope_cleared=Recherche modifiée. Sélection effacée.

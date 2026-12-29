@@ -1,6 +1,5 @@
-start=Batch
-exit=Exit batch
-toggle_help=Press Enter to toggle selection.
+multi_select=Multi-select
+toggle_help=Press Enter or Space to toggle selection.
 selected=Selected
 hidden=Off page
 scope_cleared=Search changed. Selection cleared.

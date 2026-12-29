@@ -179,50 +179,67 @@ static class GpuiChecks
             N("search-results", "1 to 25 of 25", new(240, 740, 140, 32)),
             N("prompt-grid", "Prompt titles", new(240, 100, 960, 600)) with { Kind = System.Windows.Automation.ControlType.DataGrid }
         ];
+        string Title(string id) => id + ((int.Parse(id.AsSpan(2)) % 4) switch {
+            0 => " a ab", 2 => " a", _ => " x"
+        });
         GpuiNode[] Card(string id, int x, int y) => [
-            N($"prompt-cell-{id}", id, new(x, y, 304, 172)),
-            N($"prompt-card-{id}", id + " x", new(x, y, 304, 120)),
-            N($"prompt-reading-{id}", "Preview", new(x+8, y+8, 288, 108)),
+            N($"prompt-cell-{id}", Title(id), new(x, y, 304, 172)),
+            N($"prompt-card-{id}", Title(id) + " · Edit prompt", new(x, y, 304, 120))
+                with { Kind = System.Windows.Automation.ControlType.Button },
+            N($"prompt-reading-{id}", Title(id) + " · Preview", new(x+8, y+8, 288, 108)),
             N($"prompt-count-{id}", "Uses: 0", new(x+8, y+132, 140, 24)),
-            N($"prompt-favorite-{id}", "Favorite", new(x+176, y+124, 36, 36)),
-            N($"prompt-edit-{id}", "Edit", new(x+216, y+124, 36, 36)),
-            N($"prompt-copy-{id}", "Copy", new(x+256, y+124, 36, 36))
+            N($"prompt-favorite-{id}", Title(id) + " · Favorite", new(x+176, y+124, 36, 36)),
+            N($"prompt-copy-{id}", Title(id) + " · Copy", new(x+256, y+124, 36, 36))
         ];
-        GpuiView Page(params GpuiNode[] rows) => new(client, [.. shell, .. rows]);
+        GpuiView Page(params GpuiNode[] rows) => new(client, [.. shell, .. rows], workbench: true);
         Reject(() => Page([.. Card("PH00001", 248, 108), .. Card("PH00002", 568, 108)]).Expect("grid", 25));
         string[] ids = Enumerable.Range(1, 25).Select(i => $"PH{i:00000}").ToArray();
-        GpuiNode[] full = ids.Take(12).SelectMany((id, i) => Card(id, 248 + 320*(i%3), 108 + 188*(i/3))).ToArray();
+        var cards = ids.Take(12).Select((id, i) => Card(id, 248 + 320*(i%3), 108 + 188*(i/3))).ToArray();
+        var full = cards.SelectMany(cell => cell).ToArray();
         Page(full).Expect("grid", 25); // The clipped fourth band is excluded.
+        var pencil = N("prompt-edit-PH00001", "Edit", new(464, 232, 36, 36));
+        Reject(() => Page([.. full, pencil]).Expect("grid", 25));
+        foreach (var part in new[] { "favorite", "copy" })
+            Reject(() => Page(full.Select(n => n.Id == $"prompt-{part}-PH00002" ?
+                n with { Name = "PH00002 a ab · Wrong title" } : n).ToArray()).Expect("grid", 25));
+        Reject(() => Page(full.Select(n => n.Id == "prompt-card-PH00002" ?
+            n with { Kind = System.Windows.Automation.ControlType.ListItem } : n).ToArray()).Expect("grid", 25));
+        Reject(() => Page(full.Select(n => n.Id == "prompt-card-PH00002" ?
+            n with { Name = "PH00002 x · Open" } : n).ToArray()).Expect("grid", 25));
+        Reject(() => Page(full.Select(n => n.Id == "prompt-card-PH00002" ?
+            n with { Name = "PH00001 x · Open" } : n).ToArray()).Expect("grid", 25));
+        Reject(() => Page(full.Select(n => n.Id == "prompt-copy-PH00001" ?
+            n with { Area = new(426, 232, 36, 36) } : n).ToArray()).Expect("grid", 25));
         // A 100-pixel gap cannot turn a single surviving band into a full viewport.
         var shifted = ids.Take(3).SelectMany((id, i) => Card(id, 248 + 320*i, 200)).ToArray();
         Reject(() => Page(shifted).Expect("grid", 25));
         // A partially scrolled band above the viewport creates a legitimate
         // gap. The following bands still advance by the physical stride.
-        var scrolled = ids.Skip(3).Take(6).SelectMany((id, i) =>
+        GpuiNode[] Scrolled(int count) => ids.Skip(3).Take(count).SelectMany((id, i) =>
             Card(id, 248 + 320*(i%3), 200 + 188*(i/3))).ToArray();
         Box grid = new(240, 100, 960, 600);
-        Page(scrolled).MeasureBands(grid, ids, true, 3, offset: true);
-        Reject(() => Page(scrolled[..21]).MeasureBands(grid, ids, true, 3, offset: true));
+        Page(Scrolled(6)).MeasureBands(grid, ids, true, 3, offset: true);
+        Reject(() => Page(Scrolled(3)).MeasureBands(grid, ids, true, 3, offset: true));
         foreach (uint dpi in new uint[] { 120, 144 })
         {
             int Scale(int value) => (int)Math.Round(value * (double)dpi / 96);
             Box Scaled(Box b) => new(Scale(b.X), Scale(b.Y), Scale(b.Width), Scale(b.Height));
             var cells = full.Select(n => n with { Area = Scaled(n.Area) }).ToArray();
-            var scaled = new GpuiView(Scaled(client), cells, dpi: dpi);
+            var scaled = new GpuiView(Scaled(client), cells, dpi: dpi, workbench: true);
             if (scaled.MeasureBands(Scaled(grid), ids, true, 3).Length != 3)
                 throw new InvalidDataException("Wrong number of scaled bands");
         }
-        Reject(() => Page(full[..(6*7)]).Expect("grid", 25));
+        Reject(() => Page(cards.Take(6).SelectMany(cell => cell).ToArray()).Expect("grid", 25));
         Reject(() => Page(full.Select(n => n with { Id = n.Id.Replace("00008", "00024") }).ToArray()).Expect("grid", 25));
         Reject(() => Page(full.Where(n => !n.Id.EndsWith("09")).ToArray()).Expect("grid", 25));
         Reject(() => Page([.. full, full[0]]).Expect("grid", 25));
         Reject(() => Page(full.Select(n => n with { Id = n.Id.Replace("00008", "00010") }).ToArray()).Expect("grid", 25));
         Reject(() => Page(full.Select(n => n.Id == "prompt-copy-PH00009" ?
             n with { Area = n.Area with { X = 1180 } } : n).ToArray()).Expect("grid", 25));
-        foreach (string part in new[] { "cell", "card", "reading", "count", "favorite", "edit", "copy" })
+        foreach (string part in new[] { "cell", "card", "reading", "count", "favorite", "copy" })
             Reject(() => Page(full.Where(n => n.Id != $"prompt-{part}-PH00008").ToArray()).Expect("grid", 25));
         var wrongRole = shell.Select(n => n.Id == "prompt-grid" ? n with { Kind = null } : n);
-        Reject(() => new GpuiView(client, [.. wrongRole, .. full]).Expect("grid", 25));
+        Reject(() => new GpuiView(client, [.. wrongRole, .. full], workbench: true).Expect("grid", 25));
         foreach (int columns in new[] { 1, 2, 3, 4 })
         {
             var panel = new Box(0, 100, 160*columns, 380);
@@ -234,22 +251,33 @@ static class GpuiChecks
             var observed = Page(cells).MeasureBands(panel, page, true, columns);
             if (observed.Length != 2 || !observed[0].SequenceEqual(page[..columns]) ||
                 !observed[1].SequenceEqual(page[columns..])) throw new InvalidDataException();
-            Page(cells[..7]).MeasureBands(panel, page[..1], true, columns);
+            Page(cells.Where(n => n.Id.EndsWith(page[0], StringComparison.Ordinal)).ToArray())
+                .MeasureBands(panel, page[..1], true, columns);
             Reject(() => Page(cells).MeasureBands(panel, page.Reverse().ToArray(), true, columns));
         }
 
         GpuiNode[] Row(string id, int y) => [
-            N($"prompt-cell-{id}", id, new(240, y, 960, 56)),
-            N($"prompt-row-{id}", id + " x", new(240, y, 800, 56)),
-            N($"prompt-reading-{id}", "Preview", new(256, y+6, 632, 44)),
+            N($"prompt-cell-{id}", Title(id), new(240, y, 960, 56)),
+            N($"prompt-row-{id}", Title(id) + " · Edit prompt", new(240, y, 800, 56))
+                with { Kind = System.Windows.Automation.ControlType.Button },
+            N($"prompt-reading-{id}", Title(id) + " · Preview", new(256, y+6, 632, 44)),
             N($"prompt-count-{id}", "Uses: 0", new(900, y+18, 100, 20)),
-            N($"prompt-favorite-{id}", "Favorite", new(1052, y+10, 36, 36)),
-            N($"prompt-edit-{id}", "Edit", new(1092, y+10, 36, 36)),
-            N($"prompt-copy-{id}", "Copy", new(1132, y+10, 36, 36))
+            N($"prompt-favorite-{id}", Title(id) + " · Favorite", new(1052, y+10, 36, 36)),
+            N($"prompt-copy-{id}", Title(id) + " · Copy", new(1132, y+10, 36, 36))
         ];
         GpuiNode[] rows = ids.Take(12).SelectMany((id, i) => Row(id, 100 + 56*i)).ToArray();
         var viewport = new Box(240, 100, 960, 600);
         if (Page(rows).MeasureBands(viewport, ids, false, 1).Length != 10) throw new InvalidDataException();
+        Reject(() => Page(rows.Select(n => n.Id == "prompt-row-PH00001" ?
+            n with { Name = "PH00002 a · Open" } : n).ToArray()).MeasureBands(viewport, ids, false, 1));
+        Reject(() => Page(rows.Select(n => n.Id == "prompt-favorite-PH00001" ?
+            n with { Id = "prompt-favorite-PH00022" } : n).ToArray()).MeasureBands(viewport, ids, false, 1));
+        Reject(() => Page(rows.Select(n => n.Id == "prompt-row-PH00001" ?
+            n with { Area = n.Area with { Width = 840 } } : n).ToArray()).MeasureBands(viewport, ids, false, 1));
+        var historical = rows.Concat(ids.Take(12).Select((id, i) =>
+            N($"prompt-edit-{id}", "Edit", new(1092, 110 + 56*i, 36, 36)))).ToArray();
+        new GpuiView(client, historical).MeasureBands(viewport, ids, false, 1);
+        Reject(() => new GpuiView(client, rows).MeasureBands(viewport, ids, false, 1));
         Reject(() => Page(rows.Select(n => n.Id == "prompt-copy-PH00010" ?
             n with { Area = n.Area with { X = 1180 } } : n).ToArray()).MeasureBands(viewport, ids, false, 1));
         Reject(() => Page(rows.Select(n => n.Id == "prompt-count-PH00010" ?

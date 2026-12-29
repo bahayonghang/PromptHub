@@ -666,7 +666,7 @@ fn organize_batch_reselecting_a_refreshed_page_keeps_the_original_versions() {
         desktop(nsh_core::platform::Os::Windows),
     );
     w.press("batch-toggle");
-    w.press(&format!("prompt-row-{}", ids[1]));
+    w.invoke(&format!("prompt-row-{}", ids[1]));
     prompt_update(
         ids[1].clone(),
         PromptUpdate {
@@ -741,7 +741,7 @@ fn organize_batch_scope_changes_clear_visibly_but_recent_only_resets_order_witho
         desktop(nsh_core::platform::Os::Windows),
     );
     w.press("batch-toggle");
-    w.press(&format!("prompt-row-{}", ids[1]));
+    w.invoke(&format!("prompt-row-{}", ids[1]));
     for sort in ["sort-created", "filter-recent", "filter-recent"] {
         w.press(sort);
         w.until(|w| w.find("prompt-list").is_some());
@@ -767,7 +767,7 @@ fn organize_batch_scope_changes_clear_visibly_but_recent_only_resets_order_witho
             break;
         }
         w.until(|w| w.find("prompt-list").is_some());
-        w.press(&format!("prompt-row-{}", ids[1]));
+        w.invoke(&format!("prompt-row-{}", ids[1]));
         assert!(w.find("batch-notice").is_none());
     }
 }
@@ -786,7 +786,7 @@ fn organize_batch_only_committed_search_changes_clear_checks_and_reject_old_page
         desktop(nsh_core::platform::Os::Windows).with(delayed),
     );
     w.press("batch-toggle");
-    w.press(&format!("prompt-row-{}", ids[0]));
+    w.invoke(&format!("prompt-row-{}", ids[0]));
     w.compose_at("search-input", true);
     w.type_text("search-input", "zhong", 1);
     w.press("batch-page");
@@ -815,7 +815,7 @@ fn organize_batch_only_committed_search_changes_clear_checks_and_reject_old_page
     w.until(|w| w.find("search-reset").is_some());
     w.press("search-clear");
     w.until(|w| w.find("prompt-list").is_some());
-    w.press(&format!("prompt-row-{}", ids[1]));
+    w.invoke(&format!("prompt-row-{}", ids[1]));
     late.send(()).unwrap();
     w.render();
     assert_eq!(w.label("batch-count"), "Selected: 1 · Off page: 0");
@@ -842,7 +842,7 @@ fn organize_batch_favorites_command_compares_the_destination_not_the_intermediat
     let row = format!("prompt-row-{}", ids[1]);
     w.press("batch-toggle");
     for (source, expected) in [("nav-dashboard", false), ("nav-settings", true)] {
-        w.press(&row);
+        w.invoke(&row);
         w.press(source);
         w.command("mod+k");
         w.press("palette-favorites");
@@ -868,7 +868,7 @@ fn organize_batch_freezes_reviewed_counts_and_retires_confirmation_on_scope_chan
         desktop(nsh_core::platform::Os::Windows),
     );
     w.press("batch-toggle");
-    w.press(&format!("prompt-row-{}", ids[1]));
+    w.invoke(&format!("prompt-row-{}", ids[1]));
     w.press("nav-dashboard");
     let first = add(&state, "Aardvark");
     let pool = state.pool.lock().unwrap().clone().unwrap();
@@ -943,7 +943,7 @@ fn deleting_the_last_prompt_leaves_batch_only_after_unfiltered_confirmation() {
     );
     let row = format!("prompt-row-{id}");
     window.press("batch-toggle");
-    window.press(&row);
+    window.invoke(&row);
     window.press("filter-favorites");
     window.until(|w| w.find("search-reset").is_some());
     assert_eq!(window.label("batch-count"), "Selected: 0 · Off page: 0");
@@ -953,7 +953,7 @@ fn deleting_the_last_prompt_leaves_batch_only_after_unfiltered_confirmation() {
     window.press("search-reset");
     window.until(|w| w.find(&row).is_some());
     assert!(!window.label(&row).contains("Selected"));
-    window.press(&row);
+    window.invoke(&row);
     window.press("batch-delete");
     window.press("organize-confirm");
     window.until(|w| w.text.values().any(|t| t.contains("saved locally")));
@@ -976,7 +976,7 @@ fn resetting_an_empty_batch_does_not_hijack_search_focus() {
         desktop(nsh_core::platform::Os::Windows),
     );
     window.press("batch-toggle");
-    window.press(&format!("prompt-row-{id}"));
+    window.invoke(&format!("prompt-row-{id}"));
     window.press("batch-delete");
     window.press("organize-confirm");
     window.until(|w| {

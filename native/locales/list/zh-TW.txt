@@ -16,4 +16,4 @@ row_help=按 Enter 編輯。
 info_help=按 Enter 查看資訊。
 unlock=在「設定 > 安全性」中解鎖後即可編輯或複製此提示詞。
 compact={n} 次
-exit_batch=離開批次模式後即可開啟此提示詞。
+toggle=切換選取狀態
