@@ -29,6 +29,7 @@ impl Navigation {
         self.divider.dragging.get()
             || self.password_composing.get()
             || self.finder.composing.get()
+            || self.finder.data_composing.get().is_some()
             || self.commands.composing.get()
             || self.commands.binding_composing.get()
             || self.commands.binding.get()
@@ -42,6 +43,7 @@ impl Navigation {
                 && !self.divider.dragging.get_untracked()
                 && !self.password_composing.get_untracked()
                 && !self.finder.composing.get_untracked()
+                && self.finder.data_composing.get_untracked().is_none()
                 && !self.commands.composing.get_untracked()
                 && !self.commands.binding_composing.get_untracked()
         })
@@ -64,6 +66,7 @@ impl Navigation {
             }
             if self.password_composing.get()
                 || self.finder.composing.get()
+                || self.finder.data_composing.get().is_some()
                 || self.commands.composing.get()
                 || self.commands.binding_composing.get()
                 || live.composing()

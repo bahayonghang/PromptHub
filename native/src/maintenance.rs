@@ -28,6 +28,10 @@ use work::{Job, Notice, Page, Section};
 #[derive(Clone)]
 pub(crate) struct HoldPreview(pub std::sync::mpsc::Sender<tokio::sync::oneshot::Sender<()>>);
 
+#[cfg(test)]
+#[derive(Clone)]
+pub(crate) struct HoldBackupList(pub tokio::sync::watch::Receiver<bool>);
+
 crate::catalog!(
     Words,
     "maintenance",
@@ -160,6 +164,8 @@ struct Session {
     reads: RefCell<LibraryView>,
     #[cfg(test)]
     hold: Option<HoldPreview>,
+    #[cfg(test)]
+    list: Option<HoldBackupList>,
 }
 
 fn mount(panel: Panel, section: Section, reviews: Reviews) -> View {
@@ -177,6 +183,8 @@ fn mount(panel: Panel, section: Section, reviews: Reviews) -> View {
         reads: RefCell::default(),
         #[cfg(test)]
         hold: use_context(),
+        #[cfg(test)]
+        list: use_context(),
     });
     let on_open = session.clone();
     effect(move || {
@@ -247,6 +255,8 @@ impl Session {
         } else {
             self.loading.set(true);
         }
+        #[cfg(test)]
+        let list = section == Section::Backup && matches!(job, Job::Load);
         let worker = blocking(move || job.run(section, &state, recovery));
         owner.run(|| {
             spawn(async move {
@@ -254,6 +264,13 @@ impl Session {
                     .await
                     .unwrap_or_else(|_| Err(AppError::internal("Maintenance worker stopped")))
                     .unwrap_or_else(Page::Failed);
+                #[cfg(test)]
+                if list
+                    && let Some(HoldBackupList(mut gate)) = session.list.clone()
+                    && gate.wait_for(|ready| *ready).await.is_err()
+                {
+                    return;
+                }
                 #[cfg(test)]
                 if matches!(result, Page::Review(_))
                     && let Some(hold) = &session.hold
@@ -321,6 +338,7 @@ impl Session {
         let transfer = session.reviews.transfer;
         let disabled = computed(move || busy.get() || loading.get() || transfer.get());
         if let Some(item) = target {
+            item.remember(button, None);
             let language = session.panel.language;
             item.resolve(move |_| {
                 if disabled.get() {
@@ -378,6 +396,12 @@ impl Session {
                 unavailable_actions(self.section, message);
                 return column;
             }
+            let copy = prompthub_native::locale::LibraryText::for_tag(self.panel.language.get());
+            let title = match self.section {
+                Section::Backup => copy.backup,
+                Section::Path => copy.data_path,
+            };
+            Item::await_report(section_items(self.section), title);
             return column.child(announcement(w.working));
         };
         if status.restart_required {
@@ -469,7 +493,8 @@ impl Session {
                     .test_id("path-preview"),
                 )
                 .child(
-                    crate::controls::text_input(w.destination, c)
+                    Item::Destination
+                        .data_input(w.destination, c, Item::Destination.bind(element_ref()))
                         .value(path)
                         .on_change({
                             let revision = self.path_revision;
@@ -481,7 +506,6 @@ impl Session {
                             }
                         })
                         .test_id("path-destination")
-                        .element_ref(&Item::Destination.bind(element_ref()))
                         .mt_2(),
                 ),
             );
@@ -659,12 +683,15 @@ impl Review {
     }
 }
 
-fn unavailable_actions(section: Section, reason: &'static str) {
-    let items: &[Item] = match section {
+fn section_items(section: Section) -> &'static [Item] {
+    match section {
         Section::Backup => &[Item::Create, Item::Refresh, Item::Restore, Item::Delete],
         Section::Path => &[Item::Destination, Item::Preview, Item::Scan],
-    };
-    for item in items {
+    }
+}
+
+fn unavailable_actions(section: Section, reason: &'static str) {
+    for item in section_items(section) {
         item.unavailable(reason);
     }
 }

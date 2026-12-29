@@ -124,6 +124,7 @@ pub(crate) struct Hit {
     pub route: &'static Destination,
     pub title: &'static str,
     pub detail: &'static str,
+    pub option: Option<usize>,
     pub prerequisite: Option<&'static str>,
 }
 
@@ -182,7 +183,7 @@ pub(crate) fn matches(
                 }
                 _ => None,
             };
-            let option = options.iter().copied().find(|s| matches(s));
+            let option = options.iter().position(|s| matches(s));
             if category
                 || matches(title)
                 || matches(detail)
@@ -193,7 +194,8 @@ pub(crate) fn matches(
                     item,
                     route,
                     title,
-                    detail: option.unwrap_or(detail),
+                    detail: option.map_or(detail, |i| options[i]),
+                    option,
                     prerequisite,
                 });
             }
@@ -223,12 +225,7 @@ pub(crate) fn matches(
                     updates.ready,
                     &[updates.stable, updates.preview],
                 );
-                add(
-                    Check,
-                    updates.check,
-                    updates.ready,
-                    &[updates.download, updates.install, updates.retry],
-                );
+                add(Check, updates.check, updates.ready, &updates.actions());
                 add(Launch, w.launch, w.launch_hint, &[]);
                 add(Minimized, w.minimized, text.minimized_hint, &[]);
                 let w = platform;

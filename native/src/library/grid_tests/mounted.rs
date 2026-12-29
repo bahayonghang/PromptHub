@@ -33,6 +33,9 @@ impl Component for Fixture {
         if let Some(delay) = engine_context::<crate::maintenance::HoldPreview>() {
             provide_context(crate::maintenance::HoldPreview(delay.0.clone()));
         }
+        if let Some(delay) = engine_context::<crate::maintenance::HoldBackupList>() {
+            provide_context((*delay).clone());
+        }
         let page = fetch_page(fixture.query.clone(), &fixture.state).unwrap();
         let settings = signal(Rc::new(settings_get(&fixture.state).unwrap()));
         let reading = signal(Reading::default());

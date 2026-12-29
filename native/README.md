@@ -699,6 +699,12 @@ switch, unlock, connection or write may start. Compare WebDAV and S3 fields;
 locked credentials stay masked and unavailable. Inspect a scoped ZIP apart
 from a backup. Use the portable import replay above for conflict handling.
 
+While backup details are loading, move focus to the WebDAV endpoint.
+A late search result must not reclaim focus. Start composing text in a
+provider field and press Ctrl+K and Ctrl+F. Neither should navigate.
+End composition. Open Commands and escape back to the same field, without
+testing a connection or saving a credential.
+
 Create a disposable backup and refresh its list. Inspect restore and delete
 separately; cancel each. Distinguish scan and recovery from migration,
 switch and overwrite. Cancel the directory preview. With delayed preview

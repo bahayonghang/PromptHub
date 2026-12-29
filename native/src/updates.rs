@@ -56,6 +56,12 @@ crate::catalog!(
     fixture
 );
 
+impl Words {
+    pub(crate) fn actions(&self) -> [&'static str; 4] {
+        [self.check, self.download, self.install, self.retry]
+    }
+}
+
 enum Job {
     Channel(Channel),
     Check(Channel),
@@ -310,7 +316,10 @@ pub fn section(panel: Panel, editor: Rc<Editor>) -> AnyElement {
         if cfg!(feature = "update-fixture") {
             body = body.child(text(w.fixture).text_color(rgb(colors.muted)));
         }
-        let unavailable = matches!(status, Phase::Loading | Phase::Error(Failure::Unavailable));
+        if matches!(status, Phase::Loading) {
+            Item::await_report(&[Item::Channel, Item::Check], w.check);
+            return body;
+        }
         let busy = panel.saving.get() || panel.maintenance_busy.get() || status.busy();
         if matches!(status, Phase::Error(Failure::Unavailable)) {
             Item::Channel.unavailable(w.unavailable);
@@ -321,21 +330,20 @@ pub fn section(panel: Panel, editor: Rc<Editor>) -> AnyElement {
                     .accessibility_live_region(|| LiveRegion::Polite),
             );
         }
-        if !unavailable {
+        {
             let mut channels = view().flex_row().flex_wrap().items_center().gap_2();
             let targets = [crate::controls::focus_ref(), crate::controls::focus_ref()];
             Item::Channel.resolve(move |hit| {
-                Ok(
-                    if hit.detail == w.preview
-                        || (hit.detail != w.stable && selected == Channel::Preview)
-                    {
-                        targets[1]
-                    } else {
-                        targets[0]
-                    },
-                )
+                if busy {
+                    return Err(w.busy);
+                }
+                Ok(targets[hit
+                    .option
+                    .unwrap_or(usize::from(selected == Channel::Preview))])
             });
-            for (choice, label) in [(Channel::Stable, w.stable), (Channel::Preview, w.preview)] {
+            let options = [(Channel::Stable, w.stable), (Channel::Preview, w.preview)];
+            for (index, (choice, label)) in options.into_iter().enumerate() {
+                Item::Channel.remember_index(targets[index], index);
                 let chosen = choice == selected;
                 let change = session.clone();
                 channels = channels.child(
@@ -349,7 +357,7 @@ pub fn section(panel: Panel, editor: Rc<Editor>) -> AnyElement {
                             }
                         },
                     )
-                    .element_ref(&targets[usize::from(choice == Channel::Preview)])
+                    .element_ref(&targets[index])
                     .map(|button| crate::workbench::rail::marked(button, move || chosen, colors))
                     .disabled(busy)
                     .accessibility_state(AccessibilityState {
@@ -376,23 +384,19 @@ pub fn section(panel: Panel, editor: Rc<Editor>) -> AnyElement {
                 .role(AccessibilityRole::Status)
                 .accessibility_live_region(|| LiveRegion::Polite),
         );
-        if !unavailable && !busy {
-            let caption = match status {
-                Phase::Available(_) => w.download,
-                Phase::Verified(_) => w.install,
-                Phase::Error(_) => w.retry,
-                _ => w.check,
+        if !busy {
+            let step = match status {
+                Phase::Available(_) => 1,
+                Phase::Verified(_) => 2,
+                Phase::Error(_) => 3,
+                _ => 0,
             };
+            let caption = w.actions()[step];
             let target = crate::controls::focus_ref();
+            Item::Check.remember_index(target, step);
             Item::Check.resolve(move |hit| {
-                // Only one step exists at a time. Explain the required step
-                // rather than focusing a different action (notably Install).
-                let requested = if hit.detail == w.ready {
-                    w.check
-                } else {
-                    hit.detail
-                };
-                if requested == caption || (requested == w.check && caption == w.retry) {
+                // A new step (especially Install) is not the requested action.
+                if hit.option.unwrap_or(0) == step {
                     Ok(target)
                 } else {
                     Err(caption)
@@ -409,7 +413,7 @@ pub fn section(panel: Panel, editor: Rc<Editor>) -> AnyElement {
                     .element_ref(&target),
                 ),
             );
-        } else if !unavailable {
+        } else {
             Item::Check.unavailable(w.busy);
         }
         body

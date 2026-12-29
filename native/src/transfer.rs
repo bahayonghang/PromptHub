@@ -12,7 +12,7 @@ use prompthub_core::{
 };
 
 use crate::{
-    controls::{Panel, action, focus_ref, text_input},
+    controls::{Panel, action, focus_ref},
     design::Design,
     maintenance,
     preferences::{
@@ -20,7 +20,8 @@ use crate::{
         index::{CopyText, Item},
     },
 };
-use provider::{Draft, Provider, TestOutcome};
+pub(crate) use provider::Provider;
+use provider::{Draft, TestOutcome};
 
 crate::catalog!(
     TransferText,
@@ -71,12 +72,12 @@ crate::catalog!(
 
 pub fn section(panel: Panel, on_import: impl Fn() + 'static) -> AnyElement {
     let current = panel.settings.get_untracked();
-    let selected = signal(
+    let selected = signal(Item::returning_provider().unwrap_or_else(|| {
         match current.sync.as_ref().map(|sync| sync.provider.as_str()) {
             Some("s3") => Provider::S3,
             _ => Provider::WebDav,
-        },
-    );
+        }
+    }));
     let webdav = Form::new(Draft::load(Provider::WebDav, &current));
     let s3 = Form::new(Draft::load(Provider::S3, &current));
     let export = Export::new();
@@ -118,17 +119,16 @@ pub fn section(panel: Panel, on_import: impl Fn() + 'static) -> AnyElement {
             let mut providers = view().flex_row().flex_wrap().gap_2();
             let buttons = [focus_ref(), focus_ref()];
             Item::Provider.resolve(move |hit| {
-                Ok(match hit.detail {
-                    "S3" => buttons[1],
-                    "WebDAV" => buttons[0],
-                    _ if selected.get() == Provider::S3 => buttons[1],
-                    _ => buttons[0],
-                })
+                let index = hit
+                    .option
+                    .unwrap_or_else(|| usize::from(selected.get() == Provider::S3));
+                Ok(buttons[index])
             });
             for ((name, provider), target) in [("WebDAV", Provider::WebDav), ("S3", Provider::S3)]
                 .into_iter()
                 .zip(buttons)
             {
+                Item::Provider.remember(target, Some(provider.key()));
                 providers = providers.child(
                     action(name, name, design, move || selected.set(provider))
                         .test_id(match provider {
@@ -192,9 +192,11 @@ fn write_blocker(panel: &Panel) -> Memo<Option<&'static str>> {
 
 fn destination(
     item: Item,
+    provider: Option<Provider>,
     target: ElementRef,
     reason: impl Fn() -> Option<&'static str> + 'static,
 ) -> ElementRef {
+    item.remember_transfer(target, provider);
     item.resolve(move |_| reason().map_or(Ok(target), Err));
     target
 }
@@ -298,8 +300,11 @@ impl Form {
             })
         };
         let line = |item: Item, label: &'static str, value: Signal<String>, secret: bool| {
+            let target = destination(item, Some(self.provider), element_ref(), move || {
+                busy.get().then_some(copy.conflict)
+            });
             view().flex_col().gap_1().child(text(label)).child(
-                text_input(label, colors)
+                item.data_input(label, colors, target)
                     .value(value)
                     .on_change(move |next: &str| {
                         self.probe.set(None);
@@ -307,9 +312,6 @@ impl Form {
                         value.set(next.to_owned());
                     })
                     .test_id(&format!("remote-{item:?}").to_ascii_lowercase())
-                    .element_ref(&destination(item, element_ref(), move || {
-                        busy.get().then_some(copy.conflict)
-                    }))
                     .auto_correct(false)
                     .auto_capitalize(AutoCapitalize::None)
                     .masked(secret)
@@ -372,15 +374,23 @@ impl Form {
                     .child(
                         action(copy.test, copy.test, colors, move || self.test(&test))
                             .test_id("remote-test")
-                            .element_ref(&destination(Item::Test, focus_ref(), move || {
-                                busy.get().then_some(copy.conflict)
-                            }))
+                            .element_ref(&destination(
+                                Item::Test,
+                                Some(self.provider),
+                                focus_ref(),
+                                move || busy.get().then_some(copy.conflict),
+                            ))
                             .disabled(busy),
                     )
                     .child(
                         action(copy.save, copy.save, colors, move || self.save(&save))
                             .test_id("remote-save")
-                            .element_ref(&destination(Item::Save, focus_ref(), save_reason))
+                            .element_ref(&destination(
+                                Item::Save,
+                                Some(self.provider),
+                                focus_ref(),
+                                save_reason,
+                            ))
                             .disabled(move || busy.get() || blocker.get().is_some()),
                     ),
             )
@@ -554,7 +564,9 @@ impl Export {
                     flag.update(|checked| *checked = !*checked);
                     self.status.set(Archive::Idle);
                 })
-                .element_ref(&item.target())
+                .element_ref(&destination(item, None, focus_ref(), move || {
+                    active.get().then_some(copy.exporting)
+                }))
                 .role(AccessibilityRole::Checkbox)
                 .accessibility_state(move || AccessibilityState {
                     checked: Some(checked(flag.get())),
@@ -596,7 +608,7 @@ impl Export {
                     .child(
                         action(copy.export, copy.export, colors, move || self.start(&panel))
                             .test_id("zip-export")
-                            .element_ref(&destination(Item::Zip, focus_ref(), reason))
+                            .element_ref(&destination(Item::Zip, None, focus_ref(), reason))
                             .disabled(move || reason().is_some()),
                     )
                     .child(

@@ -315,13 +315,23 @@ impl Bundle {
                     .child(
                         action(w.export, w.export, c, move || export.export())
                             .test_id("bundle-export")
-                            .element_ref(&super::destination(Item::Bundle, focus_ref(), reason))
+                            .element_ref(&super::destination(
+                                Item::Bundle,
+                                None,
+                                focus_ref(),
+                                reason,
+                            ))
                             .disabled(disabled),
                     )
                     .child(
                         action(w.choose, w.choose, c, move || choose.pick(w))
                             .test_id("bundle-choose")
-                            .element_ref(&super::destination(Item::Import, self.choose, reason))
+                            .element_ref(&super::destination(
+                                Item::Import,
+                                None,
+                                self.choose,
+                                reason,
+                            ))
                             .disabled(disabled),
                     ),
             )
@@ -450,21 +460,18 @@ impl Bundle {
             let [first, duplicate, replace] = [focus_ref(), focus_ref(), focus_ref()];
             let selected = signal_with(Policy::Skip, SignalEquals::Never);
             Item::ImportPolicy.resolve(move |hit| {
-                Ok(
-                    if hit.detail == w.duplicate || hit.detail == w.duplicate_hint {
-                        duplicate
-                    } else if hit.detail == w.replace || hit.detail == w.replace_hint {
-                        replace
-                    } else if hit.detail == w.skip || hit.detail == w.skip_hint {
-                        first
-                    } else {
-                        match selected.get() {
-                            Policy::Skip => first,
-                            Policy::Duplicate => duplicate,
-                            Policy::Replace => replace,
-                        }
+                // The index lists the three names followed by their three hints.
+                Ok(match hit.option {
+                    Some(0 | 3) => first,
+                    Some(1 | 4) => duplicate,
+                    Some(2 | 5) => replace,
+                    Some(_) => unreachable!("unknown import policy"),
+                    None => match selected.get() {
+                        Policy::Skip => first,
+                        Policy::Duplicate => duplicate,
+                        Policy::Replace => replace,
                     },
-                )
+                })
             });
             let mut choices = view().flex_row().flex_wrap().gap_2();
             for (id, label, policy, target) in [
@@ -477,6 +484,7 @@ impl Bundle {
                 ),
                 ("bundle-replace", w.replace, Policy::Replace, replace),
             ] {
+                Item::ImportPolicy.remember(target, Some(id));
                 let current = move || {
                     std::mem::discriminant(&selected.get()) == std::mem::discriminant(&policy)
                 };

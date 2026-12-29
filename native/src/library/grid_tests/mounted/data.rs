@@ -64,6 +64,101 @@ fn jump(window: &mut Window, query: &str, item: &str) {
     );
 }
 
+fn focus(window: &mut Window, name: &str) {
+    let id = window.id(name);
+    window
+        .core
+        .set_states(id, nsh_core::tailwind::state::FOCUSED);
+    window
+        .core
+        .component_event(id, EventKind::Focus, &EventPayload::None);
+    window.focus = Some(id);
+    window.render();
+}
+
+#[test]
+fn late_backup_search_cannot_take_focus_from_the_provider() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let (release, gate) = tokio::sync::watch::channel(false);
+    let mut window = settings(
+        state.state.clone(),
+        EngineContext::default().with(crate::maintenance::HoldBackupList(gate)),
+    );
+    jump(&mut window, "Create backup", "create");
+    assert!(window.find("backup-create").is_none());
+    focus(&mut window, "remote-endpoint");
+    release.send(true).unwrap();
+    window.until(|w| w.find("backup-create").is_some());
+    assert_eq!(window.focus, Some(window.id("remote-endpoint")));
+
+    for move_focus in [false, true] {
+        focus(&mut window, "backup-create");
+        window.command("mod+k");
+        release.send(false).unwrap();
+        window.command("escape");
+        assert!(window.find("backup-create").is_none());
+        assert_ne!(window.focus, Some(window.id("nav-commands")));
+        let expected = if move_focus {
+            focus(&mut window, "remote-endpoint");
+            "remote-endpoint"
+        } else {
+            "backup-create"
+        };
+        release.send(true).unwrap();
+        window.until(|w| w.find("backup-create").is_some());
+        assert_eq!(window.focus, Some(window.id(expected)));
+    }
+    assert!(sync_backup_list(&state).unwrap().is_empty());
+}
+
+#[test]
+fn commands_restore_provider_and_maintenance_controls_without_running_them() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let before = settings_get(&state).unwrap();
+    let submissions = Submissions::default();
+    let mut window = settings(
+        state.state.clone(),
+        EngineContext::default().with(submissions.clone()),
+    );
+    window.press("nav-data-backups");
+    for name in [
+        "remote-endpoint",
+        "remote-s3",
+        "remote-test",
+        "remote-save",
+        "bundle-choose",
+        "zip-export",
+        "backup-create",
+        "path-destination",
+        "path-preview",
+    ] {
+        window.until(|w| w.find(name).is_some());
+        focus(&mut window, name);
+        window.command("mod+k");
+        assert_eq!(window.focus, Some(window.id("commands-input")));
+        window.command("escape");
+        window.until(|w| w.find(name).is_some());
+        assert_eq!(window.focus, Some(window.id(name)), "{name}");
+        assert!(window.find("remote-username").is_some());
+        assert!(window.find("maintenance-confirmation").is_none());
+        assert_eq!(window.text[&window.id("remote-status")], "");
+    }
+    window.press("remote-s3");
+    for name in ["remote-bucket", "remote-endpoint", "remote-secretkey"] {
+        focus(&mut window, name);
+        window.command("mod+k");
+        window.command("escape");
+        assert_eq!(window.focus, Some(window.id(name)), "{name}");
+        assert!(window.find("remote-username").is_none());
+    }
+    assert_eq!(submissions.count(), 0);
+    assert_eq!(settings_get(&state).unwrap(), before);
+    assert!(sync_backup_list(&state).unwrap().is_empty());
+    assert!(!state.config_path.exists());
+}
+
 #[test]
 fn nested_search_reveals_without_selecting_a_provider_or_activating_a_control() {
     for tag in prompthub_native::locale::LANGUAGES {

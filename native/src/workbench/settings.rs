@@ -10,8 +10,9 @@ use prompthub_native::routes::{DESTINATIONS, Location, modal_keys};
 use super::{Navigation, Session, Surface};
 use crate::{
     controls::{FocusMemory, choice_feedback, focus_ref, quiet, remember_focus, text_input},
-    design::Appearance,
+    design::{Appearance, Design},
     preferences::index::{self, CopyText, Hit, Item},
+    transfer::Provider,
     window::window_mode,
 };
 
@@ -47,7 +48,14 @@ struct Jump {
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Control {
     item: Item,
-    option: Option<&'static str>,
+    option: Option<Choice>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Choice {
+    Name(&'static str),
+    Index(usize),
+    Provider(Provider),
 }
 
 #[derive(Clone, Copy)]
@@ -58,6 +66,7 @@ pub(super) struct Finder {
     list: ElementRef,
     window_mode: Memo<WindowMode>,
     pub(super) composing: Signal<bool>,
+    pub(super) data_composing: Signal<Option<Item>>,
     pub(super) focused: Signal<bool>,
     category: Signal<Option<usize>>,
     categories: Stored<Vec<(Location, ElementRef)>>,
@@ -104,6 +113,7 @@ impl Finder {
             list: element_ref(),
             window_mode: window_mode(),
             composing: signal(false),
+            data_composing: signal(None),
             query: signal(String::new()),
             selected: signal(0),
             hits: signal_with(Vec::new(), SignalEquals::Never),
@@ -458,6 +468,36 @@ impl Navigation {
 }
 
 impl Item {
+    pub(crate) fn data_input(
+        self,
+        label: &'static str,
+        colors: Memo<Design>,
+        target: ElementRef,
+    ) -> Input {
+        remember_focus(target);
+        let composing = use_context::<Navigation>()
+            .expect("workbench settings")
+            .finder
+            .data_composing;
+        // Directory reports and provider changes dispose fields independently.
+        let clear = move || {
+            if composing.get_untracked() == Some(self) {
+                composing.set(None);
+            }
+        };
+        cleanup(clear);
+        text_input(label, colors)
+            .element_ref(&target)
+            .on_composition_change(move |event: &Composition| {
+                if event.composing {
+                    composing.set(Some(self));
+                } else {
+                    clear();
+                }
+            })
+            .on_blur(clear)
+    }
+
     pub(crate) fn locating() -> bool {
         use_context::<Navigation>().is_some_and(|n| {
             n.finder.pending.with_untracked(Option::is_some)
@@ -466,10 +506,58 @@ impl Item {
         })
     }
 
-    /// The mounted owner registers the real control. A jump is consumed once,
-    /// even when the section arrives asynchronously or a save remounts it.
-    // Reopen by control identity, never a dead element or the old input value.
+    // Move a return to a not-yet-mounted control into the same one-shot,
+    // authorization-checked queue as a search. Focusing the rail first would
+    // cancel the return before the report could publish.
+    pub(crate) fn await_report(items: &[Item], title: &'static str) {
+        let Some(nav) = use_context::<Navigation>() else {
+            return;
+        };
+        let finder = nav.finder;
+        let Some(control) = finder.returning.get().filter(|c| items.contains(&c.item)) else {
+            return;
+        };
+        let Some(live) = nav.session.get_untracked() else {
+            return;
+        };
+        finder.returning.replace(None);
+        finder.pending.set(Some(Jump {
+            scope: untracked(|| Scope::read(&live, finder.window_mode.get())),
+            hit: Hit {
+                item: control.item,
+                route: nav.current.get_untracked(),
+                title,
+                detail: title,
+                option: match control.option {
+                    Some(Choice::Index(i)) => Some(i),
+                    _ => None,
+                },
+                prerequisite: None,
+            },
+        }));
+    }
+
     pub(crate) fn remember(self, target: ElementRef, option: Option<&'static str>) {
+        self.remember_choice(target, option.map(Choice::Name));
+    }
+
+    pub(crate) fn remember_index(self, target: ElementRef, index: usize) {
+        self.remember_choice(target, Some(Choice::Index(index)));
+    }
+
+    pub(crate) fn remember_transfer(self, target: ElementRef, provider: Option<Provider>) {
+        self.remember_choice(target, provider.map(Choice::Provider));
+    }
+
+    pub(crate) fn returning_provider() -> Option<Provider> {
+        match use_context::<Navigation>()?.finder.returning.get()?.option {
+            Some(Choice::Provider(provider)) => Some(provider),
+            _ => None,
+        }
+    }
+
+    // Reopen by control identity, never a dead element or the old input value.
+    fn remember_choice(self, target: ElementRef, option: Option<Choice>) {
         let Some(nav) = use_context::<Navigation>() else {
             return;
         };

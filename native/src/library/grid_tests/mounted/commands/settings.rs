@@ -130,6 +130,52 @@ fn kubai_notices_are_complete_and_keyboard_readable_without_an_update_source() {
 }
 
 #[test]
+fn data_inputs_keep_window_shortcuts_out_of_composition() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let before = settings_get(&state).unwrap();
+    let mut window = workbench(state.state.clone());
+    window.press("nav-settings");
+    window.press("nav-data-backups");
+    window.until(|w| w.find("path-destination").is_some());
+    for (provider, fields) in [
+        (
+            "remote-webdav",
+            [
+                "remote-endpoint",
+                "remote-username",
+                "remote-secret",
+                "path-destination",
+            ],
+        ),
+        (
+            "remote-s3",
+            [
+                "remote-region",
+                "remote-bucket",
+                "remote-accesskey",
+                "remote-secretkey",
+            ],
+        ),
+    ] {
+        window.press(provider);
+        for field in fields {
+            window.compose_at(field, true);
+            for key in ["mod+k", "mod+f", "escape", "mod+n", "mod+shift+l"] {
+                assert!(window.binding(key, false).is_none(), "{field}: {key}");
+            }
+            window.compose_at(field, false);
+            assert!(window.binding("mod+k", false).is_some());
+        }
+    }
+    window.compose_at("remote-bucket", true);
+    window.press("remote-webdav");
+    window.command("mod+f");
+    assert_eq!(window.focus, Some(window.id("settings-search")));
+    assert_eq!(settings_get(&state).unwrap(), before);
+}
+
+#[test]
 fn settings_search_focuses_the_matching_zoom_without_applying_it() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
