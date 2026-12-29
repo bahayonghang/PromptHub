@@ -8,6 +8,42 @@ PromptHub, Catppuccin and Claude keep their palettes. Use explicit light/dark
 or follow the system. Window zoom and monochrome are local to this window;
 system high contrast takes priority.
 
+## Approved workbench changes (pending)
+
+[Spec #69](https://github.com/bahayonghang/PromptHub/issues/69) records the
+approved target, not implemented behavior. The baseline below still describes
+the existing desktop. As each slice lands, update its baseline and remove
+the corresponding pending rule.
+
+- Open Content on the first List or Grid body click, or public Info for a
+  locked prompt. Drop the pencil. Only the upper-right Multi-select checkbox
+  enables batch gestures. Add pages within one search scope; show off-page
+  counts and clear with notice when the committed search or filters change.
+- Share the adjustable rail and its saved width with Settings. Separate
+  navigation groups with quiet rules. Keep compact mixed-script typography,
+  personal font choices and static Kubai Line functional icons.
+  Embed Kubai's MIT license and applicable third-party notices in the desktop
+  app. Make them readable offline under General & System, in version information.
+- Use one system Acrylic backdrop for eligible Windows Native Glass windows.
+  Let it show through the Library and Settings reading tint. Keep text wells
+  opaque, preserve dialog-local frost and verify the solid accessibility path.
+- Group Settings into General & System (including updates), Appearance,
+  Security, Data & Backups and Commands. Fit complete groups in two columns
+  when space permits. Keep search jumps and destructive confirmations distinct.
+- The rail and Ctrl/Cmd+K open Commands instead of a popup. Preserve prompt
+  lookup, four actions, shortcut bindings and the editor leave guard. Restore
+  the Commands query after editing a result. Keep settings search separate.
+- Put Back beside the destination title and Refresh beside Library search.
+  Move explicit Quit from the header to Window behavior. Keep system Close
+  and tray Exit policies intact.
+
+Feature issues own their automated checks and replay instructions. The
+[attended Windows replay](https://github.com/bahayonghang/PromptHub/issues/79)
+owns foreground acceptance. Keep it and the parent spec open until the
+required interaction and visual evidence is complete.
+
+## Current desktop
+
 Keep the system title bar, sizing frame and caption controls. On Windows 11
 build 22621 or later with transparency and advanced effects enabled, request
 one system Mica backdrop on the **visible** main window. Leave the root and
