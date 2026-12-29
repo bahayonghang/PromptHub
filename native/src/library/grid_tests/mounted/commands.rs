@@ -1277,7 +1277,9 @@ fn commands_relock_invalidates_an_in_flight_search_before_a_fresh_unlock() {
         Some(move || {
             if let Some(gate) = gate.take() {
                 ready.send(()).unwrap();
-                return gate.recv_timeout(Duration::from_secs(5)).is_err();
+                // Only the fresh publication releases this worker. Unwinding
+                // the test drops the sender and interrupts the statement.
+                return gate.recv().is_err();
             }
             false
         }),
