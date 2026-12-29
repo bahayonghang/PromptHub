@@ -27,6 +27,7 @@ crate::catalog!(
     window_title,
     window_hint,
     close_hint,
+    quit_hint,
     cache_hint,
     path_list_hint,
     need_unlock,
@@ -94,6 +95,7 @@ pub(crate) enum Item {
     WindowMax,
     Fullscreen,
     WindowClose,
+    Quit,
     Version,
     SystemRefresh,
     Close,
@@ -165,7 +167,7 @@ pub(crate) fn matches(
             let group = match item {
                 Language | AutoSave => Some(copy.editing),
                 Launch | Minimized | WindowMin | WindowMax | Fullscreen | WindowClose | Close
-                | Login => Some(copy.startup),
+                | Login | Quit => Some(copy.startup),
                 SystemRefresh | Notifications | Cache | DataFolder | Database | MediaFolder
                 | RulesFolder | BackupsFolder | Logs => Some(copy.system),
                 Version | Licenses | Channel | Check => Some(copy.updates),
@@ -241,6 +243,7 @@ pub(crate) fn matches(
                 ] {
                     add(item, title, text.window_hint, &[text.window_title]);
                 }
+                add(Quit, copy.quit_label, text.quit_hint, &[]);
                 add(SystemRefresh, w.refresh, copy.system, &[]);
                 add(Notifications, w.notifications, text.notify_hint, &[w.test]);
                 add(Cache, w.cache, text.cache_hint, &[w.clear]);

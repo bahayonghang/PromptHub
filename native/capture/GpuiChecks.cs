@@ -291,7 +291,7 @@ static class GpuiChecks
             new(id, name, new(x, y, 180, 32), true, false, null, null, null);
         var general = N("nav-general", "General & System", 16, 72) with { Selected = true };
         var appearance = N("nav-appearance", "Appearance", 16, 112) with { Selected = false };
-        var back = N("", "Back to library", 248, 16);
+        var back = N("nav-back", "Back to library", 248, 16) with { Kind = System.Windows.Automation.ControlType.Button };
         var toggle = N("settings-auto-save", "Auto-save", 600, 168);
         GpuiView Page(GpuiNode tab, params GpuiNode[] controls) =>
             new(client, [tab, appearance, back, .. controls], workbench: true);
@@ -328,6 +328,35 @@ static class GpuiChecks
             Reject(() => Page(general, control, receipt with { Name = "Saving…" }).Expect(saved, 25));
             Reject(() => Page(general, control, receipt with { Area = default }).Expect(saved, 25));
             Reject(() => new GpuiView(client, [general, appearance, back, control, receipt]).Expect(saved, 25));
+        }
+    }
+
+    static void WorkbenchBack()
+    {
+        Box client = new(0, 0, 1200, 800);
+        GpuiNode N(string id, string name, int x, int y) =>
+            new(id, name, new(x, y, 152, 36), true, false, null, null, null);
+        var back = N("nav-back", "Back to library", 428, 32) with { Kind = System.Windows.Automation.ControlType.Button };
+        GpuiView.CheckLiveButton(back, back.Name, back.Kind);
+        Reject(() => GpuiView.CheckLiveButton(back, "Close", back.Kind));
+        Reject(() => GpuiView.CheckLiveButton(back, back.Name, System.Windows.Automation.ControlType.Text));
+        foreach (bool appearance in new[] { false, true })
+        {
+            GpuiView Page(GpuiNode target) => new(client, [
+                N("nav-general", "General & System", 16, 72) with { Selected = !appearance },
+                N("nav-appearance", "Appearance", 16, 112) with { Selected = appearance },
+                appearance ? N("", "Color mode: Light", 600, 148) :
+                    N("settings-auto-save", "Auto-save", 600, 148) with { Toggled = true },
+                target], workbench: true);
+            string state = appearance ? "appearance" : "general-on";
+            Page(back).Expect(state, 25);
+            if (Page(back).Target("back") != back) throw new InvalidDataException();
+            Reject(() => Page(back with { Id = "other" }).Expect(state, 25));
+            Reject(() => Page(back with { Name = "Quit" }).Expect(state, 25));
+            Reject(() => Page(back with { Enabled = false }).Expect(state, 25));
+            Reject(() => Page(back with { Kind = System.Windows.Automation.ControlType.Text }).Expect(state, 25));
+            Reject(() => Page(back with { Area = default }).Expect(state, 25));
+            Reject(() => Page(back with { Area = new(1180, 30, 64, 36) }).Expect(state, 25));
         }
     }
 
@@ -380,6 +409,7 @@ static class GpuiChecks
         LiveBounds();
         ReadingBands();
         WorkbenchGeneral();
+        WorkbenchBack();
         Cadence();
         ResultAndProbe();
         Presentations();

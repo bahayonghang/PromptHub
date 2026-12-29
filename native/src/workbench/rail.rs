@@ -35,6 +35,7 @@ pub(crate) enum Icon {
     Save,
     Launch,
     Minimize,
+    Quit,
     Chevron,
     Favorites,
     Check,
@@ -57,6 +58,8 @@ pub(crate) enum Icon {
     Descending,
     Previous,
     Next,
+    Back,
+    Refresh,
     Manage,
     Destination(Location),
 }
@@ -72,6 +75,7 @@ impl Icon {
             Self::Save => line::save(),
             Self::Launch => line::external_link(),
             Self::Minimize => line::minimize(),
+            Self::Quit => line::power(),
             Self::Chevron => line::chevron_down(),
             Self::Favorites => line::star(),
             Self::Check => line::check(),
@@ -92,7 +96,8 @@ impl Icon {
             Self::Failed => line::circle_x(),
             Self::Ascending => line::arrow_up(),
             Self::Descending => line::arrow_down(),
-            Self::Previous => line::arrow_left(),
+            Self::Previous | Self::Back => line::arrow_left(),
+            Self::Refresh => line::rotate_cw(),
             Self::Next => line::arrow_right(),
             Self::Manage => line::more_horizontal(),
             Self::Destination(Library) => line::bookshelf(),
@@ -135,6 +140,28 @@ impl Icon {
             LineVariant::Outline
         };
         Self::Favorites.mark(ink, 20., variant)
+    }
+
+    /// Reflow only the caption. The named target and tooltip stay mounted.
+    pub(crate) fn secondary(
+        self,
+        caption: &'static str,
+        label: &'static str,
+        compact: Memo<bool>,
+        theme: impl Colors,
+    ) -> View {
+        self.button(label, theme)
+            .size(nsh_core::geometry::auto())
+            .min_w(px(36.))
+            .min_h(px(36.))
+            .flex_row()
+            .gap_2()
+            .px_3()
+            .py_1()
+            .border_1()
+            .border_color(move || rgb(theme.colors().edge()))
+            .style_when(compact, |s| s.px_0())
+            .child(text(caption).text_sm().style_when(compact, |s| s.hidden()))
     }
 
     pub(crate) fn button(self, label: impl Into<SharedString>, theme: impl Colors) -> View {

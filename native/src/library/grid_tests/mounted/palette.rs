@@ -12,6 +12,7 @@ use prompthub_core::commands::{
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 
 mod dashboard;
+mod header;
 mod icons;
 mod settings;
 

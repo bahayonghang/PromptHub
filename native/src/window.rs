@@ -283,7 +283,7 @@ impl Surface {
             // AppKit status items must be created and dropped on the UI thread.
             #[cfg(target_os = "macos")]
             let started = nsh_core::element::run_on_main_thread(move || tray(language)).await;
-            let Ok(Some((tray, mut events))) = started else {
+            let Ok(Some((tray, events))) = started else {
                 return;
             };
             if matches!(
@@ -292,22 +292,24 @@ impl Surface {
             ) {
                 return;
             }
-            self.host.tray.set(true);
             effect(move || tray.language(self.language.get()));
-            while let Some(event) = events.recv().await {
-                match event {
-                    Event::Show => self.activate(),
-                    Event::Exit => self.quit(),
-                    Event::Unavailable => {
-                        self.host.tray.set(false);
-                        if self.host.phase.get_untracked() == Phase::Hidden {
-                            self.activate();
-                        }
-                        break;
-                    }
-                }
-            }
+            self.tray_events(events).await;
         });
+    }
+
+    pub(crate) async fn tray_events(self, mut events: mpsc::UnboundedReceiver<Event>) {
+        self.host.tray.set(true);
+        while let Some(event) = events.recv().await {
+            match event {
+                Event::Show => self.activate(),
+                Event::Exit => self.quit(),
+                Event::Unavailable => break,
+            }
+        }
+        self.host.tray.set(false);
+        if self.host.phase.get_untracked() == Phase::Hidden {
+            self.activate();
+        }
     }
 
     pub fn ready(self, tray_language: Option<&'static str>) {

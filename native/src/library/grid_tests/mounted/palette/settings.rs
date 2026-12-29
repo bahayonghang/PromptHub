@@ -626,6 +626,7 @@ fn settings_long_controls_stack_before_clipping_at_double_text_size() {
                 ("settings-startup", "window-maximize"),
                 ("settings-startup", "window-fullscreen"),
                 ("settings-startup", "window-close"),
+                ("settings-startup", "window-quit"),
                 ("settings-tools", "notification-test"),
                 ("settings-tools", "cache-clear"),
             ];
@@ -725,10 +726,19 @@ fn settings_search_uses_rendered_catalogs_and_keeps_controls_in_the_client() {
         let labels = crate::preferences::Words::for_tag(tag);
         let copy = prompthub_native::locale::LibraryText::for_tag(tag);
         assert_eq!(window.label("nav-general"), copy.general);
+        window.type_text("settings-search", copy.quit_label, 1);
+        window.press("settings-result-quit");
+        assert_eq!(window.focus, Some(window.id("window-quit")));
+        assert_eq!(window.label("window-quit"), copy.quit_label);
+        assert!(window.find("window-dialog").is_none());
         for (query, item) in [
             (copy.editing, "autosave"),
             (copy.updates, "licenses"),
             (copy.startup, "launch"),
+            (
+                crate::preferences::index::CopyText::for_tag(tag).quit_hint,
+                "quit",
+            ),
             (copy.system, "database"),
             (copy.reading, "zoom"),
             (copy.style, "family"),

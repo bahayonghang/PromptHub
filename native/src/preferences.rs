@@ -858,7 +858,20 @@ pub(crate) fn general(
                 .test_id("settings-startup")
                 .child(startup)
                 .child(window)
-                .child(surface.window_controls()),
+                .child(surface.window_controls())
+                // Mode and tray changes replace the window actions, not Quit.
+                .child(dynamic(move || {
+                    let copy = surface.copy();
+                    row(
+                        design,
+                        Icon::Quit,
+                        copy.quit_label,
+                        CopyText::for_tag(language.get()).quit_hint,
+                        action(copy.quit, copy.quit_label, design, move || surface.quit())
+                            .test_id("window-quit")
+                            .element_ref(&Item::Quit.target()),
+                    )
+                })),
             group(design, move || surface.copy().system)
                 .test_id("settings-tools")
                 .child(tools),

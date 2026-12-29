@@ -242,6 +242,7 @@ fn populated_workbench_shows_complete_rows_and_usage_in_both_views() {
         list::check_complete_rows(&window, minimum);
         for action in [
             "search-input",
+            "search-refresh",
             "sort-usage",
             "batch-toggle",
             "layout-grid",

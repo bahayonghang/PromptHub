@@ -36,7 +36,9 @@ The NSH application root is an invisible host, not a focus target.
   same policy.
   `ask` presents Cancel, Hide/Minimize and Exit. `minimize` calls `park`;
   `exit` calls `quit`. Cancel restores active input. The dialog's Exit and
-  tray Exit bypass close policy, not the unsaved-work guard.
+  tray Exit bypass close policy, not the unsaved-work guard. Quit PromptHub
+  at the end of Window behavior takes the same explicit exit path. Searching
+  for it only moves focus. No header or startup focus route depends on Quit.
 - Hide only after successful tray registration. Until then, or if the tray
   is unavailable, minimize to the taskbar or dock. On live tray loss restore
   a hidden window. Restore it before asking about edits or waiting to quit.

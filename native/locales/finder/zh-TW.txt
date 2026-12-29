@@ -16,6 +16,7 @@ spacing_hint=調整項目之間的留白。
 window_title=視窗控制
 window_hint=調整視窗大小或隱藏視窗。
 close_hint=選擇關閉主視窗時的動作。
+quit_hint=即使關閉視窗時只會最小化，也會在目前的操作完成後結束應用程式。
 cache_hint=移除檔案前查看快取大小。
 path_list_hint=在此電腦上尋找提示詞庫檔案。
 need_unlock=請先設定主密碼並解鎖提示詞庫。

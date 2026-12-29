@@ -16,6 +16,7 @@ spacing_hint=Ajusta la separación entre elementos.
 window_title=Controles de ventana
 window_hint=Cambia el tamaño de la ventana u ocúltala.
 close_hint=Elige qué ocurre al cerrar la ventana principal.
+quit_hint=Termina las operaciones pendientes y sal de la aplicación, aunque al cerrar la ventana solo se minimice.
 cache_hint=Revisa el tamaño de la caché antes de borrar archivos.
 path_list_hint=Localiza los archivos de la biblioteca en este equipo.
 need_unlock=Primero configura una contraseña maestra y desbloquea la biblioteca.

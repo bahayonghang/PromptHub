@@ -68,6 +68,8 @@ Use Grid to compare descriptions in up to four columns. Prompts without a descri
 
 Drag the divider to resize navigation across the library, Dashboard and Settings. Press Escape to cancel a drag. Tab to the divider and use Left or Right to adjust it. Home or a double-click restores the default width. The desktop remembers one width locally across restarts. At 760 logical pixels or narrower, navigation switches to icons and restores your choice when space permits.
 
+Refresh beside search reloads the current page. Back beside the destination title restores your library visit. To exit even when closing the window normally minimizes it, use Quit PromptHub under General & System → Window behavior.
+
 Dashboard separates lifetime totals from local-day activity. Use the command palette to find a prompt or switch views.
 
 Click a row or card once to open Content, or navigate with the arrow keys and press Enter. Check usage, update time and revision in Metadata. Locked prompts open read-only Info and keep Copy disabled until you unlock. In Multi-select, click the body or its check, or press Enter or Space, to toggle membership instead. Favorite and Copy leave membership unchanged.

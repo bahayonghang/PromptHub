@@ -104,6 +104,12 @@ expected state with its own matching **Saved** receipt, both off and on.
 A generic receipt, a stale opposite state or an unselected destination fails.
 The sealed v3 checks retain the original General destination.
 
+Locate **Back to library** by its live button ID and accessible name in
+General & System and Appearance. Require enabled, fully visible bounds.
+Check the hit chain at the measured center, including during a held press
+or a remount. The resulting view must be Library. Do not reuse a historical
+header coordinate.
+
 This mode waits for quiet foreground ownership, exercises mouse clicks
 (including held presses and bursts) and skips typing and wheel sequences.
 `gpui-core-readback-v1` records QPC input and client readbacks, **not** DXGI

@@ -137,6 +137,7 @@ fn kubai_marks_are_static_decorations_inside_named_controls() {
         for name in [
             "nav-library",
             "nav-settings",
+            "search-refresh",
             "layout-grid",
             &favorite,
             &copy,
@@ -165,6 +166,9 @@ fn kubai_marks_are_static_decorations_inside_named_controls() {
         mark(&w, "sort-updated", 16.);
         w.press("layout-grid");
         assert!(w.nodes[&w.id("layout-grid")].accessibility.state.selected);
+        w.press("nav-dashboard");
+        mark(&w, "nav-back", 20.);
+        w.press("nav-back");
         mark(&w, &favorite, 20.);
         mark(&w, &copy, 20.);
     }

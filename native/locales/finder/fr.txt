@@ -16,6 +16,7 @@ spacing_hint=Régler l’espacement entre les éléments.
 window_title=Commandes de fenêtre
 window_hint=Redimensionner ou masquer la fenêtre.
 close_hint=Choisissez l’action à la fermeture de la fenêtre principale.
+quit_hint=Terminer les opérations en cours et quitter, même si la fermeture de la fenêtre ne fait que la réduire.
 cache_hint=Vérifiez la taille du cache avant de supprimer des fichiers.
 path_list_hint=Localiser les fichiers de la bibliothèque sur cet ordinateur.
 need_unlock=Définissez un mot de passe principal et déverrouillez la bibliothèque.

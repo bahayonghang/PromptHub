@@ -201,6 +201,8 @@ mod tests {
             for (key, blank) in [
                 ("refresh", "refresh="),
                 ("refresh_label", "refresh_label= \t\u{3000}"),
+                ("return_library", "return_library="),
+                ("quit_label", "quit_label="),
             ] {
                 let deleted = source
                     .lines()
@@ -254,6 +256,7 @@ mod tests {
         assert_eq!(text.failed, "Could not open library");
         assert_eq!(text.refreshed, "Library refreshed");
         assert_eq!(text.refresh_label, "Refresh library");
+        assert_eq!(text.return_library, "Back to library");
         assert_eq!(text.quit_label, "Quit PromptHub");
     }
 

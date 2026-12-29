@@ -115,7 +115,7 @@ sealed class GpuiReplay(Desktop? desktop, Input input, nint window, int size, St
         {
             long release = a.Down + Duration("holdMs");
             Until(release - Ms(5));
-            GpuiView.LiveHit(target, a.X, a.Y);
+            GpuiView.LiveHit(target, a.X, a.Y, desktop == null && !baseline);
             Until(release);
             // Read the held state at the end of the entire planned hold, without
             // waiting for a further refresh. Only a matching DXGI frame is timed.
@@ -222,7 +222,7 @@ sealed class GpuiReplay(Desktop? desktop, Input input, nint window, int size, St
                 Until(due - Ms(5));
                 a.Aim = Now;
                 input.Move(a.X, a.Y);
-                GpuiView.LiveHit(a.Control!, a.X, a.Y);
+                GpuiView.LiveHit(a.Control!, a.X, a.Y, desktop == null && !baseline);
             }
             Until(due);
             a.Ready = Now;

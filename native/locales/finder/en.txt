@@ -16,6 +16,7 @@ spacing_hint=Adjust the space between items.
 window_title=Window controls
 window_hint=Resize or hide this window.
 close_hint=Choose what happens when you close the main window.
+quit_hint=Finish pending work and exit, even if closing the window only minimizes it.
 cache_hint=Review the cache size before removing files.
 path_list_hint=Locate library files on this computer.
 need_unlock=Set a master password and unlock the library first.

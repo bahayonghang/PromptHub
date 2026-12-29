@@ -16,6 +16,7 @@ spacing_hint=调整项目之间的留白。
 window_title=窗口控制
 window_hint=调整窗口大小或隐藏窗口。
 close_hint=选择关闭主窗口时的操作。
+quit_hint=即使关闭窗口时只会最小化，也会在当前操作完成后退出应用。
 cache_hint=删除文件前查看缓存大小。
 path_list_hint=在此电脑上查找提示词库文件。
 need_unlock=请先设置主密码并解锁提示词库。

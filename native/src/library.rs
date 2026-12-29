@@ -889,6 +889,7 @@ impl Surface {
             }
             _ => screen.message(copy, filtered.then_some(words.empty)),
         };
+        let message = SharedString::from(message);
         let body = view()
             .flex_1()
             .min_h(px(0.))
@@ -899,8 +900,10 @@ impl Surface {
             .gap_3()
             .p_5()
             .child(
-                text(message)
+                text(message.clone())
                     .test_id("search-results")
+                    .role(AccessibilityRole::Status)
+                    .label(message)
                     .accessibility_live_region(|| LiveRegion::Polite)
                     .max_w_full()
                     .text_center()

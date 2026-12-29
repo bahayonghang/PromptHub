@@ -306,6 +306,29 @@ DPI, theme, effects, input options and digest, steps, expected and actual
 outcomes, failures and gaps. Link child run IDs in the redacted summary.
 Leave missing core checks unverified.
 
+### Back, Refresh and explicit exit (#78, #79)
+
+Inspect startup, Library, Dashboard and Settings. No header offers Quit.
+During startup or a failed library claim, verify the status announcement,
+usable OS Close and no focus on an absent action. Check the native caption,
+system menu, minimize, maximize, drag, Snap and resize independently.
+
+On a later filtered page, scroll, focus a prompt and select across pages.
+Use Refresh beside search twice and change the query during a pending read.
+Only the current query may win. Compare loading with a failed read, retry
+and an empty result. With unchanged scope verify order, page, off-page
+count and original checked revisions. Leave for Dashboard and Settings.
+Use Back before the title, not a fixed screen position. Compare the filter,
+viewport and focused ID after returning. Check both controls in all seven
+languages at wide and constrained widths, including enlarged text, tooltip,
+resting border, hover, press, busy state, Tab order and keyboard focus.
+
+Search Settings for Quit PromptHub. It must focus the last action in Window
+behavior without exiting. With minimize-on-close and no tray, compare OS
+Close (minimize) with explicit Quit (exit). Repeat with pending maintenance,
+a failed save and a dirty editor before tray Exit. Check that work drains
+and cancel restores the draft. Do not change the close preference to quit.
+
 ### Windows workbench material (#74, #79)
 
 Use preconfigured, isolated Windows 11 22621+ sessions with effects on and

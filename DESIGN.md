@@ -20,9 +20,6 @@ the corresponding pending rule.
 - The rail and Ctrl/Cmd+K open Commands instead of a popup. Preserve prompt
   lookup, four actions, shortcut bindings and the editor leave guard. Restore
   the Commands query after editing a result. Keep settings search separate.
-- Put Back beside the destination title and Refresh beside Library search.
-  Move explicit Quit from the header to Window behavior. Keep system Close
-  and tray Exit policies intact.
 
 Feature issues own their automated checks and replay instructions. The
 [attended Windows replay](https://github.com/bahayonghang/PromptHub/issues/79)
@@ -130,6 +127,14 @@ titles, 12–14 for secondary text and 18 for headings. Keep Latin, CJK and
 tabular counts on a common baseline. Measure with the same faces used to
 paint. Preserve personal font order, size, zoom and density; truncate with
 the full label available rather than shrinking type to fit.
+
+Put [Back to library](https://github.com/bahayonghang/PromptHub/issues/78)
+before the destination title and Refresh beside Library search. Use quiet
+bordered secondary buttons with static marks, distinct hover, press, busy
+and focus feedback. Keep the full accessible name and tooltip when compact.
+Refresh preserves the current scope, order and page. Never put application
+Quit in a header. Place Quit PromptHub last in Window behavior; it bypasses
+the close policy but not the editor guard or write drain.
 
 Back restores an authorized library visit once. An explicit Favorites or View
 command takes precedence. Dismissing an overlay returns focus to its opener

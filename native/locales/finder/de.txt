@@ -16,6 +16,7 @@ spacing_hint=Abstand zwischen Einträgen anpassen.
 window_title=Fenstersteuerung
 window_hint=Fenstergröße ändern oder Fenster ausblenden.
 close_hint=Verhalten beim Schließen des Hauptfensters wählen.
+quit_hint=Laufende Vorgänge abschließen und die App beenden, auch wenn das Fenster beim Schließen nur minimiert wird.
 cache_hint=Vor dem Löschen die Cache-Größe prüfen.
 path_list_hint=Bibliotheksdateien auf diesem Computer finden.
 need_unlock=Zuerst ein Master-Passwort festlegen und die Bibliothek entsperren.

@@ -16,9 +16,15 @@ use crate::{
 use super::{Change, Screen, Session, Words};
 
 impl Session {
-    pub fn search_box(self: &Rc<Self>) -> View {
+    pub fn search_box(self: &Rc<Self>, compact: Memo<bool>) -> View {
         remember_focus(self.search_field);
         let theme = self.panel.design;
+        let copy = self.surface.copy();
+        let display = self.surface.display;
+        let busy = computed(move || display.with(|screen| matches!(screen, Screen::Loading)));
+        let composing = self.composing;
+        let disabled = move || busy.get() || composing.get();
+        let refresh = self.clone();
         let words = Words::for_tag(self.panel.language.get());
         let value = self.clone();
         let input = self.clone();
@@ -85,6 +91,25 @@ impl Session {
                         .test_id("search-clear")
                 })
             }))
+            .child(
+                Icon::Refresh
+                    .secondary(copy.refresh, copy.refresh_label, compact, theme)
+                    .test_id("search-refresh")
+                    .disabled(disabled)
+                    .accessibility_state(move || AccessibilityState {
+                        busy: busy.get(),
+                        disabled: disabled(),
+                        ..Default::default()
+                    })
+                    .on_press(move || {
+                        if !disabled()
+                            && !refresh.panel.host.covers_content()
+                            && !refresh.modal_active()
+                        {
+                            refresh.refresh(true);
+                        }
+                    }),
+            )
     }
 
     /// Keep the sort targets mounted while their labels and selection change.

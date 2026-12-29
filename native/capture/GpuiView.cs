@@ -60,7 +60,10 @@ sealed partial class GpuiView(Box client, GpuiNode[] nodes, bool baseline = fals
         : nodes.Any(n => n.Selected == true && n.Name == "General");
     GpuiNode? AutoSave => workbench ? Find("settings-auto-save") : Named("Auto-save");
     internal GpuiNode Target(string id) => Visible(id switch {
-        "appearance" => Named("Appearance"), "autosave" => AutoSave, "back" => Named("Back to library"),
+        "appearance" => Named("Appearance"), "autosave" => AutoSave,
+        "back" when workbench => Find("nav-back") is { Name: "Back to library", Enabled: true } back
+            && back.Kind == ControlType.Button ? back : null,
+        "back" => Named("Back to library"),
         "prompt-list" => new GpuiNode(id, "", Viewport, true, false, null, null, null, Find(id)?.Element),
         _ => Find(id)
     });
@@ -82,7 +85,7 @@ sealed partial class GpuiView(Box client, GpuiNode[] nodes, bool baseline = fals
 
     // A pressed control can be remounted. Check the live semantic hit chain
     // and measured bounds rather than dereferencing a retired provider.
-    internal static void LiveHit(GpuiNode target, int x, int y)
+    internal static void LiveHit(GpuiNode target, int x, int y, bool workbench = false)
     {
         if (Cursor.Position != new Point(x, y)) throw new InvalidDataException();
         var point = new System.Windows.Point(x, y);
@@ -91,10 +94,17 @@ sealed partial class GpuiView(Box client, GpuiNode[] nodes, bool baseline = fals
             var c = e.Current;
             if (target.Id.Length == 0 ? c.Name != target.Name : c.AutomationId != target.Id) continue;
             if (c.IsEnabled != target.Enabled || c.IsOffscreen) throw new InvalidDataException();
+            if (workbench && target.Id == "nav-back")
+                CheckLiveButton(target, c.Name, c.ControlType);
             CheckLiveBounds(target.Area, c.BoundingRectangle);
             return;
         }
         throw new InvalidDataException();
+    }
+
+    internal static void CheckLiveButton(GpuiNode target, string name, ControlType kind)
+    {
+        if (name != target.Name || kind != ControlType.Button) throw new InvalidDataException();
     }
 
     internal static void CheckLiveBounds(Box expected, System.Windows.Rect r)

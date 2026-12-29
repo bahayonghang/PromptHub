@@ -58,6 +58,17 @@ impl Component for Fixture {
                 SignalEquals::Never,
             ),
         };
+        if let Some(failure) = engine_context::<tokio::sync::watch::Receiver<Option<AppError>>>() {
+            surface.display.set(Screen::Loading);
+            let mut failure = (*failure).clone();
+            spawn(async move {
+                failure.changed().await.unwrap();
+                let error = failure.borrow_and_update().clone().unwrap();
+                surface.display.set(Screen::Failed(error));
+                surface.ready(None);
+            });
+            return workbench::mount(surface).into_element();
+        }
         if let Some(receiver) = engine_context::<tokio::sync::watch::Receiver<window::Material>>() {
             let mut updates = (*receiver).clone();
             let material = surface.host.material;
@@ -134,6 +145,10 @@ impl Component for Fixture {
             });
         }
         if let Some(mounted) = mounted {
+            type TrayEvents = tokio::sync::mpsc::UnboundedReceiver<crate::tray::Event>;
+            if let Some(events) = engine_context::<std::sync::Mutex<Option<TrayEvents>>>() {
+                spawn(surface.tray_events(events.lock().unwrap().take().unwrap()));
+            }
             if engine_context::<palette::WatchAccess>().is_some() {
                 let mut changes = fixture.state.subscribe_authorization().unwrap();
                 spawn(async move {

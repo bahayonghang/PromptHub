@@ -15,13 +15,6 @@ pub fn modal_keys() -> KeyOptions {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FocusTarget {
-    Refresh,
-    Back,
-    Quit,
-}
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Location {
     Library,
@@ -40,7 +33,6 @@ pub struct Destination {
     pub id: &'static str,
     pub settings_section: Option<&'static str>,
     pub title: fn(&LibraryText) -> &'static str,
-    pub initial_action: FocusTarget,
 }
 
 pub const LIBRARY: Destination = Destination {
@@ -48,7 +40,6 @@ pub const LIBRARY: Destination = Destination {
     id: "library",
     settings_section: None,
     title: |copy| copy.library,
-    initial_action: FocusTarget::Refresh,
 };
 
 pub const DASHBOARD: Destination = Destination {
@@ -56,7 +47,6 @@ pub const DASHBOARD: Destination = Destination {
     id: "dashboard",
     settings_section: None,
     title: |copy| copy.dashboard,
-    initial_action: FocusTarget::Back,
 };
 
 const fn section(
@@ -69,7 +59,6 @@ const fn section(
         id: "settings",
         settings_section: Some(name),
         title,
-        initial_action: FocusTarget::Back,
     }
 }
 
@@ -91,34 +80,25 @@ pub fn resolve(id: &str, section: Option<&str>) -> Option<&'static Destination> 
         .find(|item| item.id == id && item.settings_section == section)
 }
 
-impl Destination {
-    pub fn first_action(&self, available: bool) -> FocusTarget {
-        if available {
-            self.initial_action
-        } else {
-            FocusTarget::Quit
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn only_mounted_destinations_can_receive_keyboard_focus() {
-        let route = resolve("library", None).unwrap();
-        assert_eq!(route.first_action(false), FocusTarget::Quit);
-        assert_eq!(route.first_action(true), FocusTarget::Refresh);
+        assert_eq!(
+            resolve("library", None).unwrap().location,
+            Location::Library
+        );
         assert!(resolve("library", Some("general")).is_none());
         assert!(resolve("settings", None).is_none());
         assert!(resolve("settings", Some("about")).is_none());
     }
 
     #[test]
-    fn dashboard_is_a_localized_library_peer_with_a_way_back() {
+    fn dashboard_is_a_localized_library_peer() {
         let route = resolve("dashboard", None).expect("activity is reachable from the rail");
-        assert_eq!(route.first_action(true), FocusTarget::Back);
+        assert_eq!(route.location, Location::Dashboard);
         assert_eq!((route.title)(LibraryText::for_tag("zh")), "仪表盘");
         assert!(resolve("settings", Some("dashboard")).is_none());
     }

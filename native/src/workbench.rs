@@ -11,11 +11,11 @@ use std::rc::Rc;
 use nsh_core::{element::after_render, prelude::*};
 use prompthub_native::{
     locale::LibraryText,
-    routes::{self, DESTINATIONS, Destination, FocusTarget, Location},
+    routes::{self, DESTINATIONS, Destination, Location},
 };
 
 use crate::{
-    controls::{focus_ref, quiet},
+    controls::focus_ref,
     dashboard,
     design::{self, Design, Palette},
     library::{Session, Surface},
@@ -195,17 +195,9 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                                 .flex_row()
                                 .flex_shrink_0()
                                 .items_center()
-                                .gap_2()
-                                .px_4()
+                                .px_5()
                                 .py_3()
-                                .child(dynamic(move || header(surface, navigation)))
-                                // Keep Quit mounted across the transition from opening to ready.
-                                .child(dynamic(move || {
-                                    let copy = surface.copy();
-                                    quiet(copy.quit, copy.quit_label, surface.design, move || {
-                                        surface.quit()
-                                    })
-                                })),
+                                .child(dynamic(move || header(surface, navigation))),
                         )
                         .child(dynamic(move || {
                             let error = surface
@@ -317,56 +309,48 @@ pub fn mount(surface: Surface) -> impl IntoElement {
 fn header(surface: Surface, navigation: Navigation) -> View {
     let route = navigation.current.get();
     let copy = surface.copy();
-    let session = surface.session.get();
+    let width = signal(0.);
+    let compact = computed(move || width.get() < 512. * surface.design.get().scale.max(1.));
     let mut bar = view()
+        .test_id("workbench-header")
         .flex_1()
         .min_w(px(0.))
         .flex_row()
         .flex_wrap()
         .items_center()
-        .gap_2();
-    if let Some(live) = &session
-        && route.location == Location::Library
-    {
-        bar = bar.child(live.search_box());
-    } else {
-        // Let the title wrap as a unit. A percentage-width flex child can
-        // measure at one glyph per line before the header width is resolved.
-        bar = bar
-            .child(
-                text((route.title)(copy))
-                    .role(AccessibilityRole::Header)
-                    .flex_none()
-                    .max_w_full()
-                    .text_size(px(18.))
-                    .font_weight(FontWeight::SEMIBOLD),
-            )
-            .child(view().flex_1());
-    }
-    match (route.first_action(session.is_some()), session) {
-        (FocusTarget::Refresh, Some(session)) => {
-            bar = bar.child(quiet(
-                copy.refresh,
-                copy.refresh_label,
-                surface.design,
-                move || session.refresh(true),
-            ));
+        .gap_2()
+        .on_layout(move |bounds: &Bounds<Points>| width.set(bounds.size.width.0));
+    if let Some(live) = surface.session.get() {
+        if route.location == Location::Library {
+            return bar.child(live.search_box(compact));
         }
-        (FocusTarget::Back, _) => {
-            bar = bar.child(
-                quiet(
+        bar = bar.child(
+            rail::Icon::Back
+                .secondary(
                     copy.return_library,
                     copy.return_library,
+                    compact,
                     surface.design,
-                    move || navigation.return_to_library(),
                 )
                 .test_id("nav-back")
-                .element_ref(&navigation.back),
-            );
-        }
-        _ => {}
+                .element_ref(&navigation.back)
+                .on_press(move || {
+                    if !surface.host.covers_content() && !live.modal_active() {
+                        navigation.return_to_library();
+                    }
+                }),
+        );
     }
-    bar
+    // Keep the title together; let it take its own line at large text scales.
+    bar.child(
+        text((route.title)(copy))
+            .test_id("destination-title")
+            .role(AccessibilityRole::Header)
+            .flex_none()
+            .max_w_full()
+            .text_size(px(18.))
+            .font_weight(FontWeight::SEMIBOLD),
+    )
 }
 
 fn rail(
