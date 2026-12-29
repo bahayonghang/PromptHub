@@ -565,6 +565,11 @@ suggestions load and after they appear. Both change the Library layout, never
 open a result in the old position. Toggle theme keeps the page and query;
 check visible feedback for an isolated write failure.
 
+Rename a result so it no longer matches. Save, return and try Enter and
+pointer activation before the refreshed results arrive. Neither may reopen
+the old prompt or activate another command in its place. Check focus on the
+surviving neighbor after the read. Repeat with a failed read.
+
 With five hits, repeat eight Down and eight Up movements five times. Check the
 selected accessible option after each movement. Compose CJK text and cancel,
 then commit without triggering a shortcut. Try the same during binding edits.

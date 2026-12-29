@@ -154,10 +154,7 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                 {
                     continue;
                 }
-                shortcuts::Action::NewPrompt => {
-                    navigation.return_to_library();
-                    after_render(move || live.create());
-                }
+                shortcuts::Action::NewPrompt => navigation.new_prompt(),
                 shortcuts::Action::Dashboard => navigation.open(&routes::DASHBOARD),
             }
             listener.triggered(action);

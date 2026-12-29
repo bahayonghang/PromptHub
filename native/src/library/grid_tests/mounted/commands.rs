@@ -1371,6 +1371,7 @@ fn commands_locked_off_filter_title_opens_only_public_info_and_returns_to_the_qu
     let field = window.id("commands-input");
     assert_eq!(window.focus, Some(field));
     assert_eq!(window.find("search-input"), None);
+    window.until(|w| w.find(&hit).is_some());
     assert_eq!(
         window.nodes[&field].accessibility.active_descendant,
         Some(window.id(&hit))
@@ -1428,8 +1429,8 @@ fn commands_reconciles_the_edited_hit_without_losing_the_scroll_or_reopening_the
     w.type_text("editor-title", "Renamed", 1);
     w.command("escape");
     w.press("editor-confirm-save");
-    w.until(|w| w.find(&chosen).is_none());
-    assert_eq!(w.titles("commands-prompt-").len(), 4);
+    w.until(|w| w.titles("commands-prompt-").len() == 4);
+    assert!(w.find(&chosen).is_none());
     assert_eq!(w.focus, Some(input));
     assert_eq!(
         w.nodes[&input].accessibility.active_descendant,
@@ -1449,6 +1450,94 @@ fn commands_reconciles_the_edited_hit_without_losing_the_scroll_or_reopening_the
     w.press("nav-back");
     assert!(w.find("search-input").is_some());
     assert!(w.find("editor-title").is_none());
+}
+
+#[test]
+fn commands_retire_edited_hits_until_the_return_search_resolves() {
+    for fail in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let state = startup::open(root.path()).unwrap();
+        let clock = Clock::manual(std::time::SystemTime::now());
+        let _clock = clock.enter();
+        seed(&state, 5);
+        let mut w = workbench(state.state.clone());
+        w.command("mod+k");
+        w.type_text("commands-input", "Atlas", 1);
+        w.dispatch_search(&clock);
+        w.until(|w| w.titles("commands-prompt-").len() == 5);
+        let input = w.id("commands-input");
+        let actions = ["new", "favorites", "view", "theme"];
+        let targets = actions.map(|name| w.id(&format!("commands-{name}")));
+        let hits = w.titles("commands-prompt-");
+        let chosen = format!("commands-prompt-{}", hits[2]);
+        let successor = format!("commands-prompt-{}", hits[3]);
+        let title = w.label(&successor).to_owned();
+        let old = w.id(&chosen);
+        w.press(&chosen);
+        w.until(|w| w.find("editor-title").is_some());
+        w.type_text("editor-title", "Renamed", 1);
+        w.press("editor-save");
+        w.until(|w| w.text.values().any(|text| text == "Saved"));
+
+        // Hold the real return search behind the pool until every input
+        // path has tried the result that no longer matches.
+        let pool = state.pool.lock().unwrap().clone().unwrap();
+        let mut held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
+        w.press("editor-close");
+        assert_eq!(w.focus, Some(input));
+        w.command("enter");
+        assert!(w.find("editor-notice").is_none());
+        assert!(w.find("prompt-editor").is_none());
+        w.core
+            .component_event(old, EventKind::Press, &EventPayload::None);
+        w.core.component_event(
+            old,
+            EventKind::AccessibilityAction,
+            &EventPayload::Map(vec![("actionName", PayloadValue::Str("activate".into()))]),
+        );
+        w.render();
+        assert!(w.find("editor-notice").is_none());
+        assert!(w.find("prompt-editor").is_none());
+        assert!(w.titles("commands-prompt-").is_empty());
+        assert_eq!(w.nodes[&input].accessibility.active_descendant, None);
+        assert_eq!(
+            actions.map(|name| w.id(&format!("commands-{name}"))),
+            targets
+        );
+
+        let db = held.pop().unwrap();
+        if fail {
+            db.authorizer(Some(|ctx: AuthContext<'_>| match ctx.action {
+                AuthAction::Read {
+                    table_name: "prompts",
+                    ..
+                } => Authorization::Deny,
+                _ => Authorization::Allow,
+            }));
+        }
+        drop(db);
+        if fail {
+            w.until(|w| w.text.values().any(|text| text == "Search failed"));
+            w.command("enter");
+            assert_eq!(w.focus, Some(input));
+            assert_eq!(w.nodes[&input].accessibility.active_descendant, None);
+            assert!(w.find("prompt-editor").is_none());
+            w.command("down");
+            assert_eq!(
+                w.nodes[&input].accessibility.active_descendant,
+                Some(targets[0])
+            );
+        } else {
+            w.until(|w| w.titles("commands-prompt-").len() == 4);
+            assert_eq!(
+                w.nodes[&input].accessibility.active_descendant,
+                Some(w.id(&successor))
+            );
+            w.invoke(&successor);
+            w.until(|w| w.find("editor-title").is_some());
+            assert_eq!(w.text[&w.id("editor-title")], title);
+        }
+    }
 }
 
 #[test]

@@ -1,7 +1,7 @@
 use std::{rc::Rc, time::Duration};
 
 use nsh_core::{
-    LiveRegion,
+    AccessibilityActionDef, LiveRegion,
     element::{Composition, KeyOptions, after_render, key_label, on_key_with},
     prelude::*,
 };
@@ -17,7 +17,7 @@ use prompthub_native::{
 use super::{Design, Navigation, Session, Surface, preferences, shortcuts};
 use crate::{
     controls::{remember_focus, text_input},
-    return_point::{Viewport, nearest_by},
+    return_point::{Viewport, nearest},
 };
 
 crate::catalog!(
@@ -200,6 +200,7 @@ impl Navigation {
 
 enum Matches {
     Pending,
+    Returning { ids: Vec<String>, index: usize },
     Ready(Vec<Suggestion>),
     Failed,
 }
@@ -292,7 +293,9 @@ impl Picker {
             .child(field)
             .child(dynamic(move || {
                 let status = picker.matches.with(|matches| match matches {
-                    Matches::Pending if !page.composing.get() => Some(words.loading),
+                    Matches::Pending | Matches::Returning { .. } if !page.composing.get() => {
+                        Some(words.loading)
+                    }
                     Matches::Ready(items) if items.is_empty() => Some(words.empty),
                     Matches::Failed => Some(words.failed),
                     _ => None,
@@ -333,8 +336,15 @@ impl Picker {
             let keyword = page.query.get();
             let returning = editing.replace(false);
             if returning {
-                // Refresh against the edited titles, retaining the selected hit
-                // and list position until its successor is known.
+                // Retire the rows before restoring input. Only the previous
+                // order and cursor can help locate the new selection.
+                if let Some(index) = self.active.get_untracked() {
+                    let ids = self.matches.with_untracked(|matches| {
+                        matches.prompts().iter().map(|p| p.id.clone()).collect()
+                    });
+                    self.active.set(None);
+                    self.matches.set(Matches::Returning { ids, index });
+                }
                 if untracked(|| live.panel.host.active()) {
                     page.focused.set(true);
                     after_render(move || page.input.focus_in_place());
@@ -385,26 +395,21 @@ impl Picker {
     }
 
     fn publish(self, matches: Matches) {
-        // Keyboard commands keep their logical slots when hits are prepended.
-        // After an editor closes, match IDs before considering a neighbor.
         let hits = matches.prompts();
-        let current = untracked(|| self.active_slot());
-        let index = match current {
-            Some(slot) if slot >= MAX_HITS => hits.len() + slot - MAX_HITS,
-            Some(slot) => self.matches.with_untracked(|before| {
-                nearest_by(
-                    before.prompts(),
-                    slot,
-                    |p| &p.id,
-                    hits.iter().map(|p| p.id.as_str()),
-                )
-                .unwrap_or(0)
+        let index = match self.active.get_untracked() {
+            // Only commands are selectable while a read is pending.
+            Some(command) => Some(hits.len() + command),
+            None => self.matches.with_untracked(|before| match before {
+                // An empty or failed refresh must not turn Enter into New.
+                Matches::Returning { ids, index } => {
+                    nearest(ids, *index, hits.iter().map(|p| p.id.as_str()))
+                }
+                _ => Some(0),
             }),
-            None => 0,
         };
-        self.active.set(Some(index));
+        self.active.set(index);
         self.matches.set(matches);
-        self.reveal(index);
+        self.reveal(index.unwrap_or(0));
     }
 
     fn bind(self, host: crate::window::Host) {
@@ -458,7 +463,11 @@ impl Picker {
         if viewport.height > 0. {
             // The search effect also calls reveal. A scale change can resize
             // the rows but must never restart a query or reset its command.
-            let offset = viewport.reveal(index, untracked(|| self.height()));
+            let row = self.matches.with_untracked(|matches| match matches {
+                Matches::Returning { ids, .. } => ids.len() + index,
+                _ => index,
+            });
+            let offset = viewport.reveal(row, untracked(|| self.height()));
             if offset != viewport.offset {
                 viewport.offset = offset;
                 self.viewport.replace(viewport);
@@ -522,6 +531,12 @@ impl Picker {
         let mut rows = view().flex_col().child(dynamic(move || {
             self.matches.with(|matches| {
                 let mut hits = view().flex_col();
+                if let Matches::Returning { ids, .. } = matches {
+                    // Keep the scroll extent and action positions without
+                    // leaving a stale target in the accessibility tree.
+                    let rows = ids.len() as f32;
+                    return hits.flex_none().h(move || px(rows * self.height()));
+                }
                 for (slot, prompt) in matches.prompts().iter().enumerate() {
                     hits = hits.child(self.row(
                         slot,
@@ -554,7 +569,9 @@ impl Picker {
                     height: bounds.size.height.0,
                     ..self.viewport.get()
                 });
-                self.reveal(self.active.get_untracked().unwrap_or(0));
+                if let Some(index) = self.active.get_untracked() {
+                    self.reveal(index);
+                }
             })
             .on_scroll(move |event: &ScrollEvent| {
                 self.viewport.replace(Viewport {
@@ -579,6 +596,15 @@ impl Picker {
             .accessibility_state(move || AccessibilityState {
                 selected: selected.get(),
                 ..Default::default()
+            })
+            .accessibility_actions(vec![AccessibilityActionDef {
+                name: "activate".into(),
+                label: None,
+            }])
+            .on_accessibility_action(move |action: &str| {
+                if action == "activate" {
+                    self.activate(slot);
+                }
             })
             .on_press(move || self.activate(slot))
             .flex_row()
