@@ -34,14 +34,7 @@ impl Session {
         self.away.set(None);
         // This is a destination, not the rail's on/off filter. Repeating it
         // must not leave Favorites or resurrect a hidden filter.
-        self.search.borrow_mut().view.scope(Default::default());
-        if self.visible.get() {
-            self.change(Change::Favorites);
-        } else {
-            // The upcoming route change fetches the first page once.
-            self.search.borrow_mut().change(Change::Favorites);
-            self.surface.selected.set(None);
-        }
+        self.change(Change::ShowFavorites);
     }
 
     pub(crate) fn toggle_view(&self) {

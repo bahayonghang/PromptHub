@@ -430,7 +430,7 @@ fn back_preserves_a_scrolled_past_selection_and_an_explicit_batch() {
     window.press("nav-library");
     let list = window.id("prompt-list");
     assert!((window.scroll[&list] - top).abs() < 1.);
-    assert_eq!(window.label("batch-count"), "Selected: 2");
+    assert_eq!(window.label("batch-count"), "Selected: 2 · Off page: 0");
     window.scroll_to("prompt-list", offset);
     for id in &ids[15..17] {
         assert!(

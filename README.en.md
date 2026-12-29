@@ -60,6 +60,8 @@ For a first launch, run `target/release/prompthub-native` (add `.exe` on Windows
 
 The library supports paged search, list and grid views, favorites and batch editing. Folders and tags scroll separately from the main navigation. Back restores your place in the library unless you changed views, lost access or the prompt disappeared.
 
+Select this page adds to earlier choices. Check the total and off-page counts before confirming. Sorting, refreshing and changing views keep your choices. A different search or filter clears them with a notice. Recent clears them only if it removes a filter.
+
 Use List to scan titles, summaries and usage counts. Choose Updated, Created, Title or Uses to sort in either view. Choose the same heading again to reverse the direction. Toggle Batch beside the List and Grid icons to select multiple prompts. At larger text sizes, hover over a batch command for its name.
 
 Use Grid to compare descriptions in up to four columns. Prompts without a description show their available type, update date and tags. Zooming or resizing the window changes how many cards fit across the pane. The count and actions stay at the bottom of each card.

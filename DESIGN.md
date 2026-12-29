@@ -17,8 +17,7 @@ the corresponding pending rule.
 
 - Open Content on the first List or Grid body click, or public Info for a
   locked prompt. Drop the pencil. Only the upper-right Multi-select checkbox
-  enables batch gestures. Add pages within one search scope; show off-page
-  counts and clear with notice when the committed search or filters change.
+  enables batch gestures.
 - Group Settings into General & System (including updates), Appearance,
   Security, Data & Backups and Commands. Fit complete groups in two columns
   when space permits. Keep search jumps and destructive confirmations distinct.
@@ -185,6 +184,16 @@ In batch mode, disable Edit and Info without hiding them. A body click
 toggles membership immediately. Ignore the second click of a double-click
 on the same body. Enter toggles once per press. Favorite and Copy act
 independently when permitted and never toggle membership.
+
+[Select this page](https://github.com/bahayonghang/PromptHub/issues/71)
+adds the current authorized page without replacing captured versions. Show
+the total and off-page count in the toolbar and in Move, Add tags and Delete
+confirmations. Confirm only the reviewed IDs and versions. Do not collect
+IDs from an old, loading or missing page. Keep checks across sorting, paging,
+layout, resize and same-scope refresh. Compare the committed keyword, folder,
+tag set and Favorites, including the final scope after Recent or a command.
+Clear a nonempty set with notice when that scope changes, never on preedit.
+Invalidate reviewed work on scope or authorization change.
 
 [List and toolbar #65](https://github.com/bahayonghang/PromptHub/issues/65)
 keep the reading surface flat. Align a semibold title over a regular muted

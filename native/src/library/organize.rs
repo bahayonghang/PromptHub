@@ -22,7 +22,7 @@ use prompthub_core::{
 };
 use prompthub_native::routes::modal_keys;
 
-use super::{Load, Screen, Session};
+use super::{Load, Session};
 use crate::{
     controls::{action, focus_ref, text_input, track_focus},
     design::Palette,
@@ -37,6 +37,8 @@ crate::catalog!(
     toggle_help,
     selected,
     hidden,
+    scope_cleared,
+    access_cleared,
     page,
     clear,
     delete,
@@ -68,15 +70,27 @@ crate::catalog!(
     delete_folder,
 );
 
+impl Labels {
+    fn count(&self, total: usize, off_page: usize) -> String {
+        format!("{}: {total} · {}: {off_page}", self.selected, self.hidden)
+    }
+}
+
 type Selection = Arc<BTreeMap<String, i64>>;
 
-// A page cursor can disappear on reflow or a new search. Neither event
-// changes a batch, whose members retain the revisions the user saw.
+#[derive(Clone, Copy, PartialEq)]
+enum Notice {
+    Scope,
+    Access,
+}
+
+// A batch retains the first revision checked for each ID across pages.
 pub(crate) struct Organization {
     pub batch: Signal<bool>,
     pub(super) expanded: Signal<bool>,
     pub(super) expand_button: ElementRef,
     selection: Signal<Selection>,
+    notice: Signal<Option<Notice>>,
     toggle: ElementRef,
     pub(super) return_to_toggle: Stored<bool>,
     dialog: Signal<Option<Rc<Request>>>,
@@ -101,6 +115,7 @@ struct Request {
     target: ElementRef,
     auth: Option<AuthorizationSnapshot>,
     selected: Selection,
+    off_page: usize,
     tree: Arc<Vec<Folder>>,
 }
 
@@ -149,6 +164,7 @@ impl Organization {
             expanded: signal(false),
             expand_button: focus_ref(),
             selection: signal(Arc::default()),
+            notice: signal(None),
             toggle,
             return_to_toggle: track_focus(toggle),
             dialog: signal_with(None, SignalEquals::Never),
@@ -174,9 +190,31 @@ impl Organization {
         self.error.set(None);
     }
 
-    pub fn reset(&self) {
-        self.dismiss();
-        self.leave_batch();
+    pub(super) fn has_selection(&self) -> bool {
+        self.selection.with_untracked(|ids| !ids.is_empty())
+    }
+
+    pub(super) fn scope_changed(&self) {
+        if self.has_selection() {
+            self.dismiss();
+            self.clear();
+            self.notice.set(Some(Notice::Scope));
+        }
+    }
+
+    pub(super) fn revoke(&self) {
+        if self.batch.get_untracked() {
+            let checked = self.has_selection();
+            self.leave_batch();
+            if checked {
+                self.notice.set(Some(Notice::Access));
+            }
+        }
+    }
+
+    fn reviewing(&self, request: &Rc<Request>) -> bool {
+        self.dialog
+            .with_untracked(|r| r.as_ref().is_some_and(|r| Rc::ptr_eq(r, request)))
     }
 
     pub fn contains(&self, id: &str) -> bool {
@@ -184,6 +222,7 @@ impl Organization {
     }
 
     pub fn toggle(&self, id: &str, revision: i64) {
+        self.notice.set(None);
         self.selection.update(|ids| {
             let ids = Arc::make_mut(ids);
             if ids.remove(id).is_none() {
@@ -193,7 +232,8 @@ impl Organization {
     }
 
     fn clear(&self) {
-        if self.selection.with_untracked(|ids| !ids.is_empty()) {
+        self.notice.set(None);
+        if self.has_selection() {
             self.selection.set(Arc::default());
         }
     }
@@ -262,34 +302,84 @@ impl Session {
         .style_when(mode, |s| s.bg(rgb(colors.rail)))
     }
 
-    fn selected_count(&self, ids: &BTreeMap<String, i64>, w: &Labels) -> String {
-        let mut label = format!("{}: {}", w.selected, ids.len());
-        if !ids.is_empty() {
-            self.surface.display.with(|screen| {
-                if let Screen::Ready { page, .. } = screen {
-                    let shown = page
-                        .items
-                        .iter()
-                        .filter(|p| ids.contains_key(&p.id))
-                        .count();
-                    if shown < ids.len() {
-                        label.push_str(&format!(" · {}: {}", w.hidden, ids.len() - shown));
-                    }
-                }
-            });
+    fn off_page(&self, ids: &BTreeMap<String, i64>) -> usize {
+        if ids.is_empty() {
+            return 0;
         }
-        label
+        self.surface.display.with(|screen| {
+            let shown = screen.results().map_or(0, |page| {
+                page.items
+                    .iter()
+                    .filter(|p| ids.contains_key(&p.id))
+                    .count()
+            });
+            ids.len() - shown
+        })
+    }
+
+    fn select_page(&self) {
+        if !self.organize.batch.get_untracked()
+            || !self.visible.get()
+            || self.panel.host.covers_content()
+            || self.composing()
+            || self.modal_active()
+        {
+            return;
+        }
+        let Some(auth) = self.page_authorization.get() else {
+            return;
+        };
+        batch(|| {
+            let admitted = self.panel.state.publish_if_current(auth, || {
+                self.surface.display.with_untracked(|screen| {
+                    let Some(page) = screen.results() else { return };
+                    self.organize.notice.set(None);
+                    self.organize.selection.update(|ids| {
+                        let ids = Arc::make_mut(ids);
+                        for row in &page.items {
+                            if !ids.contains_key(row.id.as_str()) {
+                                ids.insert(row.id.clone(), row.current_version);
+                            }
+                        }
+                    });
+                });
+            });
+            if !matches!(admitted, Ok(true)) {
+                self.revoke_page();
+            }
+        });
     }
 
     pub(super) fn batch_toolbar(self: &Rc<Self>, colors: Palette) -> AnyElement {
         let live = self.clone();
-        dynamic(move || {
-            live.organize
-                .batch
-                .get()
-                .then(|| live.batch_controls(colors))
-        })
-        .into_element()
+        let notice = self.organize.notice;
+        let w = self.organization_words();
+        view()
+            .flex_col()
+            .flex_none()
+            .child(dynamic(move || {
+                live.organize
+                    .batch
+                    .get()
+                    .then(|| live.batch_controls(colors))
+            }))
+            .child(dynamic(move || {
+                let message = match notice.get()? {
+                    Notice::Scope => w.scope_cleared,
+                    Notice::Access => w.access_cleared,
+                };
+                Some(
+                    view()
+                        .test_id("batch-notice")
+                        .accessible(true)
+                        .label(message)
+                        .accessibility_live_region(|| LiveRegion::Polite)
+                        .px_3()
+                        .py_1()
+                        .child(text(message)),
+                )
+            }))
+            .into_element()
     }
 
     fn batch_command(
@@ -315,13 +405,12 @@ impl Session {
         let ids = self.organize.selection;
         let display = self.surface.display;
         let empty = computed(move || ids.with(|ids| ids.is_empty()));
-        let unavailable = computed(move || {
-            display.with(
-                |screen| !matches!(screen, Screen::Ready { page, .. } if !page.items.is_empty()),
-            )
-        });
+        let composing = self.composing;
+        let unavailable =
+            computed(move || composing.get() || display.with(|screen| screen.results().is_none()));
         let counter = self.clone();
-        let count = computed(move || ids.with(|ids| counter.selected_count(ids, w)));
+        let count = computed(move || ids.with(|ids| w.count(ids.len(), counter.off_page(ids))));
+        let select = self.clone();
         let clear = self.clone();
         let mut bar = view()
             .flex_row()
@@ -346,16 +435,7 @@ impl Session {
             )
             .child(
                 self.batch_command(w.page, Icon::SelectPage, colors, move || {
-                    display.with_untracked(|screen| {
-                        if let Screen::Ready { page, .. } = screen {
-                            ids.set(Arc::new(
-                                page.items
-                                    .iter()
-                                    .map(|row| (row.id.clone(), row.current_version))
-                                    .collect(),
-                            ));
-                        }
-                    });
+                    select.select_page()
                 })
                 .test_id("batch-page")
                 .disabled(unavailable)
@@ -422,6 +502,7 @@ impl Session {
                 target: request.target,
                 auth: request.auth,
                 selected: request.selected.clone(),
+                off_page: request.off_page,
                 tree: request.tree.clone(),
             })));
         }
@@ -451,7 +532,20 @@ impl Session {
                 _ if matches!(goal, Goal::Folder(_) | Goal::Move) => None,
                 _ => Some(Arc::default()),
             })?;
+        let selected = self.organize.selection.get_untracked();
         let auth = self.panel.state.authorization_snapshot().ok();
+        let off_page = if matches!(goal, Goal::Move | Goal::AddTags | Goal::Delete) {
+            if selected.is_empty() || !self.organize.batch.get_untracked() {
+                return None;
+            }
+            if auth.is_none() || auth != self.page_authorization.get() {
+                self.revoke_page();
+                return None;
+            }
+            self.off_page(&selected)
+        } else {
+            0
+        };
         self.organize
             .error
             .set(auth.is_none().then_some(ErrorCode::Unauthorized));
@@ -460,7 +554,8 @@ impl Session {
             direct: false,
             target,
             auth,
-            selected: self.organize.selection.get_untracked(),
+            selected,
+            off_page,
             tree,
         })
     }
@@ -477,7 +572,14 @@ impl Session {
 
     fn submit_organization(self: &Rc<Self>, request: Rc<Request>, write: Write) {
         let Some(auth) = request.auth else { return };
-        if self.panel.host.covers_content() || self.organize.busy.get_untracked() {
+        if self.panel.host.covers_content()
+            || self.organize.busy.get_untracked()
+            || !self.organize.reviewing(&request)
+        {
+            return;
+        }
+        if self.panel.state.authorization_snapshot().ok() != Some(auth) {
+            self.revoke_page();
             return;
         }
         self.organize.busy.set(true);
@@ -490,11 +592,7 @@ impl Session {
                 .await
                 .unwrap_or_else(|_| Err(AppError::internal("Organization worker stopped")));
             batch(|| {
-                if !live
-                    .organize
-                    .dialog
-                    .with_untracked(|r| r.as_ref().is_some_and(|r| Rc::ptr_eq(r, &request)))
-                {
+                if !live.organize.reviewing(&request) {
                     return;
                 }
                 live.organize.busy.set(false);
@@ -517,7 +615,7 @@ impl Session {
                     }
                 });
                 if !matches!(delivered, Ok(true)) {
-                    live.organize.reset();
+                    live.revoke_page();
                 } else if let Some(target) = focus {
                     live.reload(false, None);
                     live.context.counts.refresh(&live.panel);
@@ -536,6 +634,7 @@ impl Session {
                     && !folders.iter().any(|f| f.id == id)
                 {
                     search.view.folder(None);
+                    self.organize.scope_changed();
                     self.query_changed.set(());
                     self.scope_changed.set(());
                 }
@@ -545,6 +644,7 @@ impl Session {
                 let mut search = self.search.borrow_mut();
                 let query = search.view.edit_query();
                 if let Some(tags) = &mut query.tags
+                    && new.as_ref() != Some(&old)
                     && let Some(index) = tags.iter().position(|t| t == &old)
                 {
                     tags.remove(index);
@@ -556,6 +656,7 @@ impl Session {
                     if tags.is_empty() {
                         query.tags = None;
                     }
+                    self.organize.scope_changed();
                     self.query_changed.set(());
                     self.scope_changed.set(());
                 }
@@ -678,10 +779,11 @@ impl Session {
                 None
             }
             goal => {
-                let counter = self.clone();
-                let selected = request.selected.clone();
-                fields =
-                    fields.child(text(move || counter.selected_count(&selected, w)).tabular_nums());
+                fields = fields.child(
+                    text(w.count(request.selected.len(), request.off_page))
+                        .test_id("organize-count")
+                        .tabular_nums(),
+                );
                 if matches!(goal, Goal::Move) {
                     fields = fields.child(self.destinations(&request, destination, w.no_folder));
                 }

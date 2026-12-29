@@ -654,6 +654,284 @@ fn clearing_a_search_relocates_only_a_still_focused_creation_target() {
 }
 
 #[test]
+fn organize_batch_reselecting_a_refreshed_page_keeps_the_original_versions() {
+    use prompthub_core::{commands::prompt::prompt_update, services::prompt::PromptUpdate};
+
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let ids = seed(&state, 2);
+    let mut w = Window::with_context(
+        state.state.clone(),
+        by_title(),
+        desktop(nsh_core::platform::Os::Windows),
+    );
+    w.press("batch-toggle");
+    w.press(&format!("prompt-row-{}", ids[1]));
+    prompt_update(
+        ids[1].clone(),
+        PromptUpdate {
+            tags: Some(vec!["changed".into()]),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap();
+    press_label(&mut w, "Refresh library");
+    w.until(|w| w.find("filter-tag-changed").is_some() && w.find("prompt-list").is_some());
+    assert_eq!(w.label("batch-count"), "Selected: 1 · Off page: 0");
+    w.press("batch-page");
+    w.press("batch-delete");
+    w.press("organize-confirm");
+    w.until(|w| w.text.values().any(|t| t.starts_with("Library changed.")));
+    assert_eq!(w.label("batch-count"), "Selected: 2 · Off page: 0");
+    let page = fetch_page(by_title(), &state).unwrap();
+    let remaining: Vec<_> = page
+        .items
+        .iter()
+        .map(|p| (&p.id, p.current_version))
+        .collect();
+    assert_eq!(remaining, [(&ids[0], 1), (&ids[1], 2)]);
+}
+
+#[test]
+fn organize_batch_empty_refresh_keeps_checks_until_the_user_clears_them() {
+    use prompthub_core::commands::prompt::prompt_delete;
+
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let id = add(&state, "Only");
+    let mut w = Window::with_context(
+        state.state.clone(),
+        by_title(),
+        desktop(nsh_core::platform::Os::Windows),
+    );
+    w.press("batch-toggle");
+    w.press("batch-page");
+    prompt_delete(id, &state).unwrap();
+    press_label(&mut w, "Refresh library");
+    w.until(|w| w.text.values().any(|t| t.contains("saved locally")));
+    w.press("batch-page");
+    assert_eq!(w.label("batch-count"), "Selected: 1 · Off page: 1");
+    w.press("batch-delete");
+    w.press("organize-confirm");
+    w.until(|w| w.text.values().any(|t| t.starts_with("Library changed.")));
+    w.press("organize-cancel");
+    w.press("batch-clear");
+    assert_eq!(w.label("batch-count"), "Selected: 0 · Off page: 0");
+}
+
+#[test]
+fn organize_batch_scope_changes_clear_visibly_but_recent_only_resets_order_without_filters() {
+    use prompthub_core::{commands::folder::folder_create, services::folder::CreateFolderInput};
+
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let folder = folder_create(
+        CreateFolderInput {
+            name: "Studio".into(),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap();
+    let ids = seed(&state, 2);
+    let mut w = Window::with_context(
+        state.state.clone(),
+        by_title(),
+        desktop(nsh_core::platform::Os::Windows),
+    );
+    w.press("batch-toggle");
+    w.press(&format!("prompt-row-{}", ids[1]));
+    for sort in ["sort-created", "filter-recent", "filter-recent"] {
+        w.press(sort);
+        w.until(|w| w.find("prompt-list").is_some());
+        assert_eq!(w.label("batch-count"), "Selected: 1 · Off page: 0");
+        assert!(w.find("batch-notice").is_none());
+    }
+    for filter in [
+        "filter-favorites",
+        "filter-recent",
+        "filter-tag-alpha",
+        "remove-tag-alpha",
+        &format!("filter-folder-{}", folder.id),
+    ] {
+        w.press(filter);
+        assert_eq!(w.label("batch-count"), "Selected: 0 · Off page: 0");
+        assert_eq!(
+            w.label("batch-notice"),
+            "Search changed. Selection cleared."
+        );
+        assert!(w.text.values().any(|t| t == w.label("batch-notice")));
+        if filter.starts_with("filter-folder-") {
+            w.until(|w| w.find("search-reset").is_some());
+            break;
+        }
+        w.until(|w| w.find("prompt-list").is_some());
+        w.press(&format!("prompt-row-{}", ids[1]));
+        assert!(w.find("batch-notice").is_none());
+    }
+}
+
+#[test]
+fn organize_batch_only_committed_search_changes_clear_checks_and_reject_old_page_actions() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let ids = seed(&state, 2);
+    let clock = Clock::manual(std::time::SystemTime::now());
+    let _clock = clock.enter();
+    let (late, delayed) = tokio::sync::watch::channel(());
+    let mut w = Window::with_context(
+        state.state.clone(),
+        by_title(),
+        desktop(nsh_core::platform::Os::Windows).with(delayed),
+    );
+    w.press("batch-toggle");
+    w.press(&format!("prompt-row-{}", ids[0]));
+    w.compose_at("search-input", true);
+    w.type_text("search-input", "zhong", 1);
+    w.press("batch-page");
+    assert_eq!(w.label("batch-count"), "Selected: 1 · Off page: 0");
+    w.type_text("search-input", "", 2);
+    w.compose_at("search-input", false);
+    w.dispatch_search(&clock);
+    w.until(|w| w.find("prompt-list").is_some());
+    w.type_text("search-input", "", 3);
+    w.dispatch_search(&clock);
+    w.until(|w| w.find("prompt-list").is_some());
+    assert_eq!(w.label("batch-count"), "Selected: 1 · Off page: 0");
+    assert!(w.find("batch-notice").is_none());
+    w.compose_at("search-input", true);
+    w.type_text("search-input", "absent", 4);
+    w.compose_at("search-input", false);
+    w.press("batch-page");
+    w.press("batch-delete");
+    assert!(w.find("organize-dialog").is_none());
+    assert_eq!(w.label("batch-count"), "Selected: 0 · Off page: 0");
+    assert_eq!(
+        w.label("batch-notice"),
+        "Search changed. Selection cleared."
+    );
+    w.dispatch_search(&clock);
+    w.until(|w| w.find("search-reset").is_some());
+    w.press("search-clear");
+    w.until(|w| w.find("prompt-list").is_some());
+    w.press(&format!("prompt-row-{}", ids[1]));
+    late.send(()).unwrap();
+    w.render();
+    assert_eq!(w.label("batch-count"), "Selected: 1 · Off page: 0");
+    assert!(
+        w.label(&format!("prompt-row-{}", ids[1]))
+            .contains("Selected")
+    );
+}
+
+#[test]
+fn organize_batch_favorites_command_compares_the_destination_not_the_intermediate_reset() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let ids = seed(&state, 2);
+    let mut w = Window::with_context(
+        state.state.clone(),
+        SearchQuery {
+            keyword: Some("Atlas".into()),
+            is_favorite: Some(true),
+            ..by_title()
+        },
+        desktop(nsh_core::platform::Os::Windows),
+    );
+    let row = format!("prompt-row-{}", ids[1]);
+    w.press("batch-toggle");
+    for (source, expected) in [("nav-dashboard", false), ("nav-settings", true)] {
+        w.press(&row);
+        w.press(source);
+        w.command("mod+k");
+        w.press("palette-favorites");
+        w.until(|w| w.find(&row).is_some());
+        assert!(w.find("remove-favorites").is_some());
+        assert!(w.find("search-clear").is_none());
+        assert_eq!(w.label(&row).contains("Selected"), expected);
+        assert_eq!(w.find("batch-notice").is_some(), !expected);
+    }
+}
+
+#[test]
+fn organize_batch_freezes_reviewed_counts_and_retires_confirmation_on_scope_change() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let ids = seed(&state, 2);
+    let mut w = Window::with_context(
+        state.state.clone(),
+        SearchQuery {
+            limit: Some(2),
+            ..by_title()
+        },
+        desktop(nsh_core::platform::Os::Windows),
+    );
+    w.press("batch-toggle");
+    w.press(&format!("prompt-row-{}", ids[1]));
+    w.press("nav-dashboard");
+    let first = add(&state, "Aardvark");
+    let pool = state.pool.lock().unwrap().clone().unwrap();
+    let held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
+    w.press("nav-library");
+    w.press("batch-delete");
+    let stale = w.id("organize-confirm");
+    drop(held);
+    w.until(|w| w.find(&format!("prompt-row-{first}")).is_some());
+    assert_eq!(w.label("batch-count"), "Selected: 1 · Off page: 1");
+    assert_eq!(w.text[&w.id("organize-count")], "Selected: 1 · Off page: 0");
+    // Deliver a queued filter event and then the now-obsolete confirmation.
+    w.press("filter-favorites");
+    assert!(w.find("organize-dialog").is_none());
+    w.core
+        .component_event(stale, EventKind::Press, &EventPayload::None);
+    w.render();
+    w.until(|w| w.find("prompt-list").is_some());
+    assert_eq!(w.label("batch-count"), "Selected: 0 · Off page: 0");
+    assert_eq!(fetch_page(by_title(), &state).unwrap().total, 3);
+}
+
+#[test]
+fn organize_batch_revokes_the_review_and_late_page_after_lock_and_immediate_unlock() {
+    use prompthub_core::commands::security::security_unlock;
+
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let password = "synthetic fixture";
+    security_set_master_password(password.into(), &state).unwrap();
+    let ids = seed(&state, 2);
+    let (late, delayed) = tokio::sync::watch::channel(());
+    let mut w = Window::with_context(
+        state.state.clone(),
+        by_title(),
+        desktop(nsh_core::platform::Os::Windows)
+            .with(WatchAccess)
+            .with(delayed),
+    );
+    w.press("batch-toggle");
+    w.press("batch-page");
+    w.press("batch-delete");
+    let stale = w.id("organize-confirm");
+    let next = add(&state, "New");
+    security_lock(&state).unwrap();
+    security_unlock(password.into(), &state).unwrap();
+    w.core
+        .component_event(stale, EventKind::Press, &EventPayload::None);
+    w.render();
+    let row = format!("prompt-row-{next}");
+    w.until(|w| w.find("organize-dialog").is_none() && w.find(&row).is_some());
+    assert!(w.label("batch-notice").contains("Select again"));
+    late.send(()).unwrap();
+    w.render();
+    assert!(w.find(&row).is_some());
+    w.press("batch-toggle");
+    assert_eq!(w.label("batch-count"), "Selected: 0 · Off page: 0");
+    let page = fetch_page(by_title(), &state).unwrap();
+    let survivors: Vec<_> = page.items.iter().map(|p| &p.id).collect();
+    assert_eq!(survivors, [&ids[0], &ids[1], &next]);
+}
+
+#[test]
 fn deleting_the_last_prompt_leaves_batch_only_after_unfiltered_confirmation() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
@@ -668,10 +946,14 @@ fn deleting_the_last_prompt_leaves_batch_only_after_unfiltered_confirmation() {
     window.press(&row);
     window.press("filter-favorites");
     window.until(|w| w.find("search-reset").is_some());
-    assert_eq!(window.label("batch-count"), "Selected: 1 · Hidden: 1");
+    assert_eq!(window.label("batch-count"), "Selected: 0 · Off page: 0");
+    window.press("batch-page");
+    window.press("batch-delete");
+    assert!(window.find("organize-dialog").is_none());
     window.press("search-reset");
     window.until(|w| w.find(&row).is_some());
-    assert!(window.label(&row).contains("Selected"));
+    assert!(!window.label(&row).contains("Selected"));
+    window.press(&row);
     window.press("batch-delete");
     window.press("organize-confirm");
     window.until(|w| w.text.values().any(|t| t.contains("saved locally")));
@@ -687,16 +969,22 @@ fn resetting_an_empty_batch_does_not_hijack_search_focus() {
     let id = add(&state, "Only");
     let mut window = Window::with_context(
         state.state.clone(),
-        SearchQuery::default(),
+        SearchQuery {
+            keyword: Some("Only".into()),
+            ..Default::default()
+        },
         desktop(nsh_core::platform::Os::Windows),
     );
     window.press("batch-toggle");
     window.press(&format!("prompt-row-{id}"));
-    window.press("filter-favorites");
-    window.until(|w| w.find("search-reset").is_some());
     window.press("batch-delete");
     window.press("organize-confirm");
-    window.until(|w| w.label("batch-count") == "Selected: 0" && w.find("search-reset").is_some());
+    window.until(|w| {
+        w.find("organize-dialog").is_none()
+            && w.find("prompt-list").is_none()
+            && w.find("search-reset").is_some()
+    });
+    assert_eq!(window.label("batch-count"), "Selected: 0 · Off page: 0");
     window.press("search-reset");
     window.until(|w| w.text.values().any(|t| t.contains("saved locally")));
     assert!(window.find("batch-toggle").is_none());

@@ -10,6 +10,23 @@ use prompthub_native::publication::{LibraryView, Read};
 pub(super) struct Search {
     pub view: LibraryView,
     pub composing: bool,
+    before_composition: Option<SearchQuery>,
+}
+
+fn same_scope(a: &SearchQuery, b: &SearchQuery) -> bool {
+    let a_tags = a.tags.as_deref().unwrap_or_default();
+    let b_tags = b.tags.as_deref().unwrap_or_default();
+    // FTS splits on whitespace. Tags are exact conjuncts, not an ordered list.
+    a.folder_id == b.folder_id
+        && a.is_favorite == b.is_favorite
+        && a.keyword
+            .as_deref()
+            .unwrap_or_default()
+            .split_whitespace()
+            .eq(b.keyword.as_deref().unwrap_or_default().split_whitespace())
+        && (a_tags == b_tags
+            || (a_tags.iter().all(|tag| b_tags.contains(tag))
+                && b_tags.iter().all(|tag| a_tags.contains(tag))))
 }
 
 pub(super) enum Change<'a> {
@@ -17,6 +34,7 @@ pub(super) enum Change<'a> {
     Composition(bool),
     Clear,
     Favorites,
+    ShowFavorites,
     Recent,
     Folder(&'a str),
     Tag(&'a str),
@@ -33,6 +51,33 @@ pub(super) enum Dispatch {
 }
 
 impl Search {
+    // Compare the final predicate, not individual edits inside a command or
+    // composition. Paging and ordering have no effect on membership.
+    pub fn change_with_batch(&mut self, change: Change<'_>, checked: bool) -> (Dispatch, bool) {
+        let previous = match change {
+            Change::Composition(true) => {
+                self.before_composition = Some(self.view.query().clone());
+                None
+            }
+            Change::Composition(false) => self.before_composition.take(),
+            Change::Page(_) | Change::Sort(_) => None,
+            _ if checked && !self.composing => Some(self.view.query().clone()),
+            _ => None,
+        };
+        let dispatch = self.change(change);
+        let changed = checked
+            && dispatch != Dispatch::Hold
+            && previous.is_some_and(|old| !same_scope(&old, self.view.query()));
+        (dispatch, changed)
+    }
+
+    pub fn cancel_composition(&mut self) {
+        if let Some(query) = self.before_composition.take() {
+            self.view.scope(query);
+        }
+        self.composing = false;
+    }
+
     pub fn change(&mut self, change: Change<'_>) -> Dispatch {
         // NSH reports a selection replacement before composition starts, and
         // committed text before composition ends. Never send the preedit.
@@ -54,6 +99,12 @@ impl Search {
                     query.folder_id = None;
                     query.tags = None;
                 }
+            }
+            Change::ShowFavorites => {
+                *query = SearchQuery {
+                    is_favorite: Some(true),
+                    ..Default::default()
+                };
             }
             Change::Recent => {
                 *query = SearchQuery {

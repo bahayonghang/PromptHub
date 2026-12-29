@@ -282,7 +282,7 @@ impl Session {
                     search: self.search_focused.get(),
                 }));
             self.leave_page();
-            self.search.borrow_mut().composing = false;
+            self.search.borrow_mut().cancel_composition();
             self.composing.set(false);
             return false;
         }
@@ -384,7 +384,7 @@ impl Session {
         self.page_authorization.set(None);
         self.context.offset.replace(0.);
         self.origin.take();
-        self.organize.leave_batch();
+        self.organize.revoke();
         self.search.borrow_mut().view.select(None);
         self.surface.selected.set(None);
         self.leave_page();
@@ -408,7 +408,8 @@ impl Session {
     }
 
     fn change(&self, change: Change<'_>) {
-        if !self.visible.get() {
+        // Commands can set the destination while away. Navigation will fetch it.
+        if !self.visible.get() && !matches!(change, Change::ShowFavorites) {
             return;
         }
         self.cancel_timer();
@@ -423,7 +424,13 @@ impl Session {
                 change,
                 Change::Composition(_) | Change::Text(_) | Change::Clear | Change::Page(_)
             );
-            let dispatch = self.search.borrow_mut().change(change);
+            let (dispatch, changed) = self
+                .search
+                .borrow_mut()
+                .change_with_batch(change, self.organize.has_selection());
+            if changed {
+                self.organize.scope_changed();
+            }
             self.surface.selected.set(None);
             if filters {
                 self.scope_changed.set(());
@@ -582,7 +589,12 @@ impl Session {
             Err(error) => return display.set(Screen::Failed(error)),
         };
         let authorization = request.authorization();
-        if visit.is_some_and(|v| v.authorization != authorization) {
+        if visit.is_some_and(|v| v.authorization != authorization)
+            || self
+                .page_authorization
+                .get()
+                .is_some_and(|page| page != authorization)
+        {
             self.invalidate();
             return self.refresh(false);
         }
@@ -627,9 +639,13 @@ impl Session {
                     if corrected {
                         live.search.borrow_mut().view.edit_query().offset = Some(page.offset);
                     }
-                    // Filtered pages can hide selections. Only a published empty
-                    // library proves that there is nothing left to operate on.
-                    if page.total == 0 && !live.filtered() && live.organize.batch.get_untracked() {
+                    // A refresh can reveal external deletions. Keep the reviewed
+                    // IDs for conflict reporting until the user clears them.
+                    if page.total == 0
+                        && !live.filtered()
+                        && live.organize.batch.get_untracked()
+                        && !live.organize.has_selection()
+                    {
                         let restore = live.organize.return_to_toggle.get();
                         live.organize.leave_batch();
                         if restore {

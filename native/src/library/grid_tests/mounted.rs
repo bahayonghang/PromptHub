@@ -138,7 +138,7 @@ impl Component for Fixture {
                 let mut changes = fixture.state.subscribe_authorization().unwrap();
                 spawn(async move {
                     while changes.changed().await.is_ok() {
-                        live.editor.revoke();
+                        live.revoke_page();
                     }
                 });
             }
@@ -509,57 +509,61 @@ fn accessible_selection_moves_the_keyboard_to_the_exact_row_or_card() {
 }
 
 #[test]
-fn organize_batch_tracks_only_explicit_ids_across_pages_layouts_and_filters() {
+fn organize_batch_unions_pages_and_deletes_only_reviewed_ids() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
-    let ids = seed(&state, 5);
+    let ids = seed(&state, 7);
     let mut window = Window::new(
         state.state.clone(),
         SearchQuery {
-            limit: Some(2),
+            limit: Some(3),
             ..by_title()
         },
     );
     let row = |i: usize| format!("prompt-row-{}", ids[i]);
     let card = |i: usize| format!("prompt-card-{}", ids[i]);
     window.press("batch-toggle");
+    window.press(&row(0));
     window.press(&row(1));
     window.press("page-next");
-    window.until(|w| w.find(&row(2)).is_some());
+    window.until(|w| w.find(&row(3)).is_some());
+    for _ in 0..2 {
+        window.press("batch-page");
+        assert_eq!(window.label("batch-count"), "Selected: 5 · Off page: 2");
+    }
+    window.key(&row(4), "Enter");
+    window.press("sort-title");
+    window.until(|w| w.find(&row(6)).is_some());
     window.press("layout-grid");
-    window.key(&card(2), "Enter");
-    window.key(&card(2), "ArrowRight");
-    assert!(window.label(&card(2)).contains("Selected"));
-    assert!(!window.label(&card(3)).contains("Selected"));
-    window.press("filter-favorites");
-    window.until(|w| w.find(&card(0)).is_some());
-    assert_eq!(window.label("batch-count"), "Selected: 2 · Hidden: 1");
-    assert!(window.label(&card(1)).contains("Selected"));
-    window.press("batch-delete");
-    window.press("organize-cancel");
-    assert_eq!(window.label("batch-count"), "Selected: 2 · Hidden: 1");
+    window.core.set_viewport(size(px(800.), px(600.)));
+    window.render();
+    assert_eq!(window.titles("prompt-card-"), [&ids[6], &ids[5], &ids[4]]);
+    for i in [4, 5, 6] {
+        assert_eq!(window.label(&card(i)).contains("Selected"), i == 5);
+    }
+    for action in ["batch-move", "batch-add", "batch-delete"] {
+        assert_eq!(window.label("batch-count"), "Selected: 4 · Off page: 3");
+        window.press(action);
+        assert_eq!(
+            window.text[&window.id("organize-count")],
+            "Selected: 4 · Off page: 3"
+        );
+        window.press("organize-cancel");
+    }
+    assert_eq!(fetch_page(by_title(), &state).unwrap().total, 7);
     window.press("batch-delete");
     window.press("organize-confirm");
-    window.until(|w| w.label("batch-count") == "Selected: 0" && w.find(&card(3)).is_some());
+    window.until(|w| w.titles("prompt-card-") == [&ids[6], &ids[4], &ids[2]]);
     let page = fetch_page(by_title(), &state).unwrap();
     let survivors: Vec<_> = page.items.iter().map(|p| p.id.as_str()).collect();
-    assert_eq!(survivors, [&ids[0], &ids[3], &ids[4]]);
-    window.press(&card(0));
-    window.press("page-next");
-    window.until(|w| w.find(&card(4)).is_some());
-    window.press("batch-page");
-    assert_eq!(window.label("batch-count"), "Selected: 1");
-    window.press("batch-delete");
-    window.press("organize-confirm");
-    window.until(|w| w.titles("prompt-card-") == [&ids[0], &ids[3]]);
-    assert_eq!(fetch_page(by_title(), &state).unwrap().total, 2);
+    assert_eq!(survivors, [&ids[2], &ids[4], &ids[6]]);
     window.press("batch-page");
     window.press("batch-clear");
-    assert_eq!(window.label("batch-count"), "Selected: 0");
-    window.press(&card(0));
+    assert_eq!(window.label("batch-count"), "Selected: 0 · Off page: 0");
+    window.press(&card(6));
     window.press("batch-toggle");
     window.press("batch-toggle");
-    assert_eq!(window.label("batch-count"), "Selected: 0");
+    assert_eq!(window.label("batch-count"), "Selected: 0 · Off page: 0");
 }
 
 #[test]
@@ -628,7 +632,7 @@ fn organize_batch_changes_only_selected_snapshots_and_rejects_stale_deletes() {
             .any(|text| text.starts_with("Library changed."))
     });
     window.press("organize-cancel");
-    assert_eq!(window.label("batch-count"), "Selected: 2");
+    assert_eq!(window.label("batch-count"), "Selected: 2 · Off page: 0");
     assert_eq!(
         prompt_get(ids[1].clone(), &state).unwrap().tags,
         ["concurrent"]
@@ -875,7 +879,7 @@ fn organize_rolled_back_batch_keeps_the_exact_selection_and_editable_input() {
     window.press("organize-confirm");
     window.until(|w| w.text.values().any(|s| s.starts_with("Could not save.")));
     assert_eq!(window.id("organize-input"), input);
-    assert_eq!(window.label("batch-count"), "Selected: 2");
+    assert_eq!(window.label("batch-count"), "Selected: 2 · Off page: 0");
     let page = fetch_page(by_title(), &state).unwrap();
     assert!(
         page.items
@@ -889,7 +893,7 @@ fn organize_rolled_back_batch_keeps_the_exact_selection_and_editable_input() {
     drop(held);
     window.enter("retry");
     window.confirm();
-    assert_eq!(window.label("batch-count"), "Selected: 0");
+    assert_eq!(window.label("batch-count"), "Selected: 0 · Off page: 0");
     let page = fetch_page(by_title(), &state).unwrap();
     let mut changed: Vec<_> = page
         .items
@@ -962,7 +966,7 @@ fn organize_locked_targets_reject_the_whole_batch_tag_edit_and_subtree_delete() 
     window.press("organize-confirm");
     window.until(|w| w.text.values().any(|s| s.starts_with("Cancel and unlock")));
     window.press("organize-cancel");
-    assert_eq!(window.label("batch-count"), "Selected: 2");
+    assert_eq!(window.label("batch-count"), "Selected: 2 · Off page: 0");
     assert_eq!(window.label("filter-tag-alpha"), "alpha · 2");
     assert_eq!(folder_list(&state).unwrap(), tree);
     let page = fetch_page(by_title(), &state).unwrap();

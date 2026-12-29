@@ -56,6 +56,30 @@ For each final action, read the visible range and the ordered `prompt-row-PH…`
 
 Change scope on page two, remove each filter, clear a query before dispatch and retry a failed read. The editable search and correct page must survive a missing sidebar count.
 
+### Multi-page selection (#71)
+
+On a fresh interactive 10,000-item library, use Created descending and check
+PH00001 and PH00002. Go to page two and choose Select this page twice.
+Expect 52 checked, 2 off-page. Uncheck PH00051: expect 51 and 2. Open Move,
+Add tags and Delete separately, compare both counts and cancel. Reverse the
+sort and switch List/Grid. At the oldest end all 51 are off-page.
+Refresh: neither the set nor its original versions may change. Use a fresh
+run for each mutation. With no private markers among the selected IDs, apply
+one tag and verify only PH00001, PH00002 and PH00052–PH00100 gained it. For
+a locked marker at PH00061 or a concurrently revised member, require an
+actionable rejection and no partial changes. Compare revisions before and
+after, not just the count.
+
+Start each scope trial with checks. Retain them on a no-op, IME preedit or
+cancel, a page change and Recent when it only resets ordering or page.
+Commit a different query, change folder, tag or Favorites, or choose Recent
+with a filter: clear checks with a visible announcement before a new batch
+can use stale results. Keep the mode on. Try selecting during loading and
+after an empty result. Invoke Favorites from outside Library twice, checking
+an item in between: only the first change of scope clears the selection.
+Clear all and re-enter the mode. After lock and immediate unlock, no old
+confirmation, checked ID or delayed result may regain authority.
+
 ### Library layout and favorites (#25)
 
 Replay `list-grid` and `grid-list` separately on fresh copies of both populated samples.
