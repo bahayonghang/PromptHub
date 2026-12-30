@@ -671,7 +671,7 @@ impl ListView {
     }
 
     fn menu_target(self, index: usize) -> Option<crate::library::context_menu::PromptMenuTarget> {
-        if self.in_trash || !self.current(index) {
+        if !self.current(index) {
             return None;
         }
         let target = self.target(index);
@@ -684,6 +684,7 @@ impl ListView {
                 revision: row.revision,
                 favorite: row.favorite,
                 locked: row.locked,
+                in_trash: self.in_trash,
                 ids: rows.iter().map(|item| item.id.clone()).collect(),
                 target,
             })
@@ -707,7 +708,7 @@ impl ListView {
         if event.is_composing || !self.current(index) {
             return;
         }
-        if !self.in_trash && crate::library::filters::is_context_key(event) {
+        if crate::library::filters::is_context_key(event) {
             self.open_menu_keyboard(index);
             return;
         }
@@ -1022,11 +1023,7 @@ impl ListView {
             }));
         let frame = self
             .cell_frame(index, row, chosen)
-            .when(!self.in_trash, |frame| {
-                frame.on_context_menu(move |event: &ContextMenuEvent| {
-                    self.open_menu_pointer(index, event)
-                })
-            });
+            .on_context_menu(move |event: &ContextMenuEvent| self.open_menu_pointer(index, event));
         let actions = (!self.in_trash).then(|| self.actions(index, row, busy));
         if grid {
             self.grid_card(row, main, frame, usage, actions)

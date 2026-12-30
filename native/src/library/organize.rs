@@ -244,6 +244,14 @@ impl Organization {
         self.selection.with(|ids| ids.contains_key(id))
     }
 
+    pub fn contains_untracked(&self, id: &str) -> bool {
+        self.selection.with_untracked(|ids| ids.contains_key(id))
+    }
+
+    pub fn selected_count(&self) -> usize {
+        self.selection.with_untracked(|ids| ids.len())
+    }
+
     pub fn toggle(&self, id: &str, revision: i64) {
         self.notice.set(None);
         self.selection.update(|ids| {
@@ -686,6 +694,16 @@ impl Session {
                         | Goal::PermanentDelete
                 );
                 let off_page = if is_batch {
+                    if matches!(goal, Goal::Move | Goal::AddTags | Goal::Delete)
+                        && self.published_in_trash()
+                    {
+                        return None;
+                    }
+                    if matches!(goal, Goal::Restore | Goal::PermanentDelete)
+                        && !self.published_in_trash()
+                    {
+                        return None;
+                    }
                     if selected.is_empty()
                         || !self.organize.batch.get_untracked()
                         || self.pending.get_untracked()

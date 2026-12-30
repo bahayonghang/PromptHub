@@ -14,7 +14,10 @@ use prompthub_core::{
 };
 use prompthub_native::routes::modal_keys;
 
-use super::{Load, Origin, Session, organize::TargetScope};
+use super::{
+    Load, Origin, Session,
+    organize::{Goal, TargetScope},
+};
 use crate::{
     controls::{focus_ref, track_focus},
     editor::TrashReceipt,
@@ -35,6 +38,11 @@ crate::catalog!(
     move_to_folder,
     add_tags,
     move_to_trash,
+    batch_move_to_folder => valid_count,
+    batch_add_tags => valid_count,
+    batch_move_to_trash => valid_count,
+    batch_restore => valid_count,
+    batch_permanent_delete => valid_count,
     trash_failed,
     duplicate_created => valid_title,
     duplicate_out_of_view => valid_title,
@@ -46,6 +54,10 @@ fn valid_title(template: &str) -> bool {
     template.matches("{title}").count() == 1 && template.matches(['{', '}']).count() == 2
 }
 
+fn valid_count(template: &str) -> bool {
+    template.matches("{count}").count() == 1 && template.matches(['{', '}']).count() == 2
+}
+
 impl ContextMenuWords {
     pub(super) fn created_message(&self, title: &str) -> String {
         self.duplicate_created.replace("{title}", title)
@@ -53,6 +65,29 @@ impl ContextMenuWords {
 
     pub(super) fn out_of_view_message(&self, title: &str) -> String {
         self.duplicate_out_of_view.replace("{title}", title)
+    }
+
+    pub(super) fn batch_move_label(&self, count: usize) -> String {
+        self.batch_move_to_folder
+            .replace("{count}", &count.to_string())
+    }
+
+    pub(super) fn batch_tags_label(&self, count: usize) -> String {
+        self.batch_add_tags.replace("{count}", &count.to_string())
+    }
+
+    pub(super) fn batch_trash_label(&self, count: usize) -> String {
+        self.batch_move_to_trash
+            .replace("{count}", &count.to_string())
+    }
+
+    pub(super) fn batch_restore_label(&self, count: usize) -> String {
+        self.batch_restore.replace("{count}", &count.to_string())
+    }
+
+    pub(super) fn batch_permanent_delete_label(&self, count: usize) -> String {
+        self.batch_permanent_delete
+            .replace("{count}", &count.to_string())
     }
 }
 
@@ -84,6 +119,7 @@ pub(crate) struct PromptMenuTarget {
     pub(crate) revision: i64,
     pub(crate) favorite: bool,
     pub(crate) locked: bool,
+    pub(crate) in_trash: bool,
     pub(crate) ids: Vec<SharedString>,
     pub(crate) target: ElementRef,
 }
@@ -94,6 +130,9 @@ pub(crate) struct MenuPresentation {
     pub(crate) anchor: Point<Points>,
     pub(crate) origin: Origin,
     pub(crate) auth: AuthorizationSnapshot,
+    pub(crate) target_id: SharedString,
+    pub(crate) in_trash: bool,
+    pub(crate) batch_checked: bool,
     pub(crate) layout: Layout,
     pub(crate) pane_width: f32,
     pub(crate) scale: f32,
@@ -110,6 +149,9 @@ struct OpenMenu {
     measured_size: Signal<Size<Points>>,
     origin: Origin,
     auth: AuthorizationSnapshot,
+    target_id: SharedString,
+    in_trash: bool,
+    batch_checked: bool,
     layout: Layout,
     pane_width: f32,
 }
@@ -214,6 +256,9 @@ impl ContextMenuState {
             measured_size: signal(estimate),
             origin: menu.origin,
             auth: menu.auth,
+            target_id: menu.target_id,
+            in_trash: menu.in_trash,
+            batch_checked: menu.batch_checked,
             layout: menu.layout,
             pane_width: menu.pane_width,
         })));
@@ -362,7 +407,7 @@ impl Session {
             || self.favorite_pending()
             || self.copy.active()
             || self.modal_active()
-            || self.published_in_trash()
+            || self.published_in_trash() != target.in_trash
         {
             return None;
         }
@@ -443,6 +488,7 @@ impl Session {
             viewport,
         };
         let locked = target.locked;
+        let in_trash = target.in_trash;
         let index = target.index;
         let id = target.id.clone();
         let title = target.title.clone();
@@ -450,153 +496,278 @@ impl Session {
         let favorite = target.favorite;
         let ids = target.ids;
         let row_ref = target.target;
+        let batch_checked =
+            self.organize.batch.get_untracked() && self.organize.contains_untracked(id.as_str());
+        let selected_count = self.organize.selected_count();
         let make_origin = move || Origin {
             target: Some(Invoker::Control(row_ref)),
             row: Some((index, ids.clone())),
             viewport,
         };
 
-        let open_action = {
-            let live = self.clone();
-            let id = id.clone();
-            let make_origin = make_origin.clone();
-            Rc::new(move || {
-                let origin = make_origin();
-                if locked {
-                    live.details.set(Some(id.clone()));
-                } else if let Some((_, ids)) = origin.row {
-                    live.edit(index, ids, row_ref);
-                }
-            })
-        };
-        let copy_action = {
-            let live = self.clone();
-            let id = id.clone();
-            Rc::new(move || {
-                let origin_ref = if row_ref.node().is_some() {
-                    row_ref
-                } else {
-                    live.search_field
+        let entries = if in_trash {
+            if batch_checked {
+                let restore_action = {
+                    let live = self.clone();
+                    Rc::new(move || live.begin_organization(Goal::Restore, row_ref))
                 };
-                live.copy.start(id.clone(), false, origin_ref);
-            })
+                let delete_action = {
+                    let live = self.clone();
+                    Rc::new(move || live.begin_organization(Goal::PermanentDelete, row_ref))
+                };
+                vec![
+                    MenuEntry::Item(MenuItem {
+                        test_id: "context-menu-batch-restore".into(),
+                        label: words.batch_restore_label(selected_count).into(),
+                        disabled: false,
+                        action: restore_action,
+                    }),
+                    MenuEntry::Divider,
+                    MenuEntry::Item(MenuItem {
+                        test_id: "context-menu-batch-delete-permanent".into(),
+                        label: words.batch_permanent_delete_label(selected_count).into(),
+                        disabled: false,
+                        action: delete_action,
+                    }),
+                ]
+            } else {
+                let trash_words = self.trash_words();
+                let details_action = {
+                    let live = self.clone();
+                    let title = title.clone();
+                    let make_origin = make_origin.clone();
+                    Rc::new(move || {
+                        if let Some((_, ids)) = make_origin().row {
+                            live.open_trash_detail(index, ids, row_ref, title.clone());
+                        }
+                    })
+                };
+                let restore_action = {
+                    let live = self.clone();
+                    let id = id.clone();
+                    let make_origin = make_origin.clone();
+                    Rc::new(move || {
+                        live.restore_trash_prompt(id.to_string(), auth, make_origin());
+                    })
+                };
+                let delete_action = {
+                    let live = self.clone();
+                    let id = id.clone();
+                    let title = title.clone();
+                    let make_origin = make_origin.clone();
+                    Rc::new(move || {
+                        live.open_single_trash_delete(
+                            id.to_string(),
+                            title.clone(),
+                            auth,
+                            make_origin(),
+                            row_ref,
+                        );
+                    })
+                };
+                vec![
+                    MenuEntry::Item(MenuItem {
+                        test_id: "context-menu-trash-details".into(),
+                        label: trash_words.view_details.into(),
+                        disabled: false,
+                        action: details_action,
+                    }),
+                    MenuEntry::Item(MenuItem {
+                        test_id: "context-menu-trash-restore".into(),
+                        label: trash_words.restore.into(),
+                        disabled: locked,
+                        action: restore_action,
+                    }),
+                    MenuEntry::Divider,
+                    MenuEntry::Item(MenuItem {
+                        test_id: "context-menu-trash-delete".into(),
+                        label: trash_words.permanent_delete.into(),
+                        disabled: locked,
+                        action: delete_action,
+                    }),
+                ]
+            }
+        } else if batch_checked {
+            let move_action = {
+                let live = self.clone();
+                Rc::new(move || live.begin_organization(Goal::Move, row_ref))
+            };
+            let tags_action = {
+                let live = self.clone();
+                Rc::new(move || live.begin_organization(Goal::AddTags, row_ref))
+            };
+            let trash_action = {
+                let live = self.clone();
+                Rc::new(move || live.begin_organization(Goal::Delete, row_ref))
+            };
+            vec![
+                MenuEntry::Item(MenuItem {
+                    test_id: "context-menu-batch-move".into(),
+                    label: words.batch_move_label(selected_count).into(),
+                    disabled: !folders_ready,
+                    action: move_action,
+                }),
+                MenuEntry::Item(MenuItem {
+                    test_id: "context-menu-batch-tags".into(),
+                    label: words.batch_tags_label(selected_count).into(),
+                    disabled: false,
+                    action: tags_action,
+                }),
+                MenuEntry::Divider,
+                MenuEntry::Item(MenuItem {
+                    test_id: "context-menu-batch-trash".into(),
+                    label: words.batch_trash_label(selected_count).into(),
+                    disabled: false,
+                    action: trash_action,
+                }),
+            ]
+        } else {
+            let open_action = {
+                let live = self.clone();
+                let id = id.clone();
+                let make_origin = make_origin.clone();
+                Rc::new(move || {
+                    let origin = make_origin();
+                    if locked {
+                        live.details.set(Some(id.clone()));
+                    } else if let Some((_, ids)) = origin.row {
+                        live.edit(index, ids, row_ref);
+                    }
+                })
+            };
+            let copy_action = {
+                let live = self.clone();
+                let id = id.clone();
+                Rc::new(move || {
+                    let origin_ref = if row_ref.node().is_some() {
+                        row_ref
+                    } else {
+                        live.search_field
+                    };
+                    live.copy.start(id.clone(), false, origin_ref);
+                })
+            };
+            let favorite_action = {
+                let live = self.clone();
+                let id = id.clone();
+                let make_origin = make_origin.clone();
+                Rc::new(move || {
+                    live.surface.selected.set(Some(id.to_string()));
+                    live.favorite(id.clone(), !favorite, false);
+                    live.restore_origin(make_origin());
+                })
+            };
+            let duplicate_action = {
+                let live = self.clone();
+                let id = id.clone();
+                let title = title.clone();
+                let make_origin = make_origin.clone();
+                Rc::new(move || {
+                    live.open_duplicate_dialog(
+                        id.to_string(),
+                        title.to_string(),
+                        auth,
+                        make_origin(),
+                    );
+                })
+            };
+            let move_action = {
+                let live = self.clone();
+                let id = id.clone();
+                let title = title.clone();
+                let make_origin = make_origin.clone();
+                Rc::new(move || {
+                    live.begin_organization_for(
+                        Goal::Move,
+                        TargetScope::Single {
+                            id: id.to_string(),
+                            title: title.clone(),
+                            revision,
+                            origin: make_origin(),
+                        },
+                        row_ref,
+                    );
+                })
+            };
+            let tags_action = {
+                let live = self.clone();
+                let id = id.clone();
+                let title = title.clone();
+                let make_origin = make_origin.clone();
+                Rc::new(move || {
+                    live.begin_organization_for(
+                        Goal::AddTags,
+                        TargetScope::Single {
+                            id: id.to_string(),
+                            title: title.clone(),
+                            revision,
+                            origin: make_origin(),
+                        },
+                        row_ref,
+                    );
+                })
+            };
+            let trash_action = {
+                let live = self.clone();
+                let id = id.clone();
+                let title = title.clone();
+                let make_origin = make_origin.clone();
+                Rc::new(move || {
+                    live.trash_prompt(id.to_string(), title.to_string(), auth, make_origin());
+                })
+            };
+            vec![
+                MenuEntry::Item(MenuItem {
+                    test_id: "context-menu-open".into(),
+                    label: if locked { words.view_info } else { words.open }.into(),
+                    disabled: false,
+                    action: open_action,
+                }),
+                MenuEntry::Item(MenuItem {
+                    test_id: "context-menu-copy".into(),
+                    label: words.copy_prompt.into(),
+                    disabled: locked,
+                    action: copy_action,
+                }),
+                MenuEntry::Item(MenuItem {
+                    test_id: "context-menu-favorite".into(),
+                    label: if favorite {
+                        words.unfavorite
+                    } else {
+                        words.favorite
+                    }
+                    .into(),
+                    disabled: locked,
+                    action: favorite_action,
+                }),
+                MenuEntry::Item(MenuItem {
+                    test_id: "context-menu-duplicate".into(),
+                    label: words.duplicate.into(),
+                    disabled: locked,
+                    action: duplicate_action,
+                }),
+                MenuEntry::Divider,
+                MenuEntry::Item(MenuItem {
+                    test_id: "context-menu-move".into(),
+                    label: words.move_to_folder.into(),
+                    disabled: locked || !folders_ready,
+                    action: move_action,
+                }),
+                MenuEntry::Item(MenuItem {
+                    test_id: "context-menu-tags".into(),
+                    label: words.add_tags.into(),
+                    disabled: locked,
+                    action: tags_action,
+                }),
+                MenuEntry::Divider,
+                MenuEntry::Item(MenuItem {
+                    test_id: "context-menu-trash".into(),
+                    label: words.move_to_trash.into(),
+                    disabled: locked,
+                    action: trash_action,
+                }),
+            ]
         };
-        let favorite_action = {
-            let live = self.clone();
-            let id = id.clone();
-            let make_origin = make_origin.clone();
-            Rc::new(move || {
-                live.surface.selected.set(Some(id.to_string()));
-                live.favorite(id.clone(), !favorite, false);
-                live.restore_origin(make_origin());
-            })
-        };
-        let duplicate_action = {
-            let live = self.clone();
-            let id = id.clone();
-            let title = title.clone();
-            let make_origin = make_origin.clone();
-            Rc::new(move || {
-                live.open_duplicate_dialog(id.to_string(), title.to_string(), auth, make_origin());
-            })
-        };
-        let move_action = {
-            let live = self.clone();
-            let id = id.clone();
-            let title = title.clone();
-            let make_origin = make_origin.clone();
-            Rc::new(move || {
-                live.begin_organization_for(
-                    super::organize::Goal::Move,
-                    TargetScope::Single {
-                        id: id.to_string(),
-                        title: title.clone(),
-                        revision,
-                        origin: make_origin(),
-                    },
-                    row_ref,
-                );
-            })
-        };
-        let tags_action = {
-            let live = self.clone();
-            let id = id.clone();
-            let title = title.clone();
-            let make_origin = make_origin.clone();
-            Rc::new(move || {
-                live.begin_organization_for(
-                    super::organize::Goal::AddTags,
-                    TargetScope::Single {
-                        id: id.to_string(),
-                        title: title.clone(),
-                        revision,
-                        origin: make_origin(),
-                    },
-                    row_ref,
-                );
-            })
-        };
-        let trash_action = {
-            let live = self.clone();
-            let id = id.clone();
-            let title = title.clone();
-            let make_origin = make_origin.clone();
-            Rc::new(move || {
-                live.trash_prompt(id.to_string(), title.to_string(), auth, make_origin());
-            })
-        };
-
-        let entries = vec![
-            MenuEntry::Item(MenuItem {
-                test_id: "context-menu-open".into(),
-                label: if locked { words.view_info } else { words.open }.into(),
-                disabled: false,
-                action: open_action,
-            }),
-            MenuEntry::Item(MenuItem {
-                test_id: "context-menu-copy".into(),
-                label: words.copy_prompt.into(),
-                disabled: locked,
-                action: copy_action,
-            }),
-            MenuEntry::Item(MenuItem {
-                test_id: "context-menu-favorite".into(),
-                label: if favorite {
-                    words.unfavorite
-                } else {
-                    words.favorite
-                }
-                .into(),
-                disabled: locked,
-                action: favorite_action,
-            }),
-            MenuEntry::Item(MenuItem {
-                test_id: "context-menu-duplicate".into(),
-                label: words.duplicate.into(),
-                disabled: locked,
-                action: duplicate_action,
-            }),
-            MenuEntry::Divider,
-            MenuEntry::Item(MenuItem {
-                test_id: "context-menu-move".into(),
-                label: words.move_to_folder.into(),
-                disabled: locked || !folders_ready,
-                action: move_action,
-            }),
-            MenuEntry::Item(MenuItem {
-                test_id: "context-menu-tags".into(),
-                label: words.add_tags.into(),
-                disabled: locked,
-                action: tags_action,
-            }),
-            MenuEntry::Divider,
-            MenuEntry::Item(MenuItem {
-                test_id: "context-menu-trash".into(),
-                label: words.move_to_trash.into(),
-                disabled: locked,
-                action: trash_action,
-            }),
-        ];
 
         self.context_menu.present(MenuPresentation {
             label: words.menu_label.into(),
@@ -604,6 +775,9 @@ impl Session {
             anchor,
             origin: origin_for_menu,
             auth,
+            target_id: id,
+            in_trash,
+            batch_checked,
             layout: self.layout.get_untracked(),
             pane_width: self.pane_width.get_untracked(),
             scale: self.panel.design.get_untracked().scale,
@@ -638,12 +812,18 @@ impl Session {
             self.dismiss_context_menu(false);
             return;
         }
+        let current_checked = self.organize.batch.get_untracked()
+            && self.organize.contains_untracked(menu.target_id.as_str());
+        if self.published_in_trash() != menu.in_trash || current_checked != menu.batch_checked {
+            self.dismiss_context_menu(false);
+            return;
+        }
         if self.panel.state.authorization_snapshot().ok() != Some(menu.auth) {
             self.revoke_page();
             return;
         }
         self.context_menu.dismiss_without_focus();
-        action();
+        self.panel.owner.run(|| action());
     }
 
     fn trash_prompt(
@@ -1009,5 +1189,25 @@ mod tests {
         assert_eq!(next_enabled(&enabled, Some(0), false), Some(3));
         assert_eq!(next_enabled(&enabled, Some(3), false), Some(0));
         assert_eq!(next_enabled(&[false, false], Some(0), true), None);
+    }
+
+    #[test]
+    fn batch_menu_labels_substitute_count_across_all_locales() {
+        for tag in ["en", "zh", "zh-TW", "ja", "de", "es", "fr"] {
+            let words = ContextMenuWords::for_tag(tag);
+            for rendered in [
+                words.batch_move_label(3),
+                words.batch_tags_label(3),
+                words.batch_trash_label(3),
+                words.batch_restore_label(3),
+                words.batch_permanent_delete_label(3),
+            ] {
+                assert!(rendered.contains('3'), "{tag}: {rendered}");
+                assert!(!rendered.contains("{count}"), "{tag}: {rendered}");
+            }
+        }
+        let tw = ContextMenuWords::for_tag("zh-TW");
+        assert!(tw.duplicate.contains("副本"));
+        assert!(tw.created_message("X").contains("副本"));
     }
 }

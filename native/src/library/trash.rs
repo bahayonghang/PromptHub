@@ -247,18 +247,20 @@ impl Session {
             return;
         }
         let id = ids[index].to_string();
-        let req = Rc::new(DetailSession {
-            id: id.clone(),
-            initial_title: title,
-            auth,
-            origin: Origin {
-                target: Some(Invoker::Control(target)),
-                row: Some((index, ids)),
-                viewport: self.viewport.get(),
-            },
-            body: signal_with(DetailLoad::Loading, SignalEquals::Never),
-            busy: signal(None),
-            error: signal(None),
+        let req = self.panel.owner.run(|| {
+            Rc::new(DetailSession {
+                id: id.clone(),
+                initial_title: title,
+                auth,
+                origin: Origin {
+                    target: Some(Invoker::Control(target)),
+                    row: Some((index, ids)),
+                    viewport: self.viewport.get(),
+                },
+                body: signal_with(DetailLoad::Loading, SignalEquals::Never),
+                busy: signal(None),
+                error: signal(None),
+            })
         });
         self.trash.detail.set(Some(req.clone()));
         let live = self.clone();
@@ -314,13 +316,16 @@ impl Session {
             self.revoke_page();
             return;
         }
-        self.trash.confirm.set(Some(Rc::new(ConfirmSession {
-            kind: ConfirmKind::EmptyTrash { count },
-            auth,
-            target,
-            busy: signal(false),
-            error: signal(None),
-        })));
+        let confirm = self.panel.owner.run(|| {
+            Rc::new(ConfirmSession {
+                kind: ConfirmKind::EmptyTrash { count },
+                auth,
+                target,
+                busy: signal(false),
+                error: signal(None),
+            })
+        });
+        self.trash.confirm.set(Some(confirm));
     }
 
     fn close_trash_detail(&self) {
@@ -420,21 +425,116 @@ impl Session {
             self.revoke_page();
             return;
         }
-        self.trash.confirm.set(Some(Rc::new(ConfirmSession {
-            kind: ConfirmKind::Single {
-                id: req.id.clone(),
-                title,
-                origin: Origin {
-                    target: req.origin.target,
-                    row: req.origin.row.clone(),
-                    viewport: req.origin.viewport,
+        let confirm = self.panel.owner.run(|| {
+            Rc::new(ConfirmSession {
+                kind: ConfirmKind::Single {
+                    id: req.id.clone(),
+                    title,
+                    origin: Origin {
+                        target: req.origin.target,
+                        row: req.origin.row.clone(),
+                        viewport: req.origin.viewport,
+                    },
                 },
-            },
-            auth: req.auth,
-            target,
-            busy: signal(false),
-            error: signal(None),
-        })));
+                auth: req.auth,
+                target,
+                busy: signal(false),
+                error: signal(None),
+            })
+        });
+        self.trash.confirm.set(Some(confirm));
+    }
+
+    pub(crate) fn restore_trash_prompt(
+        self: &Rc<Self>,
+        id: String,
+        auth: AuthorizationSnapshot,
+        origin: Origin,
+    ) {
+        if !self.visible.get()
+            || self.panel.host.covers_content()
+            || !untracked(|| self.panel.host.active())
+            || self.modal_active()
+            || self.composing()
+            || self.pending.get_untracked()
+            || !self.published_in_trash()
+        {
+            return;
+        }
+        if self.page_authorization.get() != Some(auth)
+            || self.panel.state.authorization_snapshot().ok() != Some(auth)
+        {
+            self.revoke_page();
+            return;
+        }
+        let live = self.clone();
+        let state = self.panel.state.clone();
+        self.panel.submit(async move {
+            let result = blocking(move || prompt_restore_at(id, auth, &state))
+                .await
+                .unwrap_or_else(|_| Err(AppError::internal("Trash restore worker stopped")));
+            batch(|| {
+                let mut restored = false;
+                let mut revoked = false;
+                let mut failed = false;
+                let admitted = live.panel.state.publish_if_current(auth, || match result {
+                    Ok(()) => restored = true,
+                    Err(error)
+                        if matches!(error.code, ErrorCode::Unauthorized | ErrorCode::Locked) =>
+                    {
+                        revoked = true;
+                    }
+                    Err(_) => failed = true,
+                });
+                if !matches!(admitted, Ok(true)) || revoked {
+                    if live.page_authorization.get() == Some(auth) {
+                        live.revoke_page();
+                    }
+                } else if restored {
+                    live.reload(false, Some(origin));
+                    live.context.counts.refresh(&live.panel);
+                } else if failed {
+                    live.restore_origin(origin);
+                    live.show_trash_action_error_notice(auth);
+                }
+            });
+        });
+    }
+
+    pub(crate) fn open_single_trash_delete(
+        &self,
+        id: String,
+        title: SharedString,
+        auth: AuthorizationSnapshot,
+        origin: Origin,
+        target: ElementRef,
+    ) {
+        if !self.visible.get()
+            || self.panel.host.covers_content()
+            || !untracked(|| self.panel.host.active())
+            || self.modal_active()
+            || self.composing()
+            || self.pending.get_untracked()
+            || !self.published_in_trash()
+        {
+            return;
+        }
+        if self.page_authorization.get() != Some(auth)
+            || self.panel.state.authorization_snapshot().ok() != Some(auth)
+        {
+            self.revoke_page();
+            return;
+        }
+        let confirm = self.panel.owner.run(|| {
+            Rc::new(ConfirmSession {
+                kind: ConfirmKind::Single { id, title, origin },
+                auth,
+                target,
+                busy: signal(false),
+                error: signal(None),
+            })
+        });
+        self.trash.confirm.set(Some(confirm));
     }
 
     fn cancel_trash_confirm(&self) {
@@ -448,7 +548,18 @@ impl Session {
             return;
         }
         self.trash.confirm.set(None);
-        self.restore_target(req.target);
+        match &req.kind {
+            ConfirmKind::Single { origin, .. }
+                if self.trash.detail.with_untracked(Option::is_none) =>
+            {
+                self.restore_origin(Origin {
+                    target: origin.target,
+                    row: origin.row.clone(),
+                    viewport: origin.viewport,
+                });
+            }
+            _ => self.restore_target(req.target),
+        }
     }
 
     fn submit_trash_confirm(self: &Rc<Self>, req: Rc<ConfirmSession>) {

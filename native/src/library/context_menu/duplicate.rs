@@ -39,6 +39,7 @@ pub(crate) enum NoticeKind {
         out_of_view: bool,
     },
     TrashFailed,
+    TrashActionFailed,
 }
 
 struct NoticeEntry {
@@ -211,13 +212,18 @@ impl Session {
     }
 
     pub(super) fn show_trash_error_notice(&self, auth: AuthorizationSnapshot) {
+        self.show_error_notice(auth, NoticeKind::TrashFailed);
+    }
+
+    pub(in crate::library) fn show_trash_action_error_notice(&self, auth: AuthorizationSnapshot) {
+        self.show_error_notice(auth, NoticeKind::TrashActionFailed);
+    }
+
+    fn show_error_notice(&self, auth: AuthorizationSnapshot, kind: NoticeKind) {
         let delivered = self.panel.state.publish_if_current(auth, || {
             self.toast.dismiss();
-            self.duplicate.present_notice(
-                NoticeKind::TrashFailed,
-                &self.panel,
-                self.surface.session,
-            );
+            self.duplicate
+                .present_notice(kind, &self.panel, self.surface.session);
         });
         if !matches!(delivered, Ok(true)) && self.page_authorization.get() == Some(auth) {
             self.revoke_page();
@@ -540,6 +546,11 @@ impl Session {
                 NoticeKind::TrashFailed => (
                     "prompt-action-error-toast",
                     words.trash_failed.to_owned(),
+                    None,
+                ),
+                NoticeKind::TrashActionFailed => (
+                    "prompt-action-error-toast",
+                    live.trash_words().failed.to_owned(),
                     None,
                 ),
             };
