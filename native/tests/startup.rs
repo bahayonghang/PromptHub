@@ -442,9 +442,11 @@ fn invalid_selected_databases_are_not_replaced_or_bypassed() {
 fn seed_v7(db: &Path) {
     let conn = Connection::open(db).unwrap();
     storage::init_schema(&conn).unwrap();
-    // Version 7 predates usage events. Leave FTS absent and a run in progress.
+    // Version 7 predates usage events and soft-delete Trash. Leave FTS absent and a run in progress.
     conn.execute_batch(
         "DROP TABLE prompt_usage_events;
+         DROP INDEX IF EXISTS idx_prompts_deleted_at;
+         ALTER TABLE prompts DROP COLUMN deleted_at;
          PRAGMA user_version = 7;
          INSERT INTO prompts (id, title, user_prompt, created_at, updated_at)
            VALUES ('p', 'Orchid notes', 'body', 0, 0);
