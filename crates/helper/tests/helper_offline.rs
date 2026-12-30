@@ -610,3 +610,74 @@ fn offline_operations_leave_desktop_evaluation_recovery_to_the_next_startup() {
         .unwrap();
     assert_eq!(status, "running");
 }
+
+#[test]
+fn offline_helper_isolates_trashed_prompts_and_checks_active_docsize() {
+    let root = TempDir::new().unwrap();
+    initialize(root.path());
+    let data = root.path().join("data");
+    let db = data.join(data_path::DATABASE_FILE_NAME);
+    let conn = Connection::open(&db).unwrap();
+    let active = prompt::create(
+        &conn,
+        prompt::PromptCreate {
+            title: "LiveHelper".into(),
+            user_prompt: "active token".into(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let trashed = prompt::create(
+        &conn,
+        prompt::PromptCreate {
+            title: "TrashedHelper".into(),
+            user_prompt: "hidden token".into(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    prompt::move_to_trash(&conn, &trashed.id, true).unwrap();
+    drop(conn);
+
+    let (code, found) = invoke(root.path(), &request("search", json!({})));
+    assert_eq!(code, 0, "{found}");
+    assert_eq!(found["data"]["total"], 1);
+    assert_eq!(found["data"]["items"][0]["id"], active.id);
+
+    let (code, missing) = invoke(root.path(), &request("get", json!({"id": trashed.id})));
+    assert_eq!(code, 1, "{missing}");
+    assert_eq!(missing["error"]["code"], "NOT_FOUND");
+
+    let (code, add_err) = invoke(
+        root.path(),
+        &request("tags.add", json!({"id": trashed.id, "tags": ["x"]})),
+    );
+    assert_eq!(code, 1, "{add_err}");
+    assert_eq!(add_err["error"]["code"], "NOT_FOUND");
+
+    let (code, set_err) = invoke(
+        root.path(),
+        &request(
+            "tags.set",
+            json!({"id": trashed.id, "tags": ["x"], "expectedVersion": trashed.current_version}),
+        ),
+    );
+    assert_eq!(code, 1, "{set_err}");
+    assert_eq!(set_err["error"]["code"], "NOT_FOUND");
+
+    // A stale docsize row counting the trashed prompt must fail preflight.
+    let conn = Connection::open(&db).unwrap();
+    conn.execute_batch(
+        "INSERT INTO prompts_fts(rowid, title, description, system_prompt, user_prompt, tags)
+         SELECT rowid, title, description, system_prompt, user_prompt, tags
+         FROM prompts WHERE deleted_at IS NOT NULL;",
+    )
+    .unwrap();
+    drop(conn);
+    let (code, rejected) = invoke(root.path(), &request("search", json!({})));
+    assert_eq!(code, 1, "{rejected}");
+    assert!(rejected["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("Desktop"));
+}

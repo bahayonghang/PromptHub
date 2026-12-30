@@ -43,6 +43,18 @@ pub enum SortOrder {
     Desc,
 }
 
+/// Field a Trash query may sort by.
+/// Wire values: `deletedAt` | `title`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TrashSortField {
+    /// Sort by soft-deletion timestamp — the default sort field.
+    #[default]
+    DeletedAt,
+    /// Sort by prompt title.
+    Title,
+}
+
 /// Rule file synchronization state relative to its target file.
 /// Wire values: `synced` | `target-missing` | `out-of-sync` | `sync-error` (Requirement 14).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

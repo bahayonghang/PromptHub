@@ -97,21 +97,29 @@ pub fn stats(conn: &Connection) -> Result<DashboardStats, AppError> {
 
 fn totals(conn: &Connection) -> Result<DashboardTotals, AppError> {
     let prompts: i64 = conn
-        .query_row("SELECT COUNT(*) FROM prompts", [], |row| row.get(0))
+        .query_row(
+            "SELECT COUNT(*) FROM prompts WHERE deleted_at IS NULL",
+            [],
+            |row| row.get(0),
+        )
         .map_err(|e| db_err("failed to count prompts", e))?;
     let favorites: i64 = conn
         .query_row(
-            "SELECT COUNT(*) FROM prompts WHERE is_favorite = 1",
+            "SELECT COUNT(*) FROM prompts WHERE is_favorite = 1 AND deleted_at IS NULL",
             [],
             |row| row.get(0),
         )
         .map_err(|e| db_err("failed to count favorite prompts", e))?;
     let versions: i64 = conn
-        .query_row("SELECT COUNT(*) FROM prompt_versions", [], |row| row.get(0))
+        .query_row(
+            "SELECT COUNT(*) FROM prompt_versions v JOIN prompts p ON p.id = v.prompt_id WHERE p.deleted_at IS NULL",
+            [],
+            |row| row.get(0),
+        )
         .map_err(|e| db_err("failed to count prompt versions", e))?;
     let total_usage: i64 = conn
         .query_row(
-            "SELECT COALESCE(SUM(usage_count), 0) FROM prompts",
+            "SELECT COALESCE(SUM(usage_count), 0) FROM prompts WHERE deleted_at IS NULL",
             [],
             |row| row.get(0),
         )
@@ -128,6 +136,7 @@ fn type_distribution(conn: &Connection) -> Result<Vec<TypeDistributionEntry>, Ap
     let mut stmt = conn
         .prepare(
             "SELECT prompt_type, COUNT(*) FROM prompts \
+             WHERE deleted_at IS NULL \
              GROUP BY prompt_type ORDER BY COUNT(*) DESC, prompt_type ASC",
         )
         .map_err(|e| db_err("failed to prepare type distribution", e))?;
@@ -151,7 +160,7 @@ fn folder_distribution(conn: &Connection) -> Result<Vec<FolderDistributionEntry>
     let mut stmt = conn
         .prepare(
             "SELECT folders.id, folders.name, COUNT(*) AS n \
-             FROM folders JOIN prompts ON prompts.folder_id = folders.id \
+             FROM folders JOIN prompts ON prompts.folder_id = folders.id AND prompts.deleted_at IS NULL \
              GROUP BY folders.id ORDER BY n DESC, folders.id ASC",
         )
         .map_err(|e| db_err("failed to prepare folder distribution", e))?;
@@ -217,6 +226,7 @@ fn usage_top(conn: &Connection, now: i64) -> Result<Vec<UsageTopEntry>, AppError
     let mut stmt = conn
         .prepare(
             "SELECT id, title, prompt_type, usage_count FROM prompts \
+             WHERE deleted_at IS NULL \
              ORDER BY usage_count DESC, id ASC LIMIT ?1",
         )
         .map_err(|e| db_err("failed to prepare usage leaderboard", e))?;
@@ -371,7 +381,11 @@ impl<Zone: TimeZone> DayWindow<Zone> {
 fn usage_trend(conn: &Connection, now: i64) -> Result<Vec<UsageTrendPoint>, AppError> {
     let window = DayWindow::ending_at(now, TREND_DAYS);
     let mut stmt = conn
-        .prepare("SELECT used_at FROM prompt_usage_events WHERE used_at >= ?1")
+        .prepare(
+            "SELECT e.used_at FROM prompt_usage_events e \
+             JOIN prompts p ON p.id = e.prompt_id \
+             WHERE p.deleted_at IS NULL AND e.used_at >= ?1",
+        )
         .map_err(|e| db_err("failed to prepare usage trend", e))?;
     let rows = stmt
         .query_map([window.start_ms], |row| row.get::<_, i64>(0))
@@ -393,8 +407,10 @@ fn usage_trend(conn: &Connection, now: i64) -> Result<Vec<UsageTrendPoint>, AppE
 fn recent_edits(conn: &Connection) -> Result<Vec<RecentEdit>, AppError> {
     let mut stmt = conn
         .prepare(
-            "SELECT prompt_id, title, source_action, created_at FROM prompt_versions \
-             ORDER BY created_at DESC, id ASC LIMIT ?1",
+            "SELECT v.prompt_id, v.title, v.source_action, v.created_at \
+             FROM prompt_versions v JOIN prompts p ON p.id = v.prompt_id \
+             WHERE p.deleted_at IS NULL \
+             ORDER BY v.created_at DESC, v.id ASC LIMIT ?1",
         )
         .map_err(|e| db_err("failed to prepare recent edits", e))?;
     let rows = stmt
@@ -878,5 +894,47 @@ mod tests {
             yesterday_point.count,
             entry.recent_daily[RECENT_DAILY_DAYS - 2]
         );
+    }
+
+    #[test]
+    fn trashed_prompts_are_excluded_from_every_dashboard_section_until_restored() {
+        let pool = schema_pool();
+        let conn = pool.get().unwrap();
+        let folder = crate::services::folder::create(
+            &conn,
+            crate::services::folder::CreateFolderInput {
+                name: "Ops".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let id = create_prompt(&conn, "Tracked", &["t1"], Some(&folder.id), true, 4);
+        insert_event(&conn, "ev-trashed", &id, now_millis());
+
+        let before = stats(&conn).unwrap();
+        assert_eq!(before.totals.prompts, 1);
+        assert_eq!(before.totals.favorites, 1);
+        assert_eq!(before.totals.versions, 1);
+        assert_eq!(before.totals.total_usage, 4);
+
+        prompt::move_to_trash(&conn, &id, true).unwrap();
+        let trashed = stats(&conn).unwrap();
+        assert_eq!(trashed.totals.prompts, 0);
+        assert_eq!(trashed.totals.favorites, 0);
+        assert_eq!(trashed.totals.versions, 0);
+        assert_eq!(trashed.totals.total_usage, 0);
+        assert!(trashed.type_distribution.is_empty());
+        assert!(trashed.folder_distribution.is_empty());
+        assert!(trashed.tag_distribution.is_empty());
+        assert!(trashed.usage_top.is_empty());
+        assert!(trashed.recent_edits.is_empty());
+        assert!(trashed.usage_trend.iter().all(|point| point.count == 0));
+
+        prompt::restore_from_trash(&conn, &id, true).unwrap();
+        let restored = stats(&conn).unwrap();
+        assert_eq!(restored.totals, before.totals);
+        assert_eq!(restored.usage_top.len(), 1);
+        assert_eq!(restored.recent_edits.len(), 1);
+        assert_eq!(restored.usage_trend.last().unwrap().count, 1);
     }
 }

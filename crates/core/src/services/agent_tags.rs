@@ -44,7 +44,7 @@ fn storage_error() -> AppError {
 
 fn public_receipt(conn: &Connection, id: &str) -> Result<WriteReceipt, AppError> {
     conn.query_row(
-        "SELECT id,current_version,tags FROM prompts WHERE id=?1 AND is_private=0",
+        "SELECT id,current_version,tags FROM prompts WHERE id=?1 AND is_private=0 AND deleted_at IS NULL",
         [id],
         |row| {
             Ok(WriteReceipt {

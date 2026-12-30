@@ -176,7 +176,7 @@ pub(crate) fn append_snapshot(
 /// existing prompt (Req 7.5, 7.6) and to read the current snapshot fields.
 fn get_prompt(conn: &Connection, prompt_id: &str) -> Result<Prompt, AppError> {
     conn.query_row(
-        "SELECT * FROM prompts WHERE id = ?1",
+        "SELECT * FROM prompts WHERE id = ?1 AND deleted_at IS NULL",
         [prompt_id],
         prompt_from_row,
     )

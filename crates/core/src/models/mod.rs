@@ -11,12 +11,14 @@ mod security;
 mod settings;
 
 pub use dashboard::*;
-pub use enums::{PromptRevisionSource, PromptType, SortField, SortOrder, SyncStatus};
+pub use enums::{
+    PromptRevisionSource, PromptType, SortField, SortOrder, SyncStatus, TrashSortField,
+};
 pub use evaluation::*;
 pub use folder::Folder;
 pub use prompt::{
     Prompt, PromptCounts, PromptListItem, PromptMessage, PromptPage, PromptTypeDefinition,
-    PromptTypeSnapshot, PromptVersion, SearchQuery, Variable,
+    PromptTypeSnapshot, PromptVersion, SearchQuery, TrashPromptDetail, TrashSearchQuery, Variable,
 };
 pub use rules::{RuleFileContent, RuleVersionSnapshot};
 pub use security::{StoredMasterPassword, StoredMasterPasswordV2, StoredVerifier};
@@ -173,11 +175,13 @@ mod tests {
             usage_count: 0,
             created_at: "2024-01-01T00:00:00.000Z".into(),
             updated_at: "2024-01-01T00:00:00.000Z".into(),
+            deleted_at: None,
         };
         let value = serde_json::to_value(&item).unwrap();
         assert!(value.get("userPrompt").is_none());
         assert!(value.get("systemPrompt").is_none());
         assert!(value.get("messages").is_none());
+        assert!(value.get("deletedAt").is_none());
         assert!(value.get("title").is_some());
         assert!(value.get("description").is_some());
     }

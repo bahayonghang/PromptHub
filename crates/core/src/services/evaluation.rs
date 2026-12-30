@@ -1836,7 +1836,7 @@ pub(crate) fn authorize_labels(
          SELECT p.is_private OR COALESCE(MAX(v.is_private),0), COUNT(t.id)<>COUNT(v.id)
          FROM prompts p LEFT JOIN targets t ON TRUE
          LEFT JOIN prompt_versions v ON v.id=t.id AND v.prompt_id=p.id
-         WHERE p.id=?1 GROUP BY p.id",
+         WHERE p.id=?1 AND p.deleted_at IS NULL GROUP BY p.id",
             [prompt_id],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )

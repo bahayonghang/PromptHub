@@ -550,7 +550,7 @@ fn prompt_update_folder_and_tag(state: &AppState, id: &str, folder: &str) {
 
 #[test]
 fn pager_visibility_and_focus_rule_for_one_two_and_three_pages() {
-    use prompthub_core::commands::prompt::prompt_delete;
+    use prompthub_core::commands::prompt::prompt_trash_at;
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
     let ids = seed(&state, 5);
@@ -599,7 +599,7 @@ fn pager_visibility_and_focus_rule_for_one_two_and_three_pages() {
         .component_event(prev, EventKind::Focus, &EventPayload::None);
     w.render();
     for id in &extra {
-        prompt_delete(id.clone(), &state).unwrap();
+        prompt_trash_at(id.clone(), state.authorization_snapshot().unwrap(), &state).unwrap();
     }
     let _ = ids;
     w.press("search-refresh");

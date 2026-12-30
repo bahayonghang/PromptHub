@@ -140,7 +140,12 @@ fn load_all(conn: &Connection) -> Result<BundleData, AppError> {
     let prompts = crate::services::prompt::list(conn)?;
     let revisions = {
         let mut stmt = conn
-            .prepare("SELECT * FROM prompt_versions ORDER BY prompt_id, version")
+            .prepare(
+                "SELECT v.* FROM prompt_versions v \
+                 JOIN prompts p ON p.id = v.prompt_id \
+                 WHERE p.deleted_at IS NULL \
+                 ORDER BY v.prompt_id, v.version",
+            )
             .map_err(|error| db_err("failed to prepare revision export", error))?;
         let rows = stmt
             .query_map([], prompt_version_from_row)
@@ -225,13 +230,37 @@ pub fn export_bundle(
         .map_err(|e| db_err("failed to start bundle export", e))?;
     let BundleData {
         prompts,
-        revisions,
+        mut revisions,
         folders,
         type_definitions,
     } = load_all(&tx)?;
     let prompt_ids: Vec<String> = prompts.iter().map(|prompt| prompt.id.clone()).collect();
-    let references = crate::services::reference::list_for_prompts(&tx, &prompt_ids)?;
+    let mut references = crate::services::reference::list_for_prompts(&tx, &prompt_ids)?;
     drop(tx);
+    // Normalize historical folder references and suspended edges targeting
+    // trashed prompts strictly on the exported copy; never mutate SQLite.
+    let folder_ids: HashSet<&str> = folders.iter().map(|folder| folder.id.as_str()).collect();
+    for revision in &mut revisions {
+        if revision
+            .folder_id
+            .as_deref()
+            .is_some_and(|id| !folder_ids.contains(id))
+        {
+            revision.folder_id = None;
+        }
+    }
+    let active_prompt_ids: HashSet<&str> = prompt_ids.iter().map(String::as_str).collect();
+    for edge in &mut references {
+        if edge.resolution == "resolved"
+            && edge
+                .target_prompt_id
+                .as_deref()
+                .is_none_or(|target_id| !active_prompt_ids.contains(target_id))
+        {
+            edge.target_prompt_id = None;
+            edge.resolution = "missing".to_string();
+        }
+    }
     let mut media_files = Vec::new();
     let mut seen = HashSet::new();
     for (kind, name) in media_references(&prompts, &revisions) {
@@ -834,6 +863,7 @@ struct PromptConflict {
     version: i64,
     updated_at: i64,
     private: bool,
+    deleted_at: Option<i64>,
     revision: Option<String>,
 }
 
@@ -851,7 +881,7 @@ fn inspect_targets(
     let mut prompts = HashMap::new();
     let mut query = conn
         .prepare(
-            "SELECT p.current_version, p.updated_at, p.is_private, v.id FROM prompts p
+            "SELECT p.current_version, p.updated_at, p.is_private, p.deleted_at, v.id FROM prompts p
          LEFT JOIN prompt_versions v ON v.prompt_id = p.id AND v.version = p.current_version
          WHERE p.id = ?1",
         )
@@ -863,7 +893,8 @@ fn inspect_targets(
                     version: row.get(0)?,
                     updated_at: row.get(1)?,
                     private: row.get(2)?,
-                    revision: row.get(3)?,
+                    deleted_at: row.get(3)?,
+                    revision: row.get(4)?,
                 })
             })
             .optional()
@@ -1084,7 +1115,7 @@ fn replace_prompt(
     type_definition_id: Option<&str>,
 ) -> Result<(), AppError> {
     tx.execute(
-        "UPDATE prompts SET title=?1,description=?2,prompt_type=?3,type_definition_id=?4,system_prompt=?5,user_prompt=?6,messages=?7,variables=?8,tags=?9,folder_id=?10,images=?11,videos=?12,is_favorite=?13,is_pinned=?14,is_private=?15,source=?16,notes=?17,last_ai_response=?18,updated_at=?19 WHERE id=?20",
+        "UPDATE prompts SET title=?1,description=?2,prompt_type=?3,type_definition_id=?4,system_prompt=?5,user_prompt=?6,messages=?7,variables=?8,tags=?9,folder_id=?10,images=?11,videos=?12,is_favorite=?13,is_pinned=?14,is_private=?15,source=?16,notes=?17,last_ai_response=?18,updated_at=?19,deleted_at=NULL WHERE id=?20",
         params![
             incoming.title, incoming.description, enum_wire(&incoming.prompt_type)?,
             type_definition_id, incoming.system_prompt, incoming.user_prompt, json(&incoming.messages)?, json(&incoming.variables)?,
@@ -3005,5 +3036,198 @@ mod tests {
         let error = resolve_bundle_destination(dest.to_str(), &paths).unwrap_err();
         assert_eq!(error.code_str(), "VALIDATION");
         assert!(!dest.exists());
+    }
+
+    #[test]
+    fn export_excludes_trashed_assets_normalizes_deleted_folders_and_handles_trash_conflicts() {
+        let root = tempfile::tempdir().unwrap();
+        let media = root.path().join("media");
+        let data = root.path().join("data");
+        let backup = root.path().join("backup");
+        fs::create_dir_all(media.join("images")).unwrap();
+        fs::create_dir_all(&data).unwrap();
+        fs::write(media.join("images/active.png"), b"active-img").unwrap();
+        // Deliberately omit trashed.png to prove trashed media is not read or required.
+        let pool = create_memory_pool().unwrap();
+        let conn = pool.get().unwrap();
+        init_schema(&conn).unwrap();
+
+        let folder = crate::services::folder::create(
+            &conn,
+            crate::services::folder::CreateFolderInput {
+                name: "Gone".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let trashed_type = crate::services::prompt_type::create(
+            &conn,
+            crate::services::prompt_type::PromptTypeCreate {
+                name: "TrashOnly".into(),
+                base_kind: "text".into(),
+            },
+        )
+        .unwrap();
+        let trashed_target = prompt::create(
+            &conn,
+            PromptCreate {
+                title: "Target".into(),
+                user_prompt: "target body".into(),
+                type_definition_id: Some(trashed_type.id.clone()),
+                images: Some(vec!["trashed.png".into()]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let active = prompt::create(
+            &conn,
+            PromptCreate {
+                title: "Active".into(),
+                user_prompt: "see @@Target".into(),
+                folder_id: Some(folder.id.clone()),
+                images: Some(vec!["active.png".into()]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        // Trash -> delete folder -> restore leaves historical revision pointing at deleted folder.
+        prompt::move_to_trash(&conn, &active.id, true).unwrap();
+        crate::services::folder::change(
+            &conn,
+            None,
+            crate::services::folder::FolderChange::Delete(folder.id.clone()),
+            true,
+        )
+        .unwrap();
+        prompt::restore_from_trash(&conn, &active.id, true).unwrap();
+        prompt::move_to_trash(&conn, &trashed_target.id, true).unwrap();
+
+        let bundle_path = root.path().join("active.prompthub");
+        export_bundle(&conn, &media, &bundle_path).unwrap();
+        let loaded = load_bundle(&bundle_path).unwrap();
+        assert_eq!(loaded.manifest.prompts.len(), 1);
+        assert_eq!(loaded.manifest.prompts[0].id, active.id);
+        assert!(loaded.manifest.type_definitions.is_empty());
+        assert_eq!(loaded.manifest.media_files, vec!["images/active.png"]);
+        assert_eq!(loaded.manifest.revisions[0].folder_id, None);
+        assert_eq!(loaded.manifest.references.len(), 1);
+        assert_eq!(loaded.manifest.references[0].resolution, "missing");
+        assert!(loaded.manifest.references[0].target_prompt_id.is_none());
+
+        // Source SQLite rows remain untouched.
+        let stored_rev_folder: Option<String> = conn
+            .query_row(
+                "SELECT folder_id FROM prompt_versions WHERE prompt_id = ?1 LIMIT 1",
+                [&active.id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(stored_rev_folder.as_deref(), Some(folder.id.as_str()));
+        let stored_ref: (Option<String>, String) = conn
+            .query_row(
+                "SELECT target_prompt_id, resolution FROM prompt_references WHERE source_prompt_id = ?1",
+                [&active.id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            stored_ref,
+            (Some(trashed_target.id.clone()), "resolved".to_string())
+        );
+
+        // Reimport into a fresh store succeeds.
+        let fresh_pool = create_memory_pool().unwrap();
+        let fresh = fresh_pool.get().unwrap();
+        init_schema(&fresh).unwrap();
+        let fresh_media = root.path().join("fresh-media");
+        import_bundle(
+            &fresh,
+            &bundle_path,
+            ImportConflictPolicy::Skip,
+            &data,
+            &backup,
+            &fresh_media,
+            None,
+        )
+        .unwrap();
+        assert_eq!(prompt::list(&fresh).unwrap().len(), 1);
+
+        // Bidirectional preview-to-commit conflict invalidation (active -> trashed and trashed -> active).
+        let inspected_active = inspect_bundle(&fresh, &bundle_path).unwrap();
+        prompt::move_to_trash(&fresh, &active.id, true).unwrap();
+        assert_eq!(
+            inspected_active
+                .stage(
+                    &fresh,
+                    ImportConflictPolicy::Replace,
+                    &data,
+                    &backup,
+                    ImportMedia::new(&fresh_media, &FsImportMediaIo),
+                )
+                .err()
+                .expect("expected conflict after moving target to Trash")
+                .code_str(),
+            "CONFLICT"
+        );
+        let inspected_trashed = inspect_bundle(&fresh, &bundle_path).unwrap();
+        prompt::restore_from_trash(&fresh, &active.id, true).unwrap();
+        assert_eq!(
+            inspected_trashed
+                .stage(
+                    &fresh,
+                    ImportConflictPolicy::Replace,
+                    &data,
+                    &backup,
+                    ImportMedia::new(&fresh_media, &FsImportMediaIo),
+                )
+                .err()
+                .expect("expected conflict after restoring target from Trash")
+                .code_str(),
+            "CONFLICT"
+        );
+
+        // Skip leaves trashed ID in Trash; Duplicate inserts a fresh active prompt; Replace restores it.
+        prompt::move_to_trash(&fresh, &active.id, true).unwrap();
+        import_bundle(
+            &fresh,
+            &bundle_path,
+            ImportConflictPolicy::Skip,
+            &data,
+            &backup,
+            &fresh_media,
+            None,
+        )
+        .unwrap();
+        assert_eq!(prompt::counts(&fresh).unwrap().trash, 1);
+        assert_eq!(prompt::counts(&fresh).unwrap().total, 0);
+
+        import_bundle(
+            &fresh,
+            &bundle_path,
+            ImportConflictPolicy::Duplicate,
+            &data,
+            &backup,
+            &fresh_media,
+            None,
+        )
+        .unwrap();
+        assert_eq!(prompt::counts(&fresh).unwrap().trash, 1);
+        assert_eq!(prompt::counts(&fresh).unwrap().total, 1);
+
+        import_bundle(
+            &fresh,
+            &bundle_path,
+            ImportConflictPolicy::Replace,
+            &data,
+            &backup,
+            &fresh_media,
+            None,
+        )
+        .unwrap();
+        assert_eq!(prompt::counts(&fresh).unwrap().trash, 0);
+        assert_eq!(prompt::counts(&fresh).unwrap().total, 2);
+        let replaced = prompt::get(&fresh, &active.id).unwrap();
+        assert_eq!(replaced.current_version, active.current_version + 1);
     }
 }

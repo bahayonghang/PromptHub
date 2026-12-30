@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 
 use crate::error::AppError;
-use crate::models::{Prompt, PromptCounts, PromptPage, SearchQuery};
+use crate::models::{
+    Prompt, PromptCounts, PromptPage, SearchQuery, TrashPromptDetail, TrashSearchQuery,
+};
 use crate::services::prompt::{self, PromptCopy, PromptCreate, PromptUpdate};
 use crate::state::{AppState, AuthorizationSnapshot};
 
@@ -64,10 +66,6 @@ pub fn prompt_update(
     super::write_with_access(state, |conn, key| {
         prompt::update_with_key(conn, key, &id, patch)
     })
-}
-
-pub fn prompt_delete(id: String, state: &AppState) -> Result<(), AppError> {
-    conn(state).and_then(|conn| prompt::delete(&conn, &id))
 }
 
 // Queued editor actions belong to the generation that admitted the draft,
@@ -136,12 +134,77 @@ pub fn prompt_duplicate_at(
     })
 }
 
+/// Transitional shim for desktop callers migrating to Trash in #93.
 pub fn prompt_delete_at(
     id: String,
     submitted: AuthorizationSnapshot,
     state: &AppState,
 ) -> Result<(), AppError> {
     editor_write(&id, submitted, state, |conn, _| prompt::delete(conn, &id))
+}
+
+pub fn prompt_trash_at(
+    id: String,
+    submitted: AuthorizationSnapshot,
+    state: &AppState,
+) -> Result<(), AppError> {
+    let connection = conn(state)?;
+    state.with_admitted_key(submitted, |key| {
+        prompt::move_to_trash(&connection, &id, key.is_some())
+    })
+}
+
+pub fn prompt_restore_at(
+    id: String,
+    submitted: AuthorizationSnapshot,
+    state: &AppState,
+) -> Result<(), AppError> {
+    let connection = conn(state)?;
+    state.with_admitted_key(submitted, |key| {
+        prompt::restore_from_trash(&connection, &id, key.is_some())
+    })
+}
+
+pub fn prompt_delete_permanent_at(
+    id: String,
+    submitted: AuthorizationSnapshot,
+    state: &AppState,
+) -> Result<(), AppError> {
+    let connection = conn(state)?;
+    state.with_admitted_key(submitted, |key| {
+        prompt::delete_permanent(&connection, &id, key.is_some())
+    })
+}
+
+pub fn prompt_empty_trash_at(
+    submitted: AuthorizationSnapshot,
+    state: &AppState,
+) -> Result<u64, AppError> {
+    let connection = conn(state)?;
+    state.with_admitted_key(submitted, |key| {
+        prompt::empty_trash(&connection, key.is_some())
+    })
+}
+
+pub fn prompt_trash_search(
+    query: TrashSearchQuery,
+    state: &AppState,
+) -> Result<PromptPage, AppError> {
+    super::with_access(state, || {
+        read_conn(state)
+            .and_then(|conn| prompt::search_trash_secure(&conn, &state.encryption, query))
+    })
+}
+
+pub fn prompt_trash_get_at(
+    id: String,
+    submitted: AuthorizationSnapshot,
+    state: &AppState,
+) -> Result<TrashPromptDetail, AppError> {
+    let connection = read_conn(state)?;
+    state.with_admitted_key(submitted, |key| {
+        prompt::get_trash_detail(&connection, key, &id)
+    })
 }
 
 /// The selection is a snapshot of explicit identities and versions, not a query.
