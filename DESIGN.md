@@ -16,6 +16,24 @@ own their automated checks and replay instructions. The
 owns foreground acceptance. Keep it and the parent spec open until the
 required interaction and visual evidence is complete.
 
+## Agreed Library changes, not implemented
+
+Confirmed on 2026-12-30 in [spec #80](https://github.com/bahayonghang/PromptHub/issues/80).
+"Current desktop" below still describes the shipped behavior. When a sub-issue
+lands, update its rule there and remove it here.
+
+- Keep the current results until the next page replaces them in one step.
+  Startup, lock, unlock and authorization changes still clear at once.
+- Show the active filters and total in one fixed line above the list, not in
+  the rail.
+- A plain click goes to one filter; Ctrl-click (Command on macOS) combines.
+  Inside the Library, Prompt library clears the rail filters and keeps the
+  keyword and sort. From another destination it only returns. Remove Recent. A real recently used view is separate future work.
+- Align rail names and counts, and show the manage button on hover or
+  keyboard focus. Use one selected style. Hide zero usage and the default
+  Text label in List and Grid.
+- Keep Acrylic and raise its tints. Settle the values by measurement.
+
 ## Current desktop
 
 Keep the system title bar, sizing frame and caption controls. On Windows 11
