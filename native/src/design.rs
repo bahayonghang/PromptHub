@@ -864,6 +864,152 @@ mod tests {
     }
 
     #[test]
+    fn acrylic_tints_raise_backdrop_protection_and_report_per_surface_contrast() {
+        use crate::window::Material;
+
+        let paint = |base: u32, fill: Rgba| u32::from(rgb(base).blend(rgba(u32::from(fill)))) >> 8;
+        let ratio = |paper: u32, foreground: u32| {
+            let a = luminance(paper);
+            let ink = paint(paper, rgb(foreground));
+            let b = luminance(ink);
+            (a.max(b) + 0.05) / (a.min(b) + 0.05)
+        };
+        let acrylic_light = [0xa0a0a0, 0xffffff, 0x80a0c0, 0xc09090];
+        let acrylic_dark = [0x181818, 0x666666, 0x604050, 0x305860];
+        let measure = |palette: Palette, pixels: &[u32; 4], tint: Rgba| {
+            let mut min_text = (f64::INFINITY, "", 0u32);
+            let mut min_mark = (f64::INFINITY, "", 0u32);
+            for &pixel in pixels {
+                let surface = paint(pixel, tint);
+                for (name, state) in [
+                    ("resting", rgba(0)),
+                    ("well", rgb(palette.well())),
+                    ("control", rgb(palette.control())),
+                    ("hover", rgb(palette.hover())),
+                    ("rail", rgb(palette.rail)),
+                ] {
+                    let paper = paint(surface, state);
+                    for fg in [palette.ink, palette.muted, palette.accent, palette.output()] {
+                        let r = ratio(paper, fg);
+                        if r < min_text.0 {
+                            min_text = (r, name, pixel);
+                        }
+                    }
+                    for mark in [palette.focus(), palette.edge(), palette.accent] {
+                        let r = ratio(paper, mark);
+                        if r < min_mark.0 {
+                            min_mark = (r, name, pixel);
+                        }
+                    }
+                }
+            }
+            let dark_rgb = paint(pixels[0], tint);
+            let bright_rgb = paint(pixels[1], tint);
+            let rgb_delta = [16, 8, 0]
+                .map(|shift| ((bright_rgb >> shift) & 255).abs_diff((dark_rgb >> shift) & 255));
+            let lum_delta = (luminance(bright_rgb) - luminance(dark_rgb)).abs();
+            (
+                min_text, min_mark, dark_rgb, bright_rgb, rgb_delta, lum_delta,
+            )
+        };
+
+        let cases = [
+            (
+                "Light Rail",
+                LIGHT,
+                &acrylic_light,
+                rgb(LIGHT.window()).alpha(0.36),
+                Material::Acrylic.navigation(LIGHT),
+                36,
+                65,
+            ),
+            (
+                "Light Reading",
+                LIGHT,
+                &acrylic_light,
+                rgb(LIGHT.sheet).alpha(0.58),
+                Material::Acrylic.reading(LIGHT),
+                58,
+                85,
+            ),
+            (
+                "Dark Rail",
+                DARK,
+                &acrylic_dark,
+                rgb(DARK.window()).alpha(0.38),
+                Material::Acrylic.navigation(DARK),
+                38,
+                65,
+            ),
+            (
+                "Dark Reading",
+                DARK,
+                &acrylic_dark,
+                rgb(DARK.sheet).alpha(0.60),
+                Material::Acrylic.reading(DARK),
+                60,
+                85,
+            ),
+        ];
+
+        for (label, palette, pixels, old_tint, new_tint, old_pct, new_pct) in cases {
+            assert_eq!(
+                u32::from(new_tint),
+                u32::from(rgb(u32::from(old_tint) >> 8).alpha(new_pct as f32 / 100.)),
+                "{label}: unexpected Acrylic tint"
+            );
+            let (old_text, old_mark, old_dark, old_bright, old_rgb_d, old_lum_d) =
+                measure(palette, pixels, old_tint);
+            let (new_text, new_mark, new_dark, new_bright, new_rgb_d, new_lum_d) =
+                measure(palette, pixels, new_tint);
+            eprintln!(
+                "{label}: old {old_pct}% text {:.3}:1 ({} #{:06x}), mark {:.3}:1 ({} #{:06x}), \
+                 dark #{old_dark:06x} vs bright #{old_bright:06x}, dRGB {old_rgb_d:?}, dLum {old_lum_d:.4} | \
+                 new {new_pct}% text {:.3}:1 ({} #{:06x}), mark {:.3}:1 ({} #{:06x}), \
+                 dark #{new_dark:06x} vs bright #{new_bright:06x}, dRGB {new_rgb_d:?}, dLum {new_lum_d:.4}",
+                old_text.0,
+                old_text.1,
+                old_text.2,
+                old_mark.0,
+                old_mark.1,
+                old_mark.2,
+                new_text.0,
+                new_text.1,
+                new_text.2,
+                new_mark.0,
+                new_mark.1,
+                new_mark.2,
+            );
+            assert!(
+                new_text.0 >= 4.5,
+                "{label}: text contrast {:.3}:1 ({} #{:06x}) below 4.5:1",
+                new_text.0,
+                new_text.1,
+                new_text.2
+            );
+            assert!(
+                new_mark.0 >= 3.0,
+                "{label}: indicator contrast {:.3}:1 ({} #{:06x}) below 3.0:1",
+                new_mark.0,
+                new_mark.1,
+                new_mark.2
+            );
+            assert!(
+                new_rgb_d.iter().zip(old_rgb_d).all(|(&new, old)| new < old),
+                "{label}: RGB spread did not decrease ({old_rgb_d:?} -> {new_rgb_d:?})"
+            );
+            assert!(
+                new_rgb_d.iter().any(|&d| d > 0),
+                "{label}: composite collapsed to opaque ({new_dark:06x} vs {new_bright:06x})"
+            );
+            assert!(
+                new_lum_d > 0. && new_lum_d < old_lum_d,
+                "{label}: luminance spread did not decrease while staying translucent ({old_lum_d:.4} -> {new_lum_d:.4})"
+            );
+        }
+    }
+
+    #[test]
     fn text_and_keyboard_focus_remain_legible_on_both_surfaces() {
         let mut settings = Settings::default();
         for family in ["airy-glass", "prompthub", "catppuccin", "claude"] {

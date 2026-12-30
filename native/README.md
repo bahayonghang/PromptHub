@@ -373,6 +373,11 @@ without a remaining restriction. Require immediate opaque output while blocked
 and restoration only when eligible. Verify caption drag, Snap, resize, taskbar
 and close behavior. Mark unavailable scenes unverified.
 
+Raised Acrylic tints (#87) use 65% on the rail and 85% on the reading surface
+in both light and dark (previously 36% / 58% light and 38% / 60% dark).
+Foreground synthetic-backdrop measurement against the old tints as reference
+remains pending in #88.
+
 ### Functional icons and offline notices (#72)
 
 Use the staged development pair offline, without a checkout or sidecar

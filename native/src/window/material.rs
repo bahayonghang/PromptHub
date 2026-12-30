@@ -84,9 +84,8 @@ impl Material {
 
     pub(crate) fn navigation(self, colors: Palette) -> Rgba {
         let fill = rgb(colors.window());
-        let dark = colors.sheet < colors.ink;
         match self {
-            Self::Acrylic => fill.alpha(if dark { 0.38 } else { 0.36 }),
+            Self::Acrylic => fill.alpha(0.65),
             Self::Mica | Self::MicaAlt => fill.alpha(0.12),
             _ => fill,
         }
@@ -96,7 +95,7 @@ impl Material {
         let fill = rgb(colors.sheet);
         let dark = colors.sheet < colors.ink;
         match self {
-            Self::Acrylic => fill.alpha(if dark { 0.60 } else { 0.58 }),
+            Self::Acrylic => fill.alpha(0.85),
             Self::Mica | Self::MicaAlt => fill.alpha(if dark { 0.48 } else { 0.52 }),
             _ => fill,
         }
