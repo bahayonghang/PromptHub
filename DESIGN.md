@@ -28,8 +28,7 @@ lands, update its rule there and remove it here.
   Inside the Library, Prompt library clears the rail filters and keeps the
   keyword and sort. From another destination it only returns. Remove Recent. A real recently used view is separate future work.
 - Align rail names and counts, and show the manage button on hover or
-  keyboard focus. Hide zero usage and the default Text label in List and
-  Grid.
+  keyboard focus.
 - Keep Acrylic and raise its tints. Settle the values by measurement.
 
 ## Current desktop
@@ -269,7 +268,12 @@ protected text out of accessible labels.
 
 [Library actions #70](https://github.com/bahayonghang/PromptHub/issues/70)
 share compact localized usage counts and two independent actions: Favorite
-and Copy. A first body click, Enter or accessible default invocation opens
+and Copy. In List and Grid, zero usage hides visible text while keeping the
+`prompt-count-<id>` cell mounted with its reserved width, scaled minimum
+height (20 units) and accessible zero label (for example `Uses: 0`) so the
+first use never shifts the title or actions. Details, the editor and the
+Dashboard keep showing the type and count, including zero. A first body
+click, Enter or accessible default invocation opens
 Content once. Do not wait for a second click. Arrow movement, Tab, assistive
 focus or selection, Space and Shift+Enter never open it. Lead accessible
 names with the public title, then the localized action and state. Do not
@@ -300,10 +304,18 @@ Invalidate reviewed work on scope or authorization change.
 
 [List and toolbar #65](https://github.com/bahayonghang/PromptHub/issues/65)
 keep the reading surface flat. Align a semibold title over a regular muted
-summary, using type and tags or date when a description is absent. Cap the
-reading column at 640 logical units and reserve 80 for right-aligned usage,
-both scaled with text. Reserve space for lock and pin marks outside the
-truncated title. Separate rows with a single quiet rule. Keep the hover
+summary. Start List titles and summaries on the same left edge as the search
+field, sort labels and footer (253 logical units at the default 1200 client),
+and end Copy, `layout-grid`, Refresh and the last pager button on one right
+edge (1180 at the default 1200 client). When a description is absent, omit
+the built-in `Text` label from the visible summary (showing tags or the
+update date so the second line is never blank), keep `Image` and `Video`
+visible, and resolve custom type names reactively from the type catalog
+(falling back to the built-in rules until ready or on failure). Keep the
+type, including `Text`, in the accessible name of `prompt-reading-<id>`.
+Cap the reading column at 640 logical units and reserve 80 for right-aligned
+usage, both scaled with text. Reserve space for lock and pin marks outside
+the truncated title. Separate rows with a single quiet rule. Keep the hover
 edge, press edge, focus outline, selection mark and batch check distinct.
 
 Keep the four sort keys together and reserve room for the direction arrow.
@@ -323,10 +335,14 @@ retains Grid navigation and semantics.
 Allow two semibold title lines and three regular description lines above
 an aligned usage count and action footer. If an enlarged toolbar leaves
 less than one band, reduce the line limits before clipping the actions.
-Show available type, update date and tags for missing or blank descriptions.
-Use only the search projection and existing type catalog. Keep private text
-out of locked cards and their accessible names. Preserve the visible prompt
-and scroll fraction across column, text scale and layout changes.
+Show available custom type names, update date and tags for missing or blank
+descriptions, omitting the built-in `Text` label from the visible preview
+while keeping `Image`, `Video` and the accessible type in
+`prompt-reading-<id>`. Use only the search projection and existing type
+catalog (falling back to the built-in rules until ready or on failure). Keep
+private text out of locked cards and their accessible names. Preserve the
+visible prompt and scroll fraction across column, text scale and layout
+changes.
 
 At default density, check for at least 10 complete list rows at 1200×800
 and 6 at 800×600 logical client size. For each ID verify the whole row,

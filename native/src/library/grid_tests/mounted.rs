@@ -16,6 +16,13 @@ mod bundle;
 mod commands;
 mod data;
 
+#[derive(Clone, Copy)]
+pub(super) enum TypesReply {
+    Loading,
+    Failed,
+    Ready,
+}
+
 // Mount the production library in NSH, without a desktop window, tray, or
 // system clipboard. Inspect the same frame and accessibility operations
 // handed to the native adapter, not a second model of the library.
@@ -146,9 +153,30 @@ impl Component for Fixture {
             .counts
             .value
             .set(Load::Ready(prompt_counts(&fixture.state).unwrap()));
-        live.context.types.value.set(Load::Ready(
-            prompthub_core::commands::prompt_type::prompt_type_list(&fixture.state).unwrap(),
-        ));
+        if let Some(updates) = engine_context::<tokio::sync::watch::Receiver<TypesReply>>() {
+            let mut updates = (*updates).clone();
+            let types = live.context.types.value;
+            let state = fixture.state.clone();
+            let apply = move |reply: TypesReply| {
+                types.set(match reply {
+                    TypesReply::Loading => Load::Loading,
+                    TypesReply::Failed => Load::Failed,
+                    TypesReply::Ready => Load::Ready(
+                        prompthub_core::commands::prompt_type::prompt_type_list(&state).unwrap(),
+                    ),
+                });
+            };
+            apply(*updates.borrow_and_update());
+            spawn(async move {
+                while updates.changed().await.is_ok() {
+                    apply(*updates.borrow_and_update());
+                }
+            });
+        } else {
+            live.context.types.value.set(Load::Ready(
+                prompthub_core::commands::prompt_type::prompt_type_list(&fixture.state).unwrap(),
+            ));
+        }
         live.context.folders.value.set(Load::Ready(Arc::new(
             prompthub_core::commands::folder::folder_list(&fixture.state).unwrap(),
         )));

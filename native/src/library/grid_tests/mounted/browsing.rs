@@ -385,8 +385,20 @@ fn populated_workbench_shows_complete_rows_and_usage_in_both_views() {
         }
         assert_eq!(
             window.text[&window.id(&format!("prompt-usage-{first}"))],
-            "×0"
+            ""
         );
+        assert!(
+            window
+                .label(&format!("prompt-count-{first}"))
+                .contains("Uses: 0")
+        );
+        let count_size = window
+            .core
+            .measure(window.id(&format!("prompt-count-{first}")))
+            .unwrap()
+            .frame
+            .size;
+        assert!(count_size.width.0 > 0. && count_size.height.0 > 0.);
         if prefix == "row" {
             window.press("layout-grid");
         }

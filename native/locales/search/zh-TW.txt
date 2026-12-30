@@ -1,9 +1,9 @@
-search=搜尋 Prompt...
+search=搜尋提示詞...
 clear=清除搜尋
 reset=清除篩選
-empty=找不到 Prompt
-local=你建立的 Prompt 會儲存在本機。
-read_failed=無法載入 Prompt
+empty=找不到提示詞
+local=你建立的提示詞會儲存在本機。
+read_failed=無法載入提示詞
 no_tags=尚無標籤
 previous=上一頁
 next=下一頁
