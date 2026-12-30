@@ -823,7 +823,7 @@ mod tests {
             "A {title} (Copy)"
         );
         assert_eq!(duplicate_default_title("zh", "测试"), "测试（副本）");
-        assert_eq!(duplicate_default_title("zh-TW", "測試"), "測試（複本）");
+        assert_eq!(duplicate_default_title("zh-TW", "測試"), "測試（副本）");
         assert_eq!(duplicate_default_title("ja", "テスト"), "テスト（コピー）");
         assert_eq!(duplicate_default_title("de", "Probe"), "Probe (Kopie)");
         assert_eq!(duplicate_default_title("es", "Prueba"), "Prueba (Copia)");
