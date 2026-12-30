@@ -799,7 +799,13 @@ fn empty_trash_uses_global_count_and_blocks_hidden_locked_private_prompt() {
 
     // Submitting while locked refuses with unlock guidance and deletes 0 rows.
     w.press("trash-confirm-submit");
-    w.until(|w| w.find("trash-confirm-status").is_some());
+    w.until(|w| {
+        w.find("trash-confirm-status").is_some()
+            && !w.nodes[&w.id("trash-confirm-submit")]
+                .accessibility
+                .state
+                .disabled
+    });
     assert!(w.text[&w.id("trash-confirm-status")].contains("Unlock"));
     assert!(w.find("trash-confirm-dialog").is_some());
     assert_eq!(trash_ids(&state).len(), 3);
