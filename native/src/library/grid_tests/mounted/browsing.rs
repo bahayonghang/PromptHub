@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 mod cards;
 mod dpi;
 mod list;
+mod states;
 
 fn desktop() -> EngineContext {
     EngineContext::default().with(commands::Workbench(nsh_core::element::Environment {
@@ -349,10 +350,12 @@ fn populated_workbench_shows_complete_rows_and_usage_in_both_views() {
             "sort-usage",
             "batch-toggle",
             "layout-grid",
-            "page-next",
+            "search-results",
         ] {
             assert!(in_view(&window, "workbench-content", action), "{action}");
         }
+        assert!(window.find("page-previous").is_none());
+        assert!(window.find("page-next").is_none());
     }
     window.press("sort-usage");
     window.until(|w| w.find("prompt-list").is_some());

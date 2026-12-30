@@ -218,6 +218,8 @@ struct Window {
     applied: HashMap<NodeId, u32>,
     text: HashMap<NodeId, String>,
     fills: HashMap<NodeId, u32>,
+    styles: HashMap<NodeId, nsh_core::ViewStyle>,
+    text_styles: HashMap<NodeId, nsh_core::ResolvedTextStyle>,
     drawings: Option<HashMap<NodeId, Arc<nsh_core::canvas::Drawing>>>,
     wake: mpsc::Receiver<()>,
     _runtime: tokio::runtime::Runtime,
@@ -262,6 +264,8 @@ impl Window {
             applied: HashMap::new(),
             text: HashMap::new(),
             fills: HashMap::new(),
+            styles: HashMap::new(),
+            text_styles: HashMap::new(),
             drawings: engine_context::<commands::ObserveIcons>().map(|_| HashMap::new()),
             wake,
             _runtime: runtime,
@@ -297,6 +301,9 @@ impl Window {
                     }
                     MountItem::Text { id, text, .. } => {
                         self.text.insert(id, text.text.clone());
+                        if let Some(span) = text.spans.first() {
+                            self.text_styles.insert(id, span.style);
+                        }
                     }
                     MountItem::Command {
                         id,
@@ -311,6 +318,7 @@ impl Window {
                     }
                     MountItem::ViewStyle { id, style } => {
                         self.fills.insert(id, style.background_color.0);
+                        self.styles.insert(id, *style);
                     }
                     MountItem::Canvas { id, drawing } => {
                         if let Some(drawings) = &mut self.drawings {
@@ -328,6 +336,8 @@ impl Window {
                         self.nodes.remove(&id);
                         self.text.remove(&id);
                         self.fills.remove(&id);
+                        self.styles.remove(&id);
+                        self.text_styles.remove(&id);
                         if let Some(drawings) = &mut self.drawings {
                             drawings.remove(&id);
                         }

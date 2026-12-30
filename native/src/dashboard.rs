@@ -355,16 +355,28 @@ fn tables(page: Signal<Page>, visit: Tabs, w: &'static Words, design: Memo<Desig
                         colors.sheet
                     })
                 })
+                .map(|tab| choice_feedback(tab, design))
                 .border_b(px(2.))
                 .border_color(move || {
                     let colors = design.get().colors;
-                    rgb(if selected.get() == section {
-                        colors.focus()
+                    if selected.get() == section {
+                        rgb(colors.focus()).into()
                     } else {
-                        colors.sheet
+                        AdaptiveColor::TRANSPARENT
+                    }
+                })
+                .hover(|s| {
+                    s.border_color(move || {
+                        let colors = design.get().colors;
+                        if selected.get() == section {
+                            rgb(colors.focus()).into()
+                        } else if colors.high_contrast() {
+                            rgb(colors.edge()).into()
+                        } else {
+                            AdaptiveColor::TRANSPARENT
+                        }
                     })
                 })
-                .map(|tab| choice_feedback(tab, design))
                 .child(text(label).max_w_full().font_weight(FontWeight::SEMIBOLD)),
         );
     }
