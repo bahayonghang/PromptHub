@@ -23,8 +23,18 @@ dev: build
         sys.exit("Could not open the installed library or activate its owner. Check the startup error and quit any running desktop, including the tray.")
 
 # Build the Release desktop and matching helper.
+[script("python", "-B", "-X", "utf8")]
 build: _graph
-    cargo build --locked --release --workspace --bins --target-dir target
+    import json, subprocess, sys
+    from pathlib import Path
+
+    # An explicit --target-dir disables managed target repair in wrappers such as mbx.
+    # Pin the output only when Cargo would put it outside the path used by dev and packaging.
+    metadata = subprocess.check_output(["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"])
+    command = ["cargo", "build", "--locked", "--release", "--workspace", "--bins"]
+    if Path(json.loads(metadata)["target_directory"]) != Path.cwd() / "target":
+        command.extend(["--target-dir", "target"])
+    sys.exit(subprocess.run(command).returncode)
 
 # Install both Release binaries into a new private prefix outside the checkout.
 [positional-arguments]
