@@ -536,6 +536,31 @@ static class GpuiChecks
         Reject(() => GpuiReplay.Transition(() => throw new InvalidDataException(), long.MaxValue));
         if (View(status).State != "loading" || View(status with { Name = "Could not load prompts · DB" },
             N("search-retry")).State != "failure") throw new InvalidDataException();
+        if (!GpuiView.IsAriaBusy("busy=true") ||
+            !GpuiView.IsAriaBusy("live=polite;busy=true;atomic=false") ||
+            !GpuiView.IsAriaBusy(" busy = TRUE ") ||
+            GpuiView.IsAriaBusy("busy=false") ||
+            GpuiView.IsAriaBusy("busy=true2") ||
+            GpuiView.IsAriaBusy("notbusy=true") ||
+            GpuiView.IsAriaBusy("") ||
+            GpuiView.IsAriaBusy(null) ||
+            GpuiView.IsAriaBusy(new object()))
+            throw new InvalidDataException("Wrong AriaProperties busy parsing");
+        var retained = new GpuiNode[] {
+            N("search-results", "1 to 25 of 25", 320, 740),
+            N("search-refresh", "Refresh", 700, 40),
+            N("prompt-list", "Prompt titles", 240, 128, 960, 600),
+            N("prompt-row-PH00001", "PH00001 x", 240, 128, 420, 52),
+        };
+        if (View(retained).State != "library") throw new InvalidDataException();
+        if (View(retained.Select(n => n.Id == "search-refresh" ? n with { Busy = true } : n).ToArray()).State != "loading")
+            throw new InvalidDataException("Busy refresh must report loading while rows stay mounted");
+        if (View(retained.Select(n => n.Id == "search-results" ? n with { Busy = true } : n).ToArray()).State != "loading")
+            throw new InvalidDataException("Busy status must report loading while rows stay mounted");
+        if (View([status with { Name = "Could not load prompts · DB", Busy = true }, N("search-retry")]).State != "loading")
+            throw new InvalidDataException("Busy failure retry must report loading");
+        if (View([status with { Name = "Could not load prompts · DB" }, N("search-refresh", "Refresh", 700, 40) with { Busy = true }, N("search-retry")]).State != "loading")
+            throw new InvalidDataException("Busy refresh over failure must report loading");
         var empty = status with { Name = "No prompts yet" };
         Reject(() => View(empty).Expect("library", 0));
         View(empty, N("prompt-new")).Expect("library", 0);

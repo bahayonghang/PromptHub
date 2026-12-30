@@ -39,7 +39,7 @@ fn only_context_scrolls_and_compact_filters_preserve_the_active_task() {
     window.scroll_to("nav-context-list", content.height.0 - frame.height.0);
     assert_eq!(positions(&window), before);
     window.press("filter-tag-alpha");
-    window.until(|w| w.find("prompt-list").is_some());
+    window.until(|w| w.settled() && w.find("prompt-list").is_some());
     let library = window.id("nav-library");
     window.core.set_viewport(size(px(720.), px(600.)));
     window.render();
@@ -473,7 +473,7 @@ fn commands_supersede_the_away_page_and_cancel_returns_only_to_the_launcher() {
         let held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
         window.press(command);
         drop(held);
-        window.until(|w| w.find("prompt-grid").is_some());
+        window.until(|w| w.settled() && w.find("prompt-grid").is_some());
         assert!(window.find("prompt-list").is_none());
         if command == "commands-view" {
             assert!(window.find("remove-tag-alpha").is_some());

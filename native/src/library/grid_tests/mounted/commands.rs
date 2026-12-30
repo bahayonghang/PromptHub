@@ -697,7 +697,9 @@ fn organize_batch_reselecting_a_refreshed_page_keeps_the_original_versions() {
     )
     .unwrap();
     press_label(&mut w, "Refresh library");
-    w.until(|w| w.find("filter-tag-changed").is_some() && w.find("prompt-list").is_some());
+    w.until(|w| {
+        w.settled() && w.find("filter-tag-changed").is_some() && w.find("prompt-list").is_some()
+    });
     assert_eq!(w.label("batch-count"), "Selected: 1 · Off page: 0");
     w.press("batch-page");
     w.press("batch-delete");
@@ -764,7 +766,7 @@ fn organize_batch_scope_changes_clear_visibly_but_recent_only_resets_order_witho
     w.invoke(&format!("prompt-row-{}", ids[1]));
     for sort in ["sort-created", "filter-recent", "filter-recent"] {
         w.press(sort);
-        w.until(|w| w.find("prompt-list").is_some());
+        w.until(|w| w.settled() && w.find("prompt-list").is_some());
         assert_eq!(w.label("batch-count"), "Selected: 1 · Off page: 0");
         assert!(w.find("batch-notice").is_none());
     }
@@ -786,7 +788,7 @@ fn organize_batch_scope_changes_clear_visibly_but_recent_only_resets_order_witho
             w.until(|w| w.find("search-reset").is_some());
             break;
         }
-        w.until(|w| w.find("prompt-list").is_some());
+        w.until(|w| w.settled() && w.find("prompt-list").is_some());
         w.invoke(&format!("prompt-row-{}", ids[1]));
         assert!(w.find("batch-notice").is_none());
     }
@@ -814,10 +816,10 @@ fn organize_batch_only_committed_search_changes_clear_checks_and_reject_old_page
     w.type_text("search-input", "", 2);
     w.compose_at("search-input", false);
     w.dispatch_search(&clock);
-    w.until(|w| w.find("prompt-list").is_some());
+    w.until(|w| w.settled() && w.find("prompt-list").is_some());
     w.type_text("search-input", "", 3);
     w.dispatch_search(&clock);
-    w.until(|w| w.find("prompt-list").is_some());
+    w.until(|w| w.settled() && w.find("prompt-list").is_some());
     assert_eq!(w.label("batch-count"), "Selected: 1 · Off page: 0");
     assert!(w.find("batch-notice").is_none());
     w.compose_at("search-input", true);
@@ -834,7 +836,7 @@ fn organize_batch_only_committed_search_changes_clear_checks_and_reject_old_page
     w.dispatch_search(&clock);
     w.until(|w| w.find("search-reset").is_some());
     w.press("search-clear");
-    w.until(|w| w.find("prompt-list").is_some());
+    w.until(|w| w.settled() && w.find("prompt-list").is_some());
     w.invoke(&format!("prompt-row-{}", ids[1]));
     late.send(()).unwrap();
     w.render();
@@ -866,7 +868,7 @@ fn organize_batch_favorites_command_compares_the_destination_not_the_intermediat
         w.press(source);
         w.command("mod+k");
         w.press("commands-favorites");
-        w.until(|w| w.find(&row).is_some());
+        w.until(|w| w.settled() && w.find(&row).is_some());
         assert!(w.find("remove-favorites").is_some());
         assert!(w.find("search-clear").is_none());
         assert_eq!(w.label(&row).contains("Selected"), expected);
@@ -906,7 +908,7 @@ fn organize_batch_freezes_reviewed_counts_and_retires_confirmation_on_scope_chan
     w.core
         .component_event(stale, EventKind::Press, &EventPayload::None);
     w.render();
-    w.until(|w| w.find("prompt-list").is_some());
+    w.until(|w| w.settled() && w.find("prompt-list").is_some());
     assert_eq!(w.label("batch-count"), "Selected: 0 · Off page: 0");
     assert_eq!(fetch_page(by_title(), &state).unwrap().total, 3);
 }
@@ -1122,9 +1124,17 @@ fn retry_reads_the_same_search_without_exposing_a_database_error() {
     let sort = window.id("sort-title");
     deny_prompt_reads(&state, || {
         window.type_text("search-input", "First", 1);
-        assert_eq!(
-            window.text[&window.id("search-results")],
-            "Loading prompts…"
+        assert_eq!(window.text[&window.id("search-results")], "1 to 1 of 1");
+        assert!(window.find(&format!("prompt-row-{id}")).is_some());
+        let refresh = &window.nodes[&window.id("search-refresh")]
+            .accessibility
+            .state;
+        assert!(refresh.busy && !refresh.disabled);
+        assert!(
+            window.nodes[&window.id("search-results")]
+                .accessibility
+                .state
+                .busy
         );
         window.dispatch_search(&clock);
         window.until(|w| w.find("search-retry").is_some());
@@ -2117,7 +2127,7 @@ fn library_commands_only_leave_a_dirty_editor_after_approval() {
     window.command("mod+k");
     window.press("editor-discard");
     window.press("commands-favorites");
-    window.until(|w| !w.titles("prompt-row-").is_empty());
+    window.until(|w| w.settled() && !w.titles("prompt-row-").is_empty());
     assert!(window.find("prompt-editor").is_none());
     assert!(
         window.nodes[&window.id("filter-favorites")]
@@ -2411,7 +2421,9 @@ fn dashboard_and_settings_can_launch_all_four_commands() {
         assert!(window.find("search-input").is_none());
         window.command("mod+k");
         window.press("commands-favorites");
-        window.until(|w| w.titles("prompt-row-").len() + w.titles("prompt-card-").len() == 2);
+        window.until(|w| {
+            w.settled() && w.titles("prompt-row-").len() + w.titles("prompt-card-").len() == 2
+        });
         assert!(
             window.nodes[&window.id("filter-favorites")]
                 .accessibility

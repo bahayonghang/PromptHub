@@ -338,6 +338,7 @@ impl Session {
             || !self.visible.get()
             || self.panel.host.covers_content()
             || self.composing()
+            || self.pending.get_untracked()
             || self.modal_active()
         {
             return;
@@ -552,7 +553,10 @@ impl Session {
         let selected = self.organize.selection.get_untracked();
         let auth = self.panel.state.authorization_snapshot().ok();
         let off_page = if matches!(goal, Goal::Move | Goal::AddTags | Goal::Delete) {
-            if selected.is_empty() || !self.organize.batch.get_untracked() {
+            if selected.is_empty()
+                || !self.organize.batch.get_untracked()
+                || self.pending.get_untracked()
+            {
                 return None;
             }
             if auth.is_none() || auth != self.page_authorization.get() {
@@ -638,7 +642,6 @@ impl Session {
                 } else if let Some(target) = focus {
                     live.reload(false, None);
                     live.context.counts.refresh(&live.panel);
-                    live.context.favorite_count.set(None);
                     after_render(move || target.focus());
                 }
             });

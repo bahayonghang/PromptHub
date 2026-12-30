@@ -37,6 +37,7 @@ impl Component for Fixture {
             provide_context((*delay).clone());
         }
         let page = fetch_page(fixture.query.clone(), &fixture.state).unwrap();
+        let initial_offset = page.offset;
         let settings = signal(Rc::new(settings_get(&fixture.state).unwrap()));
         let reading = signal(Reading::default());
         if let Some(updates) = engine_context::<tokio::sync::watch::Receiver<Reading>>() {
@@ -136,6 +137,11 @@ impl Component for Fixture {
             workbench::NavigationWidth::read(&fixture.state),
         );
         live.search.borrow_mut().view.scope(fixture.query.clone());
+        let mut published = fixture.query.clone();
+        if initial_offset != published.offset.unwrap_or_default() {
+            published.offset = Some(initial_offset);
+        }
+        live.published_query.replace(Some(published));
         live.context
             .counts
             .value
@@ -275,6 +281,10 @@ impl Window {
     }
 
     fn render(&mut self) {
+        self.render_commits(|_| {});
+    }
+
+    fn render_commits(&mut self, mut visit: impl FnMut(&Self)) {
         let mut updates = 0;
         for _ in 0..64 {
             self.core.run_component_tasks();
@@ -292,6 +302,7 @@ impl Window {
                 }
                 updates += 1;
             }
+            let had_batch = batch.is_some();
             for item in batch.into_iter().flat_map(|batch| batch.items) {
                 match item {
                     MountItem::TreeOrder(ids) => self.order = ids,
@@ -349,6 +360,9 @@ impl Window {
                     _ => {}
                 }
             }
+            if had_batch {
+                visit(self);
+            }
             for event in events {
                 match event {
                     JsEvent::Event(id, kind, data) => {
@@ -367,14 +381,24 @@ impl Window {
         panic!("NSH library did not settle");
     }
 
+    fn settled(&self) -> bool {
+        self.find("search-results")
+            .is_some_and(|id| !self.nodes[&id].accessibility.state.busy)
+    }
+
     #[track_caller]
     fn until(&mut self, ready: impl Fn(&Self) -> bool) {
+        self.until_observing(ready, |_| {});
+    }
+
+    #[track_caller]
+    fn until_observing(&mut self, ready: impl Fn(&Self) -> bool, mut visit: impl FnMut(&Self)) {
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         while !ready(self) {
             self.wake
                 .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
                 .expect("no native publication");
-            self.render();
+            self.render_commits(&mut visit);
         }
     }
 
@@ -444,6 +468,7 @@ impl Window {
             w.find("organize-dialog").is_none()
                 && w.find("filter-tag-alpha").is_some()
                 && w.find("prompt-list").is_some()
+                && w.settled()
         });
     }
 
@@ -879,7 +904,7 @@ fn organize_folders_reject_cycles_reorder_siblings_and_restore_nested_scope() {
     window.press("filter-tag-alpha");
     window.press("filter-tag-beta");
     window.press(&filter(&c));
-    window.until(|w| w.titles("prompt-row-") == ids);
+    window.until(|w| w.settled() && w.titles("prompt-row-") == ids);
     window.press("remove-folder");
     assert!(window.find("remove-folder").is_none());
     window.press(&filter(&c));
