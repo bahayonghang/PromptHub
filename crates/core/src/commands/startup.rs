@@ -257,16 +257,50 @@ mod tests {
         assert!(!state.config_path.exists());
     }
 
-    fn seed_library(db: &std::path::Path, old: bool) {
+    fn has_deleted_at(conn: &rusqlite::Connection) -> bool {
+        let mut stmt = conn.prepare("PRAGMA table_info(prompts)").unwrap();
+        let names: Vec<String> = stmt
+            .query_map([], |row| row.get::<_, String>(1))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        names.iter().any(|name| name == "deleted_at")
+    }
+
+    fn seed_library_version(db: &std::path::Path, version: u32) {
         let conn = rusqlite::Connection::open(db).unwrap();
         storage::init_schema(&conn).unwrap();
-        if old {
+        if version <= 8 {
+            conn.execute_batch(
+                "DROP INDEX IF EXISTS idx_prompts_deleted_at;
+                 ALTER TABLE prompts DROP COLUMN deleted_at;",
+            )
+            .unwrap();
+            assert!(
+                !has_deleted_at(&conn),
+                "historical v{version} fixture must not contain deleted_at"
+            );
+        }
+        if version == 7 {
             conn.execute_batch("DROP TABLE prompt_usage_events; PRAGMA user_version = 7;")
                 .unwrap();
+        } else if version == 8 {
+            conn.execute_batch("PRAGMA user_version = 8;").unwrap();
         }
     }
 
-    fn live_fixture(root: &std::path::Path, redirected: bool, old: bool) -> AppState {
+    fn seed_library(db: &std::path::Path, old: bool) {
+        seed_library_version(
+            db,
+            if old {
+                7
+            } else {
+                storage::CURRENT_SCHEMA_VERSION
+            },
+        );
+    }
+
+    fn live_fixture_version(root: &std::path::Path, redirected: bool, version: u32) -> AppState {
         let mut data = root.join("data");
         std::fs::create_dir(&data).unwrap();
         if redirected {
@@ -275,11 +309,23 @@ mod tests {
             let config = serde_json::json!({"dataPath": data, "updatedAt": "fixture"});
             std::fs::write(data_path::bootstrap_config_path(root), config.to_string()).unwrap();
         }
-        seed_library(&data.join(data_path::DATABASE_FILE_NAME), old);
+        seed_library_version(&data.join(data_path::DATABASE_FILE_NAME), version);
         let state = existing_state(root);
         assert!(state.init_failure().is_none());
         assert_eq!(state.paths.data, data);
         state
+    }
+
+    fn live_fixture(root: &std::path::Path, redirected: bool, old: bool) -> AppState {
+        live_fixture_version(
+            root,
+            redirected,
+            if old {
+                7
+            } else {
+                storage::CURRENT_SCHEMA_VERSION
+            },
+        )
     }
 
     #[test]
@@ -489,6 +535,86 @@ mod tests {
         writer
             .execute_batch("DELETE FROM prompt_usage_events")
             .unwrap();
+        assert!(has_deleted_at(&writer));
+    }
+
+    #[test]
+    fn live_launch_upgrades_the_selected_library_after_a_v8_snapshot() {
+        let root = TempDir::new().unwrap();
+        let state = live_fixture_version(root.path(), true, 8);
+        let db = database_path(&state.paths);
+        {
+            let conn = rusqlite::Connection::open(&db).unwrap();
+            conn.execute(
+                "INSERT INTO prompts (id, title, user_prompt, created_at, updated_at) VALUES ('v8p', 'V8', 'body', 1, 2)",
+                [],
+            )
+            .unwrap();
+        }
+        run_startup(&state).unwrap();
+        assert!(state.is_ready());
+        let backups = sync::backup_list(&state.paths.backup).unwrap();
+        assert_eq!(backups.len(), 1);
+        let snapshot = state
+            .paths
+            .backup
+            .join(&backups[0].id)
+            .join("data/prompthub.db");
+        let reader = rusqlite::Connection::open_with_flags(
+            snapshot,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        assert_eq!(storage::schema_version(&reader).unwrap(), 8);
+        assert!(!has_deleted_at(&reader));
+        let pool = state.pool.lock().unwrap();
+        let writer = pool.as_ref().unwrap().get().unwrap();
+        assert_eq!(
+            storage::schema_version(&writer).unwrap(),
+            storage::CURRENT_SCHEMA_VERSION
+        );
+        assert!(has_deleted_at(&writer));
+        let kept: (String, Option<i64>) = writer
+            .query_row(
+                "SELECT title, deleted_at FROM prompts WHERE id = 'v8p'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(kept, ("V8".to_string(), None));
+    }
+
+    #[test]
+    fn live_launch_rolls_back_failed_v9_migration_and_preserves_v8_library() {
+        let root = TempDir::new().unwrap();
+        let state = live_fixture_version(root.path(), true, 8);
+        let db = database_path(&state.paths);
+        {
+            let conn = rusqlite::Connection::open(&db).unwrap();
+            conn.execute(
+                "INSERT INTO prompts (id, title, user_prompt, created_at, updated_at) VALUES ('v8p', 'Kept', 'body', 1, 2)",
+                [],
+            )
+            .unwrap();
+        }
+        let selected = state.selected_database.as_ref().unwrap();
+        let backup =
+            sync::backup_before_migration(&state.paths.data, &state.paths.backup, Some(selected))
+                .unwrap()
+                .unwrap();
+        let err = storage::upgrade_existing_with_injected_failure_for_test(&db, selected, backup)
+            .unwrap_err();
+        assert!(err.message.contains("failed to apply schema migration 9"));
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        assert_eq!(storage::schema_version(&conn).unwrap(), 8);
+        assert!(!has_deleted_at(&conn));
+        let title: String = conn
+            .query_row("SELECT title FROM prompts WHERE id = 'v8p'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(title, "Kept");
+        assert_eq!(sync::backup_list(&state.paths.backup).unwrap().len(), 1);
     }
 
     #[test]

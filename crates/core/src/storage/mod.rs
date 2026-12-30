@@ -50,7 +50,7 @@ pub type DbPool = Pool<SqliteConnectionManager>;
 pub(crate) const BUSY_TIMEOUT_MS: u64 = 5_000;
 
 /// Latest ordered schema migration understood by this binary.
-pub const CURRENT_SCHEMA_VERSION: u32 = 8;
+pub const CURRENT_SCHEMA_VERSION: u32 = 9;
 
 struct Migration {
     version: u32,
@@ -423,6 +423,12 @@ CREATE INDEX IF NOT EXISTS idx_usage_events_used_at ON prompt_usage_events(used_
 CREATE INDEX IF NOT EXISTS idx_usage_events_prompt ON prompt_usage_events(prompt_id, used_at);
 "#,
     },
+    Migration {
+        version: 9,
+        // Nullable soft-delete timestamp (epoch milliseconds) backing Trash.
+        // Rows with `deleted_at IS NULL` belong to the Active Library.
+        sql: "ALTER TABLE prompts ADD COLUMN deleted_at INTEGER;\nCREATE INDEX IF NOT EXISTS idx_prompts_deleted_at ON prompts(deleted_at);\n",
+    },
 ];
 
 /// r2d2 connection customizer that applies the Storage_Engine PRAGMAs to every
@@ -500,6 +506,15 @@ pub(crate) fn upgrade_existing(
     selected: &ExistingDatabase,
     backup: MigrationSnapshot,
 ) -> Result<(), AppError> {
+    upgrade_existing_with_migrations(path, selected, backup, MIGRATIONS)
+}
+
+fn upgrade_existing_with_migrations(
+    path: &std::path::Path,
+    selected: &ExistingDatabase,
+    backup: MigrationSnapshot,
+    migrations: &[Migration],
+) -> Result<(), AppError> {
     let conn = existing_manager(path, selected.clone())
         .connect()
         .map_err(|e| AppError::io(format!("cannot open database for migration: {e}")))?;
@@ -512,7 +527,7 @@ pub(crate) fn upgrade_existing(
         .map_err(|e| AppError::io(format!("cannot begin live migration: {e}")))?;
     selected.check(path, &tx)?;
     backup.verify(&tx)?;
-    migrate_from(MIGRATIONS, selected.version, |migration| {
+    migrate_from(migrations, selected.version, |migration| {
         selected
             .at_version(migration.version - 1)
             .check(path, &tx)?;
@@ -520,6 +535,19 @@ pub(crate) fn upgrade_existing(
     })?;
     tx.commit()
         .map_err(|e| AppError::io(format!("cannot commit live migration: {e}")))
+}
+
+#[cfg(test)]
+pub(crate) fn upgrade_existing_with_injected_failure_for_test(
+    path: &std::path::Path,
+    selected: &ExistingDatabase,
+    backup: MigrationSnapshot,
+) -> Result<(), AppError> {
+    let failing = [Migration {
+        version: CURRENT_SCHEMA_VERSION,
+        sql: "ALTER TABLE prompts ADD COLUMN deleted_at INTEGER;\nTHIS IS INVALID SQL;\n",
+    }];
+    upgrade_existing_with_migrations(path, selected, backup, &failing)
 }
 
 pub(crate) fn open_existing_pool(
@@ -712,7 +740,8 @@ CREATE TABLE IF NOT EXISTS prompts (
   notes TEXT,
   last_ai_response TEXT,
   created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
+  updated_at INTEGER NOT NULL,
+  deleted_at INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS prompt_references (
@@ -905,6 +934,7 @@ CREATE INDEX IF NOT EXISTS idx_prompts_favorite ON prompts(is_favorite);
 CREATE INDEX IF NOT EXISTS idx_prompts_pinned   ON prompts(is_pinned);
 CREATE INDEX IF NOT EXISTS idx_prompts_created  ON prompts(created_at);
 CREATE INDEX IF NOT EXISTS idx_prompts_usage    ON prompts(usage_count);
+CREATE INDEX IF NOT EXISTS idx_prompts_deleted_at ON prompts(deleted_at);
 CREATE INDEX IF NOT EXISTS idx_versions_prompt  ON prompt_versions(prompt_id);
 CREATE INDEX IF NOT EXISTS idx_versions_parent  ON prompt_versions(parent_revision_id);
 CREATE INDEX IF NOT EXISTS idx_prompts_type_definition ON prompts(type_definition_id);
@@ -963,6 +993,7 @@ mod tests {
         "idx_prompts_pinned",
         "idx_prompts_created",
         "idx_prompts_usage",
+        "idx_prompts_deleted_at",
         "idx_versions_prompt",
         "idx_versions_parent",
         "idx_prompts_type_definition",
@@ -1298,7 +1329,9 @@ mod tests {
         assert!(manager.connect().is_err(), "accepted an older schema");
         let foreign = Connection::open(&db).unwrap();
         foreign
-            .execute_batch("DROP TABLE prompt_versions; PRAGMA user_version = 8;")
+            .execute_batch(&format!(
+                "DROP TABLE prompt_versions; PRAGMA user_version = {CURRENT_SCHEMA_VERSION};"
+            ))
             .unwrap();
         drop(foreign);
         assert!(manager.connect().is_err(), "accepted a foreign schema");
@@ -1707,5 +1740,41 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM prompt_runs", [], |row| row.get(0))
             .unwrap();
         assert_eq!(remaining, 0);
+    }
+
+    #[test]
+    fn schema_v9_upgrade_adds_deleted_at_and_index_and_preserves_data() {
+        let pool = create_memory_pool().unwrap();
+        let conn = pool.get().unwrap();
+        conn.execute_batch(
+            r#"
+            CREATE TABLE prompts (
+              id TEXT PRIMARY KEY,
+              title TEXT NOT NULL,
+              user_prompt TEXT NOT NULL,
+              usage_count INTEGER NOT NULL DEFAULT 0,
+              created_at INTEGER NOT NULL,
+              updated_at INTEGER NOT NULL
+            );
+            INSERT INTO prompts VALUES ('p1','Kept','body',7,1,2);
+            PRAGMA user_version = 8;
+            "#,
+        )
+        .unwrap();
+
+        run_migrations(&conn, MIGRATIONS).unwrap();
+        run_migrations(&conn, MIGRATIONS).unwrap();
+
+        assert_eq!(schema_version(&conn).unwrap(), CURRENT_SCHEMA_VERSION);
+        let indexes = names_of_type(&conn, "index");
+        assert!(indexes.iter().any(|name| name == "idx_prompts_deleted_at"));
+        let row: (String, i64, Option<i64>) = conn
+            .query_row(
+                "SELECT title, usage_count, deleted_at FROM prompts WHERE id = 'p1'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(row, ("Kept".to_string(), 7, None));
     }
 }

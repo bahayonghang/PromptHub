@@ -88,14 +88,14 @@ pub(crate) fn has_sync_triggers(conn: &Connection) -> rusqlite::Result<bool> {
     Ok(true)
 }
 
-/// Rebuilds `prompts_fts` from current non-private `prompts` when the index is
+/// Rebuilds `prompts_fts` from current active non-private `prompts` when the index is
 /// empty or its row count does not match. Uses an explicit `INSERT ... SELECT`
-/// rather than FTS5 `rebuild`, which would index private bodies from the
+/// rather than FTS5 `rebuild`, which would index private or trashed bodies from the
 /// external content table.
 fn rebuild_fts_if_stale(conn: &Connection) -> Result<(), AppError> {
     let public_prompts: i64 = conn
         .query_row(
-            "SELECT COUNT(*) FROM prompts WHERE is_private = 0",
+            "SELECT COUNT(*) FROM prompts WHERE is_private = 0 AND deleted_at IS NULL",
             [],
             |row| row.get(0),
         )
@@ -121,7 +121,7 @@ INSERT INTO prompts_fts(prompts_fts) VALUES('delete-all');
 INSERT INTO prompts_fts(rowid, title, description, system_prompt, user_prompt, tags)
 SELECT rowid, title, description, system_prompt, user_prompt, tags
 FROM prompts
-WHERE is_private = 0;
+WHERE is_private = 0 AND deleted_at IS NULL;
 "#,
     )
     .map_err(|e| AppError::internal(format!("failed to rebuild FTS index: {e}")))?;
@@ -148,13 +148,13 @@ const SYNC_TRIGGERS: [&str; 3] = [
     r#"CREATE TRIGGER prompts_ai AFTER INSERT ON prompts BEGIN
   INSERT INTO prompts_fts(rowid, title, description, system_prompt, user_prompt, tags)
   SELECT NEW.rowid, NEW.title, NEW.description, NEW.system_prompt, NEW.user_prompt, NEW.tags
-  WHERE NEW.is_private = 0;
+  WHERE NEW.is_private = 0 AND NEW.deleted_at IS NULL;
 END"#,
     // External-content FTS5 needs the old values to remove a document.
     r#"CREATE TRIGGER prompts_ad AFTER DELETE ON prompts BEGIN
   INSERT INTO prompts_fts(prompts_fts, rowid, title, description, system_prompt, user_prompt, tags)
   SELECT 'delete', OLD.rowid, OLD.title, OLD.description, OLD.system_prompt, OLD.user_prompt, OLD.tags
-  WHERE OLD.is_private = 0;
+  WHERE OLD.is_private = 0 AND OLD.deleted_at IS NULL;
 END"#,
     // Skip the rewrite for usage-count-only updates (copy tracking).
     r#"CREATE TRIGGER prompts_au AFTER UPDATE ON prompts
@@ -164,13 +164,14 @@ WHEN NEW.title IS NOT OLD.title
   OR NEW.user_prompt IS NOT OLD.user_prompt
   OR NEW.tags IS NOT OLD.tags
   OR NEW.is_private IS NOT OLD.is_private
+  OR NEW.deleted_at IS NOT OLD.deleted_at
 BEGIN
   INSERT INTO prompts_fts(prompts_fts, rowid, title, description, system_prompt, user_prompt, tags)
   SELECT 'delete', OLD.rowid, OLD.title, OLD.description, OLD.system_prompt, OLD.user_prompt, OLD.tags
-  WHERE OLD.is_private = 0;
+  WHERE OLD.is_private = 0 AND OLD.deleted_at IS NULL;
   INSERT INTO prompts_fts(rowid, title, description, system_prompt, user_prompt, tags)
   SELECT NEW.rowid, NEW.title, NEW.description, NEW.system_prompt, NEW.user_prompt, NEW.tags
-  WHERE NEW.is_private = 0;
+  WHERE NEW.is_private = 0 AND NEW.deleted_at IS NULL;
 END"#,
 ];
 
@@ -428,5 +429,63 @@ mod tests {
         let conn = setup();
         insert_prompt(&conn, "p1", "Searchable Term", "content", "[]");
         assert_eq!(match_count(&conn, "Searchable"), 1);
+    }
+
+    #[test]
+    fn soft_delete_restore_and_rebuild_keep_fts_active_only() {
+        let conn = setup_schema_only();
+        conn.execute_batch(
+            "INSERT INTO prompts (id, title, user_prompt, tags, created_at, updated_at, is_private, deleted_at) VALUES
+             ('pub-active', 'ActiveToken', 'body', '[]', 0, 0, 0, NULL),
+             ('pub-trashed', 'TrashedToken', 'body', '[]', 0, 0, 0, 100),
+             ('priv-active', 'SecretActive', 'body', '[]', 0, 0, 1, NULL),
+             ('priv-trashed', 'SecretTrashed', 'body', '[]', 0, 0, 1, 200);",
+        )
+        .unwrap();
+
+        init_fts(&conn).unwrap();
+        assert_eq!(match_count(&conn, "ActiveToken"), 1);
+        assert_eq!(match_count(&conn, "TrashedToken"), 0);
+        assert_eq!(match_count(&conn, "SecretActive"), 0);
+        assert_eq!(match_count(&conn, "SecretTrashed"), 0);
+        let docsize = |conn: &Connection| -> i64 {
+            conn.query_row("SELECT COUNT(*) FROM prompts_fts_docsize", [], |row| {
+                row.get(0)
+            })
+            .unwrap()
+        };
+        assert_eq!(docsize(&conn), 1);
+
+        // Soft-deleting removes the row from FTS in the same transaction.
+        conn.execute(
+            "UPDATE prompts SET deleted_at = 300 WHERE id = 'pub-active'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(match_count(&conn, "ActiveToken"), 0);
+        assert_eq!(docsize(&conn), 0);
+
+        // Mutating a trashed prompt must not re-index it.
+        conn.execute(
+            "UPDATE prompts SET title = 'StillHiddenToken' WHERE id = 'pub-active'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(match_count(&conn, "StillHiddenToken"), 0);
+        assert_eq!(docsize(&conn), 0);
+
+        // Restoring re-indexes the row.
+        conn.execute(
+            "UPDATE prompts SET deleted_at = NULL WHERE id = 'pub-active'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(match_count(&conn, "StillHiddenToken"), 1);
+        assert_eq!(docsize(&conn), 1);
+
+        // Permanently deleting a trashed row must leave docsize untouched.
+        conn.execute("DELETE FROM prompts WHERE id = 'pub-trashed'", [])
+            .unwrap();
+        assert_eq!(docsize(&conn), 1);
     }
 }
