@@ -242,7 +242,7 @@ sealed partial class GpuiView(Box client, GpuiNode[] nodes, bool baseline = fals
             if (!Contains(dialog.Area, Region)) throw new InvalidDataException();
             return;
         }
-        if (!baseline && (state == "favorites" || (state is "grid" or "no-matches" && HasRailFilter)))
+        if (!baseline && (state == "favorites" || (state is "library" or "a" or "ab" or "grid" or "no-matches" && HasRailFilter)))
         {
             // Filtered Library pages leave Prompt library unselected in #83+.
             if (nodes.Any(n => n.Selected == true)) throw new InvalidDataException();

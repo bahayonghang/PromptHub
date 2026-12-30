@@ -507,6 +507,53 @@ static class GpuiChecks
         var baselineRows = favorites.Select((id, i) => N($"prompt-row-{id}", Title(id), new(240, 100 + 56*i, 800, 56))).ToArray();
         new GpuiView(client, [library with { Selected = true }, .. controls, .. baselineRows], baseline: true).Expect("favorites", 25);
         Reject(() => new GpuiView(client, [library, .. controls, .. baselineRows], baseline: true).Expect("favorites", 25));
+
+        // Non-Favorites filtered List, Grid and no-matches pages also leave Prompt library unselected.
+        var allCount = N("search-results", "1 to 5 of 5", new(240, 740, 140, 32));
+        GpuiNode[] listRows = Enumerable.Range(1, 5).SelectMany((n, i) => Row($"PH{n:00000}", 100 + 56 * i)).ToArray();
+        var listControls = controls.Select(n => n.Id switch {
+            "remove-favorites" => N("remove-folder", "Remove folder", new(240, 48, 120, 32)),
+            "search-results" => allCount,
+            _ => n
+        }).ToArray();
+        new GpuiView(client, [library, .. listControls, .. listRows], workbench: true).Expect("library", 5);
+        Reject(() => new GpuiView(client, [library with { Selected = true }, .. listControls, .. listRows], workbench: true).Expect("library", 5));
+        var baselineListRows = Enumerable.Range(1, 5).Select((n, i) => N($"prompt-row-PH{n:00000}", Title($"PH{n:00000}"), new(240, 100 + 56 * i, 800, 56))).ToArray();
+        new GpuiView(client, [library with { Selected = true }, .. listControls, .. baselineListRows], baseline: true).Expect("library", 5);
+
+        GpuiNode[] Card(string id, int x, int y) => [
+            N($"prompt-cell-{id}", Title(id), new(x, y, 304, 172)),
+            N($"prompt-card-{id}", Title(id) + " · Edit prompt", new(x, y, 304, 120))
+                with { Kind = System.Windows.Automation.ControlType.Button },
+            N($"prompt-reading-{id}", Title(id) + " · Preview", new(x + 8, y + 8, 288, 108)),
+            N($"prompt-count-{id}", "Uses: 0", new(x + 8, y + 132, 140, 24)),
+            N($"prompt-favorite-{id}", Title(id) + " · Favorite", new(x + 176, y + 124, 36, 36)),
+            N($"prompt-copy-{id}", Title(id) + " · Copy", new(x + 256, y + 124, 36, 36))
+        ];
+        var gridCards = Enumerable.Range(1, 5).SelectMany((n, i) => Card($"PH{n:00000}", 248 + 320 * (i % 3), 108 + 188 * (i / 3))).ToArray();
+        var gridControls = controls.Select(n => n.Id switch {
+            "remove-favorites" => N("remove-tag-alpha", "Remove alpha", new(240, 48, 120, 32)),
+            "layout-list" => n with { Toggled = false },
+            "layout-grid" => n with { Toggled = true },
+            "prompt-list" => N("prompt-grid", "Prompt titles", new(240, 100, 960, 600)) with { Kind = System.Windows.Automation.ControlType.DataGrid },
+            "search-results" => allCount,
+            _ => n
+        }).ToArray();
+        new GpuiView(client, [library, .. gridControls, .. gridCards], workbench: true).Expect("grid", 5);
+        Reject(() => new GpuiView(client, [library with { Selected = true }, .. gridControls, .. gridCards], workbench: true).Expect("grid", 5));
+        Reject(() => new GpuiView(client, [library, .. gridControls.Where(n => n.Id != "remove-tag-alpha"), .. gridCards], workbench: true).Expect("grid", 5));
+
+        GpuiNode[] emptyFiltered = [
+            library,
+            N("nav-settings", "Settings", new(0, 740, 120, 32)),
+            N("search-input", "", new(240, 8, 300, 32)) with { Value = "abc" },
+            N("remove-tag-alpha", "Remove alpha", new(240, 48, 120, 32)),
+            N("search-results", "No prompts found", new(240, 360, 180, 32)),
+            N("search-reset", "Reset filters", new(240, 400, 120, 32))
+        ];
+        new GpuiView(client, emptyFiltered, workbench: true).Expect("abc", 25);
+        Reject(() => new GpuiView(client, [library with { Selected = true }, .. emptyFiltered.Skip(1)], workbench: true).Expect("abc", 25));
+        Reject(() => new GpuiView(client, emptyFiltered.Where(n => n.Id != "remove-tag-alpha").ToArray(), workbench: true).Expect("abc", 25));
     }
 
     static void DiagnosticDpi()
