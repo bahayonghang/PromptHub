@@ -121,9 +121,9 @@ impl Row {
             }
             line.push_str(first_line(description));
         } else {
-            let label = custom
-                .map(first_line)
-                .or_else(|| (include_text || self.kind != PromptType::Text).then(|| self.kind(words)));
+            let label = custom.map(first_line).or_else(|| {
+                (include_text || self.kind != PromptType::Text).then(|| self.kind(words))
+            });
             if let Some(label) = label {
                 line.push_str(label);
             }
@@ -1101,7 +1101,10 @@ mod tests {
             ..item.clone()
         });
         assert_eq!(no_tags.visible_subtitle(words, None), "2026-05-04");
-        assert_eq!(no_tags.accessible_subtitle(words, None), "Text · 2026-05-04");
+        assert_eq!(
+            no_tags.accessible_subtitle(words, None),
+            "Text · 2026-05-04"
+        );
         for (kind, label) in [(PromptType::Image, "Image"), (PromptType::Video, "Video")] {
             let media = Row::from(&PromptListItem {
                 prompt_type: kind,

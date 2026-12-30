@@ -377,7 +377,12 @@ fn list_and_grid_omit_default_text_and_resolve_custom_types_reactively() {
         Some(analysis.id),
         vec!["alpha"],
     );
-    let custom_image = create("A6 custom image", Some("image"), Some(storyboard.id), vec![]);
+    let custom_image = create(
+        "A6 custom image",
+        Some("image"),
+        Some(storyboard.id),
+        vec![],
+    );
 
     let check = |w: &Window, grid: bool, ready: bool| {
         let visible = |id: &str| {
@@ -397,7 +402,8 @@ fn list_and_grid_omit_default_text_and_resolve_custom_types_reactively() {
                 format!("{date} · alpha, beta, gamma")
             );
             assert!(
-                reading(&plain_text_tags.id).ends_with(&format!(" · Text · {date} · alpha, beta, gamma"))
+                reading(&plain_text_tags.id)
+                    .ends_with(&format!(" · Text · {date} · alpha, beta, gamma"))
             );
         } else {
             assert_eq!(visible(&plain_text_tags.id), "alpha, beta +1");
