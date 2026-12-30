@@ -522,14 +522,25 @@ fn saving_only_edited_fields_preserves_concurrent_changes_and_duplicate_history(
         .unwrap();
         editor.body.set("Shorter".into());
         editor.act(Action::Go(Intent::Duplicate), state);
-        let Effect::Run(duplicate) = perform(editor, state, Action::Save) else {
+        assert!(editor.layer.get() == Layer::Changes);
+        let Effect::Run(save) = editor.act(Action::Save, state) else {
             panic!("save did not continue duplication");
+        };
+        editor.complete(save.ticket, save.run(state), state);
+        assert!(editor.layer.get() == Layer::Duplicate);
+        assert_eq!(editor.saved_title(), "Renamed elsewhere");
+        let Effect::Run(duplicate) =
+            editor.act(Action::ConfirmDuplicate("  Copied  ".into()), state)
+        else {
+            panic!("confirming duplicate did not run");
         };
         let ticket = duplicate.ticket;
         editor.complete(ticket, duplicate.run(state), state);
+        assert!(editor.status.get() == Status::Duplicated);
         let id = editor.id().unwrap().to_owned();
         assert_ne!(id, source);
         let copy = prompt_get(id.clone(), state).unwrap();
+        assert_eq!(copy.title, "Copied");
         assert_eq!(copy.user_prompt, "Shorter");
         assert_eq!(copy.system_prompt.as_deref(), Some("Check context"));
         assert_eq!(copy.notes.as_deref(), Some("Do not replace"));
@@ -565,7 +576,13 @@ fn quit_during_an_admitted_mutation_waits_for_its_actual_result() {
     fixture(|editor, state| {
         let id = create(state, "Retained", false);
         perform(editor, state, Action::Go(Intent::Open(id)));
-        let Effect::Run(job) = editor.act(Action::Go(Intent::Duplicate), state) else {
+        assert!(matches!(
+            editor.act(Action::Go(Intent::Duplicate), state),
+            Effect::None
+        ));
+        assert!(editor.layer.get() == Layer::Duplicate);
+        let Effect::Run(job) = editor.act(Action::ConfirmDuplicate("Retained copy".into()), state)
+        else {
             panic!("expected duplication");
         };
         let ticket = job.ticket;
@@ -585,6 +602,181 @@ fn quit_during_an_admitted_mutation_waits_for_its_actual_result() {
                 .prompts,
             2
         );
+    });
+}
+
+#[test]
+fn duplicate_dialog_validates_reverts_on_discard_and_handles_failure() {
+    fixture(|editor, state| {
+        let source = create(state, "Source", false);
+        perform(editor, state, Action::Go(Intent::Open(source.clone())));
+        assert_eq!(editor.saved_title(), "Source");
+
+        // Opening Duplicate never writes immediately and restricts shortcuts.
+        assert!(matches!(
+            editor.act(Action::Go(Intent::Duplicate), state),
+            Effect::None
+        ));
+        assert!(editor.layer.get() == Layer::Duplicate);
+        assert!(!editor.duplicate_error.get());
+        assert_eq!(session::shortcuts(true, Layer::Duplicate).count(), 0);
+        assert_eq!(
+            session::shortcuts(false, Layer::Duplicate)
+                .map(|(key, _)| key)
+                .collect::<Vec<_>>(),
+            ["escape"]
+        );
+        assert_eq!(
+            prompthub_core::commands::dashboard::dashboard_stats(state)
+                .unwrap()
+                .totals
+                .prompts,
+            1
+        );
+
+        // Empty or whitespace-only titles keep the dialog open without writing.
+        for blank in ["", "   \t "] {
+            assert!(matches!(
+                editor.act(Action::ConfirmDuplicate(blank.into()), state),
+                Effect::None
+            ));
+            assert!(editor.layer.get() == Layer::Duplicate);
+            assert!(editor.duplicate_error.get());
+        }
+        assert_eq!(
+            prompthub_core::commands::dashboard::dashboard_stats(state)
+                .unwrap()
+                .totals
+                .prompts,
+            1
+        );
+        editor.act(Action::Escape, state);
+        assert!(editor.layer.get() == Layer::None && !editor.duplicate_error.get());
+
+        // Save -> Duplicate dialog -> Escape keeps the saved source only.
+        editor.title.set("Saved title".into());
+        editor.act(Action::Go(Intent::Duplicate), state);
+        assert!(editor.layer.get() == Layer::Changes);
+        perform(editor, state, Action::Save);
+        assert!(editor.layer.get() == Layer::Duplicate);
+        assert_eq!(editor.saved_title(), "Saved title");
+        editor.act(Action::Escape, state);
+        assert!(editor.layer.get() == Layer::None && !editor.dirty());
+        assert_eq!(editor.id(), Some(source.as_str()));
+        assert_eq!(
+            prompthub_core::commands::dashboard::dashboard_stats(state)
+                .unwrap()
+                .totals
+                .prompts,
+            1
+        );
+
+        // Discard reverts immediately before opening Duplicate so Escape leaves
+        // the committed source clean.
+        let saved_body = editor.body.get();
+        editor.title.set("Dirty title".into());
+        editor.body.set("Dirty body".into());
+        editor.act(Action::Go(Intent::Duplicate), state);
+        assert!(editor.layer.get() == Layer::Changes);
+        editor.act(Action::Discard, state);
+        assert!(editor.layer.get() == Layer::Duplicate);
+        assert!(!editor.dirty());
+        assert_eq!(editor.title.get(), "Saved title");
+        assert_eq!(editor.body.get(), saved_body);
+        assert!(editor.status.get() == Status::Idle);
+        editor.act(Action::Escape, state);
+        assert!(!editor.dirty() && editor.title.get() == "Saved title");
+
+        // Discard -> ConfirmDuplicate failure leaves the committed source clean.
+        let db = state.pool.lock().unwrap().as_ref().unwrap().get().unwrap();
+        db.execute_batch(
+            "CREATE TRIGGER reject_dup BEFORE INSERT ON prompts BEGIN SELECT RAISE(ABORT, 'fixture'); END;",
+        )
+        .unwrap();
+        editor.title.set("Another dirty title".into());
+        editor.act(Action::Go(Intent::Duplicate), state);
+        editor.act(Action::Discard, state);
+        assert!(editor.layer.get() == Layer::Duplicate && !editor.dirty());
+        perform(
+            editor,
+            state,
+            Action::ConfirmDuplicate("Failed copy".into()),
+        );
+        assert!(editor.status.get() == Status::DuplicateFailed);
+        assert!(editor.layer.get() == Layer::None && !editor.dirty());
+        assert_eq!(editor.id(), Some(source.as_str()));
+        assert_eq!(editor.title.get(), "Saved title");
+        db.execute_batch("DROP TRIGGER reject_dup").unwrap();
+
+        // Confirming switches to the new Duplicate and reports Status::Duplicated.
+        editor.act(Action::Go(Intent::Duplicate), state);
+        perform(
+            editor,
+            state,
+            Action::ConfirmDuplicate("  Final Copy  ".into()),
+        );
+        assert!(editor.status.get() == Status::Duplicated);
+        assert!(!editor.dirty());
+        let copy_id = editor.id().unwrap().to_owned();
+        assert_ne!(copy_id, source);
+        assert_eq!(prompt_get(copy_id, state).unwrap().title, "Final Copy");
+    });
+}
+
+#[test]
+fn duplicate_enforces_authorization_across_open_confirm_and_complete() {
+    fixture(|editor, state| {
+        let key = "isolated duplicate auth fixture";
+        security_set_master_password(key.into(), state).unwrap();
+        let source = create(state, "Private", true);
+
+        // Lock then immediately unlock while Duplicate dialog is open clears it.
+        perform(editor, state, Action::Go(Intent::Open(source.clone())));
+        editor.act(Action::Go(Intent::Duplicate), state);
+        assert!(editor.layer.get() == Layer::Duplicate);
+        security_lock(state).unwrap();
+        security_unlock(key.into(), state).unwrap();
+        editor.revoke(state);
+        assert!(editor.screen.get() == Screen::Revoked && editor.layer.get() == Layer::None);
+        assert!(matches!(
+            editor.act(Action::ConfirmDuplicate("Blocked".into()), state),
+            Effect::None
+        ));
+        assert_eq!(
+            prompthub_core::commands::dashboard::dashboard_stats(state)
+                .unwrap()
+                .totals
+                .prompts,
+            1
+        );
+
+        // Locking before ConfirmDuplicate without an intervening UI revoke still
+        // denies confirmation and clears to Screen::Revoked.
+        perform(editor, state, Action::Go(Intent::Open(source.clone())));
+        editor.act(Action::Go(Intent::Duplicate), state);
+        security_lock(state).unwrap();
+        assert!(matches!(
+            editor.act(Action::ConfirmDuplicate("Blocked 2".into()), state),
+            Effect::None
+        ));
+        assert!(editor.screen.get() == Screen::Revoked && editor.layer.get() == Layer::None);
+        security_unlock(key.into(), state).unwrap();
+
+        // Late completion after lock and immediate unlock never publishes.
+        perform(editor, state, Action::Go(Intent::Open(source)));
+        editor.act(Action::Go(Intent::Duplicate), state);
+        let Effect::Run(job) = editor.act(Action::ConfirmDuplicate("Late copy".into()), state)
+        else {
+            panic!("authorized duplicate was rejected");
+        };
+        let ticket = job.ticket;
+        let late = job.run(state);
+        security_lock(state).unwrap();
+        security_unlock(key.into(), state).unwrap();
+        editor.revoke(state);
+        editor.complete(ticket, late, state);
+        assert!(editor.screen.get() == Screen::Revoked && editor.id().is_none());
+        assert!(editor.title.get().is_empty() && editor.body.get().is_empty());
     });
 }
 

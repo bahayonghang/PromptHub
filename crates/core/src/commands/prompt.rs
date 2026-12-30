@@ -128,11 +128,15 @@ pub fn prompt_favorite_at(
 
 pub fn prompt_duplicate_at(
     id: String,
+    title: Option<String>,
     submitted: AuthorizationSnapshot,
     state: &AppState,
 ) -> Result<Prompt, AppError> {
     editor_write(&id, submitted, state, |conn, key| {
-        prompt::present_prompt(prompt::duplicate(conn, &id)?, key)
+        prompt::present_prompt(
+            prompt::duplicate_with_title(conn, &id, title.as_deref())?,
+            key,
+        )
     })
 }
 
