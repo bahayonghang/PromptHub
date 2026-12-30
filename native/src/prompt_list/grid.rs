@@ -1,10 +1,11 @@
 use super::{ListView, Row, layout::GRID_GUTTER};
 use nsh_core::prelude::*;
+use prompthub_core::models::PromptType;
 
 impl ListView {
     // The type catalog is already loaded for this library. The search
     // projection never contains a body, and Row drops locked descriptions.
-    fn preview(self, row: &Row) -> Memo<String> {
+    fn preview(self, row: &Row, include_text_kind: bool) -> Memo<String> {
         let words = self.words;
         let mut fields = Vec::new();
         if row.locked {
@@ -17,6 +18,7 @@ impl ListView {
         }
         let definition = row.definition.clone();
         let kind = row.kind(words);
+        let show_kind = include_text_kind || row.kind != PromptType::Text;
         let description = row.description.clone();
         let updated = row.updated.split('T').next().unwrap_or_default().to_owned();
         let tags = row.tags.join(", ");
@@ -31,7 +33,7 @@ impl ListView {
             if let Some(value) = &description {
                 parts.push(value);
             } else {
-                if custom.is_none() {
+                if custom.is_none() && show_kind {
                     parts.push(kind);
                 }
                 parts.push(&updated);
@@ -43,6 +45,14 @@ impl ListView {
         })
     }
 
+    fn visible_preview(self, row: &Row) -> Memo<String> {
+        self.preview(row, false)
+    }
+
+    fn accessible_preview(self, row: &Row) -> Memo<String> {
+        self.preview(row, true)
+    }
+
     pub(super) fn grid_card(
         self,
         row: &Row,
@@ -52,7 +62,8 @@ impl ListView {
         [favorite, copy]: [View; 2],
     ) -> View {
         let colors = self.design.colors;
-        let preview = self.preview(row);
+        let visible_preview = self.visible_preview(row);
+        let accessible_preview = self.accessible_preview(row);
         let title = row.title.clone();
         let reading = view()
             .test_id(&format!("prompt-reading-{}", row.id))
@@ -60,7 +71,7 @@ impl ListView {
             // the adapter. A named Cell keeps its own bounds and full text.
             .role(AccessibilityRole::Cell)
             .accessible(true)
-            .label(move || format!("{title} · {}", preview.get()))
+            .label(move || format!("{title} · {}", accessible_preview.get()))
             .flex_1()
             .min_w(px(0.))
             .flex_col()
@@ -75,7 +86,7 @@ impl ListView {
                     .number_of_lines(self.geometry.lines.0),
             )
             .child(
-                text(move || preview.get())
+                text(move || visible_preview.get())
                     .test_id(&format!("prompt-preview-{}", row.id))
                     .text_sm()
                     .text_color(rgb(colors.muted))

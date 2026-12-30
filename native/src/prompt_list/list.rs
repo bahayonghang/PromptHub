@@ -14,9 +14,25 @@ impl ListView {
         let colors = self.design.colors;
         let scale = self.design.scale;
         let words = self.words;
-        let summary = row.subtitle(words);
+        let row_visible = row.clone();
+        let row_accessible = row.clone();
+        let visible_subtitle = computed(move || {
+            let custom = row_visible
+                .definition
+                .as_deref()
+                .and_then(|id| self.session.with(|s| s.type_name(id)));
+            row_visible.visible_subtitle(words, custom.as_deref())
+        });
+        let accessible_subtitle = computed(move || {
+            let custom = row_accessible
+                .definition
+                .as_deref()
+                .and_then(|id| self.session.with(|s| s.type_name(id)));
+            row_accessible.accessible_subtitle(words, custom.as_deref())
+        });
+        let title = row.title.clone();
         let mut heading = view().flex_row().items_center().gap_1().child(
-            text(row.title.clone())
+            text(title.clone())
                 .test_id(&format!("prompt-heading-{}", row.id))
                 .min_w(px(0.))
                 .flex_1()
@@ -51,12 +67,12 @@ impl ListView {
             .test_id(&format!("prompt-reading-{}", row.id))
             .accessible(true)
             .role(AccessibilityRole::Cell)
-            .label(format!("{} · {summary}", row.title))
+            .label(move || format!("{title} · {}", accessible_subtitle.get()))
             .flex_col()
             .max_w(px(640. * scale))
             .child(heading)
             .child(
-                text(summary)
+                text(move || visible_subtitle.get())
                     .test_id(&format!("prompt-summary-{}", row.id))
                     .text_sm()
                     .text_color(rgb(colors.muted))
@@ -76,7 +92,7 @@ impl ListView {
                     .items_center()
                     .justify_end()
                     .gap_2()
-                    .pr(px(16.))
+                    .pr(px(20.))
                     .pb_1()
                     .child(count)
                     .child(favorite)
@@ -86,7 +102,7 @@ impl ListView {
             cell.flex_row()
                 .items_center()
                 .gap_2()
-                .pr(px(16.))
+                .pr(px(20.))
                 .child(main.h_full().child(count))
                 .child(favorite)
                 .child(copy)

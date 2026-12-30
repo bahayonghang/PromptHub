@@ -2,13 +2,27 @@ using System.Windows.Automation;
 
 sealed record GpuiNode(string Id, string Name, Box Area, bool Enabled, bool Focused,
     bool? Selected, bool? Toggled, string? Value, AutomationElement? Element = null,
-    ControlType? Kind = null);
+    ControlType? Kind = null, bool Busy = false);
 
 // Keep UIA extraction separate from semantic decisions: the same decisions run
 // on synthetic trees. Never retain provider strings or coordinates in reports.
 sealed partial class GpuiView(Box client, GpuiNode[] nodes, bool baseline = false, uint dpi = 96,
     bool workbench = false)
 {
+    static readonly AutomationProperty? AriaPropertiesProperty = AutomationProperty.LookupById(30102);
+
+    internal static bool IsAriaBusy(object? value)
+    {
+        if (value is not string properties || properties.Length == 0) return false;
+        foreach (var entry in properties.Split(';'))
+        {
+            var pair = entry.Split('=', 2);
+            if (pair.Length == 2 && pair[0].Trim().Equals("busy", StringComparison.OrdinalIgnoreCase))
+                return pair[1].Trim().Equals("true", StringComparison.OrdinalIgnoreCase);
+        }
+        return false;
+    }
+
     internal static GpuiView Read(nint window, Input input, bool baseline, bool workbench)
     {
         var client = input.Client();
@@ -18,6 +32,7 @@ sealed partial class GpuiView(Box client, GpuiNode[] nodes, bool baseline = fals
             AutomationElement.BoundingRectangleProperty, AutomationElement.ControlTypeProperty,
             AutomationElement.IsOffscreenProperty, AutomationElement.IsEnabledProperty, AutomationElement.HasKeyboardFocusProperty,
             SelectionItemPattern.IsSelectedProperty, TogglePattern.ToggleStateProperty, ValuePattern.ValueProperty }) request.Add(p);
+        if (AriaPropertiesProperty != null) request.Add(AriaPropertiesProperty);
         List<GpuiNode> visible = [];
         using (request.Activate())
         foreach (AutomationElement e in root.FindAll(TreeScope.Descendants, Condition.TrueCondition))
@@ -31,7 +46,9 @@ sealed partial class GpuiView(Box client, GpuiNode[] nodes, bool baseline = fals
                 ToggleState.On => true, ToggleState.Off => false, _ => null
             };
             string? value = c.AutomationId == "search-input" ? e.GetCachedPropertyValue(ValuePattern.ValueProperty, true) as string : null;
-            visible.Add(new(c.AutomationId, c.Name, area, c.IsEnabled, c.HasKeyboardFocus, selected, toggled, value, e, c.ControlType));
+            bool busy = AriaPropertiesProperty != null &&
+                IsAriaBusy(e.GetCachedPropertyValue(AriaPropertiesProperty, true));
+            visible.Add(new(c.AutomationId, c.Name, area, c.IsEnabled, c.HasKeyboardFocus, selected, toggled, value, e, c.ControlType, busy));
         }
         return new(client, visible.ToArray(), baseline, input.Dpi, workbench);
     }
@@ -141,6 +158,8 @@ sealed partial class GpuiView(Box client, GpuiNode[] nodes, bool baseline = fals
                 return toggle?.Toggled switch { true => "general-on", false => "general-off", _ => "unknown" };
             }
             if (nodes.Any(n => n.Selected == true && n.Name == "Appearance")) return "appearance";
+            if (Find("search-refresh")?.Busy == true || Find("search-results")?.Busy == true)
+                return "loading";
             if (Find("search-retry") != null) return "failure";
             var status = Find("search-results")?.Name;
             if (status == null) return "unknown";
@@ -203,6 +222,9 @@ sealed partial class GpuiView(Box client, GpuiNode[] nodes, bool baseline = fals
         return true;
     }
 
+    bool HasRailFilter => nodes.Any(n =>
+        n.Id is "remove-favorites" or "remove-folder" ||
+        n.Id.StartsWith("remove-tag-", StringComparison.Ordinal));
     static int Step(string state) => GpuiRelease.Plan.GetProperty("querySteps")
         .GetProperty(state is "library" or "grid" ? "all" : state).GetInt32();
     internal void Expect(string expected, int size)
@@ -220,24 +242,35 @@ sealed partial class GpuiView(Box client, GpuiNode[] nodes, bool baseline = fals
             if (!Contains(dialog.Area, Region)) throw new InvalidDataException();
             return;
         }
-        var tab = Visible(nodes.SingleOrDefault(n => n.Selected == true));
-        if (state == "commands")
+        if (!baseline && (state == "favorites" || (state is "library" or "a" or "ab" or "grid" or "no-matches" && HasRailFilter)))
         {
-            // Anchor on the selected destination and Back, not a blinking caret.
-            Region = tab.Area;
-            Detail = Target("back").Area;
-            return;
+            // Filtered Library pages leave Prompt library unselected in #83+.
+            if (nodes.Any(n => n.Selected == true)) throw new InvalidDataException();
+            var library = Visible(Find("nav-library") ?? Named("Prompt library"));
+            if (!library.Enabled || library.Selected == true || !Target("nav-settings").Enabled)
+                throw new InvalidDataException();
         }
-        if (state is "general-on" or "general-off" or "appearance")
+        else
         {
-            Target("back");
-            Target("appearance");
-            Region = state == "appearance" ? Visible(Named("Color mode: Light")).Area : Target("autosave").Area;
-            if (expected.StartsWith("saved-", StringComparison.Ordinal))
-                Detail = Visible(workbench ? receipt : nodes.SingleOrDefault(n => n.Name == "Saved")).Area;
-            return;
+            var tab = Visible(nodes.SingleOrDefault(n => n.Selected == true));
+            if (state == "commands")
+            {
+                // Anchor on the selected destination and Back, not a blinking caret.
+                Region = tab.Area;
+                Detail = Target("back").Area;
+                return;
+            }
+            if (state is "general-on" or "general-off" or "appearance")
+            {
+                Target("back");
+                Target("appearance");
+                Region = state == "appearance" ? Visible(Named("Color mode: Light")).Area : Target("autosave").Area;
+                if (expected.StartsWith("saved-", StringComparison.Ordinal))
+                    Detail = Visible(workbench ? receipt : nodes.SingleOrDefault(n => n.Name == "Saved")).Area;
+                return;
+            }
+            if (tab.Name != "Prompt library" || !Target("nav-settings").Enabled) throw new InvalidDataException();
         }
-        if (tab.Name != "Prompt library" || !Target("nav-settings").Enabled) throw new InvalidDataException();
         var search = Target("search-input");
         if (!search.Enabled || search.Value != (expected is "a" or "ab" or "abc" ? expected : ""))
             throw new InvalidDataException();

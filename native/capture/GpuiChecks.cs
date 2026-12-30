@@ -465,6 +465,97 @@ static class GpuiChecks
         }
     }
 
+    static void WorkbenchFavorites()
+    {
+        Box client = new(0, 0, 1200, 800);
+        GpuiNode N(string id, string name, Box area) => new(id, name, area, true, false, null, null, null);
+        string Title(string id) => id + ((int.Parse(id.AsSpan(2)) % 4) switch {
+            0 => " a ab", 2 => " a", _ => " x"
+        });
+        GpuiNode[] Row(string id, int y) => [
+            N($"prompt-cell-{id}", Title(id), new(240, y, 960, 56)),
+            N($"prompt-row-{id}", Title(id) + " · Edit prompt", new(240, y, 800, 56))
+                with { Kind = System.Windows.Automation.ControlType.Button },
+            N($"prompt-reading-{id}", Title(id) + " · Preview", new(256, y+6, 632, 44)),
+            N($"prompt-count-{id}", "Uses: 0", new(900, y+18, 100, 20)),
+            N($"prompt-favorite-{id}", Title(id) + " · Favorite", new(1052, y+10, 36, 36)),
+            N($"prompt-copy-{id}", Title(id) + " · Copy", new(1132, y+10, 36, 36))
+        ];
+        string[] favorites = ["PH00005", "PH00010", "PH00015", "PH00020", "PH00025"];
+        GpuiNode[] rows = favorites.SelectMany((id, i) => Row(id, 100 + 56*i)).ToArray();
+        GpuiNode[] controls = [
+            N("nav-settings", "Settings", new(0, 740, 120, 32)),
+            N("search-input", "", new(240, 8, 300, 32)) with { Value = "" },
+            N("remove-favorites", "Remove Favorites", new(240, 48, 120, 32)),
+            N("layout-list", "", new(800, 48, 48, 32)) with { Toggled = true },
+            N("layout-grid", "", new(856, 48, 48, 32)) with { Toggled = false },
+            N("search-results", "1 to 5 of 5", new(240, 740, 140, 32)),
+            N("prompt-list", "Prompt titles", new(240, 100, 960, 600))
+        ];
+        var library = N("nav-library", "Prompt library", new(0, 0, 120, 32)) with { Selected = false };
+        GpuiView Current(GpuiNode tab, params GpuiNode[] extra) =>
+            new(client, [tab, .. controls, .. rows, .. extra], workbench: true);
+        Current(library).Expect("favorites", 25);
+        Reject(() => Current(library with { Selected = true }).Expect("favorites", 25));
+        Reject(() => Current(library, N("nav-dashboard", "Dashboard", new(0, 40, 120, 32)) with { Selected = true }).Expect("favorites", 25));
+        Reject(() => Current(library with { Enabled = false }).Expect("favorites", 25));
+        Reject(() => new GpuiView(client, [.. controls, .. rows], workbench: true).Expect("favorites", 25));
+        Reject(() => new GpuiView(client, [library, .. controls.Where(n => n.Id != "remove-favorites"), .. rows], workbench: true).Expect("favorites", 25));
+        Reject(() => new GpuiView(client, [library, .. controls.Select(n => n.Id == "search-results" ? n with { Name = "1 to 4 of 4" } : n), .. rows], workbench: true).Expect("favorites", 25));
+
+        // Pinned baseline builds still mark Prompt library as selected while filtered.
+        var baselineRows = favorites.Select((id, i) => N($"prompt-row-{id}", Title(id), new(240, 100 + 56*i, 800, 56))).ToArray();
+        new GpuiView(client, [library with { Selected = true }, .. controls, .. baselineRows], baseline: true).Expect("favorites", 25);
+        Reject(() => new GpuiView(client, [library, .. controls, .. baselineRows], baseline: true).Expect("favorites", 25));
+
+        // Non-Favorites filtered List, Grid and no-matches pages also leave Prompt library unselected.
+        var allCount = N("search-results", "1 to 5 of 5", new(240, 740, 140, 32));
+        GpuiNode[] listRows = Enumerable.Range(1, 5).SelectMany((n, i) => Row($"PH{n:00000}", 100 + 56 * i)).ToArray();
+        var listControls = controls.Select(n => n.Id switch {
+            "remove-favorites" => N("remove-folder", "Remove folder", new(240, 48, 120, 32)),
+            "search-results" => allCount,
+            _ => n
+        }).ToArray();
+        new GpuiView(client, [library, .. listControls, .. listRows], workbench: true).Expect("library", 5);
+        Reject(() => new GpuiView(client, [library with { Selected = true }, .. listControls, .. listRows], workbench: true).Expect("library", 5));
+        var baselineListRows = Enumerable.Range(1, 5).Select((n, i) => N($"prompt-row-PH{n:00000}", Title($"PH{n:00000}"), new(240, 100 + 56 * i, 800, 56))).ToArray();
+        new GpuiView(client, [library with { Selected = true }, .. listControls, .. baselineListRows], baseline: true).Expect("library", 5);
+
+        GpuiNode[] Card(string id, int x, int y) => [
+            N($"prompt-cell-{id}", Title(id), new(x, y, 304, 172)),
+            N($"prompt-card-{id}", Title(id) + " · Edit prompt", new(x, y, 304, 120))
+                with { Kind = System.Windows.Automation.ControlType.Button },
+            N($"prompt-reading-{id}", Title(id) + " · Preview", new(x + 8, y + 8, 288, 108)),
+            N($"prompt-count-{id}", "Uses: 0", new(x + 8, y + 132, 140, 24)),
+            N($"prompt-favorite-{id}", Title(id) + " · Favorite", new(x + 176, y + 124, 36, 36)),
+            N($"prompt-copy-{id}", Title(id) + " · Copy", new(x + 256, y + 124, 36, 36))
+        ];
+        var gridCards = Enumerable.Range(1, 5).SelectMany((n, i) => Card($"PH{n:00000}", 248 + 320 * (i % 3), 108 + 188 * (i / 3))).ToArray();
+        var gridControls = controls.Select(n => n.Id switch {
+            "remove-favorites" => N("remove-tag-alpha", "Remove alpha", new(240, 48, 120, 32)),
+            "layout-list" => n with { Toggled = false },
+            "layout-grid" => n with { Toggled = true },
+            "prompt-list" => N("prompt-grid", "Prompt titles", new(240, 100, 960, 600)) with { Kind = System.Windows.Automation.ControlType.DataGrid },
+            "search-results" => allCount,
+            _ => n
+        }).ToArray();
+        new GpuiView(client, [library, .. gridControls, .. gridCards], workbench: true).Expect("grid", 5);
+        Reject(() => new GpuiView(client, [library with { Selected = true }, .. gridControls, .. gridCards], workbench: true).Expect("grid", 5));
+        Reject(() => new GpuiView(client, [library, .. gridControls.Where(n => n.Id != "remove-tag-alpha"), .. gridCards], workbench: true).Expect("grid", 5));
+
+        GpuiNode[] emptyFiltered = [
+            library,
+            N("nav-settings", "Settings", new(0, 740, 120, 32)),
+            N("search-input", "", new(240, 8, 300, 32)) with { Value = "abc" },
+            N("remove-tag-alpha", "Remove alpha", new(240, 48, 120, 32)),
+            N("search-results", "No prompts found", new(240, 360, 180, 32)),
+            N("search-reset", "Reset filters", new(240, 400, 120, 32))
+        ];
+        new GpuiView(client, emptyFiltered, workbench: true).Expect("abc", 25);
+        Reject(() => new GpuiView(client, [library with { Selected = true }, .. emptyFiltered.Skip(1)], workbench: true).Expect("abc", 25));
+        Reject(() => new GpuiView(client, emptyFiltered.Where(n => n.Id != "remove-tag-alpha").ToArray(), workbench: true).Expect("abc", 25));
+    }
+
     static void DiagnosticDpi()
     {
         static bool Never() => throw new InvalidDataException("Unexpected DPI override");
@@ -503,6 +594,7 @@ static class GpuiChecks
         WorkbenchBack();
         Cadence();
         WorkbenchCommands();
+        WorkbenchFavorites();
         ResultAndProbe();
         Presentations();
         var client = new Box(10, 10, 1200, 800);
@@ -536,6 +628,31 @@ static class GpuiChecks
         Reject(() => GpuiReplay.Transition(() => throw new InvalidDataException(), long.MaxValue));
         if (View(status).State != "loading" || View(status with { Name = "Could not load prompts · DB" },
             N("search-retry")).State != "failure") throw new InvalidDataException();
+        if (!GpuiView.IsAriaBusy("busy=true") ||
+            !GpuiView.IsAriaBusy("live=polite;busy=true;atomic=false") ||
+            !GpuiView.IsAriaBusy(" busy = TRUE ") ||
+            GpuiView.IsAriaBusy("busy=false") ||
+            GpuiView.IsAriaBusy("busy=true2") ||
+            GpuiView.IsAriaBusy("notbusy=true") ||
+            GpuiView.IsAriaBusy("") ||
+            GpuiView.IsAriaBusy(null) ||
+            GpuiView.IsAriaBusy(new object()))
+            throw new InvalidDataException("Wrong AriaProperties busy parsing");
+        var retained = new GpuiNode[] {
+            N("search-results", "1 to 25 of 25", 320, 740),
+            N("search-refresh", "Refresh", 700, 40),
+            N("prompt-list", "Prompt titles", 240, 128, 960, 600),
+            N("prompt-row-PH00001", "PH00001 x", 240, 128, 420, 52),
+        };
+        if (View(retained).State != "library") throw new InvalidDataException();
+        if (View(retained.Select(n => n.Id == "search-refresh" ? n with { Busy = true } : n).ToArray()).State != "loading")
+            throw new InvalidDataException("Busy refresh must report loading while rows stay mounted");
+        if (View(retained.Select(n => n.Id == "search-results" ? n with { Busy = true } : n).ToArray()).State != "loading")
+            throw new InvalidDataException("Busy status must report loading while rows stay mounted");
+        if (View([status with { Name = "Could not load prompts · DB", Busy = true }, N("search-retry")]).State != "loading")
+            throw new InvalidDataException("Busy failure retry must report loading");
+        if (View([status with { Name = "Could not load prompts · DB" }, N("search-refresh", "Refresh", 700, 40) with { Busy = true }, N("search-retry")]).State != "loading")
+            throw new InvalidDataException("Busy refresh over failure must report loading");
         var empty = status with { Name = "No prompts yet" };
         Reject(() => View(empty).Expect("library", 0));
         View(empty, N("prompt-new")).Expect("library", 0);

@@ -46,17 +46,26 @@ impl Action {
 impl ListView {
     pub(super) fn usage_count(self, row: &Row, usage: Memo<i64>) -> View {
         let words = self.words;
-        let count = text(move || words.count(usage.get()))
-            .test_id(&format!("prompt-usage-{}", row.id))
-            .text_sm()
-            .text_color(rgb(self.design.colors.muted))
-            .tabular_nums()
-            .truncate();
+        let count = text(move || {
+            let usage = usage.get();
+            if usage > 0 {
+                words.count(usage)
+            } else {
+                String::new()
+            }
+        })
+        .test_id(&format!("prompt-usage-{}", row.id))
+        .text_sm()
+        .text_color(rgb(self.design.colors.muted))
+        .tabular_nums()
+        .truncate();
         view()
             .test_id(&format!("prompt-count-{}", row.id))
             .accessible(true)
             .role(AccessibilityRole::Cell)
             .label(move || format!("{}: {}", words.uses, usage.get()))
+            .min_h(px(20. * self.design.scale))
+            .justify_center()
             .child(if self.geometry.grid() {
                 count
             } else {

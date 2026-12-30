@@ -49,7 +49,6 @@ pub(crate) enum Icon {
     Locked,
     Private,
     Pinned,
-    Recent,
     Context,
     Copy,
     Close,
@@ -100,7 +99,6 @@ impl Icon {
             Self::Locked | Self::Destination(Security) => line::lock(),
             Self::Private => line::lock_open(),
             Self::Pinned => line::pin(),
-            Self::Recent => line::clock(),
             Self::Context => line::folder(),
             Self::Copy => line::copy(),
             Self::Close => line::x(),
@@ -180,6 +178,7 @@ impl Icon {
             .py_1()
             .border_1()
             .border_color(move || rgb(theme.colors().edge()))
+            .hover(|s| s.border_color(move || rgb(theme.colors().edge())))
             .style_when(compact, |s| s.px_0())
             .child(text(caption).text_sm().style_when(compact, |s| s.hidden()))
     }
@@ -207,10 +206,20 @@ impl Icon {
 // A well alone disappears in system monochrome. Keep the same outer hit area.
 pub(crate) fn disabled_mark(button: View, theme: impl Colors) -> View {
     button.disabled_style(|s| {
-        s.bg(move || rgb(theme.colors().well()))
-            .border_1()
-            .border_dashed()
-            .border_color(move || rgb(theme.colors().edge()))
+        s.bg(move || {
+            let c = theme.colors();
+            rgb(if c.high_contrast() { c.sheet } else { c.well() })
+        })
+        .border_1()
+        .border_dashed()
+        .border_color(move || {
+            let c = theme.colors();
+            if c.high_contrast() {
+                rgb(c.edge()).into()
+            } else {
+                AdaptiveColor::TRANSPARENT
+            }
+        })
     })
 }
 
@@ -236,6 +245,25 @@ pub(crate) fn tooltip(label: impl IntoReactive<SharedString>, theme: impl Colors
         .child(text(label).text_color(move || rgb(theme.colors().ink)))
 }
 
+pub(crate) fn filter_tooltip(
+    label: impl IntoReactive<SharedString>,
+    hint: impl IntoReactive<SharedString>,
+    theme: impl Colors,
+) -> View {
+    crate::design::overlay(theme)
+        .flex_col()
+        .gap_1()
+        .px_2()
+        .py_1()
+        .max_w(px(360.))
+        .child(text(label).text_color(move || rgb(theme.colors().ink)))
+        .child(
+            text(hint)
+                .text_xs()
+                .text_color(move || rgb(theme.colors().muted)),
+        )
+}
+
 pub(super) fn rule(colors: Palette) -> View {
     view()
         .flex_none()
@@ -259,6 +287,19 @@ pub(crate) fn highlight(item: View, selected: Memo<bool>, colors: Palette) -> Vi
         )
 }
 
+pub(crate) fn highlight_horizontal(item: View, selected: Memo<bool>, colors: Palette) -> View {
+    item.relative()
+        .style_when(selected, |s| s.bg(rgb(colors.rail)))
+        .child(
+            view()
+                .absolute()
+                .bottom(px(2.))
+                .w(px(16.))
+                .h(px(2.))
+                .style_when(selected, |s| s.bg(rgb(colors.focus()))),
+        )
+}
+
 /// Only the caption disappears on resize. In particular the focusable node,
 /// its accessible name, tooltip and ElementRef have a single lifetime.
 pub(crate) fn item(
@@ -268,6 +309,24 @@ pub(crate) fn item(
     label: &'static str,
     target: ElementRef,
     press: impl Fn() + 'static,
+) -> View {
+    item_with(
+        compact,
+        colors,
+        icon,
+        label,
+        target,
+        move |_: &PressEvent| press(),
+    )
+}
+
+pub(crate) fn item_with(
+    compact: Memo<bool>,
+    colors: Palette,
+    icon: Icon,
+    label: &'static str,
+    target: ElementRef,
+    press: impl Fn(&PressEvent) + 'static,
 ) -> View {
     let primary = matches!(icon, Icon::Create);
     let ink = if primary {
@@ -286,7 +345,7 @@ pub(crate) fn item(
         .flex_row()
         .items_center()
         .rounded(px(6.))
-        .px_3()
+        .px(px(if primary { 12. } else { 11. }))
         .gap_2()
         .min_h(px(36.))
         .style_when(compact, |s| s.px_0().justify_center())

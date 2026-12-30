@@ -52,9 +52,11 @@ body text, clipboard contents or unredacted window trees in evidence.
 
 Use fresh [GPUI fixtures](fixtures/README.md). Compare the first page and totals for all prompts, Favorites and each search term to the generated marker.
 
-For each final action, read the visible range and the ordered `prompt-row-PH…` IDs from Windows UI Automation. Starting at offset zero, move down through overlapping viewports until the last row of the page appears. Keep the exact order, including overlap. A transient loading state is not an empty result. Do not export input text, titles, bodies, paths or raw trees.
+For each final action, read the visible range and the ordered `prompt-row-PH…` IDs from Windows UI Automation. Starting at offset zero, move down through overlapping viewports until the last row of the page appears. Keep the exact order, including overlap. While a filter, sort, page, keyword or Refresh read is pending, the previous rows (or empty or failure notice), toolbar, pager and rail counts stay mounted and inert until the replacement commits in one step; treat `busy` on `search-refresh` or `search-results` (and the loading text shown after 200 ms) as a transient loading state, never as an empty result or a finished page. Do not export input text, titles, bodies, paths or raw trees.
 
-Change scope on page two, remove each filter, clear a query before dispatch and retry a failed read. The editable search and correct page must survive a missing sidebar count.
+Change scope on page two, remove each filter from the fixed scope line above the sort toolbar, clear a query before dispatch and retry a failed read. Verify that no Filters block appears in the expanded rail or compact filter panel, that folder and tag bounds stay fixed while adding, combining and removing filters (scrolled and unscrolled), that long scope items truncate with tooltips and scroll sideways while keeping the total and `Clear filters` fixed at the end, and that moving keyboard focus scrolls an offscreen item into view. While a read is pending, the scope changes immediately and the total is omitted; IME preedit never appears as a keyword. When filters or a keyword match nothing or a read fails, the scope line, sort choices, Multi-select and List/Grid stay mounted. Verify exactly one `search-reset` is mounted at a time (in the scope line when results exist and something can be cleared, otherwise in the empty message, never in the pager), and that a scope-change clearing notice appears inside reserved space in the Multi-select bar without shifting the toolbar or list. The editable search and correct page must survive a missing sidebar count. When all results fit on one page, both `page-previous` and `page-next` are hidden while `search-results` stays visible; with multiple pages both buttons appear with the inapplicable direction disabled.
+
+In both normal light/dark and monochrome contrast modes, check the unified Library selected style (fill plus 3-unit leading bar in vertical lists or 2-unit bottom bar in horizontal groups, normal ink and weight, no underline on folders or tags, sort arrow retained), neutral hover fill distinct from selection/rail/sheet (or 1-unit `edge()` hover border in monochrome), Multi-select without a resting fill, and dashed outlines on disabled icon buttons only in high contrast or monochrome reading mode.
 
 ### Multi-page selection (#71)
 
@@ -70,11 +72,13 @@ a locked marker at PH00061 or a concurrently revised member, require an
 actionable rejection and no partial changes. Compare revisions before and
 after, not just the count.
 
-Start each scope trial with checks. Retain them on a no-op, IME preedit or
-cancel, a page change and Recent when it only resets ordering or page.
-Commit a different query, change folder, tag or Favorites, or choose Recent
-with a filter: clear checks with a visible announcement before a new batch
-can use stale results. Keep the mode on. Try selecting during loading and
+Start each scope trial with checks. Retain them on a no-op (including
+clicking Prompt library in the Library with no rail filter active), IME
+preedit or cancel, a sort change and a page change. Commit a different query,
+change folder, tag or Favorites (plain click or Ctrl/Cmd-click), remove a
+filter, or click Prompt library in the Library while a rail filter is active:
+clear checks with a visible announcement before a new batch can use stale
+results. Keep the mode on. Try selecting during loading and
 after an empty result. Invoke Favorites from outside Library twice, checking
 an item in between: only the first change of scope clears the selection.
 Clear all and re-enter the mode. After lock and immediate unlock, no old
@@ -202,13 +206,28 @@ with closing(sqlite3.connect(path)) as db:
         if size:
             db.execute("INSERT INTO prompt_type_definitions VALUES "
                        "('t1','Analysis','analysis','text',?)", (gpui.SEED,))
-            db.executemany("INSERT INTO folders(id,name,created_at,sort_order) VALUES (?,?,?,?)",
-                           ((str(i), f"Workflow 長い研究用フォルダ and long folder {i}", gpui.SEED, i)
-                            for i in range(1, 15)))
+            db.executemany("INSERT INTO folders(id,name,parent_id,created_at,sort_order) VALUES (?,?,?,?,?)",
+                           [(str(i), f"Workflow 長い研究用フォルダ and long folder {i}", None, gpui.SEED, i)
+                            for i in range(1, 15)]
+                           + [("15", "Nested 長いサブフォルダ and child folder", "1", gpui.SEED, 15)])
             db.execute("""UPDATE prompts SET title=id||' · Library 任务 歴史 and reference steps',
                 description=CASE WHEN rowid%4=0 THEN NULL ELSE
                 'Compare this entry across sessions and check the result. A second sentence completes the example.' END,
-                tags='["guide","Test"]', folder_id='1'""")
+                folder_id='1'""")
+            db.executemany(
+                "UPDATE prompts SET tags=? WHERE id=?",
+                [
+                    (json.dumps(["guide", "Test"] + [
+                        name for name, keep in (
+                            ("alpha", i % 2 == 0), ("beta", i % 3 == 0),
+                            ("draft", i % 4 == 0), ("review", i % 5 == 0),
+                            ("ops", i % 7 == 0), ("notes", i % 8 == 0),
+                            ("solo-a", i == 1), ("solo-b", i == 2),
+                        ) if keep
+                    ]), f"PH{i:05}")
+                    for i in range(1, size + 1)
+                ],
+            )
             db.execute("""UPDATE prompts SET title='Matching prompt', user_prompt='Synthetic '||id
                           WHERE id IN ('PH00002','PH00003')""")
             db.execute("UPDATE prompts SET type_definition_id='t1' WHERE id='PH00001'")
@@ -231,6 +250,23 @@ with closing(sqlite3.connect(path)) as db:
         assert db.execute(f"SELECT count(*) FROM {table}").fetchone() == (size,)
 print(root, hashlib.sha256(path.read_bytes()).hexdigest())  # Keep this local.
 ```
+
+The interactive fixture assigns ten tags (`guide`, `Test`, `alpha`, `beta`,
+`draft`, `review`, `ops`, `notes`, `solo-a`, `solo-b`), keeping `solo-a`
+(`PH00001`) and `solo-b` (`PH00002`) disjoint behind `More (+2)`. It also
+places folder `15` (`Nested 長いサブフォルダ and child folder`, count `0`)
+under folder `1` without changing folder `1`'s prompt count. Expected
+totals without a keyword:
+
+- `size = 25`: `All prompts` / folder `1` / `guide` / `Test` = 25,
+  `Favorites` / `review` = 5, `alpha` = 12, `beta` = 8, `draft` = 6,
+  `ops` = 3, `notes` = 3, `solo-a` = 1, `solo-b` = 1; combined `alpha` +
+  `beta` = 4, `Favorites` + `alpha` = 2, `solo-a` + `solo-b` = 0.
+- `size = 10000`: `All prompts` / folder `1` / `guide` / `Test` = 10000,
+  `Favorites` / `review` = 2000, `alpha` = 5000, `beta` = 3333,
+  `draft` = 2500, `ops` = 1428, `notes` = 1250, `solo-a` = 1, `solo-b` = 1;
+  combined `alpha` + `beta` = 1666, `Favorites` + `alpha` = 1000,
+  `Favorites` + `alpha` + `beta` = 333, `solo-a` + `solo-b` = 0.
 
 Record the closed database digest. Privately retain the exact new root.
 Launch the staged desktop directly with no arguments. Remove inherited
@@ -370,6 +406,11 @@ from software palette calculations. Deactivate, then reactivate with and
 without a remaining restriction. Require immediate opaque output while blocked
 and restoration only when eligible. Verify caption drag, Snap, resize, taskbar
 and close behavior. Mark unavailable scenes unverified.
+
+Raised Acrylic tints (#87) use 65% on the rail and 85% on the reading surface
+in both light and dark (previously 36% / 58% light and 38% / 60% dark).
+Foreground synthetic-backdrop measurement against the old tints as reference
+remains pending in #88.
 
 ### Functional icons and offline notices (#72)
 
@@ -610,7 +651,12 @@ Do not enable the screen reader during timing runs.
    to be nonempty, contained and pairwise disjoint. The `prompt-row-<id>`
    body includes the reading block and excludes both actions. Reject
    a clipped Copy target even when the title fits. Exclude mounted overscan.
-   Check title baselines, then repeat at 100/125/150/200%, both light and
+   Check title baselines, empty visible text on zero usage with non-empty
+   `prompt-count-<id>` (`Uses: 0`), hidden default `Text` on blank
+   descriptions with `prompt-reading-<id>` keeping the type, reactive custom
+   type resolution in both layouts (including fallback before the catalog is
+   ready or on failure), and aligned List edges (`253` left, `1180` right at
+   default 1200×800), then repeat at 100/125/150/200%, both light and
    dark, increased and OS contrast, with and without reduced motion. Distinguish
    window zoom from OS scaling. Verify the last page, rail and batch actions
    remain reachable and the full long CJK title is available in the editor or locked Info.

@@ -28,7 +28,9 @@ Windows 11 hosts, and hide the backdrop picker on unsupported systems while
 retaining the saved `windowBackdrop` preference across themes and
 restrictions. Keep the root clear while a glass backdrop is active. Use a
 calibrated neutral rail tint and protective reading tint: `Acrylic` uses
-36% light / 38% dark on the rail and 58% / 60% on the reading surface;
+65% on the rail and 85% on the reading surface in both light and dark
+(raised computed targets awaiting Windows 11 foreground synthetic-backdrop
+measurement in #88);
 `Mica` and `Mica Alt` use 12% / 12% on the rail and 52% / 48% on the
 reading surface; opaque fallback, `Solid` and overrides use 100%
 (`alpha == 1.0`). The header, List, Grid, empty states and all Settings
@@ -43,6 +45,76 @@ divider. Use a 4-unit spacing rhythm, small control corners and at most 8
 units on overlays. Menus and text wells stay opaque. Use immediate press,
 selection and keyboard focus feedback without idle animation or subtree
 opacity.
+
+In the Library, use one selected style across navigation, filters, sort keys,
+List/Grid and active Multi-select: the selection fill (`colors.rail`) plus a
+marker in the focus color (`colors.focus()`), drawn as a 3-unit leading bar in
+vertical lists and a 2-unit bottom bar in horizontal groups. Selected text
+keeps the normal ink and weight; folders and tags have no underline, and the
+active sort key uses normal ink while keeping its direction arrow. Hover uses
+a neutral fill (`Palette::hover()`, distinct from `rail`, `window()` and
+`sheet` across every palette and variant), while hovering a selected item keeps
+its selection fill. In high contrast and monochrome reading mode, hover uses a
+1-unit `edge()` border (with a transparent 1-unit border reserved at rest to
+avoid layout shift), distinct from the press inset outline (1 unit, offset -1,
+`focus()`), the 2-unit keyboard focus outline (`focus()`) and the selected
+marker. Multi-select shows a checkbox and its label without a resting fill,
+uses the horizontal selected style when enabled and keeps its `Checkbox` role
+and checked state. Disabled icon buttons (`rail::disabled_mark`) draw a dashed
+`edge()` outline only in high contrast and monochrome reading mode where fills
+disappear; elsewhere they use a quieter `well()` fill with no outline while
+preserving their 36×36 size, accessible disabled state and exclusion from
+focus order. Hide both pager buttons (`page-previous` and `page-next`) when
+results fit on one page while keeping the range status; with more than one
+page show both and disable whichever does not apply, returning focus to search
+if a focused pager button disappears.
+
+Between the search header and the sort toolbar, show one fixed-height scope
+line (`library-scope`, `((20 * scale / 4).ceil() * 4).max(36)`: 36 units at
+100–150%, 40 at 200%) in both List and Grid. Hide this line and the toolbar
+only before the first result arrives and on first use (empty published result,
+no filter or keyword, Multi-select off), decided from the published result
+rather than library counts; keep them mounted when filters or a keyword match
+nothing, while a retained reset is pending, when Multi-select remains on with
+reviewed checks, or after a read fails. Without active filters or a committed
+keyword, show all prompts and the total (for example `All prompts · 25`);
+otherwise show each active filter (Favorites, folder, tags) with its own remove
+button (`remove-favorites`, `remove-folder`, `remove-tag-…`), then the
+committed keyword in quotes, never IME preedit. Keep all items mounted inside a
+horizontally scrolling area with long names truncated (full name in tooltip and
+accessible label) and focus revealing the target into view; omit the total
+while a read is pending or failed, and keep the total and `Clear filters`
+(`search-reset`) fixed at the end. Mount exactly one `search-reset` at a time:
+in the scope line when results exist and there is something to clear, otherwise
+in the empty message, and never in the pager. `search-results` stays the only
+live region that announces a result; removing a scope item focuses the next
+remaining item (or previous when removing the last) or search when none remain.
+Remove the Filters block from the expanded rail and compact filter panel so
+folder and tag positions never shift. Reserve a fixed-height notice row inside
+the Multi-select bar while Multi-select is on for scope-change clearing
+announcements; authorization-change notices end Multi-select and may change the
+layout.
+
+For Favorites, folders and tags in the rail, a plain click (or Enter/Space)
+makes that row the only active filter, or clears all three filter kinds if it
+was already the only active filter. Ctrl-click (Command on macOS) or Ctrl+Enter
+(Command+Enter on macOS) adds or removes that filter while keeping the others,
+and Ctrl-clicking a second folder replaces the single active folder. Every
+transition keeps the keyword and sort and returns to page one. Clicking Prompt
+library inside the Library clears Favorites, folder and tags while keeping the
+keyword and sort (doing nothing—no read, remount or clearing notice—when no
+rail filter is active); from another destination it returns to the Library with
+its filters, position and focus. Mark only the current place: Prompt library is
+selected in the Library only while no rail filter is active, each combined
+filter row is marked, and in the compact rail `nav-context` is marked while a
+folder or tag is active. Remove Recent from the expanded and compact rail (a
+real recently used view is separate future work). State the combine gesture in
+each filter row's tooltip and accessible hint without custom accessibility
+actions; ignore repeats and IME composition on filter rows and do not bind
+Ctrl+Space. In the expanded rail focus stays on the used row; in the compact
+filter panel a plain click applies, closes and returns focus to its opener,
+while Ctrl-click and Ctrl+Enter apply and leave the panel open with focus and
+scroll position unchanged.
 
 Use [static Kubai Line](https://github.com/bahayonghang/PromptHub/issues/72)
 for functional marks, assigning distinct semantic marks across Appearance
@@ -89,6 +161,7 @@ Use these opaque composites for solid states and opaque text wells:
 | Content | `#F9F9F9` | `#292929` |
 | Ink / muted | `#1A1A1A` / `#464646` | `#F3F3F3` / `#C8C8C8` |
 | Selection | `#DBE7F1` | `#334750` |
+| Hover | `#E6E6E6` | `#383838` |
 | Accent text | `#004584` | `#76D4FF` |
 | Output | `#155224` | `#8DDB99` |
 | Focus / primary | `#005FB8` | `#60CDFF` |
@@ -112,9 +185,26 @@ observation, not a nominal rail width.
 The library rail pins identity, primary navigation and bottom utilities around
 independently scrolling folders and tags. Settings replaces these with its
 categories. Use quiet one-unit separators between groups. Keep icon centers,
-label starts and trailing counts aligned. Distinguish New from the marked
-current location. At a client width of 760 or less, use a 56-unit icon rail
-with accessible names.
+label starts and trailing counts aligned. At the default 232-unit rail, section
+captions start on the icon column (20 units), destination, Favorites, folder
+and tag names start at 48 units (nested folders indent 8 units per level up to
+4 levels), and Library, Favorites, folder and tag counts use tabular figures
+sharing one right edge (212 units). At rest folder and tag rows show their name
+and count; while hovered or while keyboard focus is on the row or its manage
+button, paint-only opacity swaps the manage button (36-unit target, localized
+name, always in focus order and the accessibility tree) over the count slot
+without moving other elements or changing row height, and the count stays in
+the accessible name. Right-click, Shift+F10 and the Menu key on a folder or tag
+row open the same dialog as the manage button once without changing the filter
+(keeping open-dialog, composition, pending-write and authorization guards);
+Cancel, Escape and Close return focus to the opener, while save and delete keep
+closing the compact panel and moving focus to search. Replace the New folder
+block with a 36-unit `folder-create` plus button at the end of the Folders
+caption on the count column (localized name and tooltip); when there are no
+folders, show only the caption and this button. The Folders caption row also
+accepts folder drops back to the top level with the existing outline.
+Distinguish New from the marked current location. At a client width of 760 or
+less, use a 56-unit icon rail with accessible names.
 
 [Library, Dashboard and Settings](https://github.com/bahayonghang/PromptHub/issues/73)
 share a preferred width of 232 logical units by default. Above 760, drag
@@ -144,6 +234,23 @@ Back restores an authorized library visit once. An explicit Favorites or View
 command takes precedence. Dismissing an overlay returns focus to its opener
 or a valid successor, not a recycled row. A late read must not undo a newer
 scroll or focus change.
+
+Keep the current results (or empty or failure notice), toolbar, pager, and
+published rail folders, tags and counts mounted while a filter, sort, page,
+keyword or Refresh read is pending, replacing them in one `batch` commit with
+no fade, slide, skeleton or subtree opacity. Keep the retained favorite count
+until new counts publish or authorization clears. After 200 ms, replace the
+`search-results` status text with the loading message and show Refresh as
+visually disabled; before then, Refresh reports `busy` to assistive technology
+while keeping its resting appearance and ignoring duplicate presses. Make
+retained rows, Previous/Next, Select this page and batch actions inert where
+admitted (not by styling) while keeping filters, sort, search and Refresh
+available; a changed scope still clears a nonempty batch immediately. Startup,
+the first read, lock, unlock and authorization changes clear immediately.
+Returning from Dashboard or Settings to the same query keeps its rows usable
+during the refresh; returning after an unfinished query change keeps the old
+rows inert and pending. A page change focuses the first row on success (or
+search on failure) without interrupting IME composition or a newer focus.
 
 Keep the five Settings destinations in reading and keyboard order:
 General & System, Appearance, Security, Data & Backups, Commands.
@@ -212,7 +319,12 @@ protected text out of accessible labels.
 
 [Library actions #70](https://github.com/bahayonghang/PromptHub/issues/70)
 share compact localized usage counts and two independent actions: Favorite
-and Copy. A first body click, Enter or accessible default invocation opens
+and Copy. In List and Grid, zero usage hides visible text while keeping the
+`prompt-count-<id>` cell mounted with its reserved width, scaled minimum
+height (20 units) and accessible zero label (for example `Uses: 0`) so the
+first use never shifts the title or actions. Details, the editor and the
+Dashboard keep showing the type and count, including zero. A first body
+click, Enter or accessible default invocation opens
 Content once. Do not wait for a second click. Arrow movement, Tab, assistive
 focus or selection, Space and Shift+Enter never open it. Lead accessible
 names with the public title, then the localized action and state. Do not
@@ -237,16 +349,25 @@ the total and off-page count in the toolbar and in Move, Add tags and Delete
 confirmations. Confirm only the reviewed IDs and versions. Do not collect
 IDs from an old, loading or missing page. Keep checks across sorting, paging,
 layout, resize and same-scope refresh. Compare the committed keyword, folder,
-tag set and Favorites, including the final scope after Recent or a command.
+tag set and Favorites, including the final scope after clearing rail filters
+or a command.
 Clear a nonempty set with notice when that scope changes, never on preedit.
 Invalidate reviewed work on scope or authorization change.
 
 [List and toolbar #65](https://github.com/bahayonghang/PromptHub/issues/65)
 keep the reading surface flat. Align a semibold title over a regular muted
-summary, using type and tags or date when a description is absent. Cap the
-reading column at 640 logical units and reserve 80 for right-aligned usage,
-both scaled with text. Reserve space for lock and pin marks outside the
-truncated title. Separate rows with a single quiet rule. Keep the hover
+summary. Start List titles and summaries on the same left edge as the search
+field, sort labels and footer (253 logical units at the default 1200 client),
+and end Copy, `layout-grid`, Refresh and the last pager button on one right
+edge (1180 at the default 1200 client). When a description is absent, omit
+the built-in `Text` label from the visible summary (showing tags or the
+update date so the second line is never blank), keep `Image` and `Video`
+visible, and resolve custom type names reactively from the type catalog
+(falling back to the built-in rules until ready or on failure). Keep the
+type, including `Text`, in the accessible name of `prompt-reading-<id>`.
+Cap the reading column at 640 logical units and reserve 80 for right-aligned
+usage, both scaled with text. Reserve space for lock and pin marks outside
+the truncated title. Separate rows with a single quiet rule. Keep the hover
 edge, press edge, focus outline, selection mark and batch check distinct.
 
 Keep the four sort keys together and reserve room for the direction arrow.
@@ -266,10 +387,14 @@ retains Grid navigation and semantics.
 Allow two semibold title lines and three regular description lines above
 an aligned usage count and action footer. If an enlarged toolbar leaves
 less than one band, reduce the line limits before clipping the actions.
-Show available type, update date and tags for missing or blank descriptions.
-Use only the search projection and existing type catalog. Keep private text
-out of locked cards and their accessible names. Preserve the visible prompt
-and scroll fraction across column, text scale and layout changes.
+Show available custom type names, update date and tags for missing or blank
+descriptions, omitting the built-in `Text` label from the visible preview
+while keeping `Image`, `Video` and the accessible type in
+`prompt-reading-<id>`. Use only the search projection and existing type
+catalog (falling back to the built-in rules until ready or on failure). Keep
+private text out of locked cards and their accessible names. Preserve the
+visible prompt and scroll fraction across column, text scale and layout
+changes.
 
 At default density, check for at least 10 complete list rows at 1200×800
 and 6 at 800×600 logical client size. For each ID verify the whole row,

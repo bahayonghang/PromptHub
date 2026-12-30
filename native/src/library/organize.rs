@@ -247,57 +247,75 @@ impl Session {
         let w = self.organization_words();
         let live = self.clone();
         let mode = self.organize.batch;
-        action(w.multi_select, w.multi_select, colors, move || {
-            if !live.modal_active() {
-                batch(|| {
-                    let exiting = mode.get_untracked();
-                    live.organize.clear();
-                    mode.set(!exiting);
-                    if exiting
-                        && live
-                            .surface
-                            .display
-                            .with_untracked(|s| s.results().is_none())
-                    {
-                        let search = live.search_field;
-                        after_render(move || search.focus());
-                    }
-                });
-            }
-        })
-        .element_ref(&self.organize.toggle)
-        .test_id("batch-toggle")
-        .role(AccessibilityRole::Checkbox)
-        .tooltip(tooltip(w.multi_select, colors))
-        .accessibility_state(move || AccessibilityState {
-            checked: Some(if mode.get() {
-                Checked::True
-            } else {
-                Checked::False
-            }),
-            ..Default::default()
-        })
-        .px_2()
-        .py_1()
-        .min_h(px(36.))
-        .flex_row()
-        .gap_2()
-        .child(
-            view()
-                .size(px(24.))
-                .border_1()
-                .border_color(rgb(colors.edge()))
-                .rounded(px(4.))
-                .items_center()
-                .justify_center()
-                .style_when(mode, |s| {
-                    s.bg(rgb(colors.accent)).border_color(rgb(colors.accent))
-                })
-                .child(dynamic(move || {
-                    mode.get().then(|| Icon::Check.draw(colors.on_accent()))
-                })),
-        )
-        .style_when(mode, |s| s.bg(rgb(colors.rail)))
+        view()
+            .element_ref(&self.organize.toggle)
+            .test_id("batch-toggle")
+            .accessible(true)
+            .focusable(true)
+            .role(AccessibilityRole::Checkbox)
+            .label(w.multi_select)
+            .tooltip(tooltip(w.multi_select, colors))
+            .accessibility_state(move || AccessibilityState {
+                checked: Some(if mode.get() {
+                    Checked::True
+                } else {
+                    Checked::False
+                }),
+                ..Default::default()
+            })
+            .on_press(move || {
+                if !live.modal_active() {
+                    batch(|| {
+                        let exiting = mode.get_untracked();
+                        live.organize.clear();
+                        mode.set(!exiting);
+                        if exiting
+                            && live
+                                .surface
+                                .display
+                                .with_untracked(|s| s.results().is_none())
+                        {
+                            let search = live.search_field;
+                            after_render(move || search.focus());
+                        }
+                    });
+                }
+            })
+            .flex_none()
+            .flex_row()
+            .items_center()
+            .justify_center()
+            .gap_2()
+            .px_2()
+            .py_1()
+            .min_h(px(36.))
+            .rounded(px(6.))
+            .map(|item| crate::controls::choice_feedback(item, colors))
+            .hover(|s| s.checked(|s| s.bg(rgb(colors.rail))))
+            .map(|item| {
+                crate::workbench::rail::highlight_horizontal(
+                    item,
+                    computed(move || mode.get()),
+                    colors,
+                )
+            })
+            .child(
+                view()
+                    .size(px(24.))
+                    .flex_none()
+                    .border_1()
+                    .border_color(rgb(colors.edge()))
+                    .rounded(px(4.))
+                    .items_center()
+                    .justify_center()
+                    .style_when(mode, |s| {
+                        s.bg(rgb(colors.accent)).border_color(rgb(colors.accent))
+                    })
+                    .child(dynamic(move || {
+                        mode.get().then(|| Icon::Check.draw(colors.on_accent()))
+                    })),
+            )
+            .child(text(w.multi_select).text_sm().text_color(rgb(colors.ink)))
     }
 
     fn off_page(&self, ids: &BTreeMap<String, i64>) -> usize {
@@ -320,6 +338,7 @@ impl Session {
             || !self.visible.get()
             || self.panel.host.covers_content()
             || self.composing()
+            || self.pending.get_untracked()
             || self.modal_active()
         {
             return;
@@ -351,30 +370,27 @@ impl Session {
     pub(super) fn batch_toolbar(self: &Rc<Self>, colors: Palette) -> AnyElement {
         let live = self.clone();
         let notice = self.organize.notice;
+        let batch_mode = self.organize.batch;
         let w = self.organization_words();
         view()
             .flex_col()
             .flex_none()
             .child(dynamic(move || {
-                live.organize
-                    .batch
-                    .get()
-                    .then(|| live.batch_controls(colors))
+                batch_mode.get().then(|| live.batch_controls(colors))
             }))
             .child(dynamic(move || {
-                let message = match notice.get()? {
-                    Notice::Scope => w.scope_cleared,
-                    Notice::Access => w.access_cleared,
-                };
+                if batch_mode.get() || notice.get() != Some(Notice::Access) {
+                    return None;
+                }
                 Some(
                     view()
                         .test_id("batch-notice")
                         .accessible(true)
-                        .label(message)
+                        .label(w.access_cleared)
                         .accessibility_live_region(|| LiveRegion::Polite)
                         .px_3()
                         .py_1()
-                        .child(text(message)),
+                        .child(text(w.access_cleared)),
                 )
             }))
             .into_element()
@@ -413,12 +429,10 @@ impl Session {
         let mut bar = view()
             .flex_row()
             .flex_wrap()
-            .flex_shrink_0()
             .gap_1()
             .px_3()
             .py_1()
             .items_center()
-            .bg(rgb(colors.rail))
             .child(
                 view()
                     .accessible(true)
@@ -472,7 +486,32 @@ impl Session {
                 .disabled_style(|s| s.bg(rgb(colors.well()))),
             );
         }
-        bar
+        let notice = self.organize.notice;
+        let design = self.panel.design;
+        let notice_row = view()
+            .flex_none()
+            .h(move || px(super::filters::line_height(design.get().scale, 24.)))
+            .px_3()
+            .justify_center()
+            .child(dynamic(move || {
+                (notice.get() == Some(Notice::Scope)).then(|| {
+                    view()
+                        .test_id("batch-notice")
+                        .accessible(true)
+                        .label(w.scope_cleared)
+                        .tooltip(tooltip(w.scope_cleared, colors))
+                        .accessibility_live_region(|| LiveRegion::Polite)
+                        .min_w(px(0.))
+                        .max_w_full()
+                        .child(text(w.scope_cleared).text_sm().max_w_full().truncate())
+                })
+            }));
+        view()
+            .flex_col()
+            .flex_shrink_0()
+            .bg(rgb(colors.rail))
+            .child(bar)
+            .child(notice_row)
     }
 
     pub(super) fn manage_button(
@@ -484,9 +523,19 @@ impl Session {
     ) -> View {
         let target = focus_ref();
         let live = self.clone();
+        let press = Rc::new(move || live.begin_organization(goal.clone(), target));
+        let menu = press.clone();
+        let key = press.clone();
         Icon::Manage
             .button(label, colors)
-            .on_press(move || live.begin_organization(goal.clone(), target))
+            .on_press(move || press())
+            .on_context_menu(move |_: &ContextMenuEvent| menu())
+            .capture_keys(super::filters::context_menu_keys())
+            .on_key_down(move |event: &KeyEvent| {
+                if super::filters::is_context_key(event) {
+                    key();
+                }
+            })
             .element_ref(&target)
             .test_id(id)
     }
@@ -534,7 +583,10 @@ impl Session {
         let selected = self.organize.selection.get_untracked();
         let auth = self.panel.state.authorization_snapshot().ok();
         let off_page = if matches!(goal, Goal::Move | Goal::AddTags | Goal::Delete) {
-            if selected.is_empty() || !self.organize.batch.get_untracked() {
+            if selected.is_empty()
+                || !self.organize.batch.get_untracked()
+                || self.pending.get_untracked()
+            {
                 return None;
             }
             if auth.is_none() || auth != self.page_authorization.get() {
@@ -619,8 +671,13 @@ impl Session {
                     live.revoke_page();
                 } else if let Some(target) = focus {
                     live.reload(false, None);
+                    // Preserve the viewport without letting the reloaded list steal
+                    // focus back to a previously selected row from `target`.
+                    live.resume.replace(Some(super::Resume {
+                        index: None,
+                        viewport: live.viewport.get(),
+                    }));
                     live.context.counts.refresh(&live.panel);
-                    live.context.favorite_count.set(None);
                     after_render(move || target.focus());
                 }
             });

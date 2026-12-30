@@ -145,10 +145,31 @@ pub(crate) fn track_focus(target: ElementRef) -> Stored<bool> {
     focused
 }
 
-/// Accent captions stay on their wash. The inset ring signals a press
-/// even when a system contrast palette makes the wash identical to paper.
+/// Hover uses a neutral fill (or an edge line in high contrast) while keeping
+/// a selected item on its selection wash. Press uses an inset ring and
+/// keyboard focus uses an outer ring so no state relies on color alone.
 pub(crate) fn choice_feedback(item: View, theme: impl Colors) -> View {
-    item.hover(|s| s.bg(move || rgb(theme.colors().rail)))
+    item.border_1()
+        .border_color(AdaptiveColor::TRANSPARENT)
+        .hover(|s| {
+            s.bg(move || {
+                let c = theme.colors();
+                rgb(if c.high_contrast() {
+                    c.sheet
+                } else {
+                    c.hover()
+                })
+            })
+            .border_color(move || {
+                let c = theme.colors();
+                if c.high_contrast() {
+                    rgb(c.edge()).into()
+                } else {
+                    AdaptiveColor::TRANSPARENT
+                }
+            })
+            .selected(|s| s.bg(move || rgb(theme.colors().rail)))
+        })
         .active(|s| {
             s.bg(move || rgb(theme.colors().rail))
                 .outline(px(1.))

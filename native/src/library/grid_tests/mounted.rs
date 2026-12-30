@@ -16,6 +16,13 @@ mod bundle;
 mod commands;
 mod data;
 
+#[derive(Clone, Copy)]
+pub(super) enum TypesReply {
+    Loading,
+    Failed,
+    Ready,
+}
+
 // Mount the production library in NSH, without a desktop window, tray, or
 // system clipboard. Inspect the same frame and accessibility operations
 // handed to the native adapter, not a second model of the library.
@@ -37,6 +44,7 @@ impl Component for Fixture {
             provide_context((*delay).clone());
         }
         let page = fetch_page(fixture.query.clone(), &fixture.state).unwrap();
+        let initial_offset = page.offset;
         let settings = signal(Rc::new(settings_get(&fixture.state).unwrap()));
         let reading = signal(Reading::default());
         if let Some(updates) = engine_context::<tokio::sync::watch::Receiver<Reading>>() {
@@ -136,13 +144,39 @@ impl Component for Fixture {
             workbench::NavigationWidth::read(&fixture.state),
         );
         live.search.borrow_mut().view.scope(fixture.query.clone());
+        let mut published = fixture.query.clone();
+        if initial_offset != published.offset.unwrap_or_default() {
+            published.offset = Some(initial_offset);
+        }
+        live.published_query.replace(Some(published));
         live.context
             .counts
             .value
             .set(Load::Ready(prompt_counts(&fixture.state).unwrap()));
-        live.context.types.value.set(Load::Ready(
-            prompthub_core::commands::prompt_type::prompt_type_list(&fixture.state).unwrap(),
-        ));
+        if let Some(updates) = engine_context::<tokio::sync::watch::Receiver<TypesReply>>() {
+            let mut updates = (*updates).clone();
+            let types = live.context.types.value;
+            let state = fixture.state.clone();
+            let apply = move |reply: TypesReply| {
+                types.set(match reply {
+                    TypesReply::Loading => Load::Loading,
+                    TypesReply::Failed => Load::Failed,
+                    TypesReply::Ready => Load::Ready(
+                        prompthub_core::commands::prompt_type::prompt_type_list(&state).unwrap(),
+                    ),
+                });
+            };
+            apply(*updates.borrow_and_update());
+            spawn(async move {
+                while updates.changed().await.is_ok() {
+                    apply(*updates.borrow_and_update());
+                }
+            });
+        } else {
+            live.context.types.value.set(Load::Ready(
+                prompthub_core::commands::prompt_type::prompt_type_list(&fixture.state).unwrap(),
+            ));
+        }
         live.context.folders.value.set(Load::Ready(Arc::new(
             prompthub_core::commands::folder::folder_list(&fixture.state).unwrap(),
         )));
@@ -215,9 +249,12 @@ struct Window {
     order: Vec<NodeId>,
     focus: Option<NodeId>,
     scroll: HashMap<NodeId, f32>,
+    scroll_x: HashMap<NodeId, f32>,
     applied: HashMap<NodeId, u32>,
     text: HashMap<NodeId, String>,
     fills: HashMap<NodeId, u32>,
+    styles: HashMap<NodeId, nsh_core::ViewStyle>,
+    text_styles: HashMap<NodeId, nsh_core::ResolvedTextStyle>,
     drawings: Option<HashMap<NodeId, Arc<nsh_core::canvas::Drawing>>>,
     wake: mpsc::Receiver<()>,
     _runtime: tokio::runtime::Runtime,
@@ -259,9 +296,12 @@ impl Window {
             order: vec![],
             focus: None,
             scroll: HashMap::new(),
+            scroll_x: HashMap::new(),
             applied: HashMap::new(),
             text: HashMap::new(),
             fills: HashMap::new(),
+            styles: HashMap::new(),
+            text_styles: HashMap::new(),
             drawings: engine_context::<commands::ObserveIcons>().map(|_| HashMap::new()),
             wake,
             _runtime: runtime,
@@ -271,6 +311,10 @@ impl Window {
     }
 
     fn render(&mut self) {
+        self.render_commits(|_| {});
+    }
+
+    fn render_commits(&mut self, mut visit: impl FnMut(&Self)) {
         let mut updates = 0;
         for _ in 0..64 {
             self.core.run_component_tasks();
@@ -288,6 +332,7 @@ impl Window {
                 }
                 updates += 1;
             }
+            let had_batch = batch.is_some();
             for item in batch.into_iter().flat_map(|batch| batch.items) {
                 match item {
                     MountItem::TreeOrder(ids) => self.order = ids,
@@ -297,11 +342,15 @@ impl Window {
                     }
                     MountItem::Text { id, text, .. } => {
                         self.text.insert(id, text.text.clone());
+                        if let Some(span) = text.spans.first() {
+                            self.text_styles.insert(id, span.style);
+                        }
                     }
                     MountItem::Command {
                         id,
-                        command: Command::ScrollTo { y, .. },
+                        command: Command::ScrollTo { x, y, .. },
                     } => {
+                        self.scroll_x.insert(id, x.0);
                         self.scroll.insert(id, y.0);
                         *self.applied.entry(id).or_default() += 1;
                     }
@@ -311,6 +360,7 @@ impl Window {
                     }
                     MountItem::ViewStyle { id, style } => {
                         self.fills.insert(id, style.background_color.0);
+                        self.styles.insert(id, *style);
                     }
                     MountItem::Canvas { id, drawing } => {
                         if let Some(drawings) = &mut self.drawings {
@@ -325,9 +375,12 @@ impl Window {
                     }
                     MountItem::Delete { id } => {
                         self.applied.remove(&id);
+                        self.scroll_x.remove(&id);
                         self.nodes.remove(&id);
                         self.text.remove(&id);
                         self.fills.remove(&id);
+                        self.styles.remove(&id);
+                        self.text_styles.remove(&id);
                         if let Some(drawings) = &mut self.drawings {
                             drawings.remove(&id);
                         }
@@ -338,6 +391,9 @@ impl Window {
                     } => self.focus = Some(id),
                     _ => {}
                 }
+            }
+            if had_batch {
+                visit(self);
             }
             for event in events {
                 match event {
@@ -357,14 +413,24 @@ impl Window {
         panic!("NSH library did not settle");
     }
 
+    fn settled(&self) -> bool {
+        self.find("search-results")
+            .is_some_and(|id| !self.nodes[&id].accessibility.state.busy)
+    }
+
     #[track_caller]
     fn until(&mut self, ready: impl Fn(&Self) -> bool) {
+        self.until_observing(ready, |_| {});
+    }
+
+    #[track_caller]
+    fn until_observing(&mut self, ready: impl Fn(&Self) -> bool, mut visit: impl FnMut(&Self)) {
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         while !ready(self) {
             self.wake
                 .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
                 .expect("no native publication");
-            self.render();
+            self.render_commits(&mut visit);
         }
     }
 
@@ -389,6 +455,21 @@ impl Window {
     fn press(&mut self, name: &str) {
         self.core
             .component_event(self.id(name), EventKind::Press, &EventPayload::None);
+        self.render();
+    }
+
+    fn ctrl_press(&mut self, name: &str) {
+        let press = nsh_core::PressEvent {
+            clicks: 1,
+            modifiers: nsh_core::keymap::Modifiers {
+                ctrl: !cfg!(target_os = "macos"),
+                cmd: cfg!(target_os = "macos"),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        self.core
+            .component_event(self.id(name), EventKind::Press, &EventPayload::Press(press));
         self.render();
     }
 
@@ -434,6 +515,7 @@ impl Window {
             w.find("organize-dialog").is_none()
                 && w.find("filter-tag-alpha").is_some()
                 && w.find("prompt-list").is_some()
+                && w.settled()
         });
     }
 
@@ -785,9 +867,9 @@ fn organize_tags_count_prompts_and_reconcile_only_the_edited_filter() {
     window.press("tags-expand");
     assert_eq!(window.label("filter-tag-zulu"), "zulu · 1");
     window.press("filter-favorites");
-    window.press(&format!("filter-folder-{}", folder.id));
-    window.press("filter-tag-alpha");
-    window.press("filter-tag-zulu");
+    window.ctrl_press(&format!("filter-folder-{}", folder.id));
+    window.ctrl_press("filter-tag-alpha");
+    window.ctrl_press("filter-tag-zulu");
     window.until(|w| w.titles("prompt-row-") == [first.as_str()]);
     window.press("tag-edit-zulu");
     window.enter("  ");
@@ -866,13 +948,13 @@ fn organize_folders_reject_cycles_reorder_siblings_and_restore_nested_scope() {
     window.confirm();
     window.press("batch-toggle");
     window.press("filter-favorites");
-    window.press("filter-tag-alpha");
-    window.press("filter-tag-beta");
-    window.press(&filter(&c));
-    window.until(|w| w.titles("prompt-row-") == ids);
+    window.ctrl_press("filter-tag-alpha");
+    window.ctrl_press("filter-tag-beta");
+    window.ctrl_press(&filter(&c));
+    window.until(|w| w.settled() && w.titles("prompt-row-") == ids);
     window.press("remove-folder");
     assert!(window.find("remove-folder").is_none());
-    window.press(&filter(&c));
+    window.ctrl_press(&filter(&c));
     window.press(&edit(&b));
     window.press("organize-delete");
     window.press("organize-cancel");
@@ -930,6 +1012,24 @@ fn organize_drag_reparents_and_reorders_the_dropped_folder() {
     window.until(|w| w.label(&filter(&child)) == "Notes / Draft · 0");
     window.drag(&filter(&b), &filter(&a));
     window.until(|w| w.titles("filter-folder-") == [&b, &child, &a]);
+    let header = window.id("folders-header");
+    let source = window.id(&filter(&child));
+    let source_bounds = window.core.measure(source).unwrap();
+    let source_point = point(
+        px(source_bounds.page.x.0 + 8.),
+        px(source_bounds.page.y.0 + 8.),
+    );
+    let header_bounds = window.core.measure(header).unwrap();
+    let header_point = point(
+        px(header_bounds.page.x.0 + 8.),
+        px(header_bounds.page.y.0 + 8.),
+    );
+    window.pointer(source, nsh_core::TouchPhase::Start, source_point);
+    window.pointer(source, nsh_core::TouchPhase::Move, header_point);
+    assert_eq!(window.styles[&header].outline.width, px(2.));
+    window.pointer(source, nsh_core::TouchPhase::End, header_point);
+    window.until(|w| w.label(&filter(&child)) == "Draft · 0");
+    assert_eq!(window.titles("filter-folder-"), [&child, &b, &a]);
     window.press(&format!("folder-edit-{b}"));
     assert_eq!(window.focus, Some(window.id("organize-input")));
     for id in [
