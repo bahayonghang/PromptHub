@@ -1,14 +1,45 @@
 use prompthub_core::{
-    commands::prompt::prompt_search,
+    commands::prompt::{prompt_search, prompt_trash_search},
     error::AppError,
-    models::{PromptPage, SearchQuery, SortField, SortOrder},
+    models::{PromptPage, SearchQuery, SortField, SortOrder, TrashSearchQuery, TrashSortField},
     state::AppState,
 };
 use prompthub_native::publication::{LibraryView, Read};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum ScopeKind {
+    #[default]
+    Active,
+    Trash,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum LibraryQuery {
+    Active(SearchQuery),
+    Trash(TrashSearchQuery),
+}
+
+impl LibraryQuery {
+    pub(super) fn offset(&self) -> u32 {
+        match self {
+            Self::Active(query) => query.offset.unwrap_or_default(),
+            Self::Trash(query) => query.offset.unwrap_or_default(),
+        }
+    }
+
+    pub(super) fn set_offset(&mut self, offset: u32) {
+        match self {
+            Self::Active(query) => query.offset = Some(offset),
+            Self::Trash(query) => query.offset = Some(offset),
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Search {
     pub view: LibraryView,
+    scope: ScopeKind,
+    trash_query: TrashSearchQuery,
     pub composing: bool,
     pending_text: Option<String>,
 }
@@ -29,6 +60,25 @@ fn removes_selection(old: &str, new: &str) -> bool {
 
 fn same_keyword(a: &str, b: &str) -> bool {
     a.split_whitespace().eq(b.split_whitespace())
+}
+
+fn same_trash_keyword(a: &str, b: &str) -> bool {
+    a.trim().to_lowercase() == b.trim().to_lowercase()
+}
+
+fn same_trash_scope(a: &TrashSearchQuery, b: &TrashSearchQuery) -> bool {
+    same_trash_keyword(
+        a.keyword.as_deref().unwrap_or_default(),
+        b.keyword.as_deref().unwrap_or_default(),
+    )
+}
+
+fn same_trash_query(a: &TrashSearchQuery, b: &TrashSearchQuery) -> bool {
+    same_trash_scope(a, b)
+        && a.sort_by.unwrap_or_default() == b.sort_by.unwrap_or_default()
+        && a.sort_order.unwrap_or_default() == b.sort_order.unwrap_or_default()
+        && a.limit.unwrap_or(50).clamp(1, 100) == b.limit.unwrap_or(50).clamp(1, 100)
+        && a.offset.unwrap_or_default() == b.offset.unwrap_or_default()
 }
 
 fn same_scope(a: &SearchQuery, b: &SearchQuery) -> bool {
@@ -52,6 +102,22 @@ pub(super) fn same_query(a: &SearchQuery, b: &SearchQuery) -> bool {
         && a.sort_order.unwrap_or_default() == b.sort_order.unwrap_or_default()
         && a.limit.unwrap_or(50).clamp(1, 100) == b.limit.unwrap_or(50).clamp(1, 100)
         && a.offset.unwrap_or_default() == b.offset.unwrap_or_default()
+}
+
+pub(super) fn same_library_scope(a: &LibraryQuery, b: &LibraryQuery) -> bool {
+    match (a, b) {
+        (LibraryQuery::Active(a), LibraryQuery::Active(b)) => same_scope(a, b),
+        (LibraryQuery::Trash(a), LibraryQuery::Trash(b)) => same_trash_scope(a, b),
+        _ => false,
+    }
+}
+
+pub(super) fn same_library_query(a: &LibraryQuery, b: &LibraryQuery) -> bool {
+    match (a, b) {
+        (LibraryQuery::Active(a), LibraryQuery::Active(b)) => same_query(a, b),
+        (LibraryQuery::Trash(a), LibraryQuery::Trash(b)) => same_trash_query(a, b),
+        _ => false,
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -99,7 +165,9 @@ pub(super) enum Change<'a> {
     Remove(Filter<'a>),
     ClearFilters,
     ShowFavorites,
+    EnterTrash,
     Sort(SortField),
+    TrashSort(TrashSortField),
     Page(u32),
     Reset,
 }
@@ -112,24 +180,57 @@ pub(super) enum Dispatch {
 }
 
 impl Search {
+    pub fn in_trash(&self) -> bool {
+        self.scope == ScopeKind::Trash
+    }
+
+    pub fn trash_query(&self) -> &TrashSearchQuery {
+        &self.trash_query
+    }
+
+    pub fn library_query(&self) -> LibraryQuery {
+        match self.scope {
+            ScopeKind::Active => LibraryQuery::Active(self.view.query().clone()),
+            ScopeKind::Trash => LibraryQuery::Trash(self.trash_query.clone()),
+        }
+    }
+
+    pub fn set_offset(&mut self, offset: u32) {
+        match self.scope {
+            ScopeKind::Active => self.view.edit_query().offset = Some(offset),
+            ScopeKind::Trash => {
+                self.view.invalidate();
+                self.trash_query.offset = Some(offset);
+            }
+        }
+    }
+
     // Compare the final predicate, not individual edits inside a command or
     // composition. Paging and ordering have no effect on membership.
     pub fn change_with_batch(&mut self, change: Change<'_>, checked: bool) -> (Dispatch, bool) {
         let previous = match change {
             Change::Composition(true) => None,
             Change::Text(_) if self.composing => None,
-            Change::Page(_) | Change::Sort(_) if self.pending_text.is_none() => None,
-            _ => checked.then(|| self.view.query().clone()),
+            Change::Page(_) | Change::Sort(_) | Change::TrashSort(_)
+                if self.pending_text.is_none() =>
+            {
+                None
+            }
+            _ => checked.then(|| self.library_query()),
         };
         let dispatch = self.change(change);
-        let changed = previous.is_some_and(|old| !same_scope(&old, self.view.query()));
+        let changed = previous.is_some_and(|old| !same_library_scope(&old, &self.library_query()));
         (dispatch, changed)
     }
 
     pub fn input(&self) -> &str {
+        let committed = match self.scope {
+            ScopeKind::Active => self.view.query().keyword.as_deref(),
+            ScopeKind::Trash => self.trash_query.keyword.as_deref(),
+        };
         self.pending_text
             .as_deref()
-            .or(self.view.query().keyword.as_deref())
+            .or(committed)
             .unwrap_or_default()
     }
 
@@ -147,13 +248,29 @@ impl Search {
         let Some(text) = self.pending_text.take() else {
             return false;
         };
-        let query = self.view.edit_query();
-        let changed = !same_keyword(query.keyword.as_deref().unwrap_or_default(), &text);
-        if changed {
-            query.offset = None;
+        match self.scope {
+            ScopeKind::Active => {
+                let query = self.view.edit_query();
+                let changed = !same_keyword(query.keyword.as_deref().unwrap_or_default(), &text);
+                if changed {
+                    query.offset = None;
+                }
+                query.keyword = (!text.is_empty()).then_some(text);
+                changed
+            }
+            ScopeKind::Trash => {
+                self.view.invalidate();
+                let changed = !same_trash_keyword(
+                    self.trash_query.keyword.as_deref().unwrap_or_default(),
+                    &text,
+                );
+                if changed {
+                    self.trash_query.offset = None;
+                }
+                self.trash_query.keyword = (!text.is_empty()).then_some(text);
+                changed
+            }
         }
-        query.keyword = (!text.is_empty()).then_some(text);
-        changed
     }
 
     pub fn change(&mut self, change: Change<'_>) -> Dispatch {
@@ -161,13 +278,19 @@ impl Search {
         if !matches!(change, Change::Composition(true)) {
             self.commit_pending();
         }
+        self.view.invalidate();
         let typing = matches!(change, Change::Text(_) | Change::Composition(_));
         if !typing {
             self.cancel_composition();
         }
-        let query = self.view.edit_query();
         if !typing {
-            query.offset = None;
+            match self.scope {
+                ScopeKind::Active => self.view.edit_query().offset = None,
+                ScopeKind::Trash => {
+                    self.view.invalidate();
+                    self.trash_query.offset = None;
+                }
+            }
         }
         match change {
             Change::Composition(active) => {
@@ -181,17 +304,45 @@ impl Search {
                 return Dispatch::Debounce;
             }
             Change::Text(text) => {
+                let current = match self.scope {
+                    ScopeKind::Active => self.view.query().keyword.as_deref().unwrap_or_default(),
+                    ScopeKind::Trash => self.trash_query.keyword.as_deref().unwrap_or_default(),
+                };
                 self.pending_text = Some(text.to_owned());
                 if self.composing {
                     return Dispatch::Hold;
                 }
-                if !removes_selection(query.keyword.as_deref().unwrap_or_default(), text) {
+                if !removes_selection(current, text) {
                     self.commit_pending();
                 }
                 return Dispatch::Debounce;
             }
-            Change::Clear => query.keyword = None,
+            Change::Clear => match self.scope {
+                ScopeKind::Active => self.view.edit_query().keyword = None,
+                ScopeKind::Trash => {
+                    self.view.invalidate();
+                    self.trash_query.keyword = None;
+                }
+            },
+            Change::EnterTrash => {
+                if self.scope != ScopeKind::Trash {
+                    self.scope = ScopeKind::Trash;
+                    let limit = self.view.query().limit;
+                    self.trash_query = TrashSearchQuery {
+                        limit,
+                        ..Default::default()
+                    };
+                    let query = self.view.edit_query();
+                    query.is_favorite = None;
+                    query.folder_id = None;
+                    query.tags = None;
+                    query.keyword = None;
+                    query.offset = None;
+                }
+            }
             Change::Select(filter) => {
+                self.exit_trash();
+                let query = self.view.edit_query();
                 if is_only_filter(filter, query) {
                     query.is_favorite = None;
                     query.folder_id = None;
@@ -207,80 +358,147 @@ impl Search {
                     }
                 }
             }
-            Change::Combine(filter) => match filter {
-                Filter::Favorites => {
-                    query.is_favorite = (query.is_favorite != Some(true)).then_some(true);
-                }
-                Filter::Folder(id) => {
-                    query.folder_id =
-                        (query.folder_id.as_deref() != Some(id)).then(|| id.to_owned());
-                }
-                Filter::Tag(tag) => {
-                    let tags = query.tags.get_or_insert_default();
-                    if let Some(index) = tags.iter().position(|t| t == tag) {
-                        tags.remove(index);
-                        if tags.is_empty() {
-                            query.tags = None;
-                        }
-                    } else {
-                        tags.push(tag.to_owned());
+            Change::Combine(filter) => {
+                self.exit_trash();
+                let query = self.view.edit_query();
+                match filter {
+                    Filter::Favorites => {
+                        query.is_favorite = (query.is_favorite != Some(true)).then_some(true);
                     }
-                }
-            },
-            Change::Remove(filter) => match filter {
-                Filter::Favorites => query.is_favorite = None,
-                Filter::Folder(id) => {
-                    if query.folder_id.as_deref() == Some(id) {
-                        query.folder_id = None;
+                    Filter::Folder(id) => {
+                        query.folder_id =
+                            (query.folder_id.as_deref() != Some(id)).then(|| id.to_owned());
                     }
-                }
-                Filter::Tag(tag) => {
-                    if let Some(tags) = &mut query.tags {
-                        tags.retain(|t| t != tag);
-                        if tags.is_empty() {
-                            query.tags = None;
+                    Filter::Tag(tag) => {
+                        let tags = query.tags.get_or_insert_default();
+                        if let Some(index) = tags.iter().position(|t| t == tag) {
+                            tags.remove(index);
+                            if tags.is_empty() {
+                                query.tags = None;
+                            }
+                        } else {
+                            tags.push(tag.to_owned());
                         }
                     }
                 }
-            },
+            }
+            Change::Remove(filter) => {
+                if self.scope == ScopeKind::Active {
+                    let query = self.view.edit_query();
+                    match filter {
+                        Filter::Favorites => query.is_favorite = None,
+                        Filter::Folder(id) => {
+                            if query.folder_id.as_deref() == Some(id) {
+                                query.folder_id = None;
+                            }
+                        }
+                        Filter::Tag(tag) => {
+                            if let Some(tags) = &mut query.tags {
+                                tags.retain(|t| t != tag);
+                                if tags.is_empty() {
+                                    query.tags = None;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             Change::ClearFilters => {
+                self.exit_trash();
+                let query = self.view.edit_query();
                 query.is_favorite = None;
                 query.folder_id = None;
                 query.tags = None;
+                query.offset = None;
             }
             Change::ShowFavorites => {
-                *query = SearchQuery {
+                self.exit_trash();
+                *self.view.edit_query() = SearchQuery {
                     is_favorite: Some(true),
                     ..Default::default()
                 };
             }
             Change::Sort(field) => {
-                query.sort_order = Some(if query.sort_by.unwrap_or_default() == field {
-                    match query.sort_order.unwrap_or_default() {
-                        SortOrder::Desc => SortOrder::Asc,
-                        SortOrder::Asc => SortOrder::Desc,
-                    }
-                } else if field == SortField::Title {
-                    SortOrder::Asc
-                } else {
-                    SortOrder::Desc
-                });
-                query.sort_by = Some(field);
+                if self.scope == ScopeKind::Active {
+                    let query = self.view.edit_query();
+                    query.sort_order = Some(if query.sort_by.unwrap_or_default() == field {
+                        match query.sort_order.unwrap_or_default() {
+                            SortOrder::Desc => SortOrder::Asc,
+                            SortOrder::Asc => SortOrder::Desc,
+                        }
+                    } else if field == SortField::Title {
+                        SortOrder::Asc
+                    } else {
+                        SortOrder::Desc
+                    });
+                    query.sort_by = Some(field);
+                }
             }
-            Change::Page(offset) => query.offset = Some(offset),
-            Change::Reset => *query = SearchQuery::default(),
+            Change::TrashSort(field) => {
+                if self.scope == ScopeKind::Trash {
+                    self.view.invalidate();
+                    let query = &mut self.trash_query;
+                    query.sort_order = Some(if query.sort_by.unwrap_or_default() == field {
+                        match query.sort_order.unwrap_or_default() {
+                            SortOrder::Desc => SortOrder::Asc,
+                            SortOrder::Asc => SortOrder::Desc,
+                        }
+                    } else if field == TrashSortField::Title {
+                        SortOrder::Asc
+                    } else {
+                        SortOrder::Desc
+                    });
+                    query.sort_by = Some(field);
+                    query.offset = None;
+                }
+            }
+            Change::Page(offset) => self.set_offset(offset),
+            Change::Reset => match self.scope {
+                ScopeKind::Active => *self.view.edit_query() = SearchQuery::default(),
+                ScopeKind::Trash => {
+                    self.view.invalidate();
+                    let limit = self.trash_query.limit;
+                    self.trash_query = TrashSearchQuery {
+                        limit,
+                        ..Default::default()
+                    };
+                }
+            },
         }
         Dispatch::Now
     }
 
-    pub fn request(&mut self, state: &AppState) -> Result<(Read, SearchQuery), AppError> {
+    fn exit_trash(&mut self) {
+        if self.scope == ScopeKind::Trash {
+            self.scope = ScopeKind::Active;
+            self.trash_query = TrashSearchQuery::default();
+            self.view.invalidate();
+        }
+    }
+
+    pub fn request(&mut self, state: &AppState) -> Result<(Read, LibraryQuery), AppError> {
         self.commit_pending();
-        self.view.request(state)
+        let (read, active) = self.view.request(state)?;
+        let query = match self.scope {
+            ScopeKind::Active => LibraryQuery::Active(active),
+            ScopeKind::Trash => LibraryQuery::Trash(self.trash_query.clone()),
+        };
+        Ok((read, query))
     }
 }
 
 /// Worker only. If the page disappeared, the next read must contribute
 /// both rows and total. Every retry strictly decreases the offset.
+pub(super) fn fetch_library_page(
+    query: LibraryQuery,
+    state: &AppState,
+) -> Result<PromptPage, AppError> {
+    match query {
+        LibraryQuery::Active(query) => fetch_page(query, state),
+        LibraryQuery::Trash(query) => fetch_trash_page(query, state),
+    }
+}
+
 pub(super) fn fetch_page(mut query: SearchQuery, state: &AppState) -> Result<PromptPage, AppError> {
     while query.offset.unwrap_or_default() > 0 {
         let page = prompt_search(query.clone(), state)?;
@@ -295,6 +513,24 @@ pub(super) fn fetch_page(mut query: SearchQuery, state: &AppState) -> Result<Pro
         query.offset = Some(last - last % page.limit);
     }
     prompt_search(query, state)
+}
+
+pub(super) fn fetch_trash_page(
+    mut query: TrashSearchQuery,
+    state: &AppState,
+) -> Result<PromptPage, AppError> {
+    while query.offset.unwrap_or_default() > 0 {
+        let page = prompt_trash_search(query.clone(), state)?;
+        if !page.items.is_empty() {
+            return Ok(page);
+        }
+        if page.total == 0 {
+            return Ok(PromptPage { offset: 0, ..page });
+        }
+        let last = (page.total - 1) as u32;
+        query.offset = Some(last - last % page.limit);
+    }
+    prompt_trash_search(query, state)
 }
 
 #[cfg(test)]
@@ -322,10 +558,13 @@ mod tests {
             Dispatch::Debounce
         );
         let (committed, query) = search.request(&state).unwrap();
-        assert_eq!(query.keyword.as_deref(), Some("a中国"));
+        assert!(matches!(
+            &query,
+            LibraryQuery::Active(q) if q.keyword.as_deref() == Some("a中国")
+        ));
         assert_eq!(search.change(Change::Text("")), Dispatch::Debounce);
         let (clear, query) = search.request(&state).unwrap();
-        assert_eq!(query.keyword, None);
+        assert!(matches!(&query, LibraryQuery::Active(q) if q.keyword.is_none()));
         let mut visible = "loading";
         clear.publish(&state, || visible = "all").unwrap();
         committed.publish(&state, || visible = "error").unwrap();
@@ -464,7 +703,7 @@ mod tests {
         let message = || display.with(|s| s.message(copy, None));
 
         let (pre_lock, query) = search.request(&state).unwrap();
-        let result = fetch_page(query, &state);
+        let result = fetch_library_page(query, &state);
         security_lock(&state).unwrap();
         security_unlock(password.into(), &state).unwrap();
         Screen::deliver(pre_lock, &state, display, result, false, |_| {
@@ -473,7 +712,7 @@ mod tests {
         assert_eq!(message(), copy.loading);
 
         let (late, query) = search.request(&state).unwrap();
-        let result = fetch_page(query, &state);
+        let result = fetch_library_page(query, &state);
         search.change(Change::Text("new"));
         Screen::deliver(late, &state, display, result, false, |_| {
             panic!("debouncing")
@@ -486,7 +725,7 @@ mod tests {
         let reader = connections.pop().unwrap();
         reader.progress_handler(1, Some(|| true));
         drop(reader);
-        let result = fetch_page(query, &state);
+        let result = fetch_library_page(query, &state);
         assert!(result.is_err());
         let reader = pool.get().unwrap();
         reader.progress_handler(0, None::<fn() -> bool>);
@@ -504,7 +743,7 @@ mod tests {
             clear,
             &state,
             display,
-            fetch_page(query, &state),
+            fetch_library_page(query, &state),
             false,
             |_| {},
         );
@@ -608,5 +847,93 @@ mod tests {
                 ..tagged_b
             }
         ));
+    }
+
+    #[test]
+    fn active_and_trash_scopes_stay_isolated_and_trash_search_preserves_whitespace() {
+        let active_default = LibraryQuery::Active(SearchQuery::default());
+        let trash_default = LibraryQuery::Trash(TrashSearchQuery::default());
+        assert!(!same_library_scope(&active_default, &trash_default));
+        assert!(!same_library_query(&active_default, &trash_default));
+
+        let trash_spaced = LibraryQuery::Trash(TrashSearchQuery {
+            keyword: Some("Alpha  Beta".into()),
+            ..Default::default()
+        });
+        let trash_trimmed_case = LibraryQuery::Trash(TrashSearchQuery {
+            keyword: Some("  alpha  beta ".into()),
+            ..Default::default()
+        });
+        let trash_collapsed = LibraryQuery::Trash(TrashSearchQuery {
+            keyword: Some("Alpha Beta".into()),
+            ..Default::default()
+        });
+        assert!(same_library_scope(&trash_spaced, &trash_trimmed_case));
+        assert!(!same_library_scope(&trash_spaced, &trash_collapsed));
+
+        let mut search = Search::default();
+        search.change(Change::Combine(Filter::Favorites));
+        search.change(Change::Combine(Filter::Folder("f1")));
+        search.change(Change::Text("active query"));
+        search.commit_pending();
+
+        let (dispatch, changed) = search.change_with_batch(Change::EnterTrash, true);
+        assert_eq!(dispatch, Dispatch::Now);
+        assert!(changed);
+        assert!(search.in_trash());
+        assert!(!has_rail_filters(search.view.query()));
+        assert_eq!(search.view.query().keyword, None);
+        assert_eq!(search.input(), "");
+
+        // Re-entering Trash while already in Trash is idempotent.
+        search.change(Change::Text("draft"));
+        search.commit_pending();
+        let (_, repeated_changed) = search.change_with_batch(Change::EnterTrash, true);
+        assert!(!repeated_changed);
+        assert!(search.in_trash());
+        assert_eq!(search.input(), "draft");
+
+        // TrashSort toggles independently and resets page offset.
+        search.change(Change::Page(50));
+        search.change(Change::TrashSort(TrashSortField::Title));
+        assert_eq!(search.trash_query().sort_by, Some(TrashSortField::Title));
+        assert_eq!(search.trash_query().sort_order, Some(SortOrder::Asc));
+        assert_eq!(search.trash_query().offset.unwrap_or_default(), 0);
+        search.change(Change::TrashSort(TrashSortField::Title));
+        assert_eq!(search.trash_query().sort_order, Some(SortOrder::Desc));
+        search.change(Change::TrashSort(TrashSortField::DeletedAt));
+        assert_eq!(
+            search.trash_query().sort_by,
+            Some(TrashSortField::DeletedAt)
+        );
+        assert_eq!(search.trash_query().sort_order, Some(SortOrder::Desc));
+
+        // Reset in Trash stays in Trash.
+        search.change(Change::Reset);
+        assert!(search.in_trash());
+        assert_eq!(search.trash_query(), &TrashSearchQuery::default());
+
+        // ClearFilters, Select, Combine, and ShowFavorites all exit Trash.
+        search.change(Change::ClearFilters);
+        assert!(!search.in_trash());
+
+        search.change(Change::EnterTrash);
+        let (_, changed) = search.change_with_batch(Change::Select(Filter::Favorites), true);
+        assert!(changed);
+        assert!(!search.in_trash());
+        assert_eq!(search.view.query().is_favorite, Some(true));
+
+        search.change(Change::EnterTrash);
+        search.change(Change::Combine(Filter::Tag("rust")));
+        assert!(!search.in_trash());
+        assert_eq!(
+            search.view.query().tags.as_deref(),
+            Some(&["rust".to_owned()][..])
+        );
+
+        search.change(Change::EnterTrash);
+        search.change(Change::ShowFavorites);
+        assert!(!search.in_trash());
+        assert_eq!(search.view.query().is_favorite, Some(true));
     }
 }

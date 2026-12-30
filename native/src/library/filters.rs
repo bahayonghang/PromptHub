@@ -141,6 +141,33 @@ pub(super) fn is_context_key(event: &KeyEvent) -> bool {
         )
 }
 
+fn trash_keys() -> KeyCapture {
+    static KEYS: LazyLock<KeyCapture> = LazyLock::new(|| {
+        let combine = Keystroke::parse_with("mod+enter", cfg!(target_os = "macos"))
+            .expect("trash enter shortcut");
+        KeyCapture::keys(
+            [Key::Enter, Key::Char(' ')]
+                .map(|key| Keystroke {
+                    key,
+                    modifiers: Modifiers::default(),
+                })
+                .into_iter()
+                .chain([combine]),
+        )
+    });
+    KEYS.clone()
+}
+
+fn handle_trash_key(event: &KeyEvent, activate: impl FnOnce()) {
+    if event.repeat || event.is_composing || event.modifiers.alt_graph || !event.default_prevented {
+        return;
+    }
+    match event.key.as_str() {
+        "Enter" | " " if !event.modifiers.shift => activate(),
+        _ => {}
+    }
+}
+
 fn handle_filter_key(event: &KeyEvent, activate: impl FnOnce(bool), open_menu: Option<&dyn Fn()>) {
     if event.repeat || event.is_composing || event.modifiers.alt_graph {
         return;
@@ -254,11 +281,54 @@ impl Session {
         .capture_keys(filter_keys(false))
         .on_key_down(move |event: &KeyEvent| handle_filter_key(event, |c| activate(c), None))
         .child(rail_count(amount, colors.muted).style_when(compact, |s| s.hidden()));
+        let trash_words = self.trash_words();
+        let trash_target = focus_ref();
+        let trash_state = self.clone();
+        let trash_selected = computed(move || trash_state.in_trash_reactive());
+        let trash_enter = self.clone();
+        let trash_activate = Rc::new(move || {
+            if trash_enter.panel.host.covers_content() || trash_enter.task_modal_active() {
+                return;
+            }
+            trash_enter.enter_trash();
+            after_render(move || trash_target.focus());
+        });
+        let trash_press = trash_activate.clone();
+        let trash_amount = computed(move || counts.with(|v| count_label(v, |c| Some(c.trash))));
+        let trash_name = computed(move || {
+            SharedString::from(format!("{} · {}", trash_words.trash, trash_amount.get()))
+        });
+        let trash_row = rail::item_with(
+            compact,
+            colors,
+            rail::Icon::Delete,
+            trash_words.trash,
+            trash_target,
+            // Never combine Trash with active rail filters, even with Ctrl/Cmd held.
+            move |_: &PressEvent| trash_press(),
+        )
+        .test_id("filter-trash")
+        .label(trash_name)
+        .tooltip(rail::tooltip(trash_name, colors))
+        .accessibility_state(move || AccessibilityState {
+            selected: trash_selected.get(),
+            ..Default::default()
+        })
+        .capture_keys(trash_keys())
+        .on_key_down(move |event: &KeyEvent| handle_trash_key(event, || trash_activate()))
+        .child(
+            rail_count(trash_amount, colors.muted)
+                .test_id("count-trash")
+                .style_when(compact, |s| s.hidden()),
+        );
         let context_active = {
             let current = self.clone();
             computed(move || {
                 current.scope_changed.get();
                 let search = current.search.borrow();
+                if search.in_trash() {
+                    return false;
+                }
                 let query = search.view.query();
                 query.folder_id.is_some()
                     || query.tags.as_deref().is_some_and(|tags| !tags.is_empty())
@@ -266,6 +336,7 @@ impl Session {
         };
         group
             .child(rail::highlight(row, selected, colors))
+            .child(rail::highlight(trash_row, trash_selected, colors))
             .child(dynamic(move || {
                 let was_focused = focused.get();
                 if compact.get() {
@@ -604,7 +675,8 @@ impl Session {
         let current = self.clone();
         computed(move || {
             current.scope_changed.get();
-            choice.selected(current.search.borrow().view.query())
+            let search = current.search.borrow();
+            !search.in_trash() && choice.selected(search.view.query())
         })
     }
 
@@ -738,10 +810,44 @@ impl Session {
             display.with(|screen| screen.results().is_some()) && reset_state.can_reset()
         });
         let reset_live = self.clone();
+        let trash_words = self.trash_words();
+        let empty_live = self.clone();
+        let empty_btn = focus_ref();
+        let empty_trash_count = computed(move || {
+            empty_live.scope_changed.get();
+            if !empty_live.in_trash() {
+                return None;
+            }
+            empty_live.trash_count().filter(|&count| count > 0)
+        });
+        let empty_disabled_live = self.clone();
+        let empty_press_live = self.clone();
         let items = dynamic(move || {
             live.query_changed.get();
             live.scope_changed.get();
             let scale = design.get().scale;
+            if live.in_trash() {
+                refs_for_items.borrow_mut().clear();
+                let keyword = live
+                    .search
+                    .borrow()
+                    .trash_query()
+                    .keyword
+                    .as_deref()
+                    .filter(|k| !k.trim().is_empty())
+                    .map(str::to_owned);
+                let mut row = view().flex_row().items_center().h_full().gap_1().child(
+                    text(trash_words.trash)
+                        .test_id("scope-trash")
+                        .text_sm()
+                        .text_color(rgb(colors.ink))
+                        .flex_none(),
+                );
+                if let Some(keyword) = keyword {
+                    row = row.child(scope_keyword(colors, scale, keyword));
+                }
+                return row.into_element();
+            }
             let (favorite, folder_id, tags, keyword) = {
                 let search = live.search.borrow();
                 let query = search.view.query();
@@ -893,6 +999,33 @@ impl Session {
                                         .outline_color(rgb(colors.focus()))
                                 })
                         })
+                    }))
+                    .child(dynamic(move || {
+                        empty_trash_count.get()?;
+                        let press = empty_press_live.clone();
+                        let disabled_live = empty_disabled_live.clone();
+                        let disabled =
+                            move || disabled_live.pending.get() || disabled_live.composing.get();
+                        Some(
+                            action(
+                                trash_words.empty_trash,
+                                trash_words.empty_trash,
+                                colors,
+                                move || press.open_empty_trash(empty_btn),
+                            )
+                            .test_id("trash-empty-button")
+                            .element_ref(&empty_btn)
+                            .py_0()
+                            .h_full()
+                            .flex_none()
+                            .disabled(disabled)
+                            .disabled_style(|s| s.bg(rgb(colors.well())))
+                            .focus_visible(move |s| {
+                                s.outline(px(2.))
+                                    .outline_offset(px(-2.))
+                                    .outline_color(rgb(colors.focus()))
+                            }),
+                        )
                     })),
             )
             .child(

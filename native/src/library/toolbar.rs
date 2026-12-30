@@ -5,7 +5,7 @@ use nsh_core::{
     element::{Composition, after_render},
     prelude::*,
 };
-use prompthub_core::models::{PromptPage, SortField, SortOrder};
+use prompthub_core::models::{PromptPage, SortField, SortOrder, TrashSortField};
 use prompthub_native::locale::LibraryText;
 
 use crate::{
@@ -126,9 +126,11 @@ impl Session {
             live_controls.scope_changed.get();
             let pending = live_controls.pending.get();
             let filtered = live_controls.filtered();
+            let has_trash = live_controls.in_trash()
+                && live_controls.trash_count().is_some_and(|count| count > 0);
             let visible = display.with(|screen| match screen {
                 Screen::Ready { page, .. } => {
-                    !page.items.is_empty() || filtered || (pending && previous.get())
+                    !page.items.is_empty() || filtered || has_trash || (pending && previous.get())
                 }
                 Screen::Loading | Screen::Failed(_) => previous.get(),
             });
@@ -165,12 +167,7 @@ impl Session {
                 if (headings_focused.get() || scope_focused.get())
                     && !untracked(|| live.modal_active())
                 {
-                    let target = if live.filtered() {
-                        live.search_field
-                    } else {
-                        live.new_button
-                    };
-                    live.restore_target(target);
+                    live.restore_target(live.empty_focus_target());
                 }
                 None
             }))
@@ -196,86 +193,179 @@ impl Session {
 
     fn headings(self: &Rc<Self>, words: &'static Words, colors: Palette) -> View {
         let live = self.clone();
-        let sort = computed(move || {
-            live.scope_changed.get();
-            let search = live.search.borrow();
-            let query = search.view.query();
-            (
-                query.sort_by.unwrap_or_default(),
-                query.sort_order.unwrap_or_default(),
-            )
-        });
+        let trash_words = self.trash_words();
         let scale = self.panel.design.get().scale;
-        let mut headings = view()
-            .test_id("library-sort")
-            .role(AccessibilityRole::Group)
-            .label(words.sort)
-            .flex_row()
-            .max_w_full()
-            .flex_wrap()
-            .items_center()
-            .gap_1();
-        for (field, id, short) in [
-            (SortField::UpdatedAt, "sort-updated", words.short_updated),
-            (SortField::CreatedAt, "sort-created", words.short_created),
-            (SortField::Title, "sort-title", words.title),
-            (SortField::UsageCount, "sort-usage", words.short_usage),
-        ] {
-            let label = words.field(field);
-            let live = self.clone();
-            let selected = computed(move || sort.get().0 == field);
-            headings = headings.child(
-                view()
-                    .test_id(id)
-                    .element_ref(&focus_ref())
-                    .focusable(true)
-                    .accessible(true)
-                    .role(AccessibilityRole::Button)
-                    .label(move || {
-                        if selected.get() {
-                            format!(
-                                "{}: {label} · {}",
-                                words.sort,
-                                words.direction(sort.get().1)
-                            )
-                        } else {
-                            format!("{}: {label}", words.sort)
-                        }
-                    })
-                    .accessibility_state(move || AccessibilityState {
-                        selected: selected.get(),
-                        ..Default::default()
-                    })
-                    .on_press(move || live.change(Change::Sort(field)))
-                    .tooltip(tooltip(label, colors))
-                    .flex_none()
+        let sort_group = dynamic(move || {
+            if live.in_trash_reactive() {
+                let trash_live = live.clone();
+                let sort = computed(move || {
+                    trash_live.scope_changed.get();
+                    let search = trash_live.search.borrow();
+                    let query = search.trash_query();
+                    (
+                        query.sort_by.unwrap_or_default(),
+                        query.sort_order.unwrap_or_default(),
+                    )
+                });
+                let mut headings = view()
+                    .test_id("library-sort")
+                    .role(AccessibilityRole::Group)
+                    .label(words.sort)
                     .flex_row()
+                    .max_w_full()
+                    .flex_wrap()
                     .items_center()
-                    .px_2()
-                    .py_1()
-                    .min_h(px(36.))
-                    .justify_center()
-                    .rounded(px(6.))
-                    .map(|item| choice_feedback(item, colors))
-                    .map(|item| {
-                        crate::workbench::rail::highlight_horizontal(item, selected, colors)
-                    })
-                    .child(text(short).text_sm())
-                    // Reserve the direction even when inactive. Neither the
-                    // clicked target nor its neighbours move on reversal.
-                    .child(view().w(px(16. * scale.max(1.))).items_end().child(dynamic(
-                        move || {
-                            selected.get().then(|| {
-                                let icon = match sort.get().1 {
-                                    SortOrder::Asc => Icon::Ascending,
-                                    SortOrder::Desc => Icon::Descending,
-                                };
-                                icon.small(colors.accent)
+                    .gap_1();
+                for (field, id, short, label) in [
+                    (
+                        TrashSortField::DeletedAt,
+                        "sort-deleted",
+                        trash_words.short_deleted,
+                        trash_words.deleted_at,
+                    ),
+                    (
+                        TrashSortField::Title,
+                        "sort-title",
+                        words.title,
+                        words.title,
+                    ),
+                ] {
+                    let live = live.clone();
+                    let selected = computed(move || sort.get().0 == field);
+                    headings = headings.child(
+                        view()
+                            .test_id(id)
+                            .element_ref(&focus_ref())
+                            .focusable(true)
+                            .accessible(true)
+                            .role(AccessibilityRole::Button)
+                            .label(move || {
+                                if selected.get() {
+                                    format!(
+                                        "{}: {label} · {}",
+                                        words.sort,
+                                        words.direction(sort.get().1)
+                                    )
+                                } else {
+                                    format!("{}: {label}", words.sort)
+                                }
                             })
-                        },
-                    ))),
-            );
-        }
+                            .accessibility_state(move || AccessibilityState {
+                                selected: selected.get(),
+                                ..Default::default()
+                            })
+                            .on_press(move || live.change(Change::TrashSort(field)))
+                            .tooltip(tooltip(label, colors))
+                            .flex_none()
+                            .flex_row()
+                            .items_center()
+                            .px_2()
+                            .py_1()
+                            .min_h(px(36.))
+                            .justify_center()
+                            .rounded(px(6.))
+                            .map(|item| choice_feedback(item, colors))
+                            .map(|item| {
+                                crate::workbench::rail::highlight_horizontal(item, selected, colors)
+                            })
+                            .child(text(short).text_sm())
+                            .child(view().w(px(16. * scale.max(1.))).items_end().child(dynamic(
+                                move || {
+                                    selected.get().then(|| {
+                                        let icon = match sort.get().1 {
+                                            SortOrder::Asc => Icon::Ascending,
+                                            SortOrder::Desc => Icon::Descending,
+                                        };
+                                        icon.small(colors.accent)
+                                    })
+                                },
+                            ))),
+                    );
+                }
+                return headings;
+            }
+            let active_live = live.clone();
+            let sort = computed(move || {
+                active_live.scope_changed.get();
+                let search = active_live.search.borrow();
+                let query = search.view.query();
+                (
+                    query.sort_by.unwrap_or_default(),
+                    query.sort_order.unwrap_or_default(),
+                )
+            });
+            let mut headings = view()
+                .test_id("library-sort")
+                .role(AccessibilityRole::Group)
+                .label(words.sort)
+                .flex_row()
+                .max_w_full()
+                .flex_wrap()
+                .items_center()
+                .gap_1();
+            for (field, id, short) in [
+                (SortField::UpdatedAt, "sort-updated", words.short_updated),
+                (SortField::CreatedAt, "sort-created", words.short_created),
+                (SortField::Title, "sort-title", words.title),
+                (SortField::UsageCount, "sort-usage", words.short_usage),
+            ] {
+                let label = words.field(field);
+                let live = live.clone();
+                let selected = computed(move || sort.get().0 == field);
+                headings = headings.child(
+                    view()
+                        .test_id(id)
+                        .element_ref(&focus_ref())
+                        .focusable(true)
+                        .accessible(true)
+                        .role(AccessibilityRole::Button)
+                        .label(move || {
+                            if selected.get() {
+                                format!(
+                                    "{}: {label} · {}",
+                                    words.sort,
+                                    words.direction(sort.get().1)
+                                )
+                            } else {
+                                format!("{}: {label}", words.sort)
+                            }
+                        })
+                        .accessibility_state(move || AccessibilityState {
+                            selected: selected.get(),
+                            ..Default::default()
+                        })
+                        .on_press(move || live.change(Change::Sort(field)))
+                        .tooltip(tooltip(label, colors))
+                        .flex_none()
+                        .flex_row()
+                        .items_center()
+                        .px_2()
+                        .py_1()
+                        .min_h(px(36.))
+                        .justify_center()
+                        .rounded(px(6.))
+                        .map(|item| choice_feedback(item, colors))
+                        .map(|item| {
+                            crate::workbench::rail::highlight_horizontal(item, selected, colors)
+                        })
+                        .child(text(short).text_sm())
+                        // Reserve the direction even when inactive. Neither the
+                        // clicked target nor its neighbours move on reversal.
+                        .child(view().w(px(16. * scale.max(1.))).items_end().child(dynamic(
+                            move || {
+                                selected.get().then(|| {
+                                    let icon = match sort.get().1 {
+                                        SortOrder::Asc => Icon::Ascending,
+                                        SortOrder::Desc => Icon::Descending,
+                                    };
+                                    icon.small(colors.accent)
+                                })
+                            },
+                        ))),
+                );
+            }
+            headings
+        });
         view()
             .flex_row()
             .flex_wrap()
@@ -288,7 +378,7 @@ impl Session {
             .py_1()
             .border_b(px(1.))
             .border_color(rgb(colors.line))
-            .child(headings)
+            .child(sort_group)
             .child(
                 view()
                     .test_id("library-views")
@@ -428,6 +518,12 @@ impl Session {
 
     pub(super) fn can_reset(&self) -> bool {
         let search = self.search.borrow();
+        if search.in_trash() {
+            let query = search.trash_query();
+            return self.filtered()
+                || query.sort_by.unwrap_or_default() != TrashSortField::DeletedAt
+                || query.sort_order.unwrap_or_default() != SortOrder::Desc;
+        }
         let query = search.view.query();
         self.filtered()
             || query.sort_by.unwrap_or_default() != SortField::UpdatedAt
@@ -436,6 +532,13 @@ impl Session {
 
     pub(super) fn filtered(&self) -> bool {
         let search = self.search.borrow();
+        if search.in_trash() {
+            return search
+                .trash_query()
+                .keyword
+                .as_deref()
+                .is_some_and(|k| !k.trim().is_empty());
+        }
         let query = search.view.query();
         query.keyword.is_some()
             || query.folder_id.is_some()

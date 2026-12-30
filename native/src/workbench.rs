@@ -320,6 +320,12 @@ pub fn mount(surface: Surface) -> impl IntoElement {
             surface.session.get().map(|live| live.organization_dialog())
         }))
         .child(dynamic(move || {
+            surface.session.get()?.trash_detail_dialog()
+        }))
+        .child(dynamic(move || {
+            surface.session.get()?.trash_confirm_dialog()
+        }))
+        .child(dynamic(move || {
             surface.session.get().map(|live| live.copy.overlay())
         }))
         .child(dynamic(move || {

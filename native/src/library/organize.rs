@@ -102,6 +102,8 @@ pub(super) enum Goal {
     Move,
     AddTags,
     Delete,
+    Restore,
+    PermanentDelete,
     Tag(String),
     DeleteTag(String),
     Folder(Option<String>),
@@ -122,6 +124,8 @@ enum Write {
     Move(Option<String>),
     AddTags(Vec<String>),
     Delete,
+    Restore,
+    PermanentDelete,
     Tag(String, Option<String>),
     Folder(Arc<Vec<Folder>>, FolderChange),
 }
@@ -144,6 +148,8 @@ impl Write {
             Self::Move(folder) => apply(BatchChange::Move(folder.as_deref())),
             Self::AddTags(tags) => apply(BatchChange::AddTags(&tags)),
             Self::Delete => apply(BatchChange::Delete),
+            Self::Restore => apply(BatchChange::Restore),
+            Self::PermanentDelete => apply(BatchChange::PermanentDelete),
             Self::Tag(old, new) => {
                 prompt_tag_at(&old, new.as_deref(), auth, state)?;
                 Ok(Committed::Tag(old, new))
@@ -376,6 +382,7 @@ impl Session {
             .flex_col()
             .flex_none()
             .child(dynamic(move || {
+                live.scope_changed.get();
                 batch_mode.get().then(|| live.batch_controls(colors))
             }))
             .child(dynamic(move || {
@@ -461,30 +468,61 @@ impl Session {
                 .disabled(empty)
                 .disabled_style(|s| s.bg(rgb(colors.well()))),
             );
-        for (id, label, icon, goal) in [
-            ("batch-move", w.move_to, Icon::Move, Goal::Move),
-            ("batch-add", w.add, Icon::AddTags, Goal::AddTags),
-            ("batch-delete", w.delete, Icon::Delete, Goal::Delete),
-        ] {
-            let target = focus_ref();
-            let live = self.clone();
-            let folders = self.context.folders.value;
-            let needs_folders = matches!(goal, Goal::Move);
-            let saving = self.saving_favorite();
-            let blocked = computed(move || {
-                empty.get()
-                    || saving.get()
-                    || (needs_folders && !folders.with(|f| matches!(f, Load::Ready(_))))
-            });
-            bar = bar.child(
-                self.batch_command(label, icon, colors, move || {
-                    live.begin_organization(goal.clone(), target)
-                })
-                .test_id(id)
-                .element_ref(&target)
-                .disabled(blocked)
-                .disabled_style(|s| s.bg(rgb(colors.well()))),
-            );
+        let in_trash = self.in_trash();
+        if in_trash {
+            let trash_words = self.trash_words();
+            for (id, label, icon, goal) in [
+                (
+                    "batch-restore",
+                    trash_words.restore,
+                    Icon::Refresh,
+                    Goal::Restore,
+                ),
+                (
+                    "batch-delete-permanent",
+                    trash_words.permanent_delete,
+                    Icon::Delete,
+                    Goal::PermanentDelete,
+                ),
+            ] {
+                let target = focus_ref();
+                let live = self.clone();
+                bar = bar.child(
+                    self.batch_command(label, icon, colors, move || {
+                        live.begin_organization(goal.clone(), target)
+                    })
+                    .test_id(id)
+                    .element_ref(&target)
+                    .disabled(empty)
+                    .disabled_style(|s| s.bg(rgb(colors.well()))),
+                );
+            }
+        } else {
+            for (id, label, icon, goal) in [
+                ("batch-move", w.move_to, Icon::Move, Goal::Move),
+                ("batch-add", w.add, Icon::AddTags, Goal::AddTags),
+                ("batch-delete", w.delete, Icon::Delete, Goal::Delete),
+            ] {
+                let target = focus_ref();
+                let live = self.clone();
+                let folders = self.context.folders.value;
+                let needs_folders = matches!(goal, Goal::Move);
+                let saving = self.saving_favorite();
+                let blocked = computed(move || {
+                    empty.get()
+                        || saving.get()
+                        || (needs_folders && !folders.with(|f| matches!(f, Load::Ready(_))))
+                });
+                bar = bar.child(
+                    self.batch_command(label, icon, colors, move || {
+                        live.begin_organization(goal.clone(), target)
+                    })
+                    .test_id(id)
+                    .element_ref(&target)
+                    .disabled(blocked)
+                    .disabled_style(|s| s.bg(rgb(colors.well()))),
+                );
+            }
         }
         let notice = self.organize.notice;
         let design = self.panel.design;
@@ -555,9 +593,14 @@ impl Session {
         }
     }
 
-    pub(super) fn begin_organization(&self, goal: Goal, target: ElementRef) {
+    pub(super) fn begin_organization(self: &Rc<Self>, goal: Goal, target: ElementRef) {
         if let Some(request) = self.request_organization(goal, target) {
-            self.organize.dialog.set(Some(Rc::new(request)));
+            let direct_restore = request.direct && matches!(request.goal, Goal::Restore);
+            let request = Rc::new(request);
+            self.organize.dialog.set(Some(request.clone()));
+            if direct_restore {
+                self.submit_organization(request, Write::Restore);
+            }
         }
     }
 
@@ -582,7 +625,11 @@ impl Session {
         self.settle_search();
         let selected = self.organize.selection.get_untracked();
         let auth = self.panel.state.authorization_snapshot().ok();
-        let off_page = if matches!(goal, Goal::Move | Goal::AddTags | Goal::Delete) {
+        let is_batch = matches!(
+            goal,
+            Goal::Move | Goal::AddTags | Goal::Delete | Goal::Restore | Goal::PermanentDelete
+        );
+        let off_page = if is_batch {
             if selected.is_empty()
                 || !self.organize.batch.get_untracked()
                 || self.pending.get_untracked()
@@ -597,12 +644,13 @@ impl Session {
         } else {
             0
         };
+        let direct = matches!(goal, Goal::Restore) && auth.is_some();
         self.organize
             .error
             .set(auth.is_none().then_some(ErrorCode::Unauthorized));
         Some(Request {
             goal,
-            direct: false,
+            direct,
             target,
             auth,
             selected,
@@ -728,7 +776,12 @@ impl Session {
         dynamic(move || {
             live.organize.dialog.get().map(|request| {
                 if request.direct && live.organize.busy.get() {
-                    text(live.organization_words().saving)
+                    let message = if matches!(request.goal, Goal::Restore) {
+                        live.trash_words().restoring
+                    } else {
+                        live.organization_words().saving
+                    };
+                    text(message)
                         .accessibility_live_region(|| LiveRegion::Polite)
                         .into_element()
                 } else {
@@ -808,6 +861,7 @@ impl Session {
             _ => request.folder().map(|f| f.name.clone()).unwrap_or_default(),
         });
         let destination = signal(request.folder().and_then(|f| f.parent_id.clone()));
+        let trash_words = self.trash_words();
         let (title, confirm) = match &request.goal {
             Goal::Folder(None) => (w.create_folder, w.save),
             Goal::Folder(Some(_)) => (w.edit_folder, w.save),
@@ -815,9 +869,15 @@ impl Session {
             Goal::Tag(_) => (w.edit_tag, w.rename),
             Goal::DeleteTag(_) => (w.delete_tag, w.delete),
             Goal::Delete => (w.delete_prompts, w.delete),
+            Goal::Restore => (trash_words.restore, trash_words.restore),
+            Goal::PermanentDelete => (
+                trash_words.confirm_batch_delete_title,
+                trash_words.permanent_delete,
+            ),
             Goal::Move => (w.move_to, w.move_to),
             Goal::AddTags => (w.add, w.add),
         };
+        let high_friction = matches!(request.goal, Goal::PermanentDelete);
         let mut fields = view().flex_col().gap_2().p_1();
         let mut remove = None;
         let label = match &request.goal {
@@ -842,6 +902,13 @@ impl Session {
                         .test_id("organize-count")
                         .tabular_nums(),
                 );
+                if matches!(goal, Goal::PermanentDelete) {
+                    fields = fields.child(
+                        text(trash_words.batch_delete_warning(request.selected.len()))
+                            .test_id("organize-warning")
+                            .tabular_nums(),
+                    );
+                }
                 if matches!(goal, Goal::Move) {
                     fields = fields.child(self.destinations(&request, destination, w.no_folder));
                 }
@@ -912,6 +979,8 @@ impl Session {
                 Goal::DeleteTag(name) => Write::Tag(name.clone(), None),
                 Goal::Move => Write::Move(destination.get_untracked()),
                 Goal::Delete => Write::Delete,
+                Goal::Restore => Write::Restore,
+                Goal::PermanentDelete => Write::PermanentDelete,
                 Goal::AddTags => {
                     let tags: Vec<_> = value.with_untracked(|text| {
                         text.split([',', '，'])
@@ -932,7 +1001,11 @@ impl Session {
         };
         let panel = crate::design::overlay(colors)
             .test_id("organize-dialog")
-            .role(AccessibilityRole::Dialog)
+            .role(if high_friction {
+                AccessibilityRole::AlertDialog
+            } else {
+                AccessibilityRole::Dialog
+            })
             .label(title)
             .text_color(move || rgb(colors.get().colors.ink))
             .text_sm()

@@ -15,6 +15,7 @@ mod browsing;
 mod bundle;
 mod commands;
 mod data;
+mod trash;
 
 #[derive(Clone, Copy)]
 pub(super) enum TypesReply {
@@ -148,7 +149,8 @@ impl Component for Fixture {
         if initial_offset != published.offset.unwrap_or_default() {
             published.offset = Some(initial_offset);
         }
-        live.published_query.replace(Some(published));
+        live.published_query
+            .replace(Some(LibraryQuery::Active(published)));
         live.context
             .counts
             .value
@@ -186,7 +188,7 @@ impl Component for Fixture {
         }
         if let Some(delay) = engine_context::<tokio::sync::watch::Receiver<()>>() {
             let (read, query) = live.search.borrow_mut().request(&fixture.state).unwrap();
-            let result = fetch_page(query, &fixture.state);
+            let result = fetch_library_page(query, &fixture.state);
             let mut signal = (*delay).clone();
             let state = fixture.state.clone();
             spawn(async move {
@@ -220,6 +222,14 @@ impl Component for Fixture {
             )))
             .child(live.results())
             .child(live.organization_dialog())
+            .child(dynamic({
+                let live = live.clone();
+                move || live.trash_detail_dialog()
+            }))
+            .child(dynamic({
+                let live = live.clone();
+                move || live.trash_confirm_dialog()
+            }))
             .child(live.copy.overlay())
             .child(live.editor.overlay())
             .into_element()

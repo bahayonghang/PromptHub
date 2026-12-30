@@ -9,11 +9,13 @@ impl ListView {
         row: &Row,
         usage: Memo<i64>,
         frame: View,
-        [favorite, copy]: [View; 2],
+        actions: Option<[View; 2]>,
     ) -> View {
         let colors = self.design.colors;
         let scale = self.design.scale;
         let words = self.words;
+        let trash_words = self.session.with(|s| s.trash_words());
+        let in_trash = self.in_trash;
         let row_visible = row.clone();
         let row_accessible = row.clone();
         let visible_subtitle = computed(move || {
@@ -21,14 +23,32 @@ impl ListView {
                 .definition
                 .as_deref()
                 .and_then(|id| self.session.with(|s| s.type_name(id)));
-            row_visible.visible_subtitle(words, custom.as_deref())
+            let base = row_visible.visible_subtitle(words, custom.as_deref());
+            if in_trash && let Some(date) = row_visible.deleted_date() {
+                if base.is_empty() {
+                    format!("{}: {date}", trash_words.short_deleted)
+                } else {
+                    format!("{}: {date} · {base}", trash_words.short_deleted)
+                }
+            } else {
+                base
+            }
         });
         let accessible_subtitle = computed(move || {
             let custom = row_accessible
                 .definition
                 .as_deref()
                 .and_then(|id| self.session.with(|s| s.type_name(id)));
-            row_accessible.accessible_subtitle(words, custom.as_deref())
+            let base = row_accessible.accessible_subtitle(words, custom.as_deref());
+            if in_trash && let Some(date) = row_accessible.deleted_date() {
+                if base.is_empty() {
+                    format!("{}: {date}", trash_words.short_deleted)
+                } else {
+                    format!("{}: {date} · {base}", trash_words.short_deleted)
+                }
+            } else {
+                base
+            }
         });
         let title = row.title.clone();
         let mut heading = view().flex_row().items_center().gap_1().child(
@@ -85,27 +105,30 @@ impl ListView {
             .h(px(self.geometry.height))
             .border_b(px(1.));
         if self.geometry.stacked {
-            cell.flex_col().child(main).child(
-                view()
-                    .flex_row()
-                    .flex_none()
-                    .items_center()
-                    .justify_end()
-                    .gap_2()
-                    .pr(px(20.))
-                    .pb_1()
-                    .child(count)
-                    .child(favorite)
-                    .child(copy),
-            )
+            let mut footer = view()
+                .flex_row()
+                .flex_none()
+                .items_center()
+                .justify_end()
+                .gap_2()
+                .pr(px(20.))
+                .pb_1()
+                .child(count);
+            if let Some([favorite, copy]) = actions {
+                footer = footer.child(favorite).child(copy);
+            }
+            cell.flex_col().child(main).child(footer)
         } else {
-            cell.flex_row()
+            let mut line = cell
+                .flex_row()
                 .items_center()
                 .gap_2()
                 .pr(px(20.))
-                .child(main.h_full().child(count))
-                .child(favorite)
-                .child(copy)
+                .child(main.h_full().child(count));
+            if let Some([favorite, copy]) = actions {
+                line = line.child(favorite).child(copy);
+            }
+            line
         }
     }
 }

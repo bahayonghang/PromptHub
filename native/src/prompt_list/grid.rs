@@ -9,12 +9,18 @@ impl ListView {
         let words = self.words;
         let mut fields = Vec::new();
         if row.locked {
-            fields.push(words.locked);
+            fields.push(words.locked.to_owned());
         } else if row.private {
-            fields.push(words.private);
+            fields.push(words.private.to_owned());
         }
         if row.pinned {
-            fields.push(words.pinned);
+            fields.push(words.pinned.to_owned());
+        }
+        if self.in_trash
+            && let Some(date) = row.deleted_date()
+        {
+            let trash_words = self.session.with(|s| s.trash_words());
+            fields.push(format!("{}: {date}", trash_words.short_deleted));
         }
         let definition = row.definition.clone();
         let kind = row.kind(words);
@@ -23,22 +29,22 @@ impl ListView {
         let updated = row.updated.split('T').next().unwrap_or_default().to_owned();
         let tags = row.tags.join(", ");
         computed(move || {
-            let mut parts = fields.clone();
+            let mut parts: Vec<String> = fields.clone();
             let custom = definition
                 .as_ref()
                 .and_then(|id| self.session.with(|s| s.type_name(id)));
             if let Some(name) = &custom {
-                parts.push(name);
+                parts.push(name.clone());
             }
             if let Some(value) = &description {
-                parts.push(value);
+                parts.push(value.to_string());
             } else {
                 if custom.is_none() && show_kind {
-                    parts.push(kind);
+                    parts.push(kind.to_owned());
                 }
-                parts.push(&updated);
+                parts.push(updated.clone());
                 if !tags.is_empty() {
-                    parts.push(&tags);
+                    parts.push(tags.clone());
                 }
             }
             parts.join(" · ")
@@ -59,7 +65,7 @@ impl ListView {
         body: View,
         frame: View,
         usage: Memo<i64>,
-        [favorite, copy]: [View; 2],
+        actions: Option<[View; 2]>,
     ) -> View {
         let colors = self.design.colors;
         let visible_preview = self.visible_preview(row);
@@ -93,7 +99,7 @@ impl ListView {
                     .number_of_lines(self.geometry.lines.1),
             );
         let count = self.usage_count(row, usage).flex_1().min_w(px(0.));
-        let footer = view()
+        let mut footer = view()
             .flex_none()
             .flex_row()
             .items_center()
@@ -101,9 +107,10 @@ impl ListView {
             .pl(px(12.))
             .pr_2()
             .pb_2()
-            .child(count)
-            .child(favorite)
-            .child(copy);
+            .child(count);
+        if let Some([favorite, copy]) = actions {
+            footer = footer.child(favorite).child(copy);
+        }
         let material = self.session.with(|s| s.panel.host.material);
         let cell = frame
             .flex_1()

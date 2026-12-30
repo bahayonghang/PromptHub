@@ -125,7 +125,9 @@ impl Session {
                 .published_query
                 .borrow()
                 .as_ref()
-                .is_none_or(|published| !super::search::same_query(published, query));
+                .is_none_or(|published| {
+                    !super::search::same_library_query(published, &search.library_query())
+                });
         let reorder = query.is_favorite.is_some()
             || query.sort_by.unwrap_or_default() == SortField::UpdatedAt;
         let display = self.surface.display;

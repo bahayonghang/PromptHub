@@ -28,6 +28,40 @@ crate::catalog!(
     toggle,
 );
 
+pub(crate) fn kind_label(kind: PromptType, language: &'static str) -> &'static str {
+    let words = ListText::for_tag(language);
+    match kind {
+        PromptType::Text => words.text_kind,
+        PromptType::Image => words.image_kind,
+        PromptType::Video => words.video_kind,
+    }
+}
+
+pub(crate) struct DetailLabels {
+    pub kind: &'static str,
+    pub revision: &'static str,
+    pub uses: &'static str,
+    pub tags: &'static str,
+    pub locked: &'static str,
+    pub private: &'static str,
+    pub pinned: &'static str,
+    pub favorite: &'static str,
+}
+
+pub(crate) fn detail_labels(language: &'static str) -> DetailLabels {
+    let words = ListText::for_tag(language);
+    DetailLabels {
+        kind: words.kind,
+        revision: words.revision,
+        uses: words.uses,
+        tags: words.tags,
+        locked: words.locked,
+        private: words.private,
+        pinned: words.pinned,
+        favorite: words.favorite,
+    }
+}
+
 // Only public metadata and an authorized description cross into the cell
 // and its disclosure. Never retain a locked description in a view binding.
 #[derive(Clone)]
@@ -39,6 +73,7 @@ struct Row {
     definition: Option<SharedString>,
     tags: Vec<String>,
     updated: SharedString,
+    deleted_at: Option<SharedString>,
     revision: i64,
     usage: i64,
     pinned: bool,
@@ -63,6 +98,7 @@ impl From<&PromptListItem> for Row {
             definition: item.type_definition_id.clone().map(Into::into),
             tags: item.tags.clone(),
             updated: item.updated_at.clone().into(),
+            deleted_at: item.deleted_at.clone().map(Into::into),
             revision: item.current_version,
             usage: item.usage_count,
             pinned: item.is_pinned,
@@ -74,6 +110,11 @@ impl From<&PromptListItem> for Row {
 }
 
 impl Row {
+    fn deleted_date(&self) -> Option<&str> {
+        self.deleted_at
+            .as_deref()
+            .map(|value| value.split('T').next().unwrap_or(value))
+    }
     fn kind(&self, words: &ListText) -> &'static str {
         match self.kind {
             PromptType::Text => words.text_kind,
@@ -249,6 +290,7 @@ struct ListView {
     geometry: Geometry,
     words: &'static ListText,
     library: &'static LibraryText,
+    in_trash: bool,
 }
 
 pub fn content(
@@ -257,6 +299,7 @@ pub fn content(
     language: &'static str,
     selected: Signal<Option<String>>,
     session: Rc<Session>,
+    in_trash: bool,
 ) -> AnyElement {
     let count = page.items.len();
     let resume = session.resume.replace(None);
@@ -329,7 +372,7 @@ pub fn content(
             pending_focus: stored(focus),
             // Only the requested action needs a stable ref before its virtual
             // cell mounts. All other buttons keep their cell-local refs.
-            restoring_action: focus.and_then(|index| {
+            restoring_action: focus.filter(|_| !in_trash).and_then(|index| {
                 Some((index, cursor.get()?.action?, crate::controls::focus_ref()))
             }),
             clicks: stored(BodyClicks::default()),
@@ -338,6 +381,7 @@ pub fn content(
             geometry,
             words,
             library,
+            in_trash,
         };
         // NSH does not report another viewability change when both layouts
         // fit the whole page. Give an already-mounted target focus in the
@@ -572,8 +616,11 @@ impl ListView {
     }
 
     fn current(self, index: usize) -> bool {
-        self.rows
-            .with(|rows| self.session.with(|s| s.accepts_row(index, &rows[index].id)))
+        self.rows.with(|rows| {
+            self.session.with(|s| {
+                s.published_in_trash() == self.in_trash && s.accepts_row(index, &rows[index].id)
+            })
+        })
     }
 
     fn focus_body(self, index: usize) {
@@ -600,6 +647,17 @@ impl ListView {
         }
         self.select(index);
         let origin = self.target(index);
+        if self.in_trash {
+            let (ids, title) = self.rows.with(|rows| {
+                (
+                    rows.iter().map(|row| row.id.clone()).collect(),
+                    rows[index].title.clone(),
+                )
+            });
+            self.session
+                .with(|live| live.open_trash_detail(index, ids, origin, title));
+            return;
+        }
         if !self.rows.with(|rows| rows[index].editable()) {
             self.details
                 .set(Some(self.rows.with(|rows| rows[index].id.clone())));
@@ -620,6 +678,9 @@ impl ListView {
         let end = self.rows.with(|rows| rows.len() - 1);
         let target = match event.key.as_str() {
             "f" | "F" if !event.repeat && !event.modifiers.holds_shortcut() => {
+                if self.in_trash {
+                    return;
+                }
                 // Tab moves focus without selecting. A keyboard mutation must
                 // follow its target rather than the last pointer selection.
                 self.select(index);
@@ -627,6 +688,9 @@ impl ListView {
                 return;
             }
             "Enter" if !event.repeat && event.modifiers.holds_shortcut() => {
+                if self.in_trash {
+                    return;
+                }
                 return self.copy(index, self.target(index));
             }
             "Enter" | " " if !event.repeat => {
@@ -657,7 +721,7 @@ impl ListView {
     }
 
     fn copy(self, index: usize, target: ElementRef) {
-        if !self.current(index) || self.session.with(|s| s.favorite_pending()) {
+        if self.in_trash || !self.current(index) || self.session.with(|s| s.favorite_pending()) {
             return;
         }
         self.rows.with(|rows| {
@@ -668,7 +732,7 @@ impl ListView {
     }
 
     fn favorite(self, index: usize) {
-        if !self.current(index) {
+        if self.in_trash || !self.current(index) {
             return;
         }
         self.clicks.replace(BodyClicks::default());
@@ -748,7 +812,10 @@ impl ListView {
         let id = row.id.clone();
         let initial = row.usage;
         let locked = row.locked;
-        let open = if locked {
+        let trash_words = self.session.with(|s| s.trash_words());
+        let open = if self.in_trash {
+            trash_words.view_details
+        } else if locked {
             words.info
         } else {
             self.session.with(|s| s.editor.edit_label())
@@ -789,13 +856,15 @@ impl ListView {
                 }
                 let primary = if batch.get() {
                     batch_help
+                } else if self.in_trash {
+                    trash_words.row_help
                 } else if locked {
                     words.info_help
                 } else {
                     words.row_help
                 };
                 let count = format!("{}: {} · {primary}", words.uses, usage.get());
-                if locked {
+                if locked || self.in_trash {
                     count
                 } else {
                     format!("{count} {help}")
@@ -904,7 +973,7 @@ impl ListView {
                 })
             }));
         let frame = self.cell_frame(index, row, chosen);
-        let actions = self.actions(index, row, busy);
+        let actions = (!self.in_trash).then(|| self.actions(index, row, busy));
         if grid {
             self.grid_card(row, main, frame, usage, actions)
         } else {

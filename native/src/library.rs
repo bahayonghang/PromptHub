@@ -7,6 +7,7 @@ mod grid_tests;
 mod organize;
 mod search;
 mod toolbar;
+mod trash;
 mod words;
 
 use std::{
@@ -20,7 +21,7 @@ use nsh_core::{LiveRegion, element::after_render, prelude::*};
 use prompthub_core::{
     commands::settings::settings_get,
     error::AppError,
-    models::{PromptPage, SearchQuery, Settings},
+    models::{PromptPage, Settings},
     state::{AppState, AuthorizationSnapshot},
 };
 use prompthub_native::{
@@ -41,7 +42,9 @@ use crate::{
 
 use context::{Context, Load};
 use favorite::Favorites;
-use search::{Change, Dispatch, Search, fetch_page};
+#[cfg(test)]
+use search::fetch_page;
+use search::{Change, Dispatch, LibraryQuery, Search, fetch_library_page};
 use words::Words;
 
 pub struct Library;
@@ -143,10 +146,10 @@ pub struct Surface {
 
 /// Keep only identities and scroll geometry across the modal lifetime.
 /// The old cell refs cease to be valid when authorization remounts the page.
-struct Origin {
-    target: Option<Invoker>,
-    row: Option<(usize, Vec<SharedString>)>,
-    viewport: Viewport,
+pub(super) struct Origin {
+    pub(super) target: Option<Invoker>,
+    pub(super) row: Option<(usize, Vec<SharedString>)>,
+    pub(super) viewport: Viewport,
 }
 
 #[derive(Clone, Copy)]
@@ -180,6 +183,7 @@ pub struct Session {
     pub(crate) pane_width: Signal<f32>,
     favorites: Favorites,
     pub(crate) organize: organize::Organization,
+    pub(crate) trash: trash::TrashState,
     origin: RefCell<Option<Origin>>,
     away: Cell<Option<Visit>>,
     page_authorization: Cell<Option<AuthorizationSnapshot>>,
@@ -197,7 +201,7 @@ pub struct Session {
     pub search_field: ElementRef,
     pager_previous: ElementRef,
     pager_next: ElementRef,
-    published_query: RefCell<Option<SearchQuery>>,
+    published_query: RefCell<Option<LibraryQuery>>,
     pending: Signal<bool>,
     pending_slow: Signal<bool>,
     loading_timer: RefCell<Option<Spawned<()>>>,
@@ -261,6 +265,7 @@ impl Session {
             pane_width: signal(0.),
             favorites: Favorites::new(),
             organize: organize::Organization::new(),
+            trash: trash::TrashState::new(),
             origin: RefCell::default(),
             away: Cell::new(None),
             page_authorization,
@@ -330,7 +335,7 @@ impl Session {
                 .borrow()
                 .as_ref()
                 .is_some_and(|published| {
-                    search::same_query(published, self.search.borrow().view.query())
+                    search::same_library_query(published, &self.search.borrow().library_query())
                 });
             self.read_page(false, None, Some(visit));
             self.context.revalidate(&self.panel);
@@ -515,6 +520,7 @@ impl Session {
         self.context.invalidate();
         self.context_open.set(false);
         self.organize.dismiss();
+        self.trash.dismiss();
         self.favorites.leave_page();
         self.search.borrow_mut().view.invalidate();
         self.details.set(None);
@@ -531,8 +537,44 @@ impl Session {
         }
     }
 
+    pub(crate) fn in_trash(&self) -> bool {
+        self.search.borrow().in_trash()
+    }
+
+    pub(crate) fn in_trash_reactive(&self) -> bool {
+        self.scope_changed.get();
+        self.in_trash()
+    }
+
+    pub(crate) fn published_in_trash(&self) -> bool {
+        matches!(
+            self.published_query.borrow().as_ref(),
+            Some(LibraryQuery::Trash(_))
+        )
+    }
+
+    pub(crate) fn enter_trash(&self) {
+        if !self.visible.get()
+            || self.panel.host.covers_content()
+            || self.modal_active()
+            || self.in_trash()
+        {
+            return;
+        }
+        self.change(Change::EnterTrash);
+    }
+
     pub(crate) fn rail_filtered(&self) -> bool {
-        search::has_rail_filters(self.search.borrow().view.query())
+        let search = self.search.borrow();
+        search.in_trash() || search::has_rail_filters(search.view.query())
+    }
+
+    fn empty_focus_target(&self) -> ElementRef {
+        if self.filtered() || self.in_trash() {
+            self.search_field
+        } else {
+            self.new_button
+        }
     }
 
     pub(crate) fn rail_filtered_reactive(&self) -> bool {
@@ -637,6 +679,7 @@ impl Session {
             || self.copy.active()
             || self.editor.active()
             || self.organize.open()
+            || self.trash.open()
     }
 
     pub fn create(&self) {
@@ -646,6 +689,9 @@ impl Session {
     pub(crate) fn create_from(&self, target: Invoker) {
         if self.panel.host.covers_content() || self.modal_active() || self.favorite_pending() {
             return;
+        }
+        if self.in_trash() {
+            self.change(Change::ClearFilters);
         }
         self.origin.replace(Some(Origin {
             target: Some(target),
@@ -702,11 +748,7 @@ impl Session {
                     }));
                     self.surface.display.update(|_| {});
                 } else {
-                    self.restore_target(if self.filtered() {
-                        self.search_field
-                    } else {
-                        self.new_button
-                    });
+                    self.restore_target(self.empty_focus_target());
                 }
                 return;
             }
@@ -752,7 +794,6 @@ impl Session {
         self.settle_search();
         self.details.set(None);
         let resume = self.resume;
-        let new_button = self.new_button;
         let display = self.surface.display;
         let state = &self.panel.state;
         let session = self.surface.session;
@@ -785,7 +826,7 @@ impl Session {
                 .published_query
                 .borrow()
                 .as_ref()
-                .is_some_and(|published| search::same_query(published, &query));
+                .is_some_and(|published| search::same_library_query(published, &query));
         let returning_same = visit.is_some() && matches_query;
         let visit = visit.filter(|_| {
             matches_query && display.with_untracked(|screen| screen.results().is_some())
@@ -813,9 +854,9 @@ impl Session {
         self.panel.owner.run(|| {
             spawn(async move {
                 let worker = state.clone();
-                let requested_offset = query.offset.unwrap_or_default();
+                let requested_offset = query.offset();
                 let delivered_query = query.clone();
-                let page = blocking(move || fetch_page(query, &worker))
+                let page = blocking(move || fetch_library_page(query, &worker))
                     .await
                     .unwrap_or_else(|_| Err(AppError::internal("Library worker stopped")));
                 // No new projection means no remount and no second focus request.
@@ -860,8 +901,8 @@ impl Session {
                         live.page_authorization.set(Some(authorization));
                         let mut resolved_query = delivered_query;
                         if corrected {
-                            resolved_query.offset = Some(page.offset);
-                            live.search.borrow_mut().view.edit_query().offset = Some(page.offset);
+                            resolved_query.set_offset(page.offset);
+                            live.search.borrow_mut().set_offset(page.offset);
                         }
                         live.published_query.replace(Some(resolved_query));
                         if let Some(visit) = visit {
@@ -882,7 +923,7 @@ impl Session {
                                 let live = live.clone();
                                 after_render(move || {
                                     if live.visible.get() && !live.modal_active() {
-                                        new_button.focus();
+                                        live.empty_focus_target().focus();
                                     }
                                 });
                             }
@@ -898,12 +939,7 @@ impl Session {
                             if let Some(index) = index {
                                 selected.set(Some(page.items[index].id.clone()));
                             } else if restore {
-                                let target = if live.filtered() {
-                                    live.search_field
-                                } else {
-                                    new_button
-                                };
-                                live.restore_target(target);
+                                live.restore_target(live.empty_focus_target());
                             }
                             if !page.items.is_empty() {
                                 resume.replace(Some(Resume {
@@ -921,12 +957,7 @@ impl Session {
                                     viewport: pending_resume.viewport,
                                 }));
                             } else if page.items.is_empty() {
-                                let target = if live.filtered() {
-                                    live.search_field
-                                } else {
-                                    new_button
-                                };
-                                live.restore_target(target);
+                                live.restore_target(live.empty_focus_target());
                             }
                         }
                         if selected.with_untracked(|id| {
@@ -998,11 +1029,7 @@ impl Session {
         };
         if page.items.is_empty() {
             if restore {
-                self.restore_target(if self.filtered() {
-                    self.search_field
-                } else {
-                    self.new_button
-                });
+                self.restore_target(self.empty_focus_target());
             }
             return;
         }
@@ -1125,6 +1152,7 @@ impl Surface {
                         .session
                         .get()
                         .expect("a loaded page belongs to a session");
+                    let in_trash = live.published_in_trash();
                     view()
                         .flex_1()
                         .min_h(px(0.))
@@ -1136,6 +1164,7 @@ impl Surface {
                             self.language.get(),
                             self.selected,
                             live,
+                            in_trash,
                         ))
                         .into_element()
                 }
@@ -1151,11 +1180,24 @@ impl Surface {
         let colors = self.design.get().colors;
         let live = self.session.get();
         let filtered = live.as_ref().is_some_and(|session| session.filtered());
+        let in_trash = live
+            .as_ref()
+            .is_some_and(|session| session.published_in_trash());
+        let trash_words = trash::TrashWords::for_tag(self.language.get());
+        let empty_override = if in_trash {
+            Some(if filtered {
+                trash_words.no_matches
+            } else {
+                trash_words.empty_state
+            })
+        } else {
+            filtered.then_some(words.empty)
+        };
         let message = match screen {
             Screen::Failed(error) if live.is_some() => {
                 format!("{} · {}", words.read_failed, error.code_str())
             }
-            _ => screen.message(copy, filtered.then_some(words.empty)),
+            _ => screen.message(copy, empty_override),
         };
         let message = SharedString::from(message);
         let slow = live.as_ref().map(|session| session.pending_slow);
@@ -1210,6 +1252,7 @@ impl Surface {
                 .test_id("search-retry"),
             ),
             Screen::Ready { .. } if filtered => body.child(live.reset_button(words, colors)),
+            Screen::Ready { .. } if in_trash => body,
             Screen::Ready { .. } => body
                 .child(
                     text(words.local)
@@ -1241,8 +1284,9 @@ impl Session {
         let live = self.clone();
         let display = self.surface.display;
         let show = computed(move || {
+            live.scope_changed.get();
             display.with(|screen| {
-                !matches!(screen, Screen::Ready { page, .. } if page.items.is_empty() && !live.filtered())
+                !matches!(screen, Screen::Ready { page, .. } if page.items.is_empty() && !live.filtered() && !live.in_trash())
             })
         });
         let live = self.clone();
