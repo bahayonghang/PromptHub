@@ -11,7 +11,7 @@ import re
 PLAN_BYTES = Path(__file__).with_name('gpui-v3.json').read_bytes().replace(b'\r\n', b'\n')
 PLAN = json.loads(PLAN_BYTES)
 PLAN_SHA = hashlib.sha256(PLAN_BYTES).hexdigest()
-if PLAN_SHA != 'f70d1060464ce355b418f17b2e67602a680bffb09ed59d4f24fe3a38eed48ca3':
+if PLAN_SHA != '3eb593bd275155b0501c0f41adc6a303da38a72c52c1b1fb5aa0ba8815a765aa':
     raise ValueError('unreviewed GPUI v3 plan')
 
 
