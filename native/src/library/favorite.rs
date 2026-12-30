@@ -59,7 +59,11 @@ impl Session {
     }
 
     pub(crate) fn favorite(self: &Rc<Self>, id: SharedString, favorite: bool, locked: bool) {
-        if !self.visible.get() || self.modal_active() || self.composing() || self.favorite_pending()
+        if !self.visible.get()
+            || self.modal_active()
+            || self.composing()
+            || self.pending.get_untracked()
+            || self.favorite_pending()
         {
             return;
         }
@@ -100,7 +104,7 @@ impl Session {
                     && let Refresh::Query(origin) = reload
                 {
                     let pending = live.resume.get();
-                    live.reload(false, origin);
+                    live.reload_keeping_timer(live.pending_refreshed.get(), origin);
                     live.resume.replace(pending);
                 }
             });
@@ -108,14 +112,20 @@ impl Session {
     }
 
     fn apply_favorite(&self, request: &Request, change: FavoriteChange) -> Refresh {
-        self.context.favorite_count.set(Some(change.favorites));
+        self.context.set_favorite_count(change.favorites);
         let mut search = self.search.borrow_mut();
         search.view.invalidate();
         if search.composing || self.debounce.borrow().is_some() {
-            self.surface.display.set(Screen::Loading);
             return Refresh::Kept;
         }
         let query = search.view.query();
+        let stale = self.pending.get_untracked()
+            || self.in_flight.get()
+            || self
+                .published_query
+                .borrow()
+                .as_ref()
+                .is_none_or(|published| !super::search::same_query(published, query));
         let reorder = query.is_favorite.is_some()
             || query.sort_by.unwrap_or_default() == SortField::UpdatedAt;
         let display = self.surface.display;
@@ -133,8 +143,8 @@ impl Session {
             let active = selected.or(item.filter(|_| self.favorites.restore.get()));
             (true, item, active)
         });
-        if !ready || reorder {
-            let origin = active.map(|index| {
+        if !ready || reorder || stale {
+            let origin = (!stale).then_some(active).flatten().map(|index| {
                 let ids = display.with_untracked(|screen| {
                     let Screen::Ready { page, .. } = screen else {
                         unreachable!()

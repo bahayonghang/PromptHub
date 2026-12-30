@@ -6,6 +6,7 @@ use nsh_core::{
     prelude::*,
 };
 use prompthub_core::models::{PromptPage, SortField, SortOrder};
+use prompthub_native::locale::LibraryText;
 
 use crate::{
     controls::{action, choice_feedback, focus_ref, remember_focus, text_input, track_focus},
@@ -21,9 +22,13 @@ impl Session {
         let theme = self.panel.design;
         let copy = self.surface.copy();
         let display = self.surface.display;
-        let busy = computed(move || display.with(|screen| matches!(screen, Screen::Loading)));
+        let startup_loading =
+            computed(move || display.with(|screen| matches!(screen, Screen::Loading)));
+        let pending = self.pending;
+        let pending_slow = self.pending_slow;
+        let busy = computed(move || startup_loading.get() || pending.get());
         let composing = self.composing;
-        let disabled = move || busy.get() || composing.get();
+        let disabled = move || composing.get() || pending_slow.get() || startup_loading.get();
         let refresh = self.clone();
         let words = Words::for_tag(self.panel.language.get());
         let value = self.clone();
@@ -95,7 +100,8 @@ impl Session {
                         ..Default::default()
                     })
                     .on_press(move || {
-                        if !disabled()
+                        if !busy.get_untracked()
+                            && !composing.get_untracked()
                             && !refresh.panel.host.covers_content()
                             && !refresh.modal_active()
                         {
@@ -124,7 +130,8 @@ impl Session {
         });
         let headings = element_ref();
         let headings_focused = track_focus(headings);
-        let pager_focused = stored(false);
+        let pager_prev_focused = track_focus(self.pager_previous);
+        let pager_next_focused = track_focus(self.pager_next);
         let live = self.clone();
         let footer = self.clone();
         let width = self.pane_width;
@@ -158,10 +165,11 @@ impl Session {
                     screen.results().map(|page| {
                         footer.pager(
                             words,
+                            copy,
                             colors,
                             screen.message(copy, None),
                             page,
-                            pager_focused,
+                            [pager_prev_focused, pager_next_focused],
                         )
                     })
                 })
@@ -293,10 +301,11 @@ impl Session {
     fn pager(
         self: &Rc<Self>,
         words: &'static Words,
+        copy: &'static LibraryText,
         colors: Palette,
         message: String,
         page: &PromptPage,
-        pager_focused: Stored<bool>,
+        [pager_prev_focused, pager_next_focused]: [Stored<bool>; 2],
     ) -> View {
         let enlarged = self.panel.design.get().enlarged;
         let footer = view()
@@ -306,8 +315,24 @@ impl Session {
             .py_2()
             .border_t(px(1.))
             .border_color(rgb(colors.line));
-        let summary = text(message)
+        let message = SharedString::from(message);
+        let pending = self.pending;
+        let slow = self.pending_slow;
+        let status = computed(move || {
+            if slow.get() {
+                SharedString::from(copy.loading)
+            } else {
+                message.clone()
+            }
+        });
+        let summary = text(move || status.get())
             .test_id("search-results")
+            .role(AccessibilityRole::Status)
+            .label(move || status.get())
+            .accessibility_state(move || AccessibilityState {
+                busy: pending.get(),
+                ..Default::default()
+            })
             .accessibility_live_region(|| LiveRegion::Polite)
             .min_w(px(0.))
             .tabular_nums()
@@ -340,30 +365,35 @@ impl Session {
             .filter(|_| page.has_more);
         if previous.is_some() || next.is_some() {
             let mut pager = view().flex_row().flex_none().items_center().gap_2();
-            for (target, id, arrow, label) in [
-                (previous, "page-previous", Icon::Previous, words.previous),
-                (next, "page-next", Icon::Next, words.next),
+            for (target, id, arrow, label, button_ref, focused) in [
+                (
+                    previous,
+                    "page-previous",
+                    Icon::Previous,
+                    words.previous,
+                    self.pager_previous,
+                    pager_prev_focused,
+                ),
+                (
+                    next,
+                    "page-next",
+                    Icon::Next,
+                    words.next,
+                    self.pager_next,
+                    pager_next_focused,
+                ),
             ] {
                 let live = self.clone();
-                let btn = focus_ref();
-                btn.on_focus_in(move || {
-                    pager_focused.replace(true);
-                });
-                btn.on_focus_out(move || {
-                    pager_focused.replace(false);
-                });
                 pager = pager.child(
                     arrow
                         .button(label, colors)
-                        .element_ref(&btn)
+                        .element_ref(&button_ref)
                         .on_press(move || {
-                            if let Some(offset) = target {
-                                pager_focused.replace(false);
+                            if !live.pending.get_untracked()
+                                && let Some(offset) = target
+                            {
+                                focused.replace(false);
                                 live.change(Change::Page(offset));
-                                // The pager leaves the tree during the read. A successful
-                                // page resumes its first row; failures keep search usable.
-                                let search = live.search_field;
-                                after_render(move || search.focus());
                             }
                         })
                         .test_id(id)
@@ -372,8 +402,11 @@ impl Session {
                 );
             }
             buttons = buttons.child(pager);
-        } else if pager_focused.replace(false) && !untracked(|| self.modal_active()) {
-            self.restore_target(self.search_field);
+        } else {
+            let had_focus = pager_prev_focused.replace(false) | pager_next_focused.replace(false);
+            if had_focus && !untracked(|| self.modal_active()) && self.resume.get().is_none() {
+                self.restore_target(self.search_field);
+            }
         }
         footer.child(buttons)
     }

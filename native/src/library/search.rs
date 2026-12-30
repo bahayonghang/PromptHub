@@ -46,6 +46,14 @@ fn same_scope(a: &SearchQuery, b: &SearchQuery) -> bool {
                 && b_tags.iter().all(|tag| a_tags.contains(tag))))
 }
 
+pub(super) fn same_query(a: &SearchQuery, b: &SearchQuery) -> bool {
+    same_scope(a, b)
+        && a.sort_by.unwrap_or_default() == b.sort_by.unwrap_or_default()
+        && a.sort_order.unwrap_or_default() == b.sort_order.unwrap_or_default()
+        && a.limit.unwrap_or(50).clamp(1, 100) == b.limit.unwrap_or(50).clamp(1, 100)
+        && a.offset.unwrap_or_default() == b.offset.unwrap_or_default()
+}
+
 pub(super) enum Change<'a> {
     Text(&'a str),
     Composition(bool),
@@ -424,5 +432,55 @@ mod tests {
             (1, 0, 50, false)
         );
         assert_eq!(page.items[0].id, row.id);
+    }
+
+    #[test]
+    fn same_query_normalizes_defaults_whitespace_and_tag_order() {
+        let base = SearchQuery::default();
+        let equivalent = SearchQuery {
+            keyword: Some("   ".into()),
+            tags: Some(vec![]),
+            sort_by: Some(SortField::UpdatedAt),
+            sort_order: Some(SortOrder::Desc),
+            limit: Some(50),
+            offset: Some(0),
+            ..Default::default()
+        };
+        assert!(same_query(&base, &equivalent));
+
+        let tagged_a = SearchQuery {
+            keyword: Some("alpha  beta".into()),
+            tags: Some(vec!["one".into(), "two".into()]),
+            limit: Some(500),
+            ..Default::default()
+        };
+        let tagged_b = SearchQuery {
+            keyword: Some(" alpha beta ".into()),
+            tags: Some(vec!["two".into(), "one".into()]),
+            limit: Some(100),
+            ..Default::default()
+        };
+        assert!(same_query(&tagged_a, &tagged_b));
+        assert!(!same_query(
+            &tagged_a,
+            &SearchQuery {
+                offset: Some(50),
+                ..tagged_b.clone()
+            }
+        ));
+        assert!(!same_query(
+            &tagged_a,
+            &SearchQuery {
+                sort_by: Some(SortField::Title),
+                ..tagged_b.clone()
+            }
+        ));
+        assert!(!same_query(
+            &tagged_a,
+            &SearchQuery {
+                sort_order: Some(SortOrder::Asc),
+                ..tagged_b
+            }
+        ));
     }
 }

@@ -294,7 +294,6 @@ impl Session {
                         let live = retry_counts.clone();
                         retry_action(copy, copy.library, "retry-counts", colors, move || {
                             live.context.counts.refresh(&live.panel);
-                            live.context.favorite_count.set(None);
                             live.search_field.focus();
                         })
                     })

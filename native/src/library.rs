@@ -20,7 +20,7 @@ use nsh_core::{LiveRegion, element::after_render, prelude::*};
 use prompthub_core::{
     commands::settings::settings_get,
     error::AppError,
-    models::{PromptPage, Settings},
+    models::{PromptPage, SearchQuery, Settings},
     state::{AppState, AuthorizationSnapshot},
 };
 use prompthub_native::{
@@ -56,6 +56,7 @@ enum Screen {
 impl Screen {
     /// Rows, selection and the live announcement share one authorization
     /// boundary. Defer all reactive bindings until after the mutex is released.
+    #[cfg(test)]
     fn deliver(
         request: Read,
         state: &AppState,
@@ -64,16 +65,30 @@ impl Screen {
         refreshed: bool,
         ready: impl FnOnce(&PromptPage),
     ) {
+        Self::deliver_with(request, state, display, result, refreshed, ready, |_| {});
+    }
+
+    fn deliver_with(
+        request: Read,
+        state: &AppState,
+        display: Signal<Self>,
+        result: Result<PromptPage, AppError>,
+        refreshed: bool,
+        ready: impl FnOnce(&PromptPage),
+        mut failed: impl FnMut(&AppError),
+    ) {
         batch(|| {
-            if let Err(error) = request.publish(state, || {
-                display.set(match result {
-                    Ok(page) => {
-                        ready(&page);
-                        Self::Ready { page, refreshed }
-                    }
-                    Err(error) => Self::Failed(error),
-                });
+            if let Err(error) = request.publish(state, || match result {
+                Ok(page) => {
+                    ready(&page);
+                    display.set(Self::Ready { page, refreshed });
+                }
+                Err(error) => {
+                    failed(&error);
+                    display.set(Self::Failed(error));
+                }
             }) {
+                failed(&error);
                 display.set(Self::Failed(error));
             }
         });
@@ -179,6 +194,15 @@ pub struct Session {
     scope_changed: Signal<()>,
     composing: Signal<bool>,
     pub search_field: ElementRef,
+    pager_previous: ElementRef,
+    pager_next: ElementRef,
+    published_query: RefCell<Option<SearchQuery>>,
+    pending: Signal<bool>,
+    pending_slow: Signal<bool>,
+    loading_timer: RefCell<Option<Spawned<()>>>,
+    read_generation: Cell<u64>,
+    in_flight: Cell<bool>,
+    pending_refreshed: Cell<bool>,
     debounce: RefCell<Option<Spawned<()>>>,
     visible: Cell<bool>,
     surface: Surface,
@@ -252,6 +276,15 @@ impl Session {
             scope_changed: signal_with((), SignalEquals::Never),
             composing: signal(false),
             search_field,
+            pager_previous: focus_ref(),
+            pager_next: focus_ref(),
+            published_query: RefCell::default(),
+            pending: signal(false),
+            pending_slow: signal(false),
+            loading_timer: RefCell::default(),
+            read_generation: Cell::new(0),
+            in_flight: Cell::new(false),
+            pending_refreshed: Cell::new(false),
             debounce: RefCell::default(),
             visible: Cell::new(true),
             surface,
@@ -291,13 +324,20 @@ impl Session {
         if let Some(visit) = visit
             && self.panel.state.authorization_snapshot().ok() == Some(visit.authorization)
         {
+            let same = self
+                .published_query
+                .borrow()
+                .as_ref()
+                .is_some_and(|published| {
+                    search::same_query(published, self.search.borrow().view.query())
+                });
             self.read_page(false, None, Some(visit));
             self.context.revalidate(&self.panel);
             if visit.search {
                 let target = self.search_field;
                 after_render(move || target.focus());
             }
-            return visit.search || visit.resume.index.is_some();
+            return visit.search || (same && visit.resume.index.is_some());
         }
         if visit.is_some() {
             self.invalidate();
@@ -346,6 +386,76 @@ impl Session {
         }
     }
 
+    fn cancel_loading_timer(&self) {
+        if let Some(task) = self.loading_timer.take() {
+            task.cancel();
+        }
+    }
+
+    fn next_generation(&self) -> u64 {
+        let next = self.read_generation.get().wrapping_add(1);
+        self.read_generation.set(next);
+        next
+    }
+
+    fn schedule_loading_timer(&self, generation: u64) {
+        self.cancel_loading_timer();
+        let session = self.surface.session;
+        self.panel.owner.run(|| {
+            self.loading_timer
+                .replace(Some(set_timeout(Duration::from_millis(200), move || {
+                    if let Some(live) = session.get_untracked()
+                        && live.read_generation.get() == generation
+                        && live.pending.get_untracked()
+                    {
+                        live.loading_timer.take();
+                        live.pending_slow.set(true);
+                    }
+                })));
+        });
+    }
+
+    fn begin_pending(&self, generation: u64, keep_timer: bool) {
+        self.pending.set(true);
+        if !keep_timer {
+            self.pending_slow.set(false);
+            self.schedule_loading_timer(generation);
+        }
+    }
+
+    fn clear_pending(&self) {
+        self.cancel_loading_timer();
+        self.in_flight.set(false);
+        self.pending_refreshed.set(false);
+        self.pending.set(false);
+        self.pending_slow.set(false);
+    }
+
+    fn finish_pending(&self, generation: u64) {
+        if self.read_generation.get() == generation {
+            self.clear_pending();
+        }
+    }
+
+    fn may_move_focus(&self, memory: Option<FocusMemory>) -> bool {
+        if !self.visible.get()
+            || self.panel.host.covers_content()
+            || self.modal_active()
+            || self.composing()
+        {
+            return false;
+        }
+        match memory
+            .and_then(|focus| focus.0.get())
+            .filter(|stop| stop.mounted())
+        {
+            None => true,
+            Some(stop) => {
+                self.rows_focused.get() || stop.is(self.pager_previous) || stop.is(self.pager_next)
+            }
+        }
+    }
+
     fn revoke_page(&self) {
         batch(|| {
             self.copy.revoke();
@@ -360,6 +470,7 @@ impl Session {
         if !self.visible.get()
             || self.panel.host.covers_content()
             || self.composing()
+            || self.pending.get_untracked()
             || self.modal_active()
         {
             return false;
@@ -383,7 +494,9 @@ impl Session {
     fn invalidate(&self) {
         self.away.set(None);
         self.page_authorization.set(None);
+        self.published_query.replace(None);
         self.context.offset.replace(0.);
+        self.context.clear();
         self.origin.take();
         self.organize.revoke();
         self.search.borrow_mut().view.select(None);
@@ -394,6 +507,8 @@ impl Session {
 
     fn leave_page(&self) {
         self.cancel_timer();
+        self.next_generation();
+        self.clear_pending();
         self.resume.replace(None);
         self.reading_position.replace(Default::default());
         self.context.invalidate();
@@ -442,7 +557,12 @@ impl Session {
             }
             self.query_changed.set(());
             match dispatch {
-                Dispatch::Hold => {}
+                Dispatch::Hold => {
+                    if !self.in_flight.get() {
+                        self.next_generation();
+                        self.clear_pending();
+                    }
+                }
                 Dispatch::Now => {
                     self.reload(false, None);
                     if page_move {
@@ -453,7 +573,10 @@ impl Session {
                     }
                 }
                 Dispatch::Debounce => {
-                    self.surface.display.set(Screen::Loading);
+                    let generation = self.next_generation();
+                    self.in_flight.set(false);
+                    self.pending_refreshed.set(false);
+                    self.begin_pending(generation, false);
                     let session = self.surface.session;
                     self.panel.owner.run(|| {
                         // Leave most of the input-to-display budget for SQLite
@@ -463,7 +586,7 @@ impl Session {
                             move || {
                                 if let Some(live) = session.get_untracked() {
                                     live.debounce.take();
-                                    live.reload(false, None);
+                                    live.read_page_with(false, None, None, Some(generation));
                                 }
                             },
                         )));
@@ -574,13 +697,34 @@ impl Session {
     }
 
     fn reload(&self, user_action: bool, origin: Option<Origin>) {
-        self.read_page(user_action, origin, None);
+        self.read_page_with(user_action, origin, None, None);
+    }
+
+    fn reload_keeping_timer(&self, user_action: bool, origin: Option<Origin>) {
+        let keep = self
+            .pending
+            .get_untracked()
+            .then(|| self.read_generation.get());
+        self.read_page_with(user_action, origin, None, keep);
     }
 
     fn read_page(&self, user_action: bool, origin: Option<Origin>, visit: Option<Visit>) {
+        self.read_page_with(user_action, origin, visit, None);
+    }
+
+    fn read_page_with(
+        &self,
+        user_action: bool,
+        origin: Option<Origin>,
+        visit: Option<Visit>,
+        kept_generation: Option<u64>,
+    ) {
         self.cancel_timer();
         self.resume.replace(None);
         if self.search.borrow().composing || !self.visible.get() {
+            if let Some(generation) = kept_generation {
+                self.finish_pending(generation);
+            }
             return;
         }
         self.settle_search();
@@ -592,7 +736,16 @@ impl Session {
         let session = self.surface.session;
         let (request, query) = match self.search.borrow_mut().request(state) {
             Ok(request) => request,
-            Err(error) => return display.set(Screen::Failed(error)),
+            Err(error) => {
+                batch(|| {
+                    self.next_generation();
+                    self.clear_pending();
+                    self.published_query.replace(None);
+                    self.reading_position.replace(Default::default());
+                    display.set(Screen::Failed(error));
+                });
+                return;
+            }
         };
         let authorization = request.authorization();
         if visit.is_some_and(|v| v.authorization != authorization)
@@ -604,16 +757,33 @@ impl Session {
             self.invalidate();
             return self.refresh(false);
         }
-        let visit = visit.filter(|_| display.with_untracked(|screen| screen.results().is_some()));
-        if let Some(visit) = visit {
-            self.row_focused_since_scroll.set(false);
-            resume.replace(Some(Resume {
-                index: visit.resume.index.filter(|_| !visit.search),
-                viewport: visit.resume.viewport,
-            }));
+        let ready = display.with_untracked(|screen| matches!(screen, Screen::Ready { .. }));
+        let matches_query = ready
+            && self
+                .published_query
+                .borrow()
+                .as_ref()
+                .is_some_and(|published| search::same_query(published, &query));
+        let returning_same = visit.is_some() && matches_query;
+        let visit = visit.filter(|_| {
+            matches_query && display.with_untracked(|screen| screen.results().is_some())
+        });
+        let generation = kept_generation.unwrap_or_else(|| self.next_generation());
+        self.in_flight.set(true);
+        self.pending_refreshed.set(user_action);
+        if returning_same {
+            self.cancel_loading_timer();
+            self.pending.set(false);
+            self.pending_slow.set(false);
+            if let Some(visit) = visit {
+                self.row_focused_since_scroll.set(false);
+                resume.replace(Some(Resume {
+                    index: visit.resume.index.filter(|_| !visit.search),
+                    viewport: visit.resume.viewport,
+                }));
+            }
         } else {
-            self.reading_position.replace(Default::default());
-            display.set(Screen::Loading);
+            self.begin_pending(generation, kept_generation.is_some());
         }
         let state = state.clone();
         let selected = self.surface.selected;
@@ -622,79 +792,146 @@ impl Session {
             spawn(async move {
                 let worker = state.clone();
                 let requested_offset = query.offset.unwrap_or_default();
+                let delivered_query = query.clone();
                 let page = blocking(move || fetch_page(query, &worker))
                     .await
                     .unwrap_or_else(|_| Err(AppError::internal("Library worker stopped")));
                 // No new projection means no remount and no second focus request.
-                if visit.is_some()
+                if returning_same
                     && page.as_ref().is_ok_and(|page| {
-                        display.with_untracked(|screen| screen.results() == Some(page))
+                        display.with_untracked(|screen| match screen {
+                            Screen::Ready { page: current, .. } => current == page,
+                            _ => false,
+                        })
                     })
                 {
+                    batch(|| {
+                        if let Err(error) = request.publish(&state, || {
+                            if let Some(live) = session.get_untracked() {
+                                live.finish_pending(generation);
+                            }
+                        }) {
+                            if let Some(live) = session.get_untracked()
+                                && live.read_generation.get() == generation
+                            {
+                                live.published_query.replace(None);
+                                live.clear_pending();
+                            }
+                            display.set(Screen::Failed(error));
+                        }
+                    });
                     return;
                 }
-                Screen::deliver(request, &state, display, page, user_action, |page| {
-                    let corrected = page.offset != requested_offset;
-                    let Some(live) = session.get_untracked() else {
-                        return;
-                    };
-                    live.page_authorization.set(Some(authorization));
-                    if let Some(visit) = visit {
-                        live.reconcile_visit(visit, page, memory);
-                    }
-                    if corrected {
-                        live.search.borrow_mut().view.edit_query().offset = Some(page.offset);
-                    }
-                    // A refresh can reveal external deletions. Keep the reviewed
-                    // IDs for conflict reporting until the user clears them.
-                    if page.total == 0
-                        && !live.filtered()
-                        && live.organize.batch.get_untracked()
-                        && !live.organize.has_selection()
-                    {
-                        let restore = live.organize.return_to_toggle.get();
-                        live.organize.leave_batch();
-                        if restore {
-                            let live = live.clone();
-                            after_render(move || {
-                                if live.visible.get() && !live.modal_active() {
-                                    new_button.focus();
-                                }
-                            });
+                let is_origin = origin.is_some();
+                Screen::deliver_with(
+                    request,
+                    &state,
+                    display,
+                    page,
+                    user_action,
+                    |page| {
+                        let corrected = page.offset != requested_offset;
+                        let Some(live) = session.get_untracked() else {
+                            return;
+                        };
+                        live.finish_pending(generation);
+                        live.page_authorization.set(Some(authorization));
+                        let mut resolved_query = delivered_query;
+                        if corrected {
+                            resolved_query.offset = Some(page.offset);
+                            live.search.borrow_mut().view.edit_query().offset = Some(page.offset);
                         }
-                    }
-                    if let Some(origin) = origin {
-                        let index = origin.row.and_then(|(index, ids)| {
-                            if corrected {
-                                return page.items.len().checked_sub(1);
+                        live.published_query.replace(Some(resolved_query));
+                        if let Some(visit) = visit {
+                            live.reconcile_visit(visit, page, memory);
+                        } else {
+                            live.reading_position.replace(Default::default());
+                        }
+                        // A refresh can reveal external deletions. Keep the reviewed
+                        // IDs for conflict reporting until the user clears them.
+                        if page.total == 0
+                            && !live.filtered()
+                            && live.organize.batch.get_untracked()
+                            && !live.organize.has_selection()
+                        {
+                            let restore = live.organize.return_to_toggle.get();
+                            live.organize.leave_batch();
+                            if restore {
+                                let live = live.clone();
+                                after_render(move || {
+                                    if live.visible.get() && !live.modal_active() {
+                                        new_button.focus();
+                                    }
+                                });
                             }
-                            nearest(&ids, index, page.items.iter().map(|item| item.id.as_str()))
-                        });
-                        let restore = live.can_restore(memory);
-                        if let Some(index) = index {
-                            selected.set(Some(page.items[index].id.clone()));
-                        } else if restore {
-                            let target = if live.filtered() {
-                                live.search_field
-                            } else {
-                                new_button
-                            };
-                            live.restore_target(target);
                         }
-                        if !page.items.is_empty() {
-                            resume.replace(Some(Resume {
-                                index: index.filter(|_| restore),
-                                viewport: origin.viewport,
-                            }));
+                        if let Some(origin) = origin {
+                            let index = origin.row.and_then(|(index, ids)| {
+                                if corrected {
+                                    return page.items.len().checked_sub(1);
+                                }
+                                nearest(&ids, index, page.items.iter().map(|item| item.id.as_str()))
+                            });
+                            let restore = live.can_restore(memory);
+                            if let Some(index) = index {
+                                selected.set(Some(page.items[index].id.clone()));
+                            } else if restore {
+                                let target = if live.filtered() {
+                                    live.search_field
+                                } else {
+                                    new_button
+                                };
+                                live.restore_target(target);
+                            }
+                            if !page.items.is_empty() {
+                                resume.replace(Some(Resume {
+                                    index: index.filter(|_| restore),
+                                    viewport: origin.viewport,
+                                }));
+                            }
+                        } else if visit.is_none()
+                            && let Some(pending_resume) = resume.get()
+                            && pending_resume.index == Some(0)
+                        {
+                            if !live.may_move_focus(memory) {
+                                resume.replace(Some(Resume {
+                                    index: None,
+                                    viewport: pending_resume.viewport,
+                                }));
+                            } else if page.items.is_empty() {
+                                let target = if live.filtered() {
+                                    live.search_field
+                                } else {
+                                    new_button
+                                };
+                                live.restore_target(target);
+                            }
                         }
-                    }
-                    if selected.with_untracked(|id| {
-                        id.as_ref()
-                            .is_some_and(|id| !page.items.iter().any(|row| &row.id == id))
-                    }) {
-                        selected.set(None);
-                    }
-                });
+                        if selected.with_untracked(|id| {
+                            id.as_ref()
+                                .is_some_and(|id| !page.items.iter().any(|row| &row.id == id))
+                        }) {
+                            selected.set(None);
+                        }
+                    },
+                    |_| {
+                        let Some(live) = session.get_untracked() else {
+                            return;
+                        };
+                        if live.read_generation.get() == generation {
+                            live.published_query.replace(None);
+                            live.reading_position.replace(Default::default());
+                            let page_move = !is_origin
+                                && visit.is_none()
+                                && resume.get().is_some_and(|r| r.index == Some(0));
+                            live.clear_pending();
+                            if page_move && live.may_move_focus(memory) {
+                                let search = live.search_field;
+                                after_render(move || search.focus());
+                            }
+                        }
+                    },
+                );
             });
         });
     }
@@ -896,6 +1133,17 @@ impl Surface {
             _ => screen.message(copy, filtered.then_some(words.empty)),
         };
         let message = SharedString::from(message);
+        let slow = live.as_ref().map(|session| session.pending_slow);
+        let pending = live.as_ref().map(|session| session.pending);
+        let loading = copy.loading;
+        let startup_loading = matches!(screen, Screen::Loading);
+        let status = computed(move || {
+            if slow.is_some_and(|s| s.get()) {
+                SharedString::from(loading)
+            } else {
+                message.clone()
+            }
+        });
         let body = view()
             .flex_1()
             .min_h(px(0.))
@@ -906,10 +1154,14 @@ impl Surface {
             .gap_3()
             .p_5()
             .child(
-                text(message.clone())
+                text(move || status.get())
                     .test_id("search-results")
                     .role(AccessibilityRole::Status)
-                    .label(message)
+                    .label(move || status.get())
+                    .accessibility_state(move || AccessibilityState {
+                        busy: startup_loading || pending.is_some_and(|p| p.get()),
+                        ..Default::default()
+                    })
                     .accessibility_live_region(|| LiveRegion::Polite)
                     .max_w_full()
                     .text_center()
@@ -924,9 +1176,11 @@ impl Surface {
             Screen::Loading => body,
             Screen::Failed(_) => body.child(
                 primary(copy.retry, copy.retry, colors, move || {
-                    let target = live.search_field;
-                    live.reload(false, None);
-                    after_render(move || target.focus());
+                    if !live.pending.get_untracked() {
+                        let target = live.search_field;
+                        live.reload(false, None);
+                        after_render(move || target.focus());
+                    }
                 })
                 .test_id("search-retry"),
             ),

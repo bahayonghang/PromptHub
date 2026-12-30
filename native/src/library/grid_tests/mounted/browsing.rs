@@ -140,7 +140,7 @@ fn organize_batch_ime_replacement_keeps_the_committed_page_until_a_different_com
     search_composition(&mut w, "");
     clock.advance_to(w.core.next_task_timer().unwrap());
     w.render();
-    w.until(|w| w.find(&row).is_some());
+    w.until(|w| w.settled() && w.find(&row).is_some());
     assert_eq!(w.text[&w.id("search-input")], "Atlas content");
     assert!(w.label(&row).contains("Selected"));
     assert!(w.find("batch-notice").is_none());
@@ -167,7 +167,7 @@ fn organize_batch_ime_replacement_keeps_the_committed_page_until_a_different_com
     );
     clock.advance_to(w.core.next_task_timer().unwrap());
     w.render();
-    w.until(|w| w.find("prompt-list").is_some());
+    w.until(|w| w.settled() && w.find("prompt-list").is_some());
     assert_eq!(w.titles("prompt-row-"), [ids[2].as_str()]);
     assert_eq!(w.label("batch-count"), "Selected: 0 · Off page: 0");
 }
@@ -195,7 +195,7 @@ fn organize_batch_plain_deletion_settles_before_a_read_or_a_queued_batch_action(
     w.type_text("search-input", "Atlas content", 1);
     clock.advance_to(w.core.next_task_timer().unwrap());
     w.render();
-    w.until(|w| w.find("prompt-list").is_some());
+    w.until(|w| w.settled() && w.find("prompt-list").is_some());
     assert_eq!(w.titles("prompt-row-"), [ids[0].as_str(), ids[1].as_str()]);
     assert_eq!(w.label("batch-count"), "Selected: 0 · Off page: 0");
     assert!(w.find("batch-notice").is_some());
@@ -207,7 +207,7 @@ fn organize_batch_plain_deletion_settles_before_a_read_or_a_queued_batch_action(
     assert!(w.find("organize-dialog").is_none());
     assert_eq!(w.label("batch-count"), "Selected: 0 · Off page: 0");
     w.press("filter-recent");
-    w.until(|w| w.find("prompt-list").is_some());
+    w.until(|w| w.settled() && w.find("prompt-list").is_some());
     w.press("batch-page");
     w.press("batch-delete");
     w.type_text("search-input", "", 3);
@@ -260,7 +260,21 @@ fn search_waits_for_commit_and_keeps_the_scope_on_a_large_paged_library() {
     assert!(window.find("prompt-row-PH00102").is_some());
     window.type_text("search-input", "needle", 2);
     search_composition(&mut window, "");
-    assert_eq!(window.text[&window.id("search-results")], words.loading);
+    assert_eq!(
+        window.text[&window.id("search-results")],
+        words.page_range(51, 100, 5000)
+    );
+    assert!(window.find("prompt-row-PH00102").is_some());
+    let refresh = &window.nodes[&window.id("search-refresh")]
+        .accessibility
+        .state;
+    assert!(refresh.busy && !refresh.disabled);
+    assert!(
+        window.nodes[&window.id("search-results")]
+            .accessibility
+            .state
+            .busy
+    );
     clock.advance_to(window.core.next_task_timer().unwrap());
     window.render();
     window.until(|w| w.find("prompt-row-PH00512").is_some());
@@ -358,7 +372,7 @@ fn populated_workbench_shows_complete_rows_and_usage_in_both_views() {
         assert!(window.find("page-next").is_none());
     }
     window.press("sort-usage");
-    window.until(|w| w.find("prompt-list").is_some());
+    window.until(|w| w.settled() && w.find("prompt-list").is_some());
     for (viewport, prefix) in [("prompt-list", "row"), ("prompt-grid", "card")] {
         let first = window.titles(&format!("prompt-{prefix}-"))[0];
         assert!(ids.iter().any(|id| id == first));

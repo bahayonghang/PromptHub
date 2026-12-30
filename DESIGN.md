@@ -22,8 +22,6 @@ Confirmed on 2026-12-30 in [spec #80](https://github.com/bahayonghang/PromptHub/
 "Current desktop" below still describes the shipped behavior. When a sub-issue
 lands, update its rule there and remove it here.
 
-- Keep the current results until the next page replaces them in one step.
-  Startup, lock, unlock and authorization changes still clear at once.
 - Show the active filters and total in one fixed line above the list, not in
   the rail.
 - A plain click goes to one filter; Ctrl-click (Command on macOS) combines.
@@ -186,6 +184,23 @@ Back restores an authorized library visit once. An explicit Favorites or View
 command takes precedence. Dismissing an overlay returns focus to its opener
 or a valid successor, not a recycled row. A late read must not undo a newer
 scroll or focus change.
+
+Keep the current results (or empty or failure notice), toolbar, pager, and
+published rail folders, tags and counts mounted while a filter, sort, page,
+keyword or Refresh read is pending, replacing them in one `batch` commit with
+no fade, slide, skeleton or subtree opacity. Keep the retained favorite count
+until new counts publish or authorization clears. After 200 ms, replace the
+`search-results` status text with the loading message and show Refresh as
+visually disabled; before then, Refresh reports `busy` to assistive technology
+while keeping its resting appearance and ignoring duplicate presses. Make
+retained rows, Previous/Next, Select this page and batch actions inert where
+admitted (not by styling) while keeping filters, sort, search and Refresh
+available; a changed scope still clears a nonempty batch immediately. Startup,
+the first read, lock, unlock and authorization changes clear immediately.
+Returning from Dashboard or Settings to the same query keeps its rows usable
+during the refresh; returning after an unfinished query change keeps the old
+rows inert and pending. A page change focuses the first row on success (or
+search on failure) without interrupting IME composition or a newer focus.
 
 Keep the five Settings destinations in reading and keyboard order:
 General & System, Appearance, Security, Data & Backups, Commands.

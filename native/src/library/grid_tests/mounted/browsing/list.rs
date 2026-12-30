@@ -205,7 +205,7 @@ fn toolbar_preserves_live_targets_through_sort_reversal_batch_and_view_changes()
             ("batch-toggle", 24, "row"),
         ] {
             w.press(command);
-            w.until(|w| w.find(&format!("prompt-{prefix}-{}", ids[item])).is_some());
+            w.until(|w| w.settled() && w.find(&format!("prompt-{prefix}-{}", ids[item])).is_some());
             assert_eq!(toolbar(&w), initial, "{language}: {command}");
             assert_eq!(w.titles(&format!("prompt-{prefix}-"))[0], ids[item]);
             if command == "sort-title" {

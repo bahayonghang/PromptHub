@@ -1,4 +1,8 @@
-use std::{cell::RefCell, sync::Arc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    sync::Arc,
+};
 
 use nsh_core::prelude::*;
 use prompthub_core::{
@@ -19,24 +23,36 @@ pub(super) struct Context {
     // An older aggregate can still supply tags and folders. Its favorite
     // number must not overwrite a more recent committed change.
     pub favorite_count: Signal<Option<u64>>,
+    favorite_epoch: Rc<Cell<u64>>,
     pub folders: Source<Arc<Vec<Folder>>>,
     pub types: Source<Vec<PromptTypeDefinition>>,
 }
 
 impl Context {
     pub fn new() -> Self {
+        let favorite_count = signal(None);
+        let favorite_epoch = Rc::new(Cell::new(0));
         Self {
-            counts: Source::new(prompt_counts),
+            counts: Source::new(
+                prompt_counts,
+                Some((favorite_count, favorite_epoch.clone())),
+            ),
             offset: stored(0.),
-            favorite_count: signal(None),
-            folders: Source::new(|state| folder_list(state).map(Arc::new)),
-            types: Source::new(prompt_type_list),
+            favorite_count,
+            favorite_epoch,
+            folders: Source::new(|state| folder_list(state).map(Arc::new), None),
+            types: Source::new(prompt_type_list, None),
         }
+    }
+
+    pub fn set_favorite_count(&self, count: u64) {
+        self.favorite_epoch
+            .set(self.favorite_epoch.get().wrapping_add(1));
+        self.favorite_count.set(Some(count));
     }
 
     pub fn refresh(&self, panel: &Panel) {
         self.counts.refresh(panel);
-        self.favorite_count.set(None);
         self.folders.refresh(panel);
         self.types.refresh(panel);
     }
@@ -45,7 +61,6 @@ impl Context {
     // while fresh aggregates are in flight. Never reuse them after a lock.
     pub fn revalidate(&self, panel: &Panel) {
         self.counts.read_again(panel, true);
-        self.favorite_count.set(None);
         self.folders.read_again(panel, true);
         self.types.read_again(panel, true);
     }
@@ -55,6 +70,16 @@ impl Context {
         self.folders.guard.borrow_mut().invalidate();
         self.types.guard.borrow_mut().invalidate();
     }
+
+    pub fn clear(&self) {
+        self.invalidate();
+        self.favorite_epoch
+            .set(self.favorite_epoch.get().wrapping_add(1));
+        self.favorite_count.set(None);
+        self.counts.value.set(Load::Loading);
+        self.folders.value.set(Load::Loading);
+        self.types.value.set(Load::Loading);
+    }
 }
 
 pub(super) enum Load<T> {
@@ -63,23 +88,29 @@ pub(super) enum Load<T> {
     Ready(T),
 }
 
+type FavoriteCount = (Signal<Option<u64>>, Rc<Cell<u64>>);
+type FavoriteSnapshot = (Signal<Option<u64>>, Rc<Cell<u64>>, u64);
+
 pub(super) struct Source<T: 'static> {
     pub value: Signal<Load<T>>,
     guard: RefCell<LibraryView>,
     read: fn(&AppState) -> Result<T, AppError>,
+    favorite: Option<FavoriteCount>,
 }
 
 struct Delivery<T: 'static> {
     target: Signal<Load<T>>,
     permit: Read,
+    favorite: Option<FavoriteSnapshot>,
 }
 
 impl<T: Send + PartialEq + 'static> Source<T> {
-    fn new(read: fn(&AppState) -> Result<T, AppError>) -> Self {
+    fn new(read: fn(&AppState) -> Result<T, AppError>, favorite: Option<FavoriteCount>) -> Self {
         Self {
             value: signal_with(Load::Loading, SignalEquals::Never),
             guard: RefCell::default(),
             read,
+            favorite,
         }
     }
 
@@ -90,14 +121,19 @@ impl<T: Send + PartialEq + 'static> Source<T> {
 
     fn begin(&self, state: &AppState) -> Result<Delivery<T>, AppError> {
         let (permit, _) = self.guard.borrow_mut().request(state)?;
+        let favorite = self
+            .favorite
+            .as_ref()
+            .map(|(signal, epoch)| (*signal, epoch.clone(), epoch.get()));
         Ok(Delivery {
             target: self.value,
             permit,
+            favorite,
         })
     }
 
     pub fn refresh(&self, panel: &Panel) {
-        self.read_again(panel, false);
+        self.read_again(panel, true);
     }
 
     fn read_again(&self, panel: &Panel, retain: bool) {
@@ -127,12 +163,18 @@ impl<T: PartialEq> Delivery<T> {
             if self
                 .permit
                 .publish(state, || {
-                    if let Ok(value) = &result
-                        && self
+                    if let Ok(value) = &result {
+                        if let Some((favorite_count, epoch, started)) = &self.favorite
+                            && epoch.get() == *started
+                        {
+                            favorite_count.set(None);
+                        }
+                        if self
                             .target
                             .with_untracked(|old| matches!(old, Load::Ready(v) if v == value))
-                    {
-                        return;
+                        {
+                            return;
+                        }
                     }
                     self.target.set(match result {
                         Ok(value) => Load::Ready(value),
@@ -199,6 +241,41 @@ mod tests {
             .value
             .with(|v| assert!(matches!(v, Load::Loading)));
         assert_eq!(page.unwrap().total, 0);
+        owner.dispose();
+    }
+
+    #[test]
+    fn favorite_count_survives_an_older_aggregate_and_clears_on_fresh_counts_or_clear() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = prompthub_native::startup::open(dir.path()).unwrap();
+        let runtime = Runtime::default();
+        let _entered = runtime.enter();
+        let (owner, context) = create_root(Context::new);
+        let initial = context.counts.begin(&state).unwrap();
+        initial.finish(&state, prompt_counts(&state));
+
+        let older = context.counts.begin(&state).unwrap();
+        context.set_favorite_count(3);
+        older.finish(&state, prompt_counts(&state));
+        assert_eq!(context.favorite_count.get(), Some(3));
+
+        let fresh = context.counts.begin(&state).unwrap();
+        fresh.finish(&state, prompt_counts(&state));
+        assert_eq!(context.favorite_count.get(), None);
+
+        context.set_favorite_count(4);
+        let pending = context.counts.begin(&state).unwrap();
+        context.clear();
+        assert_eq!(context.favorite_count.get(), None);
+        context
+            .counts
+            .value
+            .with(|v| assert!(matches!(v, Load::Loading)));
+        pending.finish(&state, prompt_counts(&state));
+        context
+            .counts
+            .value
+            .with(|v| assert!(matches!(v, Load::Loading)));
         owner.dispose();
     }
 }
