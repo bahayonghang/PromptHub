@@ -969,13 +969,15 @@ fn deleting_the_last_prompt_leaves_batch_only_after_unfiltered_confirmation() {
     window.press("batch-toggle");
     window.invoke(&row);
     window.press("filter-favorites");
-    window.until(|w| w.find("search-reset").is_some());
+    window.until(|w| {
+        w.settled() && w.find("search-reset").is_some() && w.find("prompt-list").is_none()
+    });
     assert_eq!(window.label("batch-count"), "Selected: 0 · Off page: 0");
     window.press("batch-page");
     window.press("batch-delete");
     assert!(window.find("organize-dialog").is_none());
     window.press("search-reset");
-    window.until(|w| w.find(&row).is_some());
+    window.until(|w| w.settled() && w.find(&row).is_some());
     assert!(!window.label(&row).contains("Selected"));
     window.invoke(&row);
     window.press("batch-delete");

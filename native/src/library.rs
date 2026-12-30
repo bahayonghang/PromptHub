@@ -197,6 +197,7 @@ pub struct Session {
     search: RefCell<Search>,
     query_changed: Signal<()>,
     scope_changed: Signal<()>,
+    trash_scope: Signal<bool>,
     composing: Signal<bool>,
     pub search_field: ElementRef,
     pager_previous: ElementRef,
@@ -280,6 +281,7 @@ impl Session {
             search: RefCell::default(),
             query_changed: signal_with((), SignalEquals::Never),
             scope_changed: signal_with((), SignalEquals::Never),
+            trash_scope: signal(false),
             composing: signal(false),
             search_field,
             pager_previous: focus_ref(),
@@ -542,8 +544,7 @@ impl Session {
     }
 
     pub(crate) fn in_trash_reactive(&self) -> bool {
-        self.scope_changed.get();
-        self.in_trash()
+        self.trash_scope.get()
     }
 
     pub(crate) fn published_in_trash(&self) -> bool {
@@ -611,6 +612,10 @@ impl Session {
                 .search
                 .borrow_mut()
                 .change_with_batch(change, self.organize.has_selection());
+            let in_trash = self.in_trash();
+            if self.trash_scope.get_untracked() != in_trash {
+                self.trash_scope.set(in_trash);
+            }
             self.composing.set(dispatch == Dispatch::Hold);
             if changed {
                 self.organize.scope_changed();

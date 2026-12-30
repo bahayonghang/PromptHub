@@ -382,7 +382,7 @@ impl Session {
             .flex_col()
             .flex_none()
             .child(dynamic(move || {
-                live.scope_changed.get();
+                live.in_trash_reactive();
                 batch_mode.get().then(|| live.batch_controls(colors))
             }))
             .child(dynamic(move || {
