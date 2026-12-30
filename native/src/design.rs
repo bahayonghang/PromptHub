@@ -500,13 +500,10 @@ pub fn system_design(settings: Signal<Rc<Settings>>, reading: Signal<Reading>) -
 #[cfg(windows)]
 fn system_appearance() -> Signal<SystemAppearance> {
     use windows::Foundation::TypedEventHandler;
-    use windows::UI::ViewManagement::{AccessibilitySettings, UIColorType, UISettings};
+    use windows::UI::ViewManagement::{UIColorType, UISettings};
 
-    fn read(
-        access: &AccessibilitySettings,
-        ui: &UISettings,
-    ) -> windows::core::Result<Option<Palette>> {
-        if !access.HighContrast()? {
+    fn read(ui: &UISettings) -> windows::core::Result<Option<Palette>> {
+        if !crate::window::system_high_contrast()? {
             return Ok(None);
         }
         let color = |kind| {
@@ -526,7 +523,7 @@ fn system_appearance() -> Signal<SystemAppearance> {
     }
 
     let current = signal(SystemAppearance::default());
-    let (Ok(access), Ok(ui)) = (AccessibilitySettings::new(), UISettings::new()) else {
+    let Ok(ui) = UISettings::new() else {
         return current;
     };
     let (changed, mut events) = tokio::sync::watch::channel(());
@@ -545,29 +542,22 @@ fn system_appearance() -> Signal<SystemAppearance> {
         motion.send_replace(());
         Ok(())
     }));
-    let on_contrast = access.HighContrastChanged(&TypedEventHandler::new(move |_, _| {
-        changed.send_replace(());
-        Ok(())
-    }));
-    let handles = (ui.clone(), access.clone());
+    let handle = ui.clone();
     cleanup(move || {
         if let Ok(token) = on_color {
-            let _ = handles.0.RemoveColorValuesChanged(token);
+            let _ = handle.RemoveColorValuesChanged(token);
         }
         if let Ok(token) = on_scale {
-            let _ = handles.0.RemoveTextScaleFactorChanged(token);
+            let _ = handle.RemoveTextScaleFactorChanged(token);
         }
         if let Ok(token) = on_motion {
-            let _ = handles.0.RemoveAnimationsEnabledChanged(token);
-        }
-        if let Ok(token) = on_contrast {
-            let _ = handles.1.RemoveHighContrastChanged(token);
+            let _ = handle.RemoveAnimationsEnabledChanged(token);
         }
     });
     spawn(async move {
         loop {
             current.set(SystemAppearance {
-                contrast: read(&access, &ui).ok().flatten(),
+                contrast: read(&ui).ok().flatten(),
                 dark: ui
                     .GetColorValue(UIColorType::Background)
                     .ok()
@@ -765,54 +755,79 @@ mod tests {
 
         // Round-trip through the adapter's packed channels before blending.
         let paint = |base: u32, fill: Rgba| u32::from(rgb(base).blend(rgba(u32::from(fill)))) >> 8;
-        let mut worst = [f64::INFINITY; 2];
-        for palette in [LIGHT, DARK] {
-            for material in [Material::Acrylic, Material::Solid] {
-                for tint in [material.navigation(palette), material.reading(palette)] {
-                    // Extremes bound a single channel. Include alternating
-                    // saturated and neutral pixels, not a mean wallpaper.
-                    for pixel in [
-                        0xffffff, 0, 0xff0055, 0x00ffaa, 0x120023, 0xfcf8df, 0x0044ff, 0xffee00,
+        let tint_rgb = |fill: Rgba| u32::from(fill) >> 8;
+        let check_envelope = |palette: Palette,
+                              material: Material,
+                              pixels: &[u32],
+                              worst: &mut [f64; 2]| {
+            for tint in [material.navigation(palette), material.reading(palette)] {
+                for &pixel in pixels {
+                    let surface = paint(pixel, tint);
+                    if material == Material::Solid {
+                        assert_eq!(surface, tint_rgb(tint));
+                    }
+                    for state in [
+                        rgba(0),
+                        rgb(palette.well()),
+                        rgb(palette.control()),
+                        rgb(palette.rail),
                     ] {
-                        let surface = paint(pixel, tint);
-                        for state in [
-                            rgba(0),
-                            rgb(palette.well()),
-                            rgb(palette.control()),
-                            rgb(palette.rail),
-                        ] {
-                            let paper = paint(surface, state);
-                            let mut check = |foreground, indicator: bool| {
-                                let a = luminance(paper);
-                                let ink = paint(paper, rgb(foreground));
-                                let b = luminance(ink);
-                                let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
-                                let i = usize::from(indicator);
-                                worst[i] = worst[i].min(ratio);
-                                assert!(
-                                    ratio >= if indicator { 3. } else { 4.5 },
-                                    "{material:?} #{ink:06x} on #{paper:06x}: {ratio:.3}:1"
-                                );
-                            };
-                            for ink in
-                                [palette.ink, palette.muted, palette.accent, palette.output()]
-                            {
-                                check(ink, false);
-                            }
-                            for mark in [palette.focus(), palette.edge(), palette.accent] {
-                                check(mark, true);
-                            }
+                        let paper = paint(surface, state);
+                        let mut check = |foreground, indicator: bool| {
+                            let a = luminance(paper);
+                            let ink = paint(paper, rgb(foreground));
+                            let b = luminance(ink);
+                            let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+                            let i = usize::from(indicator);
+                            worst[i] = worst[i].min(ratio);
+                            assert!(
+                                ratio >= if indicator { 3. } else { 4.5 },
+                                "{material:?} #{ink:06x} on #{paper:06x} (base #{pixel:06x}): {ratio:.3}:1"
+                            );
+                        };
+                        for ink in [palette.ink, palette.muted, palette.accent, palette.output()] {
+                            check(ink, false);
                         }
-                        for swatch in [palette.focus(), palette.accent] {
-                            let fill = paint(surface, rgb(swatch));
-                            let check = paint(fill, rgb(palette.on_accent()));
-                            let a = luminance(fill);
-                            let b = luminance(check);
-                            assert!((a.max(b) + 0.05) / (a.min(b) + 0.05) >= 4.5);
+                        for mark in [palette.focus(), palette.edge(), palette.accent] {
+                            check(mark, true);
                         }
+                    }
+                    for swatch in [palette.focus(), palette.accent] {
+                        let fill = paint(surface, rgb(swatch));
+                        let check = paint(fill, rgb(palette.on_accent()));
+                        let a = luminance(fill);
+                        let b = luminance(check);
+                        assert!((a.max(b) + 0.05) / (a.min(b) + 0.05) >= 4.5);
                     }
                 }
             }
+        };
+        let mut worst = [f64::INFINITY; 2];
+        // Chain 1: Windows 11 system backdrop composited envelopes (Acrylic / Mica / Mica Alt).
+        let acrylic_light = [0xa0a0a0, 0xffffff, 0x80a0c0, 0xc09090];
+        let acrylic_dark = [0x181818, 0x666666, 0x604050, 0x305860];
+        let mica_light = [0xc8c8c8, 0xffffff, 0xb8ccd8, 0xd8c4c4];
+        let mica_dark = [0x181818, 0x454545, 0x3c2e36, 0x263c42];
+        // Chain 2: Opaque fallback over extreme unattenuated colors.
+        let extreme = [
+            0xffffff, 0, 0xff0055, 0x00ffaa, 0x120023, 0xfcf8df, 0x0044ff, 0xffee00,
+        ];
+        for (palette, dark) in [(LIGHT, false), (DARK, true)] {
+            check_envelope(
+                palette,
+                Material::Acrylic,
+                if dark { &acrylic_dark } else { &acrylic_light },
+                &mut worst,
+            );
+            for mica in [Material::Mica, Material::MicaAlt] {
+                check_envelope(
+                    palette,
+                    mica,
+                    if dark { &mica_dark } else { &mica_light },
+                    &mut worst,
+                );
+            }
+            check_envelope(palette, Material::Solid, &extreme, &mut worst);
         }
         eprintln!("Minimum text / indicator contrast: {worst:.3?}");
     }

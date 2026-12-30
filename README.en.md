@@ -80,7 +80,7 @@ Settings opens at General & System. Find language, Auto-save, window behavior, s
 
 Press Ctrl+F in Settings to search all destinations in the current language. Use the arrow keys and Enter to go to a control. Search looks at public labels and descriptions, not your values. If a setting is unavailable, the result explains what it needs without changing anything. Escape clears the search before returning to the library.
 
-On eligible Windows 11 systems, Native Glass requests system Acrylic behind navigation and the reading pane. Check Appearance for the effective material and restrictions. Inactive windows, high contrast, disabled effects and unsupported systems use solid surfaces.
+On eligible Windows 11 systems, Native Glass lets you choose system Acrylic (default), Mica, Mica Alt or Solid behind navigation and the reading pane. Unsupported systems hide the backdrop picker and keep your saved choice. Check Appearance for the effective material and restrictions. Inactive windows, high contrast, disabled effects and unsupported systems use solid surfaces.
 
 On active Windows 11 build 22621 or later, the top dialog can blur the workbench beneath it. Commands uses the regular Settings surface. Text fields and covered dialogs stay solid. Turning off transparency or advanced effects, enabling high contrast or leaving the window switches to a solid panel. Other platforms use solid panels. See the [Windows renderer patch and license](native/vendor/README.md).
 

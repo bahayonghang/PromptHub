@@ -19,6 +19,9 @@ pub struct Settings {
     /// Named theme family: `airy-glass` | `prompthub` | `catppuccin` | `claude`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub theme_family: Option<String>,
+    /// Preferred Windows 11 Native Glass backdrop: `acrylic` | `mica` | `mica_alt` | `solid`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_backdrop: Option<String>,
     /// Catppuccin dark variant: `frappe` | `macchiato` | `mocha`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub catppuccin_dark_variant: Option<String>,

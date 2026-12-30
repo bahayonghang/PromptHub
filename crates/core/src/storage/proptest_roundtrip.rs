@@ -379,6 +379,12 @@ fn settings_strategy() -> impl Strategy<Value = Settings> {
         opt_text(),
         proptest::option::of(security_settings()),
         proptest::option::of(prop_oneof![Just("ask"), Just("minimize"), Just("exit")]),
+        proptest::option::of(prop_oneof![
+            Just("acrylic"),
+            Just("mica"),
+            Just("mica_alt"),
+            Just("solid")
+        ]),
     );
 
     (g1, g2, g3).prop_map(
@@ -407,10 +413,12 @@ fn settings_strategy() -> impl Strategy<Value = Settings> {
                 github_token,
                 security,
                 close_action,
+                window_backdrop,
             ),
         )| Settings {
             theme: theme.to_string(),
             theme_family: theme_family.map(String::from),
+            window_backdrop: window_backdrop.map(String::from),
             language: language.to_string(),
             auto_save,
             tag_filter_mode: tag_filter_mode.map(String::from),

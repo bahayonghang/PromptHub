@@ -29,35 +29,45 @@ fn visible_main_window_keeps_system_chrome_and_guards_close_at_the_client_minimu
 
 #[test]
 fn native_glass_clears_on_deactivation_and_only_reopens_after_acceptance() {
-    use super::material::Material::{Acrylic, Failed, Inactive, Solid, Unsupported};
+    use super::material::Material::{Acrylic, Failed, Inactive, Mica, MicaAlt, Solid, Unsupported};
     use nsh_core::desktop::Backdrop;
 
-    // NSH's Windows adapter maps Popover to GPUI Blurred without
-    // changing the normal window's frame or taskbar identity.
+    // NSH's Windows adapter maps Popover -> Blurred (Acrylic), Window -> Mica,
+    // and Sidebar -> Mica Alt without changing the normal window's frame.
     assert_eq!(Solid.transition(Acrylic), Some(Backdrop::Popover));
+    assert_eq!(Solid.transition(Mica), Some(Backdrop::Window));
+    assert_eq!(Solid.transition(MicaAlt), Some(Backdrop::Sidebar));
     assert_eq!(Acrylic.transition(Acrylic), None);
+    assert_eq!(Acrylic.transition(Mica), Some(Backdrop::Window));
+    assert_eq!(Mica.transition(MicaAlt), Some(Backdrop::Sidebar));
+    assert_eq!(MicaAlt.transition(Acrylic), Some(Backdrop::Popover));
     assert_eq!(Acrylic.transition(Inactive), Some(Backdrop::None));
-    assert_eq!(Acrylic.transition(Solid), Some(Backdrop::None));
+    assert_eq!(Mica.transition(Solid), Some(Backdrop::None));
+    assert_eq!(MicaAlt.transition(Inactive), Some(Backdrop::None));
     assert_eq!(Solid.transition(Failed), None);
     assert_eq!(Failed.transition(Acrylic), Some(Backdrop::Popover));
+    assert_eq!(Failed.transition(Mica), Some(Backdrop::Window));
+    assert_eq!(Failed.transition(MicaAlt), Some(Backdrop::Sidebar));
     assert_eq!(Acrylic.transition(Failed), Some(Backdrop::None));
     assert_eq!(Acrylic.transition(Unsupported), Some(Backdrop::None));
 }
 
 #[test]
 fn native_glass_never_opens_the_root_for_a_denied_or_failed_backdrop() {
-    use super::material::{Material, Request};
+    use super::material::{BackdropPreference, Material, Request};
 
     let active = Request {
         build: 22621,
         composited: true,
         native_glass: true,
+        preference: BackdropPreference::Acrylic,
         active: true,
         high_contrast: false,
         transparency: true,
         effects: true,
     };
-    // Saved palettes may opt out of Acrylic without losing local panel effects.
+    // Saved palettes or an explicit Solid preference opt out of glass without
+    // losing local panel frost eligibility.
     assert!(active.frost());
     let saved = Request {
         native_glass: false,
@@ -65,12 +75,35 @@ fn native_glass_never_opens_the_root_for_a_denied_or_failed_backdrop() {
     };
     assert!(saved.frost());
     assert_eq!(
-        saved.resolve::<()>(|| panic!("ineligible Acrylic request")),
+        saved.resolve::<()>(|_| panic!("ineligible Acrylic request")),
         Ok(Material::Solid)
     );
-    let accepted = active.resolve(|| Ok::<_, ()>(())).unwrap();
-    assert_eq!(accepted, Material::Acrylic);
-    assert_eq!(accepted.background(0xf3f3f3), rgba(0));
+    let explicit_solid = Request {
+        preference: BackdropPreference::Solid,
+        ..active
+    };
+    assert!(explicit_solid.frost());
+    assert_eq!(
+        explicit_solid.resolve::<()>(|_| panic!("explicit solid requested backdrop")),
+        Ok(Material::Solid)
+    );
+    for (preference, expected) in [
+        (BackdropPreference::Acrylic, Material::Acrylic),
+        (BackdropPreference::Mica, Material::Mica),
+        (BackdropPreference::MicaAlt, Material::MicaAlt),
+    ] {
+        let accepted = Request {
+            preference,
+            ..active
+        }
+        .resolve(|target| {
+            assert_eq!(target, expected);
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+        assert_eq!(accepted, expected);
+        assert_eq!(accepted.background(0xf3f3f3), rgba(0));
+    }
     for (request, expected) in [
         (
             Request {
@@ -116,24 +149,25 @@ fn native_glass_never_opens_the_root_for_a_denied_or_failed_backdrop() {
         ),
     ] {
         assert!(!request.frost());
-        let result = request.resolve::<()>(|| panic!("ineligible backdrop request"));
+        let result = request.resolve::<()>(|_| panic!("ineligible backdrop request"));
         assert_eq!(result, Ok(expected));
         assert_eq!(expected.background(0x202020), rgb(0x202020));
     }
-    let rejected = active.resolve(|| Err("DWM rejected Acrylic"));
+    let rejected = active.resolve(|_| Err("DWM rejected Acrylic"));
     assert_eq!(rejected, Err("DWM rejected Acrylic"));
     assert_eq!(Material::Failed.background(0x202020), rgb(0x202020));
 }
 
 #[test]
 fn native_glass_rechecks_each_blocker_before_retrying_a_failed_request() {
-    use super::material::{Material, Request};
+    use super::material::{BackdropPreference, Material, Request};
     use nsh_core::desktop::Backdrop;
 
     let mut request = Request {
         build: 22621,
         composited: true,
         native_glass: true,
+        preference: BackdropPreference::Acrylic,
         active: true,
         high_contrast: false,
         transparency: true,
@@ -142,21 +176,32 @@ fn native_glass_rechecks_each_blocker_before_retrying_a_failed_request() {
     let mut previous = Material::Solid;
     let mut check = |request: Request, expected: Material| {
         let next = request
-            .resolve(|| match expected {
+            .resolve(|target| match expected {
                 Material::Failed => Err(()),
-                Material::Acrylic => Ok(()),
-                _ => panic!("requested Acrylic during {expected:?}"),
+                Material::Acrylic | Material::Mica | Material::MicaAlt => {
+                    assert_eq!(target, expected);
+                    Ok(())
+                }
+                _ => panic!("requested backdrop during {expected:?}"),
             })
             .unwrap_or(Material::Failed);
         assert_eq!(next, expected);
-        if next == Material::Acrylic {
-            assert_eq!(previous.transition(next), Some(Backdrop::Popover));
-        } else if previous == Material::Acrylic {
-            assert_eq!(previous.transition(next), Some(Backdrop::None));
+        match next {
+            Material::Acrylic => assert_eq!(previous.transition(next), Some(Backdrop::Popover)),
+            Material::Mica => assert_eq!(previous.transition(next), Some(Backdrop::Window)),
+            Material::MicaAlt => assert_eq!(previous.transition(next), Some(Backdrop::Sidebar)),
+            _ if previous.is_glass() => assert_eq!(previous.transition(next), Some(Backdrop::None)),
+            _ => {}
         }
         previous = next;
     };
 
+    check(request, Material::Acrylic);
+    request.preference = BackdropPreference::Mica;
+    check(request, Material::Mica);
+    request.preference = BackdropPreference::MicaAlt;
+    check(request, Material::MicaAlt);
+    request.preference = BackdropPreference::Acrylic;
     check(request, Material::Acrylic);
     request.effects = false;
     check(request, Material::EffectsOff);
@@ -187,6 +232,16 @@ fn native_glass_rechecks_each_blocker_before_retrying_a_failed_request() {
     check(request, Material::Acrylic);
     check(request, Material::Failed);
     check(request, Material::Acrylic);
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_system_high_contrast_and_observe_work_without_core_window() {
+    let result = super::material::test_observe_smoke();
+    assert!(
+        result.is_ok(),
+        "Win32 material observer failed without CoreWindow: {result:?}"
+    );
 }
 
 #[test]

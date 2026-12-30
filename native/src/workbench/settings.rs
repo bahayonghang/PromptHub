@@ -23,6 +23,7 @@ struct Scope {
     mode: &'static str,
     window_mode: WindowMode,
     access: Option<AuthorizationSnapshot>,
+    backdrop_supported: bool,
 }
 
 impl Scope {
@@ -35,6 +36,7 @@ impl Scope {
             mode: theme.mode,
             window_mode,
             access: live.editor.authorization.get(),
+            backdrop_supported: panel.host.backdrop_supported.get(),
         }
     }
 }
@@ -186,6 +188,7 @@ impl Finder {
                     scope.family,
                     scope.window_mode,
                     scope.access.is_some_and(|a| a.is_unlocked()),
+                    scope.backdrop_supported,
                 )
                 .into_iter()
                 .map(|hit| (Jump { hit, scope }, element_ref()))

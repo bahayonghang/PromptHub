@@ -63,6 +63,15 @@ pub(crate) enum Icon {
     Manage,
     Backup,
     DataFolder,
+    Zoom,
+    Contrast,
+    Fonts,
+    ColorMode,
+    Variant,
+    Accent,
+    Backdrop,
+    TextSize,
+    Spacing,
     Destination(Location),
 }
 
@@ -112,6 +121,15 @@ impl Icon {
             Self::Monitor => line::monitor(),
             Self::Keyboard => line::keyboard(),
             Self::Download => line::download(),
+            Self::Zoom => line::zoom_in(),
+            Self::Contrast => line::contrast(),
+            Self::Fonts => line::type_(),
+            Self::ColorMode => line::sun_moon(),
+            Self::Variant => line::swatch_book(),
+            Self::Accent => line::droplet(),
+            Self::Backdrop => line::layers(),
+            Self::TextSize => line::text_size(),
+            Self::Spacing => line::align_vertical_space_between(),
         }
     }
 

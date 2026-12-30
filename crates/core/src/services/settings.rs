@@ -242,6 +242,14 @@ fn validate(settings: &Settings) -> Result<(), AppError> {
         crate::services::window::parse_close_action(raw)?;
     }
 
+    if let Some(raw) = settings.window_backdrop.as_deref() {
+        if !matches!(raw, "acrylic" | "mica" | "mica_alt" | "solid") {
+            return Err(AppError::validation(
+                "windowBackdrop must be acrylic, mica, mica_alt, or solid",
+            ));
+        }
+    }
+
     let Some(families) = settings.interface_font_stack.as_ref() else {
         return Ok(());
     };
@@ -698,6 +706,31 @@ mod tests {
         assert_eq!(switched.accent_color.as_deref(), Some("Pink"));
         assert_eq!(switched.theme, "system");
         assert_eq!(get(&conn).unwrap(), switched);
+    }
+
+    #[test]
+    fn window_backdrop_round_trips_and_rejects_invalid_values() {
+        let conn = conn();
+        for valid in ["acrylic", "mica", "mica_alt", "solid"] {
+            let saved = update(&conn, &enc(), &json!({ "windowBackdrop": valid })).unwrap();
+            assert_eq!(saved.window_backdrop.as_deref(), Some(valid));
+            assert_eq!(get(&conn).unwrap().window_backdrop.as_deref(), Some(valid));
+        }
+
+        // Switching theme families preserves the saved backdrop preference.
+        let switched = update(&conn, &enc(), &json!({ "themeFamily": "claude" })).unwrap();
+        assert_eq!(switched.window_backdrop.as_deref(), Some("solid"));
+        assert_eq!(switched.theme_family.as_deref(), Some("claude"));
+
+        // Invalid values are rejected before mutating stored settings.
+        for invalid in [json!("blur"), json!(""), json!("Mica"), json!(123)] {
+            let err = update(&conn, &enc(), &json!({ "windowBackdrop": invalid })).unwrap_err();
+            assert_eq!(err.code_str(), "VALIDATION");
+            assert_eq!(
+                get(&conn).unwrap().window_backdrop.as_deref(),
+                Some("solid")
+            );
+        }
     }
 
     #[test]

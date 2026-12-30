@@ -7,7 +7,9 @@ mod tests;
 
 pub(crate) use exit::Exit;
 use exit::{Intent, Phase, Quit};
-pub(crate) use material::Material;
+#[cfg(windows)]
+pub(crate) use material::system_high_contrast;
+pub(crate) use material::{BackdropPreference, Material};
 use std::time::Duration;
 
 use nsh_core::{
@@ -88,6 +90,7 @@ impl Words {
 #[derive(Clone, Copy)]
 pub struct Host {
     pub(crate) material: Signal<Material>,
+    pub(crate) backdrop_supported: Signal<bool>,
     #[cfg(windows)]
     pub(crate) frost: Signal<bool>,
     pub(crate) authorization: Signal<Option<prompthub_core::state::AuthorizationSnapshot>>,
@@ -123,6 +126,7 @@ impl Host {
     pub fn new() -> Self {
         Self {
             material: signal(Material::Solid),
+            backdrop_supported: signal(false),
             #[cfg(windows)]
             frost: signal(false),
             authorization: signal(None),
@@ -242,9 +246,18 @@ impl Host {
 impl Surface {
     pub fn install_window(self, saving: Signal<bool>, maintenance: Signal<bool>) {
         #[cfg(windows)]
-        material::install(self.design, self.host.material, self.host.frost);
+        material::install(
+            self.design,
+            self.settings,
+            self.host.material,
+            self.host.frost,
+            self.host.backdrop_supported,
+        );
         #[cfg(not(windows))]
-        self.host.material.set(Material::Unsupported);
+        {
+            self.host.material.set(Material::Unsupported);
+            self.host.backdrop_supported.set(false);
+        }
         desktop::on_quit_request(move || self.quit());
         #[cfg(target_os = "macos")]
         desktop::on_reopen(move || self.activate());

@@ -78,11 +78,17 @@ impl Component for Fixture {
         }
         if let Some(receiver) = engine_context::<tokio::sync::watch::Receiver<window::Material>>() {
             let mut updates = (*receiver).clone();
+            let initial = *updates.borrow_and_update();
             let material = surface.host.material;
-            material.set(*updates.borrow_and_update());
+            material.set(initial);
+            surface
+                .host
+                .backdrop_supported
+                .set(initial != window::Material::Unsupported);
             spawn(async move {
                 while updates.changed().await.is_ok() {
-                    material.set(*updates.borrow_and_update());
+                    let next = *updates.borrow_and_update();
+                    material.set(next);
                 }
             });
         }

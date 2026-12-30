@@ -432,6 +432,23 @@ fn native_glass_reaches_the_list_cards_and_settings_without_replacing_input_owne
     w.until(|w| w.text[&status].contains("Acrylic requested"));
     assert_eq!(w.id("window-material"), status);
     check_surfaces(&w);
+    for (glass, expected) in [
+        (Material::Mica, "Mica requested"),
+        (Material::MicaAlt, "Mica Alt requested"),
+    ] {
+        send.send(glass).unwrap();
+        w.until(|w| w.text[&status].contains(expected));
+        check_surfaces(&w);
+    }
+    for (label, saved_value) in [
+        ("Window material: Mica", "mica"),
+        ("Window material: Mica Alt", "mica_alt"),
+        ("Window material: Solid", "solid"),
+        ("Window material: Acrylic", "acrylic"),
+    ] {
+        press_label(&mut w, label);
+        w.until(|_| settings_get(&state).unwrap().window_backdrop.as_deref() == Some(saved_value));
+    }
 }
 
 #[test]

@@ -120,7 +120,13 @@ impl Picker {
                     }
                 }
             }));
-        editor.section(words.fonts, words.font_hint, words, controls)
+        editor.section(
+            crate::workbench::rail::Icon::Fonts,
+            words.fonts,
+            words.font_hint,
+            words,
+            controls,
+        )
     }
 
     fn stack(self, editor: &Rc<Editor>, words: &'static Words) -> View {

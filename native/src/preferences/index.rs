@@ -51,6 +51,7 @@ pub(crate) enum Item {
     Mode,
     Variant,
     Accent,
+    Backdrop,
     Glass,
     Size,
     Density,
@@ -134,6 +135,7 @@ pub(crate) fn matches(
     family: &str,
     window_mode: WindowMode,
     unlocked: bool,
+    backdrop_supported: bool,
 ) -> Vec<Hit> {
     use Item::*;
     let mut hits = Vec::new();
@@ -154,6 +156,7 @@ pub(crate) fn matches(
     let copy = LibraryText::for_tag(tag);
     for route in DESTINATIONS.iter().filter(|d| d.settings_section.is_some()) {
         let category = matches((route.title)(copy));
+        let w = super::Words::for_tag(tag);
         let mut add = |item,
                        title: &'static str,
                        detail: &'static str,
@@ -162,6 +165,8 @@ pub(crate) fn matches(
                 Variant if family != "catppuccin" => Some(text.variant_hint),
                 Accent if family == "airy-glass" => Some(text.accent_hint),
                 Glass if family != "airy-glass" => Some(text.glass_hint),
+                Backdrop if family != "airy-glass" => Some(text.glass_hint),
+                Backdrop if !backdrop_supported => Some(w.unsupported),
                 Change | Lock if !unlocked => Some(text.need_unlock),
                 Unlock | Setup if unlocked => Some(crate::privacy::Words::for_tag(tag).unlocked),
                 _ => None,
@@ -175,7 +180,9 @@ pub(crate) fn matches(
                 Version | Licenses | Channel | Check => Some(copy.updates),
                 Zoom | Contrast | Fonts | AddFont | FontSearch | ResetFonts | Earlier | Later
                 | RemoveFont => Some(copy.reading),
-                Family | Mode | Variant | Accent | Glass | Size | Density => Some(copy.style),
+                Family | Mode | Variant | Accent | Backdrop | Glass | Size | Density => {
+                    Some(copy.style)
+                }
                 Create | Refresh | Restore | Delete => Some(copy.backup),
                 Destination | Preview | Scan => Some(copy.data_path),
                 Bundle | Import | ImportPolicy => {
@@ -292,6 +299,17 @@ pub(crate) fn matches(
                     &[w.frappe, w.macchiato, w.mocha],
                 );
                 add(Accent, w.accent, text.accent_hint, &w.accents());
+                add(
+                    Backdrop,
+                    w.backdrop,
+                    w.backdrop_hint,
+                    &[
+                        w.backdrop_acrylic,
+                        w.backdrop_mica,
+                        w.backdrop_mica_alt,
+                        w.backdrop_solid,
+                    ],
+                );
                 add(Glass, w.native_glass, w.fluent_hint, &[text.glass_hint]);
                 add(
                     Size,

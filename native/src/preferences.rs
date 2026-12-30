@@ -12,7 +12,7 @@ use serde_json::json;
 use crate::{
     controls::{FocusMemory, FocusStop, Panel, action, focus_ref, quiet, switch_track},
     design::{ACCENTS, Appearance, Design},
-    window::Material,
+    window::{BackdropPreference, Material},
     workbench::rail::Icon,
 };
 
@@ -56,7 +56,15 @@ crate::catalog!(
     mocha,
     accent,
     fluent_hint,
+    backdrop,
+    backdrop_hint,
+    backdrop_acrylic,
+    backdrop_mica,
+    backdrop_mica_alt,
+    backdrop_solid,
     acrylic,
+    mica,
+    mica_alt,
     solid,
     material_inactive,
     material_contrast,
@@ -141,6 +149,8 @@ impl Words {
     fn material(&self, material: Material) -> &'static str {
         match material {
             Material::Acrylic => self.acrylic,
+            Material::Mica => self.mica,
+            Material::MicaAlt => self.mica_alt,
             Material::Solid => self.solid,
             Material::Inactive => self.material_inactive,
             Material::HighContrast => self.material_contrast,
@@ -162,6 +172,7 @@ enum Change {
     Mode(&'static str),
     Variant(&'static str),
     Accent(&'static str),
+    Backdrop(&'static str),
     Size(&'static str),
     Density(&'static str),
     Fonts(Vec<String>),
@@ -178,6 +189,7 @@ impl Change {
             Self::Mode(_) => words.mode,
             Self::Variant(_) => words.variant,
             Self::Accent(_) => words.accent,
+            Self::Backdrop(_) => words.backdrop,
             Self::Size(_) => words.size,
             Self::Density(_) => words.density,
             Self::Fonts(_) => words.fonts,
@@ -214,6 +226,7 @@ impl Change {
             }
             Self::Variant(value) => json!({"catppuccinDarkVariant": value}),
             Self::Accent(value) => json!({"accentColor": value}),
+            Self::Backdrop(value) => json!({"windowBackdrop": value}),
             Self::Size(value) => json!({"fontScale": value}),
             Self::Density(value) => json!({"density": value}),
             Self::Fonts(stack) => json!({"interfaceFontStack": stack}),
@@ -381,19 +394,13 @@ impl Editor {
 
     fn section(
         self: &Rc<Self>,
+        icon: Icon,
         title: &'static str,
         detail: &'static str,
         words: &'static Words,
         controls: View,
     ) -> View {
-        row(
-            self.panel.design,
-            Icon::Destination(Location::Appearance),
-            title,
-            detail,
-            controls,
-        )
-        .child(self.feedback(title, words))
+        row(self.panel.design, icon, title, detail, controls).child(self.feedback(title, words))
     }
 
     fn feedback(self: &Rc<Self>, title: &'static str, words: &'static Words) -> AnyElement {
@@ -459,7 +466,7 @@ impl Editor {
 
     fn choices(
         self: &Rc<Self>,
-        (item, title, detail): (Item, &'static str, &'static str),
+        (item, icon, title, detail): (Item, Icon, &'static str, &'static str),
         words: &'static Words,
         current: &str,
         options: impl IntoIterator<Item = (&'static str, &'static str)>,
@@ -505,7 +512,7 @@ impl Editor {
                 .expect("Appearance always has a selected value");
             Ok(choice.2)
         });
-        self.section(title, detail, words, row)
+        self.section(icon, title, detail, words, row)
     }
 
     fn switch(
@@ -932,14 +939,14 @@ fn reading_controls(
         .gap_3()
         .child(row(
             panel.design,
-            Icon::Destination(Location::Appearance),
+            Icon::Zoom,
             words.window_zoom,
             t.zoom_hint,
             flow().children(zoom),
         ))
         .child(row(
             panel.design,
-            Icon::Destination(Location::Appearance),
+            Icon::Contrast,
             words.window_contrast,
             t.contrast_hint,
             switch,
@@ -982,7 +989,12 @@ fn appearance_choices(editor: &Rc<Editor>, words: &'static Words) -> View {
     let mut body = editor
         .body()
         .child(editor.choices(
-            (Item::Family, words.family, t.family_hint),
+            (
+                Item::Family,
+                Icon::Destination(Location::Appearance),
+                words.family,
+                t.family_hint,
+            ),
             words,
             selected.family,
             [
@@ -994,7 +1006,7 @@ fn appearance_choices(editor: &Rc<Editor>, words: &'static Words) -> View {
             Change::Family,
         ))
         .child(editor.choices(
-            (Item::Mode, words.mode, t.mode_hint),
+            (Item::Mode, Icon::ColorMode, words.mode, t.mode_hint),
             words,
             selected.mode,
             [
@@ -1006,7 +1018,7 @@ fn appearance_choices(editor: &Rc<Editor>, words: &'static Words) -> View {
         ));
     if selected.family == "catppuccin" {
         body = body.child(editor.choices(
-            (Item::Variant, words.variant, t.variant_hint),
+            (Item::Variant, Icon::Variant, words.variant, t.variant_hint),
             words,
             selected.variant,
             [
@@ -1018,10 +1030,30 @@ fn appearance_choices(editor: &Rc<Editor>, words: &'static Words) -> View {
         ));
     }
     if selected.family == "airy-glass" {
+        if editor.panel.host.backdrop_supported.get() {
+            let current = BackdropPreference::from_settings(&saved).as_str();
+            body = body.child(editor.choices(
+                (
+                    Item::Backdrop,
+                    Icon::Backdrop,
+                    words.backdrop,
+                    words.backdrop_hint,
+                ),
+                words,
+                current,
+                [
+                    ("acrylic", words.backdrop_acrylic),
+                    ("mica", words.backdrop_mica),
+                    ("mica_alt", words.backdrop_mica_alt),
+                    ("solid", words.backdrop_solid),
+                ],
+                Change::Backdrop,
+            ));
+        }
         let material = editor.panel.host.material;
         body = body.child(row(
             design,
-            Icon::Destination(Location::Appearance),
+            Icon::Backdrop,
             words.native_glass,
             words.fluent_hint,
             view()
@@ -1052,7 +1084,7 @@ fn appearance_choices(editor: &Rc<Editor>, words: &'static Words) -> View {
     } else {
         let labels = words.accents();
         body = body.child(editor.choices(
-            (Item::Accent, words.accent, t.accent_hint),
+            (Item::Accent, Icon::Accent, words.accent, t.accent_hint),
             words,
             selected.accent,
             ACCENTS.into_iter().map(|c| c.0).zip(labels),
@@ -1060,7 +1092,7 @@ fn appearance_choices(editor: &Rc<Editor>, words: &'static Words) -> View {
         ));
     }
     body.child(editor.choices(
-        (Item::Size, words.size, t.size_hint),
+        (Item::Size, Icon::TextSize, words.size, t.size_hint),
         words,
         selected.size,
         [
@@ -1072,7 +1104,7 @@ fn appearance_choices(editor: &Rc<Editor>, words: &'static Words) -> View {
         Change::Size,
     ))
     .child(editor.choices(
-        (Item::Density, words.density, t.spacing_hint),
+        (Item::Density, Icon::Spacing, words.density, t.spacing_hint),
         words,
         selected.density,
         [
@@ -1108,9 +1140,13 @@ mod tests {
             assert!(words.native_glass.contains("Native Glass"));
             assert!(words.fluent_hint.contains("Fluent Blue"));
             assert!(words.material(Material::Acrylic).contains("Acrylic"));
+            assert!(words.material(Material::Mica).contains("Mica"));
+            assert!(words.material(Material::MicaAlt).contains("Mica Alt"));
             let mut labels = std::collections::HashSet::new();
             for material in [
                 Material::Acrylic,
+                Material::Mica,
+                Material::MicaAlt,
                 Material::Solid,
                 Material::Inactive,
                 Material::HighContrast,
@@ -1171,6 +1207,11 @@ mod tests {
             Change::Variant("macchiato"),
             Change::Accent("Sapphire"),
             Change::Family("airy-glass"),
+            Change::Backdrop("mica"),
+            Change::Backdrop("mica_alt"),
+            Change::Backdrop("solid"),
+            Change::Backdrop("acrylic"),
+            Change::Backdrop("mica"),
             Change::Fonts(fonts.clone()),
             Change::Size("Extra Large"),
             Change::Density("Comfortable"),
@@ -1181,6 +1222,7 @@ mod tests {
         let reopened = open(root.path()).unwrap();
         let saved = settings_get(&reopened).unwrap();
         assert_eq!(saved.theme_family.as_deref(), Some("airy-glass"));
+        assert_eq!(saved.window_backdrop.as_deref(), Some("mica"));
         assert_eq!(saved.catppuccin_dark_variant.as_deref(), Some("macchiato"));
         assert_eq!(saved.accent_color.as_deref(), Some("Sapphire"));
         assert_eq!(saved.interface_font_stack, Some(fonts));
@@ -1188,6 +1230,7 @@ mod tests {
         assert_eq!(saved.font_scale.as_deref(), Some("Extra Large"));
         assert_eq!(saved.theme, "light");
         let restored = Change::Family("catppuccin").save(&reopened).unwrap();
+        assert_eq!(restored.window_backdrop.as_deref(), Some("mica"));
         let appearance = super::Appearance::from_settings(&restored);
         assert_eq!(appearance.accent, "Sapphire");
         assert_eq!(appearance.variant, "macchiato");

@@ -20,25 +20,37 @@ required interaction and visual evidence is complete.
 
 Keep the system title bar, sizing frame and caption controls. On Windows 11
 build 22621 or later with composition, transparency and advanced effects
-enabled, request one [system Acrylic backdrop](https://github.com/bahayonghang/PromptHub/issues/74)
-on the active **visible** Native Glass window outside high contrast. Keep
-the root clear. Use a neutral rail tint at 76% light / 78% dark opacity
-and a protective reading tint at 82% / 83%. The header, List, Grid, empty
-states and all Settings destinations
-share that reading surface without a second page fill. Keep the native
-caption and dialog-local filter separate. No gradient, nested blur, floating sheets, outer
-gutters or card shadows. The reading surface meets the full-height rail at a
-one-unit divider. Use a 4-unit spacing rhythm, small control corners and at
-most 8 units on overlays. Menus and text wells stay opaque.
-Use immediate press, selection and keyboard focus feedback without idle
-animation or subtree opacity.
+enabled, request one [system backdrop](https://github.com/bahayonghang/PromptHub/issues/74)
+on the active **visible** Native Glass window outside high contrast. Offer
+`Acrylic` (default, `DWMSBT_TRANSIENTWINDOW`), `Mica` (`DWMSBT_MAINWINDOW`),
+`Mica Alt` (`DWMSBT_TABBEDWINDOW`) and `Solid` in Appearance on eligible
+Windows 11 hosts, and hide the backdrop picker on unsupported systems while
+retaining the saved `windowBackdrop` preference across themes and
+restrictions. Keep the root clear while a glass backdrop is active. Use a
+calibrated neutral rail tint and protective reading tint: `Acrylic` uses
+36% light / 38% dark on the rail and 58% / 60% on the reading surface;
+`Mica` and `Mica Alt` use 12% / 12% on the rail and 52% / 48% on the
+reading surface; opaque fallback, `Solid` and overrides use 100%
+(`alpha == 1.0`). The header, List, Grid, empty states and all Settings
+destinations share that reading surface without a second page fill. Keep
+the native caption and dialog-local filter separate. Detect Windows high
+contrast via Win32 `SystemParametersInfoW(SPI_GETHIGHCONTRAST)` rather than
+`CoreWindow`-dependent WinRT `AccessibilitySettings::HighContrastChanged`,
+and restore `DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_DEFAULT` when leaving
+Acrylic. No gradient, nested blur, floating sheets, outer gutters or card
+shadows. The reading surface meets the full-height rail at a one-unit
+divider. Use a 4-unit spacing rhythm, small control corners and at most 8
+units on overlays. Menus and text wells stay opaque. Use immediate press,
+selection and keyboard focus feedback without idle animation or subtree
+opacity.
 
 Use [static Kubai Line](https://github.com/bahayonghang/PromptHub/issues/72)
-for functional marks. Keep app and tray branding, OS controls and platform
-shortcut notation. Use a 20-unit standard mark with a 1.5-unit stroke,
-smaller status marks and 36-unit action targets. Localize names and tooltips
-on the control; the drawing adds no focus stop or hover animation. Use a
-named text action for a missing glyph. Keep the MIT license and applicable
+for functional marks, assigning distinct semantic marks across Appearance
+rows. Keep app and tray branding, OS controls and platform shortcut
+notation. Use a 20-unit standard mark with a 1.5-unit stroke, smaller
+status marks and 36-unit action targets. Localize names and tooltips on the
+control; the drawing adds no focus stop or hover animation. Use a named
+text action for a missing glyph. Keep the MIT license and applicable
 third-party notices embedded and keyboard-readable offline in version
 information.
 
@@ -82,13 +94,15 @@ Use these opaque composites for solid states and opaque text wells:
 | Focus / primary | `#005FB8` | `#60CDFF` |
 | Divider / control edge | `#E4E4E4` / `#606060` | `#303030` / `#A5A5A5` |
 
-Switch to solid for accessibility, disabled effects, inactive windows or
-unsupported hosts. In Appearance distinguish unavailable support from a failed
-request. Recheck every restriction before restoring Acrylic.
+Switch to solid for accessibility, disabled effects, inactive windows, an
+explicit Solid preference or unsupported hosts. In Appearance distinguish
+unavailable support from a failed request. Recheck every restriction before
+restoring the selected system backdrop.
 Check text at 4.5:1 (large text 3:1) and meaningful indicators at 3:1 on
-the actual composite, including hover, press, selection and focus. Decorative
-dividers do not serve as control edges. A successful API call or token check
-does not verify the foreground material.
+both the system backdrop composite envelope and the opaque fallback,
+including hover, press, selection and focus. Decorative dividers do not
+serve as control edges. A successful API call or token check does not
+verify the foreground material.
 
 Start at 1200×800 with a minimum **client** size of 720×600 logical units.
 Measure both navigation layouts against the whole client, never the space
