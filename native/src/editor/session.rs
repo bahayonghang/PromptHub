@@ -759,6 +759,7 @@ impl Session {
                     usage_count: prompt.usage_count,
                     created_at: prompt.created_at,
                     updated_at: prompt.updated_at,
+                    deleted_at: None,
                 }));
                 return;
             }

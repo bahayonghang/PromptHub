@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::enums::{PromptRevisionSource, PromptType, SortField, SortOrder};
+use super::enums::{PromptRevisionSource, PromptType, SortField, SortOrder, TrashSortField};
 
 /// A user-defined organizational prompt type backed by a stable base format.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -200,6 +200,34 @@ pub struct PromptListItem {
     pub usage_count: i64,
     pub created_at: String,
     pub updated_at: String,
+    /// Soft-deletion timestamp on Trash rows; omitted for Active Library items.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deleted_at: Option<String>,
+}
+
+/// Search/filter query for trashed prompts.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrashSearchQuery {
+    /// Case-insensitive substring filter over title, unlocked description, and tags.
+    pub keyword: Option<String>,
+    /// Sort field; defaults to `deletedAt`.
+    pub sort_by: Option<TrashSortField>,
+    /// Sort direction; defaults to `desc`.
+    pub sort_order: Option<SortOrder>,
+    /// Result limit; clamped to `1..=100`, default 50.
+    pub limit: Option<u32>,
+    /// Result offset; `>= 0`, default 0.
+    pub offset: Option<u32>,
+}
+
+/// Read-only detail projection for a trashed prompt.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrashPromptDetail {
+    pub prompt: Prompt,
+    pub deleted_at: String,
+    pub folder_name: Option<String>,
 }
 
 /// A deterministic page returned by `prompt.search`.
@@ -229,4 +257,5 @@ pub struct PromptCounts {
     pub tags: BTreeMap<String, u64>,
     pub total: u64,
     pub favorites: u64,
+    pub trash: u64,
 }

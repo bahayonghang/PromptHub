@@ -165,7 +165,7 @@ pub fn extract_tokens(body: &str) -> Vec<String> {
 
 fn prompt_exists(conn: &Connection, id: &str) -> Result<bool, AppError> {
     conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM prompts WHERE id = ?1)",
+        "SELECT EXISTS(SELECT 1 FROM prompts WHERE id = ?1 AND deleted_at IS NULL)",
         [id],
         |row| row.get(0),
     )
@@ -178,16 +178,18 @@ fn resolve_title(
 ) -> Result<(Option<String>, &'static str), AppError> {
     let count: i64 = conn
         .query_row(
-            "SELECT COUNT(*) FROM prompts WHERE title = ?1",
+            "SELECT COUNT(*) FROM prompts WHERE title = ?1 AND deleted_at IS NULL",
             [title],
             |row| row.get(0),
         )
         .map_err(|error| db_err("failed to count reference targets", error))?;
     if count == 1 {
         let id: String = conn
-            .query_row("SELECT id FROM prompts WHERE title = ?1", [title], |row| {
-                row.get(0)
-            })
+            .query_row(
+                "SELECT id FROM prompts WHERE title = ?1 AND deleted_at IS NULL",
+                [title],
+                |row| row.get(0),
+            )
             .map_err(|error| db_err("failed to read reference target", error))?;
         Ok((Some(id), "resolved"))
     } else if count == 0 {
@@ -428,7 +430,17 @@ pub fn expand(
             });
             continue;
         };
-        let target = prompt::get_secure(conn, encryption, &target_id)?;
+        let target = match prompt::get_secure(conn, encryption, &target_id) {
+            Ok(target) => target,
+            Err(error) if error.code == crate::error::ErrorCode::NotFound => {
+                unexpanded.push(UnexpandedReference {
+                    token_title: span.title,
+                    reason: "missing".to_string(),
+                });
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
         if target.is_locked {
             unexpanded.push(UnexpandedReference {
                 token_title: span.title,
@@ -498,19 +510,32 @@ pub fn list(conn: &Connection, prompt_id: &str) -> Result<ReferenceList, AppErro
         .prepare(
             "SELECT r.target_prompt_id, t.title, r.token_title, r.resolution \
              FROM prompt_references r \
-             LEFT JOIN prompts t ON t.id = r.target_prompt_id \
+             LEFT JOIN prompts t ON t.id = r.target_prompt_id AND t.deleted_at IS NULL \
              WHERE r.source_prompt_id = ?1 \
              ORDER BY r.created_at, r.token_title",
         )
         .map_err(|error| db_err("failed to list outgoing references", error))?;
     let outgoing = outgoing_stmt
         .query_map([prompt_id], |row| {
-            Ok(OutgoingReference {
-                target_prompt_id: row.get(0)?,
-                target_title: row.get(1)?,
-                token_title: row.get(2)?,
-                resolution: row.get(3)?,
-            })
+            let target_prompt_id: Option<String> = row.get(0)?;
+            let target_title: Option<String> = row.get(1)?;
+            let token_title: String = row.get(2)?;
+            let resolution: String = row.get(3)?;
+            if resolution == "resolved" && target_title.is_none() {
+                Ok(OutgoingReference {
+                    target_prompt_id: None,
+                    target_title: None,
+                    token_title,
+                    resolution: "missing".to_string(),
+                })
+            } else {
+                Ok(OutgoingReference {
+                    target_prompt_id,
+                    target_title,
+                    token_title,
+                    resolution,
+                })
+            }
         })
         .map_err(|error| db_err("failed to query outgoing references", error))?
         .collect::<rusqlite::Result<Vec<_>>>()
@@ -520,7 +545,7 @@ pub fn list(conn: &Connection, prompt_id: &str) -> Result<ReferenceList, AppErro
         .prepare(
             "SELECT r.source_prompt_id, s.title, r.token_title, r.resolution \
              FROM prompt_references r \
-             JOIN prompts s ON s.id = r.source_prompt_id \
+             JOIN prompts s ON s.id = r.source_prompt_id AND s.deleted_at IS NULL \
              WHERE r.target_prompt_id = ?1 AND r.resolution = 'resolved' \
              ORDER BY r.created_at, r.token_title",
         )
@@ -900,5 +925,139 @@ mod tests {
         .unwrap();
         let copied_chat = prompt::copy(&conn, &chat.id, &values).unwrap();
         assert_eq!(copied_chat.messages[0].content, "Hi Ada");
+    }
+
+    #[test]
+    fn trashed_references_suspend_resume_duplicate_and_mark_missing_on_permanent_delete() {
+        let conn = conn();
+        let encryption = Mutex::new(crate::state::EncryptionState::default());
+        crate::services::security::set_master_password(&conn, &encryption, "ref-pass").unwrap();
+        let target = prompt::create_secure(
+            &conn,
+            &encryption,
+            PromptCreate {
+                title: "SharedTarget".into(),
+                user_prompt: "target body".into(),
+                is_private: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let source = prompt::create_secure(
+            &conn,
+            &encryption,
+            PromptCreate {
+                title: "Source".into(),
+                user_prompt: "use @@SharedTarget".into(),
+                is_private: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        // Trashing the source removes it from the active target's incoming list.
+        prompt::move_to_trash(&conn, &source.id, true).unwrap();
+        assert!(list(&conn, &target.id).unwrap().incoming.is_empty());
+        prompt::restore_from_trash(&conn, &source.id, true).unwrap();
+        assert_eq!(list(&conn, &target.id).unwrap().incoming.len(), 1);
+
+        // Trashing the target suspends outgoing expansion and list projection without mutating DB.
+        prompt::move_to_trash(&conn, &target.id, true).unwrap();
+        let suspended = list(&conn, &source.id).unwrap();
+        assert_eq!(suspended.outgoing[0].resolution, "missing");
+        assert!(suspended.outgoing[0].target_prompt_id.is_none());
+        let stored: (Option<String>, String) = conn
+            .query_row(
+                "SELECT target_prompt_id, resolution FROM prompt_references WHERE source_prompt_id = ?1",
+                [&source.id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(stored, (Some(target.id.clone()), "resolved".to_string()));
+        let copied =
+            prompt::copy_secure(&conn, &encryption, &source.id, &Default::default()).unwrap();
+        assert_eq!(copied.user_prompt, "use @@SharedTarget");
+        assert_eq!(copied.unexpanded[0].reason, "missing");
+
+        // Duplicating a private source while its target is trashed preserves the suspended edge.
+        let dup = prompt::duplicate(&conn, &source.id).unwrap();
+        assert_eq!(
+            list(&conn, &dup.id).unwrap().outgoing[0].resolution,
+            "missing"
+        );
+
+        // Restoring the target resumes both the original source and its duplicate.
+        prompt::restore_from_trash(&conn, &target.id, true).unwrap();
+        assert_eq!(
+            list(&conn, &source.id).unwrap().outgoing[0]
+                .target_prompt_id
+                .as_deref(),
+            Some(target.id.as_str())
+        );
+        assert_eq!(
+            list(&conn, &dup.id).unwrap().outgoing[0]
+                .target_prompt_id
+                .as_deref(),
+            Some(target.id.as_str())
+        );
+
+        // Permanent delete (and empty_trash) applies mark_incoming_missing to both edges.
+        prompt::move_to_trash(&conn, &target.id, true).unwrap();
+        let replacement = create_titled(&conn, "SharedTarget", "new active body");
+        let fresh = create_titled(&conn, "Fresh", "@@SharedTarget");
+        assert_eq!(
+            list(&conn, &fresh.id).unwrap().outgoing[0]
+                .target_prompt_id
+                .as_deref(),
+            Some(replacement.id.as_str())
+        );
+        assert_eq!(prompt::empty_trash(&conn, true).unwrap(), 1);
+        for sid in [&source.id, &dup.id] {
+            let stored_after: (Option<String>, String) = conn
+                .query_row(
+                    "SELECT target_prompt_id, resolution FROM prompt_references WHERE source_prompt_id = ?1",
+                    [sid],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .unwrap();
+            assert_eq!(stored_after, (None, "missing".to_string()));
+        }
+
+        // Subsequent save on source follows standard title resolution and binds to the replacement.
+        prompt::update_secure(
+            &conn,
+            &encryption,
+            &source.id,
+            PromptUpdate {
+                notes: Some("resave".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            list(&conn, &source.id).unwrap().outgoing[0]
+                .target_prompt_id
+                .as_deref(),
+            Some(replacement.id.as_str())
+        );
+    }
+
+    #[test]
+    fn duplicate_with_title_on_public_source_preserves_trashed_target_edge_until_restore() {
+        let conn = conn();
+        let target = create_titled(&conn, "ArchivedTarget", "target body");
+        let source = create_titled(&conn, "ActiveSource", "ref @@ArchivedTarget");
+        prompt::move_to_trash(&conn, &target.id, true).unwrap();
+
+        let dup = prompt::duplicate_with_title(&conn, &source.id, Some("ArchivedTarget")).unwrap();
+        assert_eq!(list(&conn, &dup.id).unwrap().outgoing[0].resolution, "missing");
+
+        prompt::restore_from_trash(&conn, &target.id, true).unwrap();
+        let resolved = list(&conn, &dup.id).unwrap();
+        assert_eq!(resolved.outgoing[0].resolution, "resolved");
+        assert_eq!(
+            resolved.outgoing[0].target_prompt_id.as_deref(),
+            Some(target.id.as_str())
+        );
     }
 }

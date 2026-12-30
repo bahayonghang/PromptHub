@@ -718,7 +718,7 @@ fn organize_batch_reselecting_a_refreshed_page_keeps_the_original_versions() {
 
 #[test]
 fn organize_batch_empty_refresh_keeps_checks_until_the_user_clears_them() {
-    use prompthub_core::commands::prompt::prompt_delete;
+    use prompthub_core::commands::prompt::prompt_trash_at;
 
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
@@ -730,7 +730,7 @@ fn organize_batch_empty_refresh_keeps_checks_until_the_user_clears_them() {
     );
     w.press("batch-toggle");
     w.press("batch-page");
-    prompt_delete(id, &state).unwrap();
+    prompt_trash_at(id, state.authorization_snapshot().unwrap(), &state).unwrap();
     press_label(&mut w, "Refresh library");
     w.until(|w| w.text.values().any(|t| t.contains("saved locally")));
     w.press("batch-page");

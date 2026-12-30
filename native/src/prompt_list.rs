@@ -1063,6 +1063,7 @@ mod tests {
             usage_count: 17,
             created_at: "2026-01-01T08:30:00Z".into(),
             updated_at: "2026-05-04T15:20:10Z".into(),
+            deleted_at: None,
         }
     }
 

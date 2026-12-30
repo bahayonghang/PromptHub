@@ -258,7 +258,7 @@ pub(crate) fn change(
                         "WITH RECURSIVE subtree(id) AS (
                         SELECT id FROM folders WHERE id = ?1
                         UNION SELECT f.id FROM folders f JOIN subtree s ON f.parent_id = s.id
-                    ) SELECT id FROM prompts WHERE folder_id IN (SELECT id FROM subtree)",
+                    ) SELECT id FROM prompts WHERE folder_id IN (SELECT id FROM subtree) AND deleted_at IS NULL",
                     )
                     .map_err(|e| {
                         AppError::internal(format!("failed to prepare folder contents: {e}"))
