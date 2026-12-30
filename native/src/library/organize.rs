@@ -523,9 +523,19 @@ impl Session {
     ) -> View {
         let target = focus_ref();
         let live = self.clone();
+        let press = Rc::new(move || live.begin_organization(goal.clone(), target));
+        let menu = press.clone();
+        let key = press.clone();
         Icon::Manage
             .button(label, colors)
-            .on_press(move || live.begin_organization(goal.clone(), target))
+            .on_press(move || press())
+            .on_context_menu(move |_: &ContextMenuEvent| menu())
+            .capture_keys(super::filters::context_menu_keys())
+            .on_key_down(move |event: &KeyEvent| {
+                if super::filters::is_context_key(event) {
+                    key();
+                }
+            })
             .element_ref(&target)
             .test_id(id)
     }
@@ -661,6 +671,12 @@ impl Session {
                     live.revoke_page();
                 } else if let Some(target) = focus {
                     live.reload(false, None);
+                    // Preserve the viewport without letting the reloaded list steal
+                    // focus back to a previously selected row from `target`.
+                    live.resume.replace(Some(super::Resume {
+                        index: None,
+                        viewport: live.viewport.get(),
+                    }));
                     live.context.counts.refresh(&live.panel);
                     after_render(move || target.focus());
                 }

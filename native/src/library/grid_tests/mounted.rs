@@ -1012,6 +1012,24 @@ fn organize_drag_reparents_and_reorders_the_dropped_folder() {
     window.until(|w| w.label(&filter(&child)) == "Notes / Draft · 0");
     window.drag(&filter(&b), &filter(&a));
     window.until(|w| w.titles("filter-folder-") == [&b, &child, &a]);
+    let header = window.id("folders-header");
+    let source = window.id(&filter(&child));
+    let source_bounds = window.core.measure(source).unwrap();
+    let source_point = point(
+        px(source_bounds.page.x.0 + 8.),
+        px(source_bounds.page.y.0 + 8.),
+    );
+    let header_bounds = window.core.measure(header).unwrap();
+    let header_point = point(
+        px(header_bounds.page.x.0 + 8.),
+        px(header_bounds.page.y.0 + 8.),
+    );
+    window.pointer(source, nsh_core::TouchPhase::Start, source_point);
+    window.pointer(source, nsh_core::TouchPhase::Move, header_point);
+    assert_eq!(window.styles[&header].outline.width, px(2.));
+    window.pointer(source, nsh_core::TouchPhase::End, header_point);
+    window.until(|w| w.label(&filter(&child)) == "Draft · 0");
+    assert_eq!(window.titles("filter-folder-"), [&child, &b, &a]);
     window.press(&format!("folder-edit-{b}"));
     assert_eq!(window.focus, Some(window.id("organize-input")));
     for id in [

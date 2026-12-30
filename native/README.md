@@ -206,9 +206,10 @@ with closing(sqlite3.connect(path)) as db:
         if size:
             db.execute("INSERT INTO prompt_type_definitions VALUES "
                        "('t1','Analysis','analysis','text',?)", (gpui.SEED,))
-            db.executemany("INSERT INTO folders(id,name,created_at,sort_order) VALUES (?,?,?,?)",
-                           ((str(i), f"Workflow 長い研究用フォルダ and long folder {i}", gpui.SEED, i)
-                            for i in range(1, 15)))
+            db.executemany("INSERT INTO folders(id,name,parent_id,created_at,sort_order) VALUES (?,?,?,?,?)",
+                           [(str(i), f"Workflow 長い研究用フォルダ and long folder {i}", None, gpui.SEED, i)
+                            for i in range(1, 15)]
+                           + [("15", "Nested 長いサブフォルダ and child folder", "1", gpui.SEED, 15)])
             db.execute("""UPDATE prompts SET title=id||' · Library 任务 歴史 and reference steps',
                 description=CASE WHEN rowid%4=0 THEN NULL ELSE
                 'Compare this entry across sessions and check the result. A second sentence completes the example.' END,
@@ -252,7 +253,9 @@ print(root, hashlib.sha256(path.read_bytes()).hexdigest())  # Keep this local.
 
 The interactive fixture assigns ten tags (`guide`, `Test`, `alpha`, `beta`,
 `draft`, `review`, `ops`, `notes`, `solo-a`, `solo-b`), keeping `solo-a`
-(`PH00001`) and `solo-b` (`PH00002`) disjoint behind `More (+2)`. Expected
+(`PH00001`) and `solo-b` (`PH00002`) disjoint behind `More (+2)`. It also
+places folder `15` (`Nested 長いサブフォルダ and child folder`, count `0`)
+under folder `1` without changing folder `1`'s prompt count. Expected
 totals without a keyword:
 
 - `size = 25`: `All prompts` / folder `1` / `guide` / `Test` = 25,
