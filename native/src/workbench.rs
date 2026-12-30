@@ -504,7 +504,14 @@ fn destination_link(
     colors: Palette,
 ) -> View {
     let title = (destination.title)(copy);
-    let selected = current.location == destination.location;
+    let selected =
+        if destination.location == Location::Library && current.location == Location::Library {
+            let session = navigation.session;
+            computed(move || session.get().is_some_and(|s| !s.rail_filtered_reactive()))
+        } else {
+            let flag = current.location == destination.location;
+            computed(move || flag)
+        };
     let target = if destination.location == Location::Dashboard {
         navigation.dashboard
     } else if destination.settings_section.is_some() {
@@ -527,7 +534,17 @@ fn destination_link(
         rail::Icon::Destination(destination.location),
         title,
         target,
-        move || navigation.open(destination),
+        move || {
+            if destination.location == Location::Library
+                && navigation.current.get_untracked().location == Location::Library
+            {
+                if let Some(live) = navigation.session.get_untracked() {
+                    live.clear_filters();
+                }
+                return;
+            }
+            navigation.open(destination);
+        },
     )
     .test_id(id)
     .role(
@@ -537,8 +554,8 @@ fn destination_link(
             AccessibilityRole::Tab
         },
     )
-    .accessibility_state(AccessibilityState {
-        selected,
+    .accessibility_state(move || AccessibilityState {
+        selected: selected.get(),
         ..Default::default()
     });
     if destination.location == Location::Commands {
@@ -556,5 +573,5 @@ fn destination_link(
     } else {
         entry = entry.tooltip(rail::tooltip(title, colors));
     }
-    rail::highlight(entry, computed(move || selected), colors)
+    rail::highlight(entry, selected, colors)
 }

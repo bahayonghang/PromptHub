@@ -44,7 +44,13 @@ fn only_context_scrolls_and_compact_filters_preserve_the_active_task() {
     window.core.set_viewport(size(px(720.), px(600.)));
     window.render();
     assert_eq!(window.id("nav-library"), library);
-    assert!(window.nodes[&library].accessibility.state.selected);
+    assert!(!window.nodes[&library].accessibility.state.selected);
+    assert!(
+        window.nodes[&window.id("nav-context")]
+            .accessibility
+            .state
+            .selected
+    );
     // The compact dialog is taller than the rail. Acknowledge its restored
     // offset at the new scroll limit before inspecting culled tag controls.
     let open_filters = |window: &mut Window| {
@@ -66,12 +72,311 @@ fn only_context_scrolls_and_compact_filters_preserve_the_active_task() {
     window.command("escape");
     assert_eq!(window.focus, Some(window.id("nav-context")));
     open_filters(&mut window);
-    window.press("filter-tag-beta");
-    assert!(window.find("nav-context-close").is_none());
+    window.ctrl_press("filter-tag-beta");
+    assert!(window.find("nav-context-close").is_some());
+    assert_eq!(window.focus, Some(window.id("filter-tag-beta")));
+    window.command("escape");
+    assert_eq!(window.focus, Some(window.id("nav-context")));
     window.core.set_viewport(size(px(761.), px(600.)));
     window.render();
     assert!(window.find("remove-tag-alpha").is_some());
     assert!(window.find("remove-tag-beta").is_some());
+}
+
+#[test]
+fn rail_filters_select_combine_mark_active_place_and_preserve_compact_panel() {
+    use nsh_core::keymap::Keystroke;
+    use prompthub_core::{commands::prompt::prompt_create, services::prompt::PromptCreate};
+
+    let send_key = |w: &mut Window, name: &str, spec: &str, repeat: bool, composing: bool| {
+        let stroke = Keystroke::parse_with(spec, cfg!(target_os = "macos")).unwrap();
+        let id = w.id(name);
+        let captured = w.nodes[&id].key_capture.captures_key(Some(&stroke));
+        let mut key = KeyEvent::default();
+        key.key = match stroke.key {
+            nsh_core::keymap::Key::Enter => "Enter".into(),
+            nsh_core::keymap::Key::Char(c) => c.to_string().into(),
+            _ => unreachable!(),
+        };
+        key.default_prevented = captured;
+        key.repeat = repeat;
+        key.is_composing = composing;
+        key.modifiers = stroke.modifiers;
+        w.core
+            .component_event(id, EventKind::KeyDown, &EventPayload::Key(key));
+        w.render();
+    };
+
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let studio = folder_create(
+        CreateFolderInput {
+            name: "Studio".into(),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap();
+    let archive = folder_create(
+        CreateFolderInput {
+            name: "Archive".into(),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap();
+    let add = |title: &str, fav: bool, folder: Option<&str>, tags: &[&str]| {
+        prompt_create(
+            PromptCreate {
+                title: title.into(),
+                user_prompt: "fixture".into(),
+                is_favorite: Some(fav),
+                folder_id: folder.map(str::to_owned),
+                tags: Some(tags.iter().map(|t| (*t).to_owned()).collect()),
+                ..Default::default()
+            },
+            &state,
+        )
+        .unwrap()
+        .id
+    };
+    let p1 = add("Keep 1", true, Some(&studio.id), &["alpha", "beta"]);
+    let p2 = add("Keep 2", true, Some(&studio.id), &["alpha"]);
+    let _p3 = add("Keep 3", false, Some(&studio.id), &["beta"]);
+    let p4 = add("Keep 4", true, Some(&archive.id), &["beta", "solo"]);
+    let _p5 = add("Other 5", false, Some(&archive.id), &["alpha"]);
+    let _p6 = add("Keep 6", false, None, &["solo"]);
+
+    let clock = Clock::manual(std::time::SystemTime::now());
+    let _clock = clock.enter();
+    let mut w = Window::with_context(
+        state.state.clone(),
+        SearchQuery {
+            limit: Some(2),
+            ..by_title()
+        },
+        desktop(nsh_core::platform::Os::Windows),
+    );
+    w.core.set_viewport(size(px(800.), px(600.)));
+    w.render();
+
+    let studio_id = format!("filter-folder-{}", studio.id);
+    let archive_id = format!("filter-folder-{}", archive.id);
+    let selected = |w: &Window, name: &str| w.nodes[&w.id(name)].accessibility.state.selected;
+    let total = |w: &Window| w.text[&w.id("scope-total")].clone();
+
+    assert!(w.find("filter-recent").is_none());
+    assert!(selected(&w, "nav-library"));
+    assert_eq!(total(&w), "· 6");
+
+    // Advertise the combine shortcut in tooltip/hint without binding Ctrl+Space.
+    let mod_enter = Keystroke::parse_with("mod+enter", cfg!(target_os = "macos")).unwrap();
+    let ctrl_space = Keystroke::parse_with("ctrl+space", cfg!(target_os = "macos")).unwrap();
+    let en_words = Words::for_tag("en");
+    let expected_key = mod_enter.label(nsh_core::platform::Os::Windows, false);
+    for name in ["filter-favorites", studio_id.as_str(), "filter-tag-alpha"] {
+        let target = w.id(name);
+        let props = &w.nodes[&target];
+        let hint = props.accessibility.hint.as_deref().unwrap();
+        assert!(hint.contains(&expected_key), "{name}: {hint}");
+        assert!(props.key_capture.captures_key(Some(&mod_enter)), "{name}");
+        assert!(!props.key_capture.captures_key(Some(&ctrl_space)), "{name}");
+        w.core
+            .set_input_modality(nsh_core::platform::InputModality::Keyboard);
+        w.core
+            .set_states(target, nsh_core::tailwind::state::FOCUSED);
+        w.render();
+        assert!(
+            w.text.values().any(|s| s.contains(&expected_key)),
+            "{name} tooltip missing {expected_key}"
+        );
+        w.core.set_states(target, 0);
+        w.render();
+    }
+    assert!(en_words.combine_hint.contains("{{mod}}"));
+    for tag in ["zh", "zh-TW"] {
+        let localized = Words::for_tag(tag);
+        assert!(!localized.combine_hint.contains("Prompt"), "{tag}");
+        assert!(localized.local.contains(if tag == "zh" {
+            "提示词"
+        } else {
+            "提示詞"
+        }));
+    }
+
+    // Single filter matches its row count; clicking it again clears back to the library total.
+    for (name, expected_total) in [
+        ("filter-favorites", "· 3"),
+        (studio_id.as_str(), "· 3"),
+        ("filter-tag-alpha", "· 3"),
+    ] {
+        w.press(name);
+        w.until(|w| w.settled() && w.find("scope-total").is_some());
+        assert!(!selected(&w, "nav-library"), "{name}");
+        assert!(selected(&w, name), "{name}");
+        assert_eq!(total(&w), expected_total, "{name}");
+        assert_eq!(w.label("filter-favorites"), "Favorites · 3");
+        assert_eq!(w.label(&studio_id), "Studio · 3");
+        assert_eq!(w.label(&archive_id), "Archive · 2");
+        assert_eq!(w.label("filter-tag-alpha"), "alpha · 3");
+        assert_eq!(w.label("filter-tag-beta"), "beta · 3");
+        assert_eq!(w.label("filter-tag-solo"), "solo · 2");
+        assert_eq!(w.focus, Some(w.id(name)));
+    }
+    w.press("filter-tag-alpha");
+    w.until(|w| w.settled() && w.find("scope-total").is_some());
+    assert!(selected(&w, "nav-library"));
+    assert!(!selected(&w, "filter-tag-alpha"));
+    assert_eq!(total(&w), "· 6");
+
+    // Combine with Ctrl-click: keeps keyword & sort, resets page, replaces folder.
+    w.type_text("search-input", "Keep", 1);
+    w.dispatch_search(&clock);
+    w.until(|w| w.settled() && w.find("scope-total").is_some());
+    w.press("sort-updated");
+    w.until(|w| w.settled());
+    w.press("page-next");
+    w.until(|w| w.settled());
+    w.press("filter-tag-alpha");
+    w.until(|w| w.settled() && w.find("scope-total").is_some());
+    assert_eq!(w.label("scope-keyword"), "\"Keep\"");
+    assert!(w.find("search-clear").is_some());
+    assert!(selected(&w, "sort-updated"));
+    assert!(w.find("page-previous").is_none());
+    assert_eq!(total(&w), "· 2");
+    w.ctrl_press("filter-tag-beta");
+    w.until(|w| w.settled() && w.find("scope-total").is_some());
+    assert!(selected(&w, "sort-updated"));
+    assert_eq!(total(&w), "· 1");
+    assert_eq!(w.titles("prompt-row-"), [p1.as_str()]);
+    assert!(selected(&w, "filter-tag-alpha") && selected(&w, "filter-tag-beta"));
+    assert_eq!(w.focus, Some(w.id("filter-tag-beta")));
+    w.ctrl_press(&studio_id);
+    w.until(|w| w.settled() && w.find("scope-total").is_some());
+    assert!(selected(&w, &studio_id) && !selected(&w, &archive_id));
+    w.ctrl_press(&archive_id);
+    w.until(|w| w.settled() && w.find("scope-total").is_some());
+    assert!(!selected(&w, &studio_id) && selected(&w, &archive_id));
+    assert_eq!(total(&w), "· 0");
+
+    // Clicking one of several active filters keeps only that one; Prompt library clears all three.
+    w.press("filter-tag-beta");
+    w.until(|w| w.settled() && w.find("scope-total").is_some());
+    assert!(
+        selected(&w, "filter-tag-beta")
+            && !selected(&w, &archive_id)
+            && !selected(&w, "filter-favorites")
+    );
+    assert!(selected(&w, "sort-updated"));
+    assert_eq!(total(&w), "· 3");
+    w.ctrl_press("filter-favorites");
+    w.ctrl_press(&studio_id);
+    w.until(|w| w.settled() && w.find("scope-total").is_some());
+    assert_eq!(total(&w), "· 1");
+    w.press("nav-library");
+    w.until(|w| w.settled() && w.find("scope-total").is_some());
+    assert!(selected(&w, "nav-library"));
+    assert!(selected(&w, "sort-updated"));
+    assert_eq!(w.label("scope-keyword"), "\"Keep\"");
+    assert!(w.find("search-clear").is_some());
+    assert_eq!(total(&w), "· 5");
+    assert!(w.text[&w.id("search-results")].starts_with("1 to 2 of 5"));
+
+    // With no rail filter active, clicking Prompt library is a no-op (no read, remount or notice).
+    w.press("batch-toggle");
+    let first_row = format!("prompt-row-{}", w.titles("prompt-row-")[0]);
+    w.invoke(&first_row);
+    assert_eq!(w.label("batch-count"), "Selected: 1 · Off page: 0");
+    let list_id = w.id("prompt-list");
+    let pool = state.pool.lock().unwrap().clone().unwrap();
+    let held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
+    w.press("nav-library");
+    assert!(!w.nodes[&w.id("search-refresh")].accessibility.state.busy);
+    assert_eq!(w.id("prompt-list"), list_id);
+    assert_eq!(w.label("batch-count"), "Selected: 1 · Off page: 0");
+    assert!(w.find("batch-notice").is_none());
+    drop(held);
+    w.press("batch-toggle");
+
+    // Keyboard: Enter/Space act as click; mod+enter combines; repeats and IME composition ignored.
+    w.press("search-clear");
+    w.until(|w| w.settled() && w.find("scope-total").is_some());
+    send_key(&mut w, "filter-tag-alpha", "enter", false, false);
+    w.until(|w| w.settled() && w.find("scope-total").is_some());
+    assert!(selected(&w, "filter-tag-alpha") && total(&w) == "· 3");
+    send_key(&mut w, "filter-tag-beta", "mod+enter", true, false);
+    send_key(&mut w, "filter-tag-beta", "mod+enter", false, true);
+    assert!(!selected(&w, "filter-tag-beta"));
+    send_key(&mut w, "filter-tag-beta", "mod+enter", false, false);
+    w.until(|w| w.settled() && w.find("scope-total").is_some());
+    assert!(selected(&w, "filter-tag-alpha") && selected(&w, "filter-tag-beta"));
+    assert_eq!(total(&w), "· 1");
+    send_key(&mut w, "filter-tag-beta", "space", true, false);
+    send_key(&mut w, "filter-tag-beta", "space", false, true);
+    assert!(selected(&w, "filter-tag-alpha") && selected(&w, "filter-tag-beta"));
+    send_key(&mut w, "filter-tag-beta", "space", false, false);
+    w.until(|w| w.settled() && w.find("scope-total").is_some());
+    assert!(!selected(&w, "filter-tag-alpha") && selected(&w, "filter-tag-beta"));
+    assert_eq!(total(&w), "· 3");
+    // Known Favorites + Studio + alpha overlap = 2 (p1, p2).
+    w.press("filter-favorites");
+    w.ctrl_press(&studio_id);
+    w.ctrl_press("filter-tag-alpha");
+    w.until(|w| w.settled() && w.find("scope-total").is_some());
+    assert_eq!(total(&w), "· 2");
+    let mut rows = w.titles("prompt-row-");
+    rows.sort_unstable();
+    let mut expected = [p1.as_str(), p2.as_str()];
+    expected.sort_unstable();
+    assert_eq!(rows, expected);
+    // Known Favorites + Archive overlap = 1 (p4); solo + alpha = 0.
+    w.press("filter-favorites");
+    w.ctrl_press(&archive_id);
+    w.until(|w| w.settled() && w.find("scope-total").is_some());
+    assert_eq!(total(&w), "· 1");
+    assert_eq!(w.titles("prompt-row-"), [p4.as_str()]);
+
+    // Compact rail marks nav-context only for folder/tag; Ctrl-click/mod+enter keep panel open.
+    w.press("filter-favorites");
+    w.until(|w| w.settled() && w.find("scope-total").is_some());
+    w.core.set_viewport(size(px(720.), px(600.)));
+    w.render();
+    assert!(w.find("filter-recent").is_none());
+    assert!(selected(&w, "filter-favorites"));
+    assert!(!selected(&w, "nav-context"));
+    assert!(!selected(&w, "nav-library"));
+    w.press("nav-context");
+    let scroller = w.id("nav-context-list");
+    let scroll_before = w.scroll.get(&scroller).copied().unwrap_or(0.);
+    w.ctrl_press("filter-tag-alpha");
+    assert!(w.find("nav-context-close").is_some());
+    assert_eq!(w.focus, Some(w.id("filter-tag-alpha")));
+    assert_eq!(
+        w.scroll.get(&scroller).copied().unwrap_or(0.),
+        scroll_before
+    );
+    send_key(&mut w, "filter-tag-solo", "mod+enter", false, false);
+    assert!(w.find("nav-context-close").is_some());
+    assert_eq!(w.focus, Some(w.id("filter-tag-solo")));
+    assert_eq!(
+        w.scroll.get(&scroller).copied().unwrap_or(0.),
+        scroll_before
+    );
+    w.until(|w| w.settled() && w.find("scope-total").is_some());
+    assert!(selected(&w, "nav-context"));
+    assert_eq!(total(&w), "· 0");
+    // Plain click in the compact dialog replaces filters, closes the dialog and returns focus.
+    w.press("filter-tag-solo");
+    assert!(w.find("nav-context-close").is_none());
+    assert_eq!(w.focus, Some(w.id("nav-context")));
+    w.until(|w| w.settled() && w.find("scope-total").is_some());
+    assert_eq!(total(&w), "· 2");
+    assert!(selected(&w, "nav-context") && !selected(&w, "filter-favorites"));
+    // Close button returns focus to the opener.
+    w.press("nav-context");
+    w.press("nav-context-close");
+    assert!(w.find("nav-context-close").is_none());
+    assert_eq!(w.focus, Some(w.id("nav-context")));
 }
 
 fn filtered(state: Arc<AppState>) -> (Window, Vec<String>, f32) {

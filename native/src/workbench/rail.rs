@@ -49,7 +49,6 @@ pub(crate) enum Icon {
     Locked,
     Private,
     Pinned,
-    Recent,
     Context,
     Copy,
     Close,
@@ -100,7 +99,6 @@ impl Icon {
             Self::Locked | Self::Destination(Security) => line::lock(),
             Self::Private => line::lock_open(),
             Self::Pinned => line::pin(),
-            Self::Recent => line::clock(),
             Self::Context => line::folder(),
             Self::Copy => line::copy(),
             Self::Close => line::x(),
@@ -247,6 +245,25 @@ pub(crate) fn tooltip(label: impl IntoReactive<SharedString>, theme: impl Colors
         .child(text(label).text_color(move || rgb(theme.colors().ink)))
 }
 
+pub(crate) fn filter_tooltip(
+    label: impl IntoReactive<SharedString>,
+    hint: impl IntoReactive<SharedString>,
+    theme: impl Colors,
+) -> View {
+    crate::design::overlay(theme)
+        .flex_col()
+        .gap_1()
+        .px_2()
+        .py_1()
+        .max_w(px(360.))
+        .child(text(label).text_color(move || rgb(theme.colors().ink)))
+        .child(
+            text(hint)
+                .text_xs()
+                .text_color(move || rgb(theme.colors().muted)),
+        )
+}
+
 pub(super) fn rule(colors: Palette) -> View {
     view()
         .flex_none()
@@ -292,6 +309,24 @@ pub(crate) fn item(
     label: &'static str,
     target: ElementRef,
     press: impl Fn() + 'static,
+) -> View {
+    item_with(
+        compact,
+        colors,
+        icon,
+        label,
+        target,
+        move |_: &PressEvent| press(),
+    )
+}
+
+pub(crate) fn item_with(
+    compact: Memo<bool>,
+    colors: Palette,
+    icon: Icon,
+    label: &'static str,
+    target: ElementRef,
+    press: impl Fn(&PressEvent) + 'static,
 ) -> View {
     let primary = matches!(icon, Icon::Create);
     let ink = if primary {

@@ -54,15 +54,51 @@ pub(super) fn same_query(a: &SearchQuery, b: &SearchQuery) -> bool {
         && a.offset.unwrap_or_default() == b.offset.unwrap_or_default()
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Filter<'a> {
+    Favorites,
+    Folder(&'a str),
+    Tag(&'a str),
+}
+
+pub(super) fn has_rail_filters(query: &SearchQuery) -> bool {
+    query.is_favorite == Some(true)
+        || query.folder_id.is_some()
+        || query.tags.as_deref().is_some_and(|tags| !tags.is_empty())
+}
+
+fn is_only_filter(filter: Filter<'_>, query: &SearchQuery) -> bool {
+    match filter {
+        Filter::Favorites => {
+            query.is_favorite == Some(true)
+                && query.folder_id.is_none()
+                && query.tags.as_deref().is_none_or(<[_]>::is_empty)
+        }
+        Filter::Folder(id) => {
+            query.is_favorite != Some(true)
+                && query.folder_id.as_deref() == Some(id)
+                && query.tags.as_deref().is_none_or(<[_]>::is_empty)
+        }
+        Filter::Tag(tag) => {
+            query.is_favorite != Some(true)
+                && query.folder_id.is_none()
+                && query
+                    .tags
+                    .as_deref()
+                    .is_some_and(|tags| !tags.is_empty() && tags.iter().all(|t| t == tag))
+        }
+    }
+}
+
 pub(super) enum Change<'a> {
     Text(&'a str),
     Composition(bool),
     Clear,
-    Favorites,
+    Select(Filter<'a>),
+    Combine(Filter<'a>),
+    Remove(Filter<'a>),
+    ClearFilters,
     ShowFavorites,
-    Recent,
-    Folder(&'a str),
-    Tag(&'a str),
     Sort(SortField),
     Page(u32),
     Reset,
@@ -155,40 +191,68 @@ impl Search {
                 return Dispatch::Debounce;
             }
             Change::Clear => query.keyword = None,
-            Change::Favorites => {
-                if query.is_favorite == Some(true) {
+            Change::Select(filter) => {
+                if is_only_filter(filter, query) {
                     query.is_favorite = None;
-                } else {
-                    query.is_favorite = Some(true);
                     query.folder_id = None;
                     query.tags = None;
+                } else {
+                    query.is_favorite = None;
+                    query.folder_id = None;
+                    query.tags = None;
+                    match filter {
+                        Filter::Favorites => query.is_favorite = Some(true),
+                        Filter::Folder(id) => query.folder_id = Some(id.to_owned()),
+                        Filter::Tag(tag) => query.tags = Some(vec![tag.to_owned()]),
+                    }
                 }
+            }
+            Change::Combine(filter) => match filter {
+                Filter::Favorites => {
+                    query.is_favorite = (query.is_favorite != Some(true)).then_some(true);
+                }
+                Filter::Folder(id) => {
+                    query.folder_id =
+                        (query.folder_id.as_deref() != Some(id)).then(|| id.to_owned());
+                }
+                Filter::Tag(tag) => {
+                    let tags = query.tags.get_or_insert_default();
+                    if let Some(index) = tags.iter().position(|t| t == tag) {
+                        tags.remove(index);
+                        if tags.is_empty() {
+                            query.tags = None;
+                        }
+                    } else {
+                        tags.push(tag.to_owned());
+                    }
+                }
+            },
+            Change::Remove(filter) => match filter {
+                Filter::Favorites => query.is_favorite = None,
+                Filter::Folder(id) => {
+                    if query.folder_id.as_deref() == Some(id) {
+                        query.folder_id = None;
+                    }
+                }
+                Filter::Tag(tag) => {
+                    if let Some(tags) = &mut query.tags {
+                        tags.retain(|t| t != tag);
+                        if tags.is_empty() {
+                            query.tags = None;
+                        }
+                    }
+                }
+            },
+            Change::ClearFilters => {
+                query.is_favorite = None;
+                query.folder_id = None;
+                query.tags = None;
             }
             Change::ShowFavorites => {
                 *query = SearchQuery {
                     is_favorite: Some(true),
                     ..Default::default()
                 };
-            }
-            Change::Recent => {
-                *query = SearchQuery {
-                    keyword: query.keyword.take(),
-                    ..Default::default()
-                };
-            }
-            Change::Folder(id) => {
-                query.folder_id = (query.folder_id.as_deref() != Some(id)).then(|| id.to_owned());
-            }
-            Change::Tag(tag) => {
-                let tags = query.tags.get_or_insert_default();
-                if let Some(index) = tags.iter().position(|t| t == tag) {
-                    tags.remove(index);
-                    if tags.is_empty() {
-                        query.tags = None;
-                    }
-                } else {
-                    tags.push(tag.to_owned());
-                }
             }
             Change::Sort(field) => {
                 query.sort_order = Some(if query.sort_by.unwrap_or_default() == field {
@@ -272,23 +336,71 @@ mod tests {
     fn combined_scope_and_independent_removals_reset_page_without_losing_the_keyword() {
         let mut search = Search::default();
         search.change(Change::Text("atlas \"中国\""));
-        search.change(Change::Favorites);
-        search.change(Change::Folder("Studio"));
-        search.change(Change::Tag("export"));
-        search.change(Change::Tag("exported"));
+        assert!(!has_rail_filters(search.view.query()));
+        search.change(Change::Sort(SortField::Title));
+        // Plain select sets only that filter, keeps keyword and sort, and resets page.
+        search.change(Change::Page(50));
+        search.change(Change::Select(Filter::Favorites));
+        assert!(has_rail_filters(search.view.query()));
+        assert_eq!(search.view.query().offset.unwrap_or_default(), 0);
+        assert_eq!(search.view.query().is_favorite, Some(true));
+        assert_eq!(
+            search.view.query().keyword.as_deref(),
+            Some("atlas \"中国\"")
+        );
+        assert_eq!(search.view.query().sort_by, Some(SortField::Title));
+        // Clicking the only active filter clears all three kinds while keeping keyword and sort.
+        search.change(Change::Page(50));
+        search.change(Change::Select(Filter::Favorites));
+        assert!(!has_rail_filters(search.view.query()));
+        assert_eq!(search.view.query().offset.unwrap_or_default(), 0);
+        assert_eq!(
+            search.view.query().keyword.as_deref(),
+            Some("atlas \"中国\"")
+        );
+        assert_eq!(search.view.query().sort_by, Some(SortField::Title));
+        // Combine adds filters together and replaces the single folder.
+        search.change(Change::Combine(Filter::Favorites));
+        search.change(Change::Combine(Filter::Folder("Studio")));
+        search.change(Change::Combine(Filter::Tag("export")));
+        search.change(Change::Combine(Filter::Tag("exported")));
         let query = search.view.query();
         assert_eq!(query.is_favorite, Some(true));
         assert_eq!(query.folder_id.as_deref(), Some("Studio"));
         assert_eq!(query.tags.as_ref().unwrap(), &["export", "exported"]);
+        search.change(Change::Combine(Filter::Folder("Drafts")));
+        assert_eq!(search.view.active_folder(), Some("Drafts"));
+        assert_eq!(search.view.query().is_favorite, Some(true));
+        assert_eq!(
+            search.view.query().tags.as_ref().unwrap(),
+            &["export", "exported"]
+        );
+        // Plain select on one of several active filters keeps only that one.
         search.change(Change::Page(50));
-        search.change(Change::Tag("export"));
+        search.change(Change::Select(Filter::Tag("export")));
+        let query = search.view.query();
+        assert_eq!(query.offset.unwrap_or_default(), 0);
+        assert_eq!(query.is_favorite, None);
+        assert_eq!(query.folder_id, None);
+        assert_eq!(query.tags.as_ref().unwrap(), &["export"]);
+        assert_eq!(query.keyword.as_deref(), Some("atlas \"中国\""));
+        assert_eq!(query.sort_by, Some(SortField::Title));
+        // Independent removals are idempotent and leave other filters, keyword and sort intact.
+        search.change(Change::Combine(Filter::Favorites));
+        search.change(Change::Combine(Filter::Folder("Studio")));
+        search.change(Change::Combine(Filter::Tag("exported")));
+        search.change(Change::Page(50));
+        search.change(Change::Remove(Filter::Tag("export")));
+        search.change(Change::Remove(Filter::Tag("export")));
         assert_eq!(search.view.query().offset.unwrap_or_default(), 0);
         assert_eq!(search.view.query().tags.as_ref().unwrap(), &["exported"]);
-        search.change(Change::Folder("Studio"));
+        search.change(Change::Remove(Filter::Folder("Other")));
+        assert_eq!(search.view.active_folder(), Some("Studio"));
+        search.change(Change::Remove(Filter::Folder("Studio")));
         assert_eq!(search.view.active_folder(), None);
         assert_eq!(search.view.query().is_favorite, Some(true));
-        search.change(Change::Folder("Drafts"));
-        search.change(Change::Favorites);
+        search.change(Change::Combine(Filter::Folder("Drafts")));
+        search.change(Change::Remove(Filter::Favorites));
         assert_eq!(search.view.query().is_favorite, None);
         assert_eq!(search.view.active_folder(), Some("Drafts"));
         for field in [
@@ -306,15 +418,29 @@ mod tests {
             search.change(Change::Sort(field));
             assert_ne!(search.view.query().sort_order.unwrap_or_default(), order);
         }
-        search.change(Change::Recent);
+        // ClearFilters drops all three rail filters, keeps keyword and sort, resets page.
+        search.change(Change::Combine(Filter::Favorites));
+        search.change(Change::Combine(Filter::Tag("exported")));
+        search.change(Change::Page(50));
+        search.change(Change::ClearFilters);
         let query = search.view.query();
+        assert_eq!(query.offset.unwrap_or_default(), 0);
         assert_eq!(query.keyword.as_deref(), Some("atlas \"中国\""));
-        assert_eq!(query.sort_by.unwrap_or_default(), SortField::UpdatedAt);
-        assert_eq!(query.sort_order.unwrap_or_default(), SortOrder::Desc);
+        assert_eq!(query.sort_by, Some(SortField::UpdatedAt));
         assert_eq!(
             (&query.tags, &query.folder_id, query.is_favorite),
             (&None, &None, None)
         );
+        // ShowFavorites drops other filters including keyword and sort.
+        search.change(Change::Combine(Filter::Folder("Drafts")));
+        search.change(Change::Sort(SortField::Title));
+        search.change(Change::ShowFavorites);
+        let query = search.view.query();
+        assert_eq!(query.is_favorite, Some(true));
+        assert_eq!(query.keyword, None);
+        assert_eq!(query.folder_id, None);
+        assert_eq!(query.tags, None);
+        assert_eq!(query.sort_by, None);
         search.change(Change::Reset);
         assert_eq!(search.view.query(), &SearchQuery::default());
     }

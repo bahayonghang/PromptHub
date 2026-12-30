@@ -11,7 +11,7 @@ crate::catalog!(
     previous,
     next,
     favorites,
-    recent,
+    combine_hint,
     tags,
     types,
     filters,
@@ -59,6 +59,16 @@ mod tests {
         for language in prompthub_native::locale::LANGUAGES {
             let words = Words::for_tag(language);
             assert_eq!(words.remove.matches("{{label}}").count(), 1, "{language}");
+            assert_eq!(
+                words.combine_hint.matches("{{mod}}").count(),
+                1,
+                "{language}"
+            );
+            assert_eq!(
+                words.combine_hint.matches("{{key}}").count(),
+                1,
+                "{language}"
+            );
             assert_ne!(words.previous, words.next, "{language}");
             assert_ne!(words.ascending, words.descending, "{language}");
             assert_ne!(words.updated, words.created, "{language}");

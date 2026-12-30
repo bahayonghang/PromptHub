@@ -206,7 +206,7 @@ fn organize_batch_plain_deletion_settles_before_a_read_or_a_queued_batch_action(
     w.press("batch-delete");
     assert!(w.find("organize-dialog").is_none());
     assert_eq!(w.label("batch-count"), "Selected: 0 · Off page: 0");
-    w.press("filter-recent");
+    w.press("sort-created");
     w.until(|w| w.settled() && w.find("prompt-list").is_some());
     w.press("batch-page");
     w.press("batch-delete");
