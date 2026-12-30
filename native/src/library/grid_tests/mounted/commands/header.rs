@@ -974,12 +974,12 @@ fn page_change_focuses_first_row_or_search_on_failure_and_respects_user_focus() 
     w.core.set_states(sort, FOCUSED);
     w.render();
     w.focus = None;
-    drop(held);
     w.until(|w| w.find("search-retry").is_some());
     assert_eq!(w.focus, None);
     pool.get()
         .unwrap()
         .authorizer(None::<fn(AuthContext<'_>) -> Authorization>);
+    drop(held);
 }
 
 #[test]

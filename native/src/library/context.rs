@@ -192,7 +192,7 @@ impl<T: PartialEq> Delivery<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::library::search::{Change, Search, fetch_page};
+    use crate::library::search::{Change, Search, fetch_library_page};
     use nsh_core::element::{Runtime, create_root};
 
     #[test]
@@ -206,7 +206,7 @@ mod tests {
         let mut search = Search::default();
         search.change(Change::Select(crate::library::search::Filter::Favorites));
         let (permit, query) = search.request(&state).unwrap();
-        let result = fetch_page(query, &state).unwrap();
+        let result = fetch_library_page(query, &state).unwrap();
         let mut page = None;
         permit.publish(&state, || page = Some(result)).unwrap();
         assert_eq!(page.as_ref().unwrap().total, 0);

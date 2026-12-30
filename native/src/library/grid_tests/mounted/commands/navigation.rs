@@ -1,5 +1,5 @@
 use super::*;
-use prompthub_core::commands::{folder::folder_create, prompt::prompt_delete};
+use prompthub_core::commands::{folder::folder_create, prompt::prompt_trash_at};
 use prompthub_core::services::folder::CreateFolderInput;
 
 #[test]
@@ -415,7 +415,12 @@ fn return_to_filtered_rows_restores_once_and_does_not_select_a_deleted_rows_neig
     assert!((window.scroll[&window.id("prompt-list")] - offset).abs() < 1.);
     window.press("nav-settings");
     window.press("nav-security");
-    prompt_delete(ids[15].clone(), &state).unwrap();
+    prompt_trash_at(
+        ids[15].clone(),
+        state.authorization_snapshot().unwrap(),
+        &state,
+    )
+    .unwrap();
     window.command("escape");
     let next = format!("prompt-row-{}", ids[16]);
     window.until(|w| w.find(&selected).is_none() && w.find(&next).is_some());
@@ -432,7 +437,12 @@ fn late_return_does_not_reverse_scrolling_or_pull_focus_out_of_search() {
     let state = startup::open(root.path()).unwrap();
     let (mut window, ids, offset) = filtered(state.state.clone());
     window.press("nav-settings");
-    prompt_delete(ids[15].clone(), &state).unwrap();
+    prompt_trash_at(
+        ids[15].clone(),
+        state.authorization_snapshot().unwrap(),
+        &state,
+    )
+    .unwrap();
     let pool = state.pool.lock().unwrap().clone().unwrap();
     let held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
     window.command("escape");
@@ -464,7 +474,12 @@ fn editor_opened_while_returning_follows_its_prompt_when_the_page_shrinks() {
     let last = &ids[2];
     window.key(&format!("prompt-row-{last}"), "End");
     window.press("nav-dashboard");
-    prompt_delete(ids[0].clone(), &state).unwrap();
+    prompt_trash_at(
+        ids[0].clone(),
+        state.authorization_snapshot().unwrap(),
+        &state,
+    )
+    .unwrap();
     let pool = state.pool.lock().unwrap().clone().unwrap();
     let held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
     window.press("nav-library");
@@ -490,7 +505,12 @@ fn a_removed_editor_target_returns_focus_to_a_surviving_unselected_row() {
     );
     window.key(&format!("prompt-row-{}", ids[0]), "ArrowDown");
     window.press("nav-dashboard");
-    prompt_delete(ids[1].clone(), &state).unwrap();
+    prompt_trash_at(
+        ids[1].clone(),
+        state.authorization_snapshot().unwrap(),
+        &state,
+    )
+    .unwrap();
     let pool = state.pool.lock().unwrap().clone().unwrap();
     let held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
     window.press("nav-library");
@@ -579,7 +599,12 @@ fn tabbed_row_wins_over_selection_on_return_and_on_a_late_reorder() {
     let selected = format!("prompt-row-{}", ids[15]);
     tab_to_row(&mut window, &ids[16]);
     window.press("nav-settings");
-    prompt_delete(ids[14].clone(), &state).unwrap();
+    prompt_trash_at(
+        ids[14].clone(),
+        state.authorization_snapshot().unwrap(),
+        &state,
+    )
+    .unwrap();
     let pool = state.pool.lock().unwrap().clone().unwrap();
     let held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
     window.command("escape");
@@ -606,7 +631,12 @@ fn late_refresh_after_scrolling_follows_only_a_new_keyboard_target() {
         let (mut window, ids, offset) = filtered(state.state.clone());
         let selected = format!("prompt-row-{}", ids[15]);
         window.press("nav-settings");
-        prompt_delete(ids[16].clone(), &state).unwrap();
+        prompt_trash_at(
+            ids[16].clone(),
+            state.authorization_snapshot().unwrap(),
+            &state,
+        )
+        .unwrap();
         let pool = state.pool.lock().unwrap().clone().unwrap();
         let held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
         window.command("escape");
@@ -653,7 +683,12 @@ fn late_refresh_leaves_a_newer_toolbar_or_commands_focus_alone() {
         );
         window.key(&format!("prompt-row-{}", ids[0]), "Home");
         window.press("nav-settings");
-        prompt_delete(ids[1].clone(), &state).unwrap();
+        prompt_trash_at(
+            ids[1].clone(),
+            state.authorization_snapshot().unwrap(),
+            &state,
+        )
+        .unwrap();
         let pool = state.pool.lock().unwrap().clone().unwrap();
         let held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
         window.command("escape");
@@ -703,7 +738,7 @@ fn late_refresh_from_search_returns_a_newly_focused_last_row_to_a_live_control()
         );
         window.render();
         window.press("nav-settings");
-        prompt_delete(id.clone(), &state).unwrap();
+        prompt_trash_at(id.clone(), state.authorization_snapshot().unwrap(), &state).unwrap();
         let pool = state.pool.lock().unwrap().clone().unwrap();
         let held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
         window.command("escape");

@@ -718,7 +718,7 @@ fn organize_batch_reselecting_a_refreshed_page_keeps_the_original_versions() {
 
 #[test]
 fn organize_batch_empty_refresh_keeps_checks_until_the_user_clears_them() {
-    use prompthub_core::commands::prompt::prompt_delete;
+    use prompthub_core::commands::prompt::prompt_trash_at;
 
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();
@@ -730,7 +730,7 @@ fn organize_batch_empty_refresh_keeps_checks_until_the_user_clears_them() {
     );
     w.press("batch-toggle");
     w.press("batch-page");
-    prompt_delete(id, &state).unwrap();
+    prompt_trash_at(id, state.authorization_snapshot().unwrap(), &state).unwrap();
     press_label(&mut w, "Refresh library");
     w.until(|w| w.text.values().any(|t| t.contains("saved locally")));
     w.press("batch-page");
@@ -969,13 +969,15 @@ fn deleting_the_last_prompt_leaves_batch_only_after_unfiltered_confirmation() {
     window.press("batch-toggle");
     window.invoke(&row);
     window.press("filter-favorites");
-    window.until(|w| w.find("search-reset").is_some());
+    window.until(|w| {
+        w.settled() && w.find("search-reset").is_some() && w.find("prompt-list").is_none()
+    });
     assert_eq!(window.label("batch-count"), "Selected: 0 · Off page: 0");
     window.press("batch-page");
     window.press("batch-delete");
     assert!(window.find("organize-dialog").is_none());
     window.press("search-reset");
-    window.until(|w| w.find(&row).is_some());
+    window.until(|w| w.settled() && w.find(&row).is_some());
     assert!(!window.label(&row).contains("Selected"));
     window.invoke(&row);
     window.press("batch-delete");

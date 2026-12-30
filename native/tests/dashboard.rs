@@ -1,5 +1,8 @@
 use prompthub_core::{
-    commands::{dashboard::dashboard_stats, prompt::prompt_delete},
+    commands::{
+        dashboard::dashboard_stats,
+        prompt::{prompt_delete_permanent_at, prompt_trash_at},
+    },
     services::{dashboard, prompt},
 };
 use rusqlite::{
@@ -52,7 +55,12 @@ fn a_copy_between_sections_never_tears_the_report_and_deletion_removes_its_event
         1
     );
     assert_eq!(after.usage_top[0].recent_daily.iter().sum::<u64>(), 1);
-    prompt_delete(id, &state).unwrap();
+    let access = state.authorization_snapshot().unwrap();
+    prompt_trash_at(id.clone(), access, &state).unwrap();
+    let trashed = dashboard_stats(&state).unwrap();
+    assert_eq!(trashed.totals.prompts, 0);
+    assert!(trashed.usage_trend.iter().all(|day| day.count == 0));
+    prompt_delete_permanent_at(id, access, &state).unwrap();
     let deleted = dashboard_stats(&state).unwrap();
     assert_eq!(deleted.totals.prompts, 0);
     assert!(deleted.usage_trend.iter().all(|day| day.count == 0));

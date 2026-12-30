@@ -41,9 +41,9 @@ use serde::{Deserialize, Serialize};
 use crate::error::AppError;
 use crate::models::{
     Prompt, PromptCounts, PromptListItem, PromptMessage, PromptPage, PromptRevisionSource,
-    PromptType, PromptVersion, Variable,
+    PromptType, PromptVersion, TrashPromptDetail, TrashSearchQuery, Variable,
 };
-use crate::models::{SearchQuery, SortField, SortOrder};
+use crate::models::{SearchQuery, SortField, SortOrder, TrashSortField};
 use crate::state::EncryptionState;
 use crate::storage::mapping::{prompt_from_row, prompt_list_item_from_row};
 use crate::storage::time::now_millis;
@@ -312,13 +312,17 @@ fn create_inner(
     Ok(saved)
 }
 
-/// Fetches a prompt by identifier (Req 6.2), returning `NOT_FOUND` when absent
-/// (Req 6.12).
+/// Fetches an active prompt by identifier (Req 6.2), returning `NOT_FOUND` when
+/// absent or in Trash (Req 6.12).
 pub fn get(conn: &Connection, id: &str) -> Result<Prompt, AppError> {
-    conn.query_row("SELECT * FROM prompts WHERE id = ?1", [id], prompt_from_row)
-        .optional()
-        .map_err(|e| db_err("failed to read prompt", e))?
-        .ok_or_else(|| AppError::not_found(format!("prompt `{id}` not found")))
+    conn.query_row(
+        "SELECT * FROM prompts WHERE id = ?1 AND deleted_at IS NULL",
+        [id],
+        prompt_from_row,
+    )
+    .optional()
+    .map_err(|e| db_err("failed to read prompt", e))?
+    .ok_or_else(|| AppError::not_found(format!("prompt `{id}` not found")))
 }
 
 /// Editing requires access to the full record, even for a title-only change.
@@ -331,7 +335,7 @@ pub(crate) fn require_editor_access(
     if key.is_none() {
         let private: bool = conn
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM prompts WHERE id = ?1 AND is_private = 1)",
+                "SELECT EXISTS(SELECT 1 FROM prompts WHERE id = ?1 AND is_private = 1 AND deleted_at IS NULL)",
                 [id],
                 |row| row.get(0),
             )
@@ -343,10 +347,10 @@ pub(crate) fn require_editor_access(
     Ok(())
 }
 
-/// The helper cannot distinguish a private row from a missing id.
+/// The helper cannot distinguish a private or trashed row from a missing id.
 pub(crate) fn get_non_private(conn: &Connection, id: &str) -> Result<Prompt, AppError> {
     conn.query_row(
-        "SELECT * FROM prompts WHERE id = ?1 AND is_private = 0",
+        "SELECT * FROM prompts WHERE id = ?1 AND is_private = 0 AND deleted_at IS NULL",
         [id],
         prompt_from_row,
     )
@@ -355,12 +359,12 @@ pub(crate) fn get_non_private(conn: &Connection, id: &str) -> Result<Prompt, App
     .ok_or_else(|| AppError::not_found("Prompt not found."))
 }
 
-/// Returns all stored prompts (Req 6.3), or an empty vector when none exist.
+/// Returns all active stored prompts (Req 6.3), or an empty vector when none exist.
 ///
 /// Ordered by creation time ascending for a stable, intuitive listing.
 pub fn list(conn: &Connection) -> Result<Vec<Prompt>, AppError> {
     let mut stmt = conn
-        .prepare("SELECT * FROM prompts ORDER BY created_at ASC, id ASC")
+        .prepare("SELECT * FROM prompts WHERE deleted_at IS NULL ORDER BY created_at ASC, id ASC")
         .map_err(|e| db_err("failed to prepare prompt list", e))?;
     let rows = stmt
         .query_map([], prompt_from_row)
@@ -491,7 +495,7 @@ fn update_checked(
          variables=?8, tags=?9, folder_id=?10, images=?11, videos=?12, is_favorite=?13, \
          is_pinned=?14, is_private=?15, usage_count=?16, source=?17, notes=?18, last_ai_response=?19, \
          updated_at=?20 \
-         WHERE id=?21",
+         WHERE id=?21 AND deleted_at IS NULL",
         params![
             title,
             description,
@@ -831,7 +835,7 @@ pub fn counts(conn: &Connection) -> Result<PromptCounts, AppError> {
 
 fn favorite_count(conn: &Connection) -> Result<u64, AppError> {
     conn.query_row(
-        "SELECT COUNT(*) FROM prompts WHERE is_favorite = 1",
+        "SELECT COUNT(*) FROM prompts WHERE is_favorite = 1 AND deleted_at IS NULL",
         [],
         |row| row.get(0),
     )
@@ -886,8 +890,19 @@ pub(crate) fn set_favorite(
 
 fn sidebar_counts(conn: &Transaction<'_>) -> Result<PromptCounts, AppError> {
     let total: i64 = conn
-        .query_row("SELECT COUNT(*) FROM prompts", [], |row| row.get(0))
+        .query_row(
+            "SELECT COUNT(*) FROM prompts WHERE deleted_at IS NULL",
+            [],
+            |row| row.get(0),
+        )
         .map_err(|e| db_err("failed to count prompts", e))?;
+    let trash: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM prompts WHERE deleted_at IS NOT NULL",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|e| db_err("failed to count trashed prompts", e))?;
     let favorites = favorite_count(conn)?;
 
     let mut folders = BTreeMap::new();
@@ -896,7 +911,7 @@ fn sidebar_counts(conn: &Transaction<'_>) -> Result<PromptCounts, AppError> {
             .prepare(
                 "SELECT folders.id, COUNT(prompts.id)
                  FROM folders
-                 LEFT JOIN prompts ON prompts.folder_id = folders.id
+                 LEFT JOIN prompts ON prompts.folder_id = folders.id AND prompts.deleted_at IS NULL
                  GROUP BY folders.id",
             )
             .map_err(|e| db_err("failed to prepare folder counts", e))?;
@@ -917,7 +932,12 @@ fn sidebar_counts(conn: &Transaction<'_>) -> Result<PromptCounts, AppError> {
     let mut tags = BTreeMap::new();
     {
         let mut stmt = conn
-            .prepare("SELECT value, COUNT(DISTINCT prompts.id) FROM prompts, json_each(prompts.tags) GROUP BY value")
+            .prepare(
+                "SELECT value, COUNT(DISTINCT prompts.id)
+                 FROM prompts, json_each(prompts.tags)
+                 WHERE prompts.deleted_at IS NULL
+                 GROUP BY value",
+            )
             .map_err(|e| db_err("failed to prepare tag counts", e))?;
         let rows = stmt
             .query_map([], |row| {
@@ -938,37 +958,134 @@ fn sidebar_counts(conn: &Transaction<'_>) -> Result<PromptCounts, AppError> {
         tags,
         total: u64::try_from(total).map_err(|_| AppError::internal("prompt count was negative"))?,
         favorites,
+        trash: u64::try_from(trash).map_err(|_| AppError::internal("trash count was negative"))?,
     })
 }
 
-/// Deletes a prompt by identifier (Req 6.5).
-///
-/// The `ON DELETE CASCADE` foreign key on `prompt_versions` removes the prompt's
-/// version history as part of the same delete (Req 4.4). Returns `NOT_FOUND`
-/// when the prompt does not exist (Req 6.12).
-pub fn delete(conn: &Connection, id: &str) -> Result<(), AppError> {
-    get(conn, id)?;
-    let tx = conn
-        .unchecked_transaction()
-        .map_err(|e| db_err("failed to begin delete-prompt transaction", e))?;
-    crate::services::reference::mark_incoming_missing(&tx, id)?;
+/// Permanently deletes a single trashed prompt inside an active transaction,
+/// clearing incoming references and explicit `prompt_label_history` entries
+/// while preserving `test_sets`-owned evaluation records.
+fn permanent_delete_row(tx: &Transaction<'_>, id: &str) -> Result<(), AppError> {
+    crate::services::reference::mark_incoming_missing(tx, id)?;
+    tx.execute(
+        "DELETE FROM prompt_label_history WHERE prompt_id = ?1",
+        [id],
+    )
+    .map_err(|e| db_err("failed to delete prompt label history", e))?;
     let affected = tx
-        .execute("DELETE FROM prompts WHERE id = ?1", [id])
-        .map_err(|e| db_err("failed to delete prompt", e))?;
+        .execute(
+            "DELETE FROM prompts WHERE id = ?1 AND deleted_at IS NOT NULL",
+            [id],
+        )
+        .map_err(|e| db_err("failed to permanently delete prompt", e))?;
     if affected == 0 {
-        return Err(AppError::not_found(format!("prompt `{id}` not found")));
+        return Err(AppError::conflict(
+            "move prompt to Trash before permanently deleting it",
+        ));
+    }
+    Ok(())
+}
+
+/// Moves an active prompt to Trash without mutating its revisions, metadata,
+/// folder assignment, or incoming reference edges.
+pub fn move_to_trash(conn: &Connection, id: &str, unlocked: bool) -> Result<(), AppError> {
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
+        .map_err(|e| db_err("failed to begin move-to-trash transaction", e))?;
+    apply_one(&tx, id, None, BatchChange::Trash, unlocked)?;
+    tx.commit()
+        .map_err(|e| db_err("failed to commit move-to-trash transaction", e))
+}
+
+/// Restores a trashed prompt back to the Active Library losslessly.
+pub fn restore_from_trash(conn: &Connection, id: &str, unlocked: bool) -> Result<(), AppError> {
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
+        .map_err(|e| db_err("failed to begin restore-from-trash transaction", e))?;
+    apply_one(&tx, id, None, BatchChange::Restore, unlocked)?;
+    tx.commit()
+        .map_err(|e| db_err("failed to commit restore-from-trash transaction", e))
+}
+
+/// Permanently deletes a single authorized trashed prompt.
+pub fn delete_permanent(conn: &Connection, id: &str, unlocked: bool) -> Result<(), AppError> {
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
+        .map_err(|e| db_err("failed to begin permanent-delete transaction", e))?;
+    delete_permanent_in_tx(&tx, id, unlocked)?;
+    tx.commit()
+        .map_err(|e| db_err("failed to commit permanent-delete transaction", e))
+}
+
+pub(crate) fn delete_permanent_in_tx(
+    tx: &Transaction<'_>,
+    id: &str,
+    unlocked: bool,
+) -> Result<(), AppError> {
+    apply_one(tx, id, None, BatchChange::PermanentDelete, unlocked)
+}
+
+/// Permanently deletes every trashed prompt atomically. Refuses with
+/// `UNAUTHORIZED` (deleting zero rows) if Trash holds any private prompt while
+/// locked.
+pub fn empty_trash(conn: &Connection, unlocked: bool) -> Result<u64, AppError> {
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
+        .map_err(|e| db_err("failed to begin empty-trash transaction", e))?;
+    if !unlocked {
+        let has_private: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM prompts WHERE deleted_at IS NOT NULL AND is_private = 1)",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(|e| db_err("failed to inspect trashed private prompts", e))?;
+        if has_private {
+            return Err(AppError::unauthorized(
+                "Unlock the library before emptying Trash.",
+            ));
+        }
+    }
+    let ids: Vec<String> = {
+        let mut stmt = tx
+            .prepare("SELECT id FROM prompts WHERE deleted_at IS NOT NULL")
+            .map_err(|e| db_err("failed to list trashed prompts", e))?;
+        let rows = stmt
+            .query_map([], |row| row.get(0))
+            .map_err(|e| db_err("failed to read trashed prompts", e))?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(|e| db_err("failed to collect trashed prompts", e))?
+    };
+    for id in &ids {
+        permanent_delete_row(&tx, id)?;
     }
     tx.commit()
-        .map_err(|e| db_err("failed to commit delete-prompt transaction", e))?;
-    Ok(())
+        .map_err(|e| db_err("failed to commit empty-trash transaction", e))?;
+    Ok(ids.len() as u64)
 }
 
 /// Clones a prompt, preserving private ciphertext and starting new revision history.
 pub fn duplicate(conn: &Connection, id: &str) -> Result<Prompt, AppError> {
+    duplicate_with_title(conn, id, None)
+}
+
+/// Clones a prompt using an optional trimmed custom title, preserving stored
+/// outgoing references by target identity for both public and private prompts.
+pub fn duplicate_with_title(
+    conn: &Connection,
+    id: &str,
+    title: Option<&str>,
+) -> Result<Prompt, AppError> {
+    let custom_title = match title {
+        Some(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return Err(AppError::validation("title is required"));
+            }
+            Some(trimmed)
+        }
+        None => None,
+    };
     let source = get(conn, id)?;
     let duplicate_id = uuid::Uuid::new_v4().to_string();
     let now = now_millis();
-    let title = format!("{} copy", source.title);
+    let title = custom_title.map_or_else(|| format!("{} copy", source.title), str::to_owned);
     let tx = conn
         .unchecked_transaction()
         .map_err(|error| db_err("failed to begin duplicate transaction", error))?;
@@ -1007,15 +1124,7 @@ pub fn duplicate(conn: &Connection, id: &str) -> Result<Prompt, AppError> {
         PromptRevisionSource::Create,
         None,
     )?;
-    if source.is_private {
-        crate::services::reference::copy_outgoing(&tx, &source.id, &duplicate_id)?;
-    } else {
-        crate::services::reference::resolve_and_store(
-            &tx,
-            &duplicate_id,
-            &crate::services::reference::ReferenceScan::from_prompt(&source),
-        )?;
-    }
+    crate::services::reference::copy_outgoing(&tx, &source.id, &duplicate_id)?;
     tx.commit()
         .map_err(|error| db_err("failed to commit duplicate transaction", error))?;
     get(conn, &duplicate_id)
@@ -1025,7 +1134,9 @@ pub fn duplicate(conn: &Connection, id: &str) -> Result<Prompt, AppError> {
 pub enum BatchChange<'a> {
     Move(Option<&'a str>),
     AddTags(&'a [String]),
-    Delete,
+    Trash,
+    Restore,
+    PermanentDelete,
 }
 
 /// Read targets only after acquiring the write lock. A stale, deleted or
@@ -1051,15 +1162,19 @@ pub(crate) fn apply_one(
     change: BatchChange<'_>,
     unlocked: bool,
 ) -> Result<(), AppError> {
-    let (current, private): (i64, bool) = tx
+    let (current, private, deleted_at): (i64, bool, Option<i64>) = tx
         .query_row(
-            "SELECT current_version, is_private FROM prompts WHERE id = ?1",
+            "SELECT current_version, is_private, deleted_at FROM prompts WHERE id = ?1",
             [id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()
         .map_err(|e| db_err("failed to check batch target", e))?
         .ok_or_else(|| AppError::not_found("missing batch target"))?;
+    let active_only = matches!(change, BatchChange::Move(_) | BatchChange::AddTags(_));
+    if active_only && deleted_at.is_some() {
+        return Err(AppError::not_found("missing batch target"));
+    }
     if private && !unlocked {
         return Err(AppError::unauthorized("Unlock the library before editing."));
     }
@@ -1067,16 +1182,41 @@ pub(crate) fn apply_one(
         return Err(AppError::conflict("batch target changed"));
     }
     let note = match change {
-        BatchChange::Delete => {
-            crate::services::reference::mark_incoming_missing(tx, id)?;
-            tx.execute("DELETE FROM prompts WHERE id = ?1", [id])
-                .map_err(|e| db_err("failed to delete prompt", e))?;
+        BatchChange::Trash => {
+            if deleted_at.is_some() {
+                return Err(AppError::conflict("prompt is already in Trash"));
+            }
+            tx.execute(
+                "UPDATE prompts SET deleted_at = ?1 WHERE id = ?2 AND deleted_at IS NULL",
+                params![now_millis(), id],
+            )
+            .map_err(|e| db_err("failed to move prompt to Trash", e))?;
+            return Ok(());
+        }
+        BatchChange::Restore => {
+            if deleted_at.is_none() {
+                return Err(AppError::conflict("prompt is not in Trash"));
+            }
+            tx.execute(
+                "UPDATE prompts SET deleted_at = NULL WHERE id = ?1 AND deleted_at IS NOT NULL",
+                [id],
+            )
+            .map_err(|e| db_err("failed to restore prompt from Trash", e))?;
+            return Ok(());
+        }
+        BatchChange::PermanentDelete => {
+            if deleted_at.is_none() {
+                return Err(AppError::conflict(
+                    "move prompt to Trash before permanently deleting it",
+                ));
+            }
+            permanent_delete_row(tx, id)?;
             return Ok(());
         }
         BatchChange::Move(folder) => {
             let changed = tx
                 .execute(
-                    "UPDATE prompts SET folder_id = ?1, updated_at = ?2 WHERE id = ?3 AND folder_id IS NOT ?1",
+                    "UPDATE prompts SET folder_id = ?1, updated_at = ?2 WHERE id = ?3 AND deleted_at IS NULL AND folder_id IS NOT ?1",
                     params![folder, now_millis(), id],
                 )
                 .map_err(|e| db_err("failed to move prompt", e))?;
@@ -1087,9 +1227,11 @@ pub(crate) fn apply_one(
         }
         BatchChange::AddTags(tags) => {
             let raw: String = tx
-                .query_row("SELECT tags FROM prompts WHERE id = ?1", [id], |row| {
-                    row.get(0)
-                })
+                .query_row(
+                    "SELECT tags FROM prompts WHERE id = ?1 AND deleted_at IS NULL",
+                    [id],
+                    |row| row.get(0),
+                )
                 .map_err(|e| db_err("failed to read tags", e))?;
             let mut next: Vec<String> =
                 serde_json::from_str(&raw).map_err(|_| AppError::parse("invalid prompt tags"))?;
@@ -1107,7 +1249,7 @@ pub(crate) fn apply_one(
                 return Ok(());
             }
             tx.execute(
-                "UPDATE prompts SET tags = ?1, updated_at = ?2 WHERE id = ?3",
+                "UPDATE prompts SET tags = ?1, updated_at = ?2 WHERE id = ?3 AND deleted_at IS NULL",
                 params![json_array(&next), now_millis(), id],
             )
             .map_err(|e| db_err("failed to tag prompt", e))?;
@@ -1123,6 +1265,136 @@ pub(crate) fn apply_one(
         None,
     )?;
     Ok(())
+}
+
+fn trash_sort_column(field: TrashSortField) -> &'static str {
+    match field {
+        TrashSortField::DeletedAt => "prompts.deleted_at",
+        TrashSortField::Title => "prompts.title",
+    }
+}
+
+/// Non-FTS Trash listing and case-insensitive substring search over public
+/// title, unlocked description, and tags. Locked private descriptions are
+/// redacted before matching so ciphertext and plaintext are never probed.
+pub fn search_trash_secure(
+    conn: &Connection,
+    encryption: &Mutex<EncryptionState>,
+    query: TrashSearchQuery,
+) -> Result<PromptPage, AppError> {
+    let key = crate::services::security::unlocked_key(encryption)?;
+    library_snapshot(conn, |snapshot| {
+        let limit = query.limit.map(|l| l.clamp(1, 100)).unwrap_or(50);
+        let offset = query.offset.unwrap_or(0);
+        let field = query.sort_by.unwrap_or_default();
+        let order = query.sort_order.unwrap_or_default();
+        let needle = query
+            .keyword
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_lowercase);
+        let sql = format!(
+            "SELECT prompts.id, prompts.title, prompts.description, prompts.prompt_type, \
+             prompts.type_definition_id, prompts.tags, prompts.folder_id, prompts.is_favorite, \
+             prompts.is_pinned, prompts.is_private, prompts.current_version, prompts.usage_count, \
+             prompts.created_at, prompts.updated_at, prompts.deleted_at \
+             FROM prompts WHERE prompts.deleted_at IS NOT NULL \
+             ORDER BY {} {}, prompts.id ASC",
+            trash_sort_column(field),
+            sort_direction(order)
+        );
+        let mut stmt = snapshot
+            .prepare(&sql)
+            .map_err(|e| db_err("failed to prepare trash search", e))?;
+        let rows = stmt
+            .query_map([], crate::storage::mapping::trash_list_item_from_row)
+            .map_err(|e| db_err("failed to query trashed prompts", e))?;
+        let raw_items = rows
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(|e| db_err("failed to map trashed prompt rows", e))?;
+        if let Some(needle) = needle {
+            let mut matched = Vec::new();
+            for item in raw_items {
+                let item = present_list_item(item, key.as_deref())?;
+                let title_hit = item.title.to_lowercase().contains(&needle);
+                let desc_hit = item
+                    .description
+                    .as_deref()
+                    .is_some_and(|desc| desc.to_lowercase().contains(&needle));
+                let tag_hit = item
+                    .tags
+                    .iter()
+                    .any(|tag| tag.to_lowercase().contains(&needle));
+                if title_hit || desc_hit || tag_hit {
+                    matched.push(item);
+                }
+            }
+            let total = matched.len() as u64;
+            let items: Vec<PromptListItem> = matched
+                .into_iter()
+                .skip(offset as usize)
+                .take(limit as usize)
+                .collect();
+            let has_more = u64::from(offset) + (items.len() as u64) < total;
+            Ok(PromptPage {
+                items,
+                total,
+                limit,
+                offset,
+                has_more,
+            })
+        } else {
+            let total = raw_items.len() as u64;
+            let items = raw_items
+                .into_iter()
+                .skip(offset as usize)
+                .take(limit as usize)
+                .map(|item| present_list_item(item, key.as_deref()))
+                .collect::<Result<Vec<_>, _>>()?;
+            let has_more = u64::from(offset) + (items.len() as u64) < total;
+            Ok(PromptPage {
+                items,
+                total,
+                limit,
+                offset,
+                has_more,
+            })
+        }
+    })
+}
+
+/// Authorized read-only detail projection for a trashed prompt, carrying
+/// `deleted_at`, surviving `folder_name`, and redacted-when-locked content.
+pub fn get_trash_detail(
+    conn: &Connection,
+    key: Option<&[u8]>,
+    id: &str,
+) -> Result<TrashPromptDetail, AppError> {
+    let row = conn
+        .query_row(
+            "SELECT p.*, f.name AS folder_name \
+             FROM prompts p \
+             LEFT JOIN folders f ON f.id = p.folder_id \
+             WHERE p.id = ?1 AND p.deleted_at IS NOT NULL",
+            [id],
+            |row| {
+                let prompt = prompt_from_row(row)?;
+                let deleted_at =
+                    crate::storage::time::millis_to_iso8601(row.get::<_, i64>("deleted_at")?);
+                let folder_name: Option<String> = row.get("folder_name")?;
+                Ok((prompt, deleted_at, folder_name))
+            },
+        )
+        .optional()
+        .map_err(|e| db_err("failed to read trashed prompt detail", e))?
+        .ok_or_else(|| AppError::not_found(format!("trashed prompt `{id}` not found")))?;
+    let (prompt, deleted_at, folder_name) = row;
+    Ok(TrashPromptDetail {
+        prompt: present_prompt(prompt, key)?,
+        deleted_at,
+        folder_name,
+    })
 }
 
 // --- search (task 4.3; Req 5.3–5.10) ---------------------------------------
@@ -1166,10 +1438,10 @@ pub(crate) fn suggestions(conn: &Connection, keyword: &str) -> Result<Vec<Sugges
     let sql = if expression.is_some() {
         "SELECT prompts.id, prompts.title FROM prompts
          JOIN prompts_fts ON prompts_fts.rowid = prompts.rowid
-         WHERE prompts_fts MATCH ?1
+         WHERE prompts_fts MATCH ?1 AND prompts.deleted_at IS NULL
          ORDER BY prompts.updated_at DESC, prompts.id ASC LIMIT 5"
     } else {
-        "SELECT id, title FROM prompts ORDER BY updated_at DESC, id ASC LIMIT 5"
+        "SELECT id, title FROM prompts WHERE deleted_at IS NULL ORDER BY updated_at DESC, id ASC LIMIT 5"
     };
     let mut statement = conn
         .prepare(sql)
@@ -1252,7 +1524,7 @@ pub(crate) fn search_scoped(
         from_sql.push_str(" JOIN prompts_fts ON prompts_fts.rowid = prompts.rowid");
     }
 
-    let mut clauses: Vec<&str> = Vec::new();
+    let mut clauses: Vec<&str> = vec!["prompts.deleted_at IS NULL"];
     let mut params: Vec<rusqlite::types::Value> = Vec::new();
 
     if matches!(scope, SearchScope::NonPrivate) {
@@ -1500,7 +1772,7 @@ pub fn increment_usage(conn: &Connection, id: &str) -> Result<PromptUsage, AppEr
         .map_err(|e| db_err("failed to begin increment-usage transaction", e))?;
     let usage_count: i64 = tx
         .query_row(
-            "UPDATE prompts SET usage_count = usage_count + 1 WHERE id = ?1 RETURNING usage_count",
+            "UPDATE prompts SET usage_count = usage_count + 1 WHERE id = ?1 AND deleted_at IS NULL RETURNING usage_count",
             [id],
             |row| row.get(0),
         )
@@ -1527,7 +1799,7 @@ pub fn increment_usage(conn: &Connection, id: &str) -> Result<PromptUsage, AppEr
 /// break tag aggregation. Shared with the Dashboard_Service's tag distribution.
 pub(crate) fn tag_rows(conn: &Connection) -> Result<Vec<(String, Vec<String>)>, AppError> {
     let mut stmt = conn
-        .prepare("SELECT id, tags FROM prompts")
+        .prepare("SELECT id, tags FROM prompts WHERE deleted_at IS NULL")
         .map_err(|e| db_err("failed to prepare tag query", e))?;
     let rows = stmt
         .query_map([], |row| {
@@ -1599,7 +1871,8 @@ pub(crate) fn apply_tag(
         let mut statement = tx
             .prepare(
                 "SELECT id, tags, is_private FROM prompts
-                 WHERE EXISTS (SELECT 1 FROM json_each(prompts.tags) WHERE value = ?1)",
+                 WHERE deleted_at IS NULL
+                   AND EXISTS (SELECT 1 FROM json_each(prompts.tags) WHERE value = ?1)",
             )
             .map_err(|e| db_err("failed to prepare tag change", e))?;
         let rows = statement
@@ -2018,19 +2291,30 @@ mod tests {
         let conn = pool.get().unwrap();
         let created = create(&conn, sample_create()).unwrap();
 
-        delete(&conn, &created.id).unwrap();
+        assert_eq!(
+            delete_permanent(&conn, &created.id, false)
+                .unwrap_err()
+                .code,
+            ErrorCode::Conflict
+        );
+        move_to_trash(&conn, &created.id, false).unwrap();
         assert_eq!(
             get(&conn, &created.id).unwrap_err().code,
             ErrorCode::NotFound
         );
         assert!(list(&conn).unwrap().is_empty());
+        assert_eq!(counts(&conn).unwrap().trash, 1);
+        delete_permanent(&conn, &created.id, false).unwrap();
+        assert_eq!(counts(&conn).unwrap().trash, 0);
     }
 
     #[test]
     fn delete_missing_id_returns_not_found() {
         let pool = schema_pool();
         let conn = pool.get().unwrap();
-        let err = delete(&conn, "missing").unwrap_err();
+        let err = move_to_trash(&conn, "missing", false).unwrap_err();
+        assert_eq!(err.code, ErrorCode::NotFound);
+        let err = delete_permanent(&conn, "missing", false).unwrap_err();
         assert_eq!(err.code, ErrorCode::NotFound);
     }
 
@@ -2050,12 +2334,24 @@ mod tests {
             .unwrap();
         assert_eq!(before, 1);
 
-        delete(&conn, &created.id).unwrap();
+        move_to_trash(&conn, &created.id, false).unwrap();
+        let trashed_versions: i64 = conn
+            .query_row("SELECT COUNT(*) FROM prompt_versions", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(
+            trashed_versions, 1,
+            "moving a prompt to Trash should preserve its versions"
+        );
+
+        delete_permanent(&conn, &created.id, false).unwrap();
 
         let after: i64 = conn
             .query_row("SELECT COUNT(*) FROM prompt_versions", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(after, 0, "deleting a prompt should cascade to its versions");
+        assert_eq!(
+            after, 0,
+            "permanently deleting a trashed prompt should cascade to its versions"
+        );
     }
 
     #[test]
@@ -2117,12 +2413,13 @@ mod tests {
         assert_eq!(get(&conn, &first.id).unwrap(), before);
 
         selected.remove("missing");
-        apply_batch(&conn, &selected, BatchChange::Delete, false).unwrap();
+        apply_batch(&conn, &selected, BatchChange::Trash, false).unwrap();
         assert_eq!(get(&conn, &first.id).unwrap_err().code, ErrorCode::NotFound);
         assert_eq!(
             get(&conn, &second.id).unwrap_err().code,
             ErrorCode::NotFound
         );
+        assert_eq!(counts(&conn).unwrap().trash, 2);
     }
 
     // --- copy + tag operation tests (task 4.2; Req 6.8–6.11) ---------------
@@ -2382,11 +2679,31 @@ mod tests {
         let conn = pool.get().unwrap();
         let target = create_tagged(&conn, "A", "body-a", &[]);
         let source = create_tagged(&conn, "S", "see @@A", &[]);
-        let selected = BTreeMap::from([(target.id, target.current_version)]);
-        apply_batch(&conn, &selected, BatchChange::Delete, false).unwrap();
+        let selected = BTreeMap::from([(target.id.clone(), target.current_version)]);
+        apply_batch(&conn, &selected, BatchChange::Trash, false).unwrap();
+        let trashed = crate::services::reference::list(&conn, &source.id).unwrap();
+        assert_eq!(trashed.outgoing[0].resolution, "missing");
+        assert!(trashed.outgoing[0].target_prompt_id.is_none());
+        let stored: (Option<String>, String) = conn
+            .query_row(
+                "SELECT target_prompt_id, resolution FROM prompt_references WHERE source_prompt_id = ?1",
+                params![source.id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(stored, (Some(target.id), "resolved".to_string()));
+        apply_batch(&conn, &selected, BatchChange::PermanentDelete, false).unwrap();
         let listed = crate::services::reference::list(&conn, &source.id).unwrap();
         assert_eq!(listed.outgoing[0].resolution, "missing");
         assert!(listed.outgoing[0].target_prompt_id.is_none());
+        let stored_after: (Option<String>, String) = conn
+            .query_row(
+                "SELECT target_prompt_id, resolution FROM prompt_references WHERE source_prompt_id = ?1",
+                params![source.id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(stored_after, (None, "missing".to_string()));
     }
 
     #[test]
@@ -2955,8 +3272,8 @@ mod tests {
         .unwrap();
         assert_eq!(titles(&after), vec!["Zephyr Engine".to_string()]);
 
-        // Delete, then search: no longer findable.
-        delete(&conn, &created.id).unwrap();
+        // Move to Trash, then search: no longer findable.
+        move_to_trash(&conn, &created.id, false).unwrap();
         let gone = search(
             &conn,
             SearchQuery {
@@ -3325,5 +3642,420 @@ mod tests {
         .unwrap();
         assert_eq!(cleared.prompt_type, PromptType::Text);
         assert_eq!(cleared.type_definition_id, None);
+    }
+
+    #[test]
+    fn trash_lifecycle_is_lossless_and_isolates_active_surfaces() {
+        let pool = schema_pool();
+        let conn = pool.get().unwrap();
+        crate::storage::fts::init_fts(&conn).unwrap();
+        let folder = crate::services::folder::create(
+            &conn,
+            crate::services::folder::CreateFolderInput {
+                name: "Work".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let kept = create(
+            &conn,
+            PromptCreate {
+                title: "Active Alpha".into(),
+                user_prompt: "Active body".into(),
+                tags: Some(vec!["shared".into(), "active-only".into()]),
+                folder_id: Some(folder.id.clone()),
+                is_favorite: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let target = create(
+            &conn,
+            PromptCreate {
+                title: "Trashed Beta".into(),
+                description: Some("Findable description".into()),
+                user_prompt: "Trashed body".into(),
+                tags: Some(vec!["shared".into(), "trash-only".into()]),
+                folder_id: Some(folder.id.clone()),
+                is_favorite: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        increment_usage(&conn, &target.id).unwrap();
+        let rev_before = crate::services::version::list(&conn, &target.id).unwrap();
+        conn.execute(
+            "INSERT INTO test_sets (id, name, created_at, updated_at) VALUES ('ts1', 'Set', 0, 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO prompt_labels (prompt_id, label, prompt_revision_id, updated_at) VALUES (?1, 'candidate', ?2, 0)",
+            params![target.id, rev_before[0].id],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO prompt_label_history (id, prompt_id, label, from_revision_id, to_revision_id, action, created_at)
+             VALUES ('lh-target', ?1, 'candidate', NULL, ?2, 'move', 0),
+                    ('lh-kept', ?3, 'candidate', NULL, 'r-kept', 'move', 0)",
+            params![target.id, rev_before[0].id, kept.id],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO evaluation_runs (id, test_set_id, prompt_revision_ids, profile_revision_ids, evaluator_ids, status, total_cells, started_at, runtime_version)
+             VALUES ('er1', 'ts1', '[]', '[]', '[]', 'success', 1, 0, 'evaluation-v1')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO evaluation_cells (id, evaluation_run_id, prompt_revision_id, profile_revision_id, test_case_id, status, cache_key, sort_order)
+             VALUES ('ec1', 'er1', ?1, 'prof', 'case', 'success', 'k', 0)",
+            [&rev_before[0].id],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO prompt_runs (id, prompt_revision_id, profile_revision_id, status, started_at)
+             VALUES ('pr1', ?1, 'prof', 'success', 0)",
+            [&rev_before[0].id],
+        )
+        .unwrap();
+
+        move_to_trash(&conn, &target.id, false).unwrap();
+
+        // Active-only direct-by-ID and collection isolation.
+        assert_eq!(
+            get(&conn, &target.id).unwrap_err().code,
+            ErrorCode::NotFound
+        );
+        assert_eq!(
+            get_non_private(&conn, &target.id).unwrap_err().code,
+            ErrorCode::NotFound
+        );
+        assert_eq!(
+            copy(&conn, &target.id, &HashMap::new()).unwrap_err().code,
+            ErrorCode::NotFound
+        );
+        assert_eq!(
+            duplicate(&conn, &target.id).unwrap_err().code,
+            ErrorCode::NotFound
+        );
+        assert_eq!(
+            update(
+                &conn,
+                &target.id,
+                PromptUpdate {
+                    title: Some("Nope".into()),
+                    ..Default::default()
+                }
+            )
+            .unwrap_err()
+            .code,
+            ErrorCode::NotFound
+        );
+        assert_eq!(
+            set_favorite(&conn, &target.id, false).unwrap_err().code,
+            ErrorCode::NotFound
+        );
+        assert_eq!(
+            increment_usage(&conn, &target.id).unwrap_err().code,
+            ErrorCode::NotFound
+        );
+        assert_eq!(
+            crate::services::version::create(&conn, &target.id, None)
+                .unwrap_err()
+                .code,
+            ErrorCode::NotFound
+        );
+        assert_eq!(
+            crate::services::version::rollback(&conn, &target.id, 1)
+                .unwrap_err()
+                .code,
+            ErrorCode::NotFound
+        );
+        assert_eq!(
+            crate::services::agent_tags::add(&conn, &target.id, &["x".into()])
+                .unwrap_err()
+                .code,
+            ErrorCode::NotFound
+        );
+        assert_eq!(
+            crate::services::evaluation::authorize_labels(&conn, &target.id, true)
+                .unwrap_err()
+                .code,
+            ErrorCode::NotFound
+        );
+        assert_eq!(
+            apply_batch(
+                &conn,
+                &BTreeMap::from([(target.id.clone(), target.current_version)]),
+                BatchChange::Move(None),
+                true,
+            )
+            .unwrap_err()
+            .code,
+            ErrorCode::NotFound
+        );
+        assert_eq!(
+            apply_batch(
+                &conn,
+                &BTreeMap::from([(target.id.clone(), target.current_version)]),
+                BatchChange::AddTags(&["new".into()]),
+                true,
+            )
+            .unwrap_err()
+            .code,
+            ErrorCode::NotFound
+        );
+        assert_eq!(
+            delete_permanent(&conn, &kept.id, true).unwrap_err().code,
+            ErrorCode::Conflict
+        );
+        assert_eq!(
+            move_to_trash(&conn, &target.id, true).unwrap_err().code,
+            ErrorCode::Conflict
+        );
+        assert_eq!(
+            restore_from_trash(&conn, &kept.id, true).unwrap_err().code,
+            ErrorCode::Conflict
+        );
+
+        let counts = counts(&conn).unwrap();
+        assert_eq!(counts.total, 1);
+        assert_eq!(counts.favorites, 1);
+        assert_eq!(counts.trash, 1);
+        assert_eq!(counts.folders.get(&folder.id), Some(&1));
+        assert_eq!(counts.tags.get("shared"), Some(&1));
+        assert!(!counts.tags.contains_key("trash-only"));
+        assert_eq!(tag_list(&conn).unwrap(), vec!["active-only", "shared"]);
+        assert!(suggestions(&conn, "Beta").unwrap().is_empty());
+        assert_eq!(suggestions(&conn, "").unwrap().len(), 1);
+        assert_eq!(search(&conn, SearchQuery::default()).unwrap().total, 1);
+
+        // Tag rename/delete ignore trashed rows.
+        tag_rename(&conn, "trash-only", "renamed").unwrap();
+        tag_rename(&conn, "shared", "common").unwrap();
+        let detail = get_trash_detail(&conn, None, &target.id).unwrap();
+        assert_eq!(detail.folder_name.as_deref(), Some("Work"));
+        assert_eq!(detail.prompt.tags, vec!["shared", "trash-only"]);
+
+        // Restore is lossless.
+        restore_from_trash(&conn, &target.id, false).unwrap();
+        let restored = get(&conn, &target.id).unwrap();
+        assert_eq!(restored.folder_id.as_deref(), Some(folder.id.as_str()));
+        assert_eq!(restored.usage_count, 1);
+        assert_eq!(restored.updated_at, target.updated_at);
+        assert_eq!(
+            crate::services::version::list(&conn, &target.id).unwrap(),
+            rev_before
+        );
+
+        // Trash -> delete folder clears trashed folder_id without error; active gets unassignment revision.
+        move_to_trash(&conn, &target.id, false).unwrap();
+        crate::services::folder::change(
+            &conn,
+            None,
+            crate::services::folder::FolderChange::Delete(folder.id),
+            true,
+        )
+        .unwrap();
+        let kept_after = get(&conn, &kept.id).unwrap();
+        assert_eq!(kept_after.folder_id, None);
+        // Revision 2 came from tag_rename("shared", "common"); revision 3 from folder deletion.
+        assert_eq!(kept_after.current_version, kept.current_version + 2);
+        let detail_after_folder = get_trash_detail(&conn, None, &target.id).unwrap();
+        assert_eq!(detail_after_folder.folder_name, None);
+        assert_eq!(detail_after_folder.prompt.folder_id, None);
+
+        // Permanent delete removes owned rows and target label history while preserving evaluation tables and kept history.
+        delete_permanent(&conn, &target.id, false).unwrap();
+        let count_of = |table: &str, where_sql: &str| -> i64 {
+            conn.query_row(
+                &format!("SELECT COUNT(*) FROM {table} WHERE {where_sql}"),
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            count_of("prompt_versions", &format!("prompt_id = '{}'", target.id)),
+            0
+        );
+        assert_eq!(count_of("prompt_runs", "id = 'pr1'"), 0);
+        assert_eq!(
+            count_of("prompt_labels", &format!("prompt_id = '{}'", target.id)),
+            0
+        );
+        assert_eq!(
+            count_of(
+                "prompt_usage_events",
+                &format!("prompt_id = '{}'", target.id)
+            ),
+            0
+        );
+        assert_eq!(count_of("prompt_label_history", "id = 'lh-target'"), 0);
+        assert_eq!(count_of("prompt_label_history", "id = 'lh-kept'"), 1);
+        assert_eq!(count_of("evaluation_runs", "id = 'er1'"), 1);
+        assert_eq!(count_of("evaluation_cells", "id = 'ec1'"), 1);
+    }
+
+    #[test]
+    fn trash_batch_version_checks_and_atomic_rollback() {
+        let pool = schema_pool();
+        let conn = pool.get().unwrap();
+        let first = create_tagged(&conn, "First", "body", &[]);
+        let second = create_tagged(&conn, "Second", "body", &[]);
+        let selected = BTreeMap::from([
+            (first.id.clone(), first.current_version),
+            (second.id.clone(), second.current_version),
+        ]);
+        // Permanent delete rejects active rows.
+        assert_eq!(
+            apply_batch(&conn, &selected, BatchChange::PermanentDelete, true)
+                .unwrap_err()
+                .code,
+            ErrorCode::Conflict
+        );
+        // Stale version rolls back entire batch.
+        let mut stale = selected.clone();
+        stale.insert(second.id.clone(), second.current_version + 9);
+        assert_eq!(
+            apply_batch(&conn, &stale, BatchChange::Trash, true)
+                .unwrap_err()
+                .code,
+            ErrorCode::Conflict
+        );
+        assert!(get(&conn, &first.id).is_ok());
+
+        apply_batch(&conn, &selected, BatchChange::Trash, true).unwrap();
+        assert_eq!(counts(&conn).unwrap().trash, 2);
+        apply_batch(&conn, &selected, BatchChange::Restore, true).unwrap();
+        assert_eq!(counts(&conn).unwrap().total, 2);
+        apply_batch(&conn, &selected, BatchChange::Trash, true).unwrap();
+        apply_batch(&conn, &selected, BatchChange::PermanentDelete, true).unwrap();
+        assert_eq!(counts(&conn).unwrap().trash, 0);
+        assert_eq!(counts(&conn).unwrap().total, 0);
+    }
+
+    #[test]
+    fn trash_enforces_private_lock_search_redaction_and_rekeying() {
+        let pool = schema_pool();
+        let conn = pool.get().unwrap();
+        let encryption = Mutex::new(EncryptionState::default());
+        crate::services::security::set_master_password(&conn, &encryption, "old-passphrase")
+            .unwrap();
+        let public = create(
+            &conn,
+            PromptCreate {
+                title: "Public Item".into(),
+                description: Some("Visible hint".into()),
+                user_prompt: "open".into(),
+                tags: Some(vec!["alpha".into()]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let secret = create_secure(
+            &conn,
+            &encryption,
+            PromptCreate {
+                title: "Secret Note".into(),
+                description: Some("needle-in-ciphertext".into()),
+                user_prompt: "classified-body".into(),
+                tags: Some(vec!["beta".into()]),
+                is_private: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        move_to_trash(&conn, &public.id, true).unwrap();
+        // Locked private operations deny with UNAUTHORIZED.
+        crate::services::security::lock(&encryption).unwrap();
+        assert_eq!(
+            move_to_trash(&conn, &secret.id, false).unwrap_err().code,
+            ErrorCode::Unauthorized
+        );
+        crate::services::security::unlock(&conn, &encryption, "old-passphrase").unwrap();
+        move_to_trash(&conn, &secret.id, true).unwrap();
+        crate::services::security::lock(&encryption).unwrap();
+        assert_eq!(
+            restore_from_trash(&conn, &secret.id, false)
+                .unwrap_err()
+                .code,
+            ErrorCode::Unauthorized
+        );
+        assert_eq!(
+            delete_permanent(&conn, &secret.id, false).unwrap_err().code,
+            ErrorCode::Unauthorized
+        );
+        // Mixed public + locked private Empty Trash rejects with zero rows deleted.
+        assert_eq!(
+            empty_trash(&conn, false).unwrap_err().code,
+            ErrorCode::Unauthorized
+        );
+        assert_eq!(counts(&conn).unwrap().trash, 2);
+
+        // Trash search redacts locked descriptions and never matches locked description text.
+        let hidden = search_trash_secure(
+            &conn,
+            &encryption,
+            TrashSearchQuery {
+                keyword: Some("NEEDLE-IN-CIPHERTEXT".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(hidden.total, 0);
+        let by_title = search_trash_secure(
+            &conn,
+            &encryption,
+            TrashSearchQuery {
+                sort_by: Some(TrashSortField::Title),
+                sort_order: Some(SortOrder::Asc),
+                limit: Some(1),
+                offset: Some(0),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(by_title.total, 2);
+        assert!(by_title.has_more);
+        assert_eq!(by_title.items[0].id, public.id);
+        let locked_detail = get_trash_detail(&conn, None, &secret.id).unwrap();
+        assert!(locked_detail.prompt.is_locked);
+        assert!(locked_detail.prompt.description.is_none());
+        assert!(locked_detail.prompt.user_prompt.is_empty());
+
+        // Rotating the master password re-keys trashed private prompts.
+        crate::services::security::change_master_password(
+            &conn,
+            &encryption,
+            "old-passphrase",
+            "new-passphrase",
+        )
+        .unwrap();
+        let unlocked_match = search_trash_secure(
+            &conn,
+            &encryption,
+            TrashSearchQuery {
+                keyword: Some("NEEDLE".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(unlocked_match.total, 1);
+        assert_eq!(unlocked_match.items[0].id, secret.id);
+        assert_eq!(
+            unlocked_match.items[0].description.as_deref(),
+            Some("needle-in-ciphertext")
+        );
+        let key = crate::services::security::unlocked_key(&encryption).unwrap();
+        let unlocked_detail = get_trash_detail(&conn, key.as_deref(), &secret.id).unwrap();
+        assert!(!unlocked_detail.prompt.is_locked);
+        assert_eq!(unlocked_detail.prompt.user_prompt, "classified-body");
+
+        // Unlocked Empty Trash deletes both rows cleanly.
+        assert_eq!(empty_trash(&conn, true).unwrap(), 2);
+        assert_eq!(counts(&conn).unwrap().trash, 0);
     }
 }

@@ -123,9 +123,11 @@ impl Session {
         if Some(source) == target {
             return;
         }
-        let Some(mut request) =
-            self.request_organization(Goal::Folder(Some(source.to_owned())), self.search_field)
-        else {
+        let Some(mut request) = self.request_organization(
+            Goal::Folder(Some(source.to_owned())),
+            TargetScope::Batch,
+            self.search_field,
+        ) else {
             return;
         };
         let Some(folder) = request.folder() else {

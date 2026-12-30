@@ -22,7 +22,7 @@ use prompthub_core::{
 };
 use prompthub_native::routes::modal_keys;
 
-use super::{Load, Session};
+use super::{Load, Origin, Session};
 use crate::{
     controls::{action, focus_ref, text_input, track_focus},
     design::Palette,
@@ -41,7 +41,9 @@ crate::catalog!(
     page,
     clear,
     delete,
+    move_to_trash,
     delete_prompts,
+    trash_note,
     cancel,
     failed,
     changed,
@@ -102,14 +104,32 @@ pub(super) enum Goal {
     Move,
     AddTags,
     Delete,
+    Restore,
+    PermanentDelete,
     Tag(String),
     DeleteTag(String),
     Folder(Option<String>),
     DeleteFolder(String),
 }
 
+pub(super) enum TargetScope {
+    Batch,
+    Single {
+        id: String,
+        title: SharedString,
+        revision: i64,
+        origin: Origin,
+    },
+}
+
+enum RequestScope {
+    Batch,
+    Single { title: SharedString, origin: Origin },
+}
+
 struct Request {
     goal: Goal,
+    scope: RequestScope,
     direct: bool,
     target: ElementRef,
     auth: Option<AuthorizationSnapshot>,
@@ -122,6 +142,8 @@ enum Write {
     Move(Option<String>),
     AddTags(Vec<String>),
     Delete,
+    Restore,
+    PermanentDelete,
     Tag(String, Option<String>),
     Folder(Arc<Vec<Folder>>, FolderChange),
 }
@@ -143,7 +165,9 @@ impl Write {
         match self {
             Self::Move(folder) => apply(BatchChange::Move(folder.as_deref())),
             Self::AddTags(tags) => apply(BatchChange::AddTags(&tags)),
-            Self::Delete => apply(BatchChange::Delete),
+            Self::Delete => apply(BatchChange::Trash),
+            Self::Restore => apply(BatchChange::Restore),
+            Self::PermanentDelete => apply(BatchChange::PermanentDelete),
             Self::Tag(old, new) => {
                 prompt_tag_at(&old, new.as_deref(), auth, state)?;
                 Ok(Committed::Tag(old, new))
@@ -218,6 +242,14 @@ impl Organization {
 
     pub fn contains(&self, id: &str) -> bool {
         self.selection.with(|ids| ids.contains_key(id))
+    }
+
+    pub fn contains_untracked(&self, id: &str) -> bool {
+        self.selection.with_untracked(|ids| ids.contains_key(id))
+    }
+
+    pub fn selected_count(&self) -> usize {
+        self.selection.with_untracked(|ids| ids.len())
     }
 
     pub fn toggle(&self, id: &str, revision: i64) {
@@ -376,6 +408,7 @@ impl Session {
             .flex_col()
             .flex_none()
             .child(dynamic(move || {
+                live.in_trash_reactive();
                 batch_mode.get().then(|| live.batch_controls(colors))
             }))
             .child(dynamic(move || {
@@ -461,30 +494,61 @@ impl Session {
                 .disabled(empty)
                 .disabled_style(|s| s.bg(rgb(colors.well()))),
             );
-        for (id, label, icon, goal) in [
-            ("batch-move", w.move_to, Icon::Move, Goal::Move),
-            ("batch-add", w.add, Icon::AddTags, Goal::AddTags),
-            ("batch-delete", w.delete, Icon::Delete, Goal::Delete),
-        ] {
-            let target = focus_ref();
-            let live = self.clone();
-            let folders = self.context.folders.value;
-            let needs_folders = matches!(goal, Goal::Move);
-            let saving = self.saving_favorite();
-            let blocked = computed(move || {
-                empty.get()
-                    || saving.get()
-                    || (needs_folders && !folders.with(|f| matches!(f, Load::Ready(_))))
-            });
-            bar = bar.child(
-                self.batch_command(label, icon, colors, move || {
-                    live.begin_organization(goal.clone(), target)
-                })
-                .test_id(id)
-                .element_ref(&target)
-                .disabled(blocked)
-                .disabled_style(|s| s.bg(rgb(colors.well()))),
-            );
+        let in_trash = self.in_trash();
+        if in_trash {
+            let trash_words = self.trash_words();
+            for (id, label, icon, goal) in [
+                (
+                    "batch-restore",
+                    trash_words.restore,
+                    Icon::Refresh,
+                    Goal::Restore,
+                ),
+                (
+                    "batch-delete-permanent",
+                    trash_words.permanent_delete,
+                    Icon::Delete,
+                    Goal::PermanentDelete,
+                ),
+            ] {
+                let target = focus_ref();
+                let live = self.clone();
+                bar = bar.child(
+                    self.batch_command(label, icon, colors, move || {
+                        live.begin_organization(goal.clone(), target)
+                    })
+                    .test_id(id)
+                    .element_ref(&target)
+                    .disabled(empty)
+                    .disabled_style(|s| s.bg(rgb(colors.well()))),
+                );
+            }
+        } else {
+            for (id, label, icon, goal) in [
+                ("batch-move", w.move_to, Icon::Move, Goal::Move),
+                ("batch-add", w.add, Icon::AddTags, Goal::AddTags),
+                ("batch-delete", w.move_to_trash, Icon::Delete, Goal::Delete),
+            ] {
+                let target = focus_ref();
+                let live = self.clone();
+                let folders = self.context.folders.value;
+                let needs_folders = matches!(goal, Goal::Move);
+                let saving = self.saving_favorite();
+                let blocked = computed(move || {
+                    empty.get()
+                        || saving.get()
+                        || (needs_folders && !folders.with(|f| matches!(f, Load::Ready(_))))
+                });
+                bar = bar.child(
+                    self.batch_command(label, icon, colors, move || {
+                        live.begin_organization(goal.clone(), target)
+                    })
+                    .test_id(id)
+                    .element_ref(&target)
+                    .disabled(blocked)
+                    .disabled_style(|s| s.bg(rgb(colors.well()))),
+                );
+            }
         }
         let notice = self.organize.notice;
         let design = self.panel.design;
@@ -545,6 +609,7 @@ impl Session {
             self.organize.error.set(None);
             self.organize.dialog.set(Some(Rc::new(Request {
                 goal,
+                scope: RequestScope::Batch,
                 direct: false,
                 target: request.target,
                 auth: request.auth,
@@ -555,13 +620,32 @@ impl Session {
         }
     }
 
-    pub(super) fn begin_organization(&self, goal: Goal, target: ElementRef) {
-        if let Some(request) = self.request_organization(goal, target) {
-            self.organize.dialog.set(Some(Rc::new(request)));
+    pub(super) fn begin_organization(self: &Rc<Self>, goal: Goal, target: ElementRef) {
+        self.begin_organization_for(goal, TargetScope::Batch, target);
+    }
+
+    pub(super) fn begin_organization_for(
+        self: &Rc<Self>,
+        goal: Goal,
+        scope: TargetScope,
+        target: ElementRef,
+    ) {
+        if let Some(request) = self.request_organization(goal, scope, target) {
+            let direct_restore = request.direct && matches!(request.goal, Goal::Restore);
+            let request = Rc::new(request);
+            self.organize.dialog.set(Some(request.clone()));
+            if direct_restore {
+                self.submit_organization(request, Write::Restore);
+            }
         }
     }
 
-    fn request_organization(&self, goal: Goal, target: ElementRef) -> Option<Request> {
+    fn request_organization(
+        &self,
+        goal: Goal,
+        scope: TargetScope,
+        target: ElementRef,
+    ) -> Option<Request> {
         if self.panel.host.covers_content()
             || self.task_modal_active()
             || self.composing()
@@ -580,29 +664,71 @@ impl Session {
                 _ => Some(Arc::default()),
             })?;
         self.settle_search();
-        let selected = self.organize.selection.get_untracked();
         let auth = self.panel.state.authorization_snapshot().ok();
-        let off_page = if matches!(goal, Goal::Move | Goal::AddTags | Goal::Delete) {
-            if selected.is_empty()
-                || !self.organize.batch.get_untracked()
-                || self.pending.get_untracked()
-            {
-                return None;
+        let (request_scope, selected, off_page) = match scope {
+            TargetScope::Single {
+                id,
+                title,
+                revision,
+                origin,
+            } => {
+                if self.pending.get_untracked() || self.published_in_trash() {
+                    return None;
+                }
+                if auth.is_none() || auth != self.page_authorization.get() {
+                    self.revoke_page();
+                    return None;
+                }
+                let mut single = BTreeMap::new();
+                single.insert(id, revision);
+                (RequestScope::Single { title, origin }, Arc::new(single), 0)
             }
-            if auth.is_none() || auth != self.page_authorization.get() {
-                self.revoke_page();
-                return None;
+            TargetScope::Batch => {
+                let selected = self.organize.selection.get_untracked();
+                let is_batch = matches!(
+                    goal,
+                    Goal::Move
+                        | Goal::AddTags
+                        | Goal::Delete
+                        | Goal::Restore
+                        | Goal::PermanentDelete
+                );
+                let off_page = if is_batch {
+                    if matches!(goal, Goal::Move | Goal::AddTags | Goal::Delete)
+                        && self.published_in_trash()
+                    {
+                        return None;
+                    }
+                    if matches!(goal, Goal::Restore | Goal::PermanentDelete)
+                        && !self.published_in_trash()
+                    {
+                        return None;
+                    }
+                    if selected.is_empty()
+                        || !self.organize.batch.get_untracked()
+                        || self.pending.get_untracked()
+                    {
+                        return None;
+                    }
+                    if auth.is_none() || auth != self.page_authorization.get() {
+                        self.revoke_page();
+                        return None;
+                    }
+                    self.off_page(&selected)
+                } else {
+                    0
+                };
+                (RequestScope::Batch, selected, off_page)
             }
-            self.off_page(&selected)
-        } else {
-            0
         };
+        let direct = matches!(goal, Goal::Restore) && auth.is_some();
         self.organize
             .error
             .set(auth.is_none().then_some(ErrorCode::Unauthorized));
         Some(Request {
             goal,
-            direct: false,
+            scope: request_scope,
+            direct,
             target,
             auth,
             selected,
@@ -617,7 +743,10 @@ impl Session {
         }
         if let Some(request) = self.organize.dialog.get_untracked() {
             self.organize.dialog.set(None);
-            self.restore_target(request.target);
+            match &request.scope {
+                RequestScope::Single { origin, .. } => self.restore_origin(origin.clone()),
+                RequestScope::Batch => self.restore_target(request.target),
+            }
         }
     }
 
@@ -650,25 +779,36 @@ impl Session {
                 }
                 live.organize.busy.set(false);
                 let mut focus = None;
+                let mut single_origin = None;
                 let delivered = live.panel.state.publish_if_current(auth, || match result {
                     Err(error) => live.organize.error.set(Some(error.code)),
                     Ok(write) => {
                         live.organize.dialog.set(None);
                         live.context_open.set(false);
-                        focus = Some(match write {
-                            Committed::Batch => {
-                                // The read can finish before the platform reports
-                                // focus. A blur or a new query cancels this handoff.
-                                live.organize.return_to_toggle.replace(true);
-                                live.organize.toggle
+                        match &request.scope {
+                            RequestScope::Single { origin, .. } => {
+                                single_origin = Some(origin.clone());
                             }
-                            _ => live.search_field,
-                        });
-                        live.reconcile_organization(write);
+                            RequestScope::Batch => {
+                                focus = Some(match write {
+                                    Committed::Batch => {
+                                        // The read can finish before the platform reports
+                                        // focus. A blur or a new query cancels this handoff.
+                                        live.organize.return_to_toggle.replace(true);
+                                        live.organize.toggle
+                                    }
+                                    _ => live.search_field,
+                                });
+                                live.reconcile_organization(write);
+                            }
+                        }
                     }
                 });
                 if !matches!(delivered, Ok(true)) {
                     live.revoke_page();
+                } else if let Some(origin) = single_origin {
+                    live.reload(false, Some(origin));
+                    live.context.counts.refresh(&live.panel);
                 } else if let Some(target) = focus {
                     live.reload(false, None);
                     // Preserve the viewport without letting the reloaded list steal
@@ -728,7 +868,12 @@ impl Session {
         dynamic(move || {
             live.organize.dialog.get().map(|request| {
                 if request.direct && live.organize.busy.get() {
-                    text(live.organization_words().saving)
+                    let message = if matches!(request.goal, Goal::Restore) {
+                        live.trash_words().restoring
+                    } else {
+                        live.organization_words().saving
+                    };
+                    text(message)
                         .accessibility_live_region(|| LiveRegion::Polite)
                         .into_element()
                 } else {
@@ -808,16 +953,23 @@ impl Session {
             _ => request.folder().map(|f| f.name.clone()).unwrap_or_default(),
         });
         let destination = signal(request.folder().and_then(|f| f.parent_id.clone()));
+        let trash_words = self.trash_words();
         let (title, confirm) = match &request.goal {
             Goal::Folder(None) => (w.create_folder, w.save),
             Goal::Folder(Some(_)) => (w.edit_folder, w.save),
             Goal::DeleteFolder(_) => (w.delete_folder, w.delete),
             Goal::Tag(_) => (w.edit_tag, w.rename),
             Goal::DeleteTag(_) => (w.delete_tag, w.delete),
-            Goal::Delete => (w.delete_prompts, w.delete),
+            Goal::Delete => (w.delete_prompts, w.move_to_trash),
+            Goal::Restore => (trash_words.restore, trash_words.restore),
+            Goal::PermanentDelete => (
+                trash_words.confirm_batch_delete_title,
+                trash_words.permanent_delete,
+            ),
             Goal::Move => (w.move_to, w.move_to),
             Goal::AddTags => (w.add, w.add),
         };
+        let high_friction = matches!(request.goal, Goal::PermanentDelete);
         let mut fields = view().flex_col().gap_2().p_1();
         let mut remove = None;
         let label = match &request.goal {
@@ -837,11 +989,32 @@ impl Session {
                 None
             }
             goal => {
-                fields = fields.child(
-                    text(w.count(request.selected.len(), request.off_page))
-                        .test_id("organize-count")
-                        .tabular_nums(),
-                );
+                match &request.scope {
+                    RequestScope::Single { title, .. } => {
+                        fields = fields.child(
+                            text(title.clone())
+                                .test_id("organize-target-title")
+                                .font_weight(FontWeight::SEMIBOLD),
+                        );
+                    }
+                    RequestScope::Batch => {
+                        fields = fields.child(
+                            text(w.count(request.selected.len(), request.off_page))
+                                .test_id("organize-count")
+                                .tabular_nums(),
+                        );
+                    }
+                }
+                if matches!(goal, Goal::Delete) {
+                    fields = fields.child(text(w.trash_note).test_id("organize-note"));
+                }
+                if matches!(goal, Goal::PermanentDelete) {
+                    fields = fields.child(
+                        text(trash_words.batch_delete_warning(request.selected.len()))
+                            .test_id("organize-warning")
+                            .tabular_nums(),
+                    );
+                }
                 if matches!(goal, Goal::Move) {
                     fields = fields.child(self.destinations(&request, destination, w.no_folder));
                 }
@@ -912,6 +1085,8 @@ impl Session {
                 Goal::DeleteTag(name) => Write::Tag(name.clone(), None),
                 Goal::Move => Write::Move(destination.get_untracked()),
                 Goal::Delete => Write::Delete,
+                Goal::Restore => Write::Restore,
+                Goal::PermanentDelete => Write::PermanentDelete,
                 Goal::AddTags => {
                     let tags: Vec<_> = value.with_untracked(|text| {
                         text.split([',', '，'])
@@ -932,7 +1107,11 @@ impl Session {
         };
         let panel = crate::design::overlay(colors)
             .test_id("organize-dialog")
-            .role(AccessibilityRole::Dialog)
+            .role(if high_friction {
+                AccessibilityRole::AlertDialog
+            } else {
+                AccessibilityRole::Dialog
+            })
             .label(title)
             .text_color(move || rgb(colors.get().colors.ink))
             .text_sm()

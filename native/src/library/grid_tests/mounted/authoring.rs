@@ -193,6 +193,137 @@ fn authoring_mounted_chat_variables_media_types_and_reference_guard() {
 }
 
 #[test]
+fn confirm_duplicate_dialog_validation_discard_save_and_focus() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let id = prompt_create(
+        PromptCreate {
+            title: "Source".into(),
+            user_prompt: "Original".into(),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap()
+    .id;
+    let prompt_count = || dashboard_stats(&state).unwrap().totals.prompts;
+    let mut window = Window::with_context(
+        state.state.clone(),
+        by_title(),
+        EngineContext::default().with(commands::Workbench(nsh_core::element::Environment {
+            os: nsh_core::platform::Os::Windows,
+            idiom: nsh_core::platform::Idiom::Desktop,
+            ..Default::default()
+        })),
+    );
+    window.key(&format!("prompt-row-{id}"), "Enter");
+    window.until(|w| w.find("editor-duplicate").is_some());
+
+    // Clicking Duplicate opens the confirmation dialog without writing.
+    window.press("editor-duplicate");
+    window.until(|w| w.find("editor-duplicate-input").is_some());
+    assert_eq!(prompt_count(), 1);
+    let input = window.id("editor-duplicate-input");
+    assert_eq!(window.focus, Some(input));
+    assert_eq!(window.text[&input], "Source (Copy)");
+
+    // IME composition keeps Escape from dismissing the confirmation dialog.
+    let compose = |window: &mut Window, composing| {
+        let id = window.id("editor-duplicate-input");
+        let event = EventPayload::Map(vec![("composing", nsh_core::PayloadValue::Bool(composing))]);
+        assert!(
+            window
+                .core
+                .component_event(id, EventKind::CompositionChange, &event)
+        );
+        window.render();
+    };
+    compose(&mut window, true);
+    let esc = nsh_core::keymap::Keystroke::parse_with("escape", false).unwrap();
+    assert!(!window.bindings.find(esc, true, false).consumed());
+    compose(&mut window, false);
+
+    // Blank submission shows inline feedback, keeps focus on input, and does not write.
+    window.type_value("editor-duplicate-input", "   ");
+    window.press("editor-confirm-duplicate");
+    assert!(window.find("editor-duplicate-error").is_some());
+    assert!(window.find("editor-confirm").is_some());
+    assert_eq!(window.focus, Some(window.id("editor-duplicate-input")));
+    assert_eq!(prompt_count(), 1);
+
+    // Cancel and Escape both dismiss without writing and restore focus to Duplicate.
+    window.press("editor-cancel");
+    assert!(window.find("editor-confirm").is_none());
+    assert_eq!(window.focus, Some(window.id("editor-duplicate")));
+    window.press("editor-duplicate");
+    window.until(|w| w.find("editor-duplicate-input").is_some());
+    window.editor_command("escape");
+    assert!(window.find("editor-confirm").is_none());
+    assert_eq!(window.focus, Some(window.id("editor-duplicate")));
+    assert_eq!(prompt_count(), 1);
+
+    // Dirty edits -> Discard reverts immediately before opening Duplicate.
+    window.type_value("editor-title", "Unsaved title");
+    window.type_value("editor-body", "Unsaved body");
+    window.press("editor-duplicate");
+    window.until(|w| w.find("editor-discard").is_some());
+    window.press("editor-discard");
+    window.until(|w| w.find("editor-duplicate-input").is_some());
+    assert_eq!(
+        window.text[&window.id("editor-duplicate-input")],
+        "Source (Copy)"
+    );
+    assert_eq!(window.text[&window.id("editor-title")], "Source");
+    assert_eq!(window.text[&window.id("editor-body")], "Original");
+    window.press("editor-cancel");
+    assert!(window.find("editor-confirm").is_none());
+    assert!(!window.text.values().any(|s| s == "Unsaved changes"));
+    assert_eq!(window.focus, Some(window.id("editor-duplicate")));
+
+    // Dirty edits -> Save -> Duplicate dialog -> Cancel keeps only the saved source.
+    window.type_value("editor-title", "Saved source");
+    window.press("editor-duplicate");
+    window.until(|w| w.find("editor-confirm-save").is_some());
+    window.press("editor-confirm-save");
+    window.until(|w| w.find("editor-duplicate-input").is_some());
+    assert_eq!(
+        window.text[&window.id("editor-duplicate-input")],
+        "Saved source (Copy)"
+    );
+    window.press("editor-cancel");
+    assert!(window.find("editor-confirm").is_none());
+    assert_eq!(
+        prompt_get(id.clone(), &state).unwrap().title,
+        "Saved source"
+    );
+    assert_eq!(prompt_count(), 1);
+
+    // Confirming switches to the new Duplicate and shows the confirmation notice.
+    window.press("editor-duplicate");
+    window.until(|w| w.find("editor-duplicate-input").is_some());
+    window.type_value("editor-duplicate-input", "  My Copy  ");
+    window.press("editor-confirm-duplicate");
+    window.until(|w| w.text.values().any(|s| s == "Duplicate created"));
+    assert_eq!(window.text[&window.id("editor-title")], "My Copy");
+    assert_eq!(prompt_count(), 2);
+
+    // Localized default title in Simplified Chinese.
+    let mut zh = Window::with_context(
+        state.state.clone(),
+        by_title(),
+        EngineContext::default().with("zh"),
+    );
+    zh.key(&format!("prompt-row-{id}"), "Enter");
+    zh.until(|w| w.find("editor-duplicate").is_some());
+    zh.press("editor-duplicate");
+    zh.until(|w| w.find("editor-duplicate-input").is_some());
+    assert_eq!(
+        zh.text[&zh.id("editor-duplicate-input")],
+        "Saved source（副本）"
+    );
+}
+
+#[test]
 fn list_grid_and_editor_share_exact_clipboard_decisions_and_usage() {
     let root = tempfile::tempdir().unwrap();
     let state = startup::open(root.path()).unwrap();

@@ -1,0 +1,5 @@
+moved=Se movió «{title}» a la papelera.
+undo=Deshacer
+close=Cerrar
+restoring=Restaurando…
+restore_failed=No se pudo restaurar el prompt. Inténtalo de nuevo.

@@ -119,7 +119,15 @@ pub fn prompt_list_item_from_row(row: &Row<'_>) -> rusqlite::Result<PromptListIt
         usage_count: row.get("usage_count")?,
         created_at: get_iso(row, "created_at")?,
         updated_at: get_iso(row, "updated_at")?,
+        deleted_at: None,
     })
+}
+
+/// Maps a trashed prompt row into a [`PromptListItem`] carrying `deleted_at`.
+pub fn trash_list_item_from_row(row: &Row<'_>) -> rusqlite::Result<PromptListItem> {
+    let mut item = prompt_list_item_from_row(row)?;
+    item.deleted_at = Some(get_iso(row, "deleted_at")?);
+    Ok(item)
 }
 
 /// Maps a `prompt_versions` row into a [`PromptVersion`].

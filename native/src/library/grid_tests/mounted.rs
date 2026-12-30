@@ -14,7 +14,10 @@ use prompthub_core::{
 mod browsing;
 mod bundle;
 mod commands;
+mod context_menu;
 mod data;
+mod trash;
+mod trash_toast;
 
 #[derive(Clone, Copy)]
 pub(super) enum TypesReply {
@@ -148,7 +151,8 @@ impl Component for Fixture {
         if initial_offset != published.offset.unwrap_or_default() {
             published.offset = Some(initial_offset);
         }
-        live.published_query.replace(Some(published));
+        live.published_query
+            .replace(Some(LibraryQuery::Active(published)));
         live.context
             .counts
             .value
@@ -186,7 +190,7 @@ impl Component for Fixture {
         }
         if let Some(delay) = engine_context::<tokio::sync::watch::Receiver<()>>() {
             let (read, query) = live.search.borrow_mut().request(&fixture.state).unwrap();
-            let result = fetch_page(query, &fixture.state);
+            let result = fetch_library_page(query, &fixture.state);
             let mut signal = (*delay).clone();
             let state = fixture.state.clone();
             spawn(async move {
@@ -211,7 +215,16 @@ impl Component for Fixture {
             return mounted;
         }
         view()
+            .relative()
             .size_full()
+            .on_layout({
+                let live = live.clone();
+                move |bounds: &Bounds<Points>| {
+                    if let Some(origin) = live.context_menu.set_viewport(bounds.size) {
+                        live.restore_origin(origin);
+                    }
+                }
+            })
             .flex_row()
             .child(view().w(px(200.)).child(live.filters(
                 surface.copy(),
@@ -219,7 +232,19 @@ impl Component for Fixture {
                 computed(|| false),
             )))
             .child(live.results())
+            .child(live.toast_overlay())
+            .child(live.duplicate_notice_overlay())
             .child(live.organization_dialog())
+            .child(live.duplicate_dialog())
+            .child(dynamic({
+                let live = live.clone();
+                move || live.trash_detail_dialog()
+            }))
+            .child(dynamic({
+                let live = live.clone();
+                move || live.trash_confirm_dialog()
+            }))
+            .child(live.context_menu_overlay())
             .child(live.copy.overlay())
             .child(live.editor.overlay())
             .into_element()
@@ -1139,7 +1164,7 @@ fn organize_locked_targets_reject_the_whole_batch_tag_edit_and_subtree_delete() 
     let selected = [(ids[0].clone(), 1), (private.id.clone(), 1)].into();
     let tree = folder_list(&state).unwrap();
     for access in [auth, state.authorization_snapshot().unwrap()] {
-        let error = prompt_batch_at(&selected, BatchChange::Delete, access, &state).unwrap_err();
+        let error = prompt_batch_at(&selected, BatchChange::Trash, access, &state).unwrap_err();
         assert_eq!(error.code_str(), "UNAUTHORIZED");
         let error = prompt_tag_at("alpha", Some("beta"), access, &state).unwrap_err();
         assert_eq!(error.code_str(), "UNAUTHORIZED");

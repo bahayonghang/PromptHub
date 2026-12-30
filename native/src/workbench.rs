@@ -170,7 +170,14 @@ pub fn mount(surface: Surface) -> impl IntoElement {
         .relative()
         .size_full()
         // Measure the unpartitioned client, never the remaining reading pane.
-        .on_layout(move |bounds: &Bounds<Points>| client_width.set(bounds.size.width.0))
+        .on_layout(move |bounds: &Bounds<Points>| {
+            client_width.set(bounds.size.width.0);
+            if let Some(live) = surface.session.get_untracked()
+                && let Some(origin) = live.context_menu.set_viewport(bounds.size)
+            {
+                live.restore_origin(origin);
+            }
+        })
         .flex_col()
         .bg(move || surface.host.background(surface.design.get().colors))
         .text_color(move || rgb(surface.design.get().colors.ink))
@@ -315,9 +322,33 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                 })),
         )
         // Keep blocking forms outside the rail and results, which rebuild on appearance changes.
+        .child(dynamic(move || {
+            surface.session.get().map(|live| live.toast_overlay())
+        }))
+        .child(dynamic(move || {
+            surface
+                .session
+                .get()
+                .map(|live| live.duplicate_notice_overlay())
+        }))
         .child(dynamic(move || surface.session.get()?.context_dialog()))
         .child(dynamic(move || {
             surface.session.get().map(|live| live.organization_dialog())
+        }))
+        .child(dynamic(move || {
+            surface.session.get().map(|live| live.duplicate_dialog())
+        }))
+        .child(dynamic(move || {
+            surface.session.get()?.trash_detail_dialog()
+        }))
+        .child(dynamic(move || {
+            surface.session.get()?.trash_confirm_dialog()
+        }))
+        .child(dynamic(move || {
+            surface
+                .session
+                .get()
+                .map(|live| live.context_menu_overlay())
         }))
         .child(dynamic(move || {
             surface.session.get().map(|live| live.copy.overlay())

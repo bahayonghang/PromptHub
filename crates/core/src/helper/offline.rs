@@ -194,7 +194,7 @@ fn validate_schema(reader: &Connection) -> Result<(), AppError> {
         "SELECT (SELECT count(*) FROM pragma_table_list WHERE schema='main' AND
             ((type='table' AND name IN ('prompts','prompt_versions','prompt_references')) OR
              (type='virtual' AND name='prompts_fts'))) = 4 AND
-         (SELECT count(*) FROM prompts_fts_docsize) = (SELECT count(*) FROM prompts WHERE is_private=0)",
+         (SELECT count(*) FROM prompts_fts_docsize) = (SELECT count(*) FROM prompts WHERE is_private=0 AND deleted_at IS NULL)",
         [], |row| row.get(0)
     ).map_err(|_| invalid_library())?;
     if !ready || !storage::fts::has_sync_triggers(reader).map_err(|_| invalid_library())? {

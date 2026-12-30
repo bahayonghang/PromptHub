@@ -7,7 +7,7 @@ use nsh_core::prelude::*;
 use prompthub_core::{
     commands::{
         prompt::{
-            prompt_create_at, prompt_delete_at, prompt_duplicate_at, prompt_get,
+            prompt_create_at, prompt_duplicate_at, prompt_get, prompt_trash_at,
             prompt_update_fields_at,
         },
         prompt_copy::Source,
@@ -30,6 +30,7 @@ pub enum Action {
     Save,
     Escape,
     Discard,
+    ConfirmDuplicate(String),
     ConfirmDelete,
     Snapshot(String, AuthorizationSnapshot),
     Restore(i64, bool, AuthorizationSnapshot),
@@ -63,11 +64,29 @@ pub fn shortcuts(composing: bool, layer: Layer) -> impl Iterator<Item = (&'stati
     .flatten()
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrashReceipt {
+    pub id: String,
+    pub title: String,
+    pub authorization: AuthorizationSnapshot,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Finish {
+    pub changed: bool,
+    pub trashed: Option<TrashReceipt>,
+}
+
+pub enum Outcome {
+    Prompt(Box<Prompt>),
+    Trashed(TrashReceipt),
+}
+
 pub enum Effect {
     None,
     Run(Job),
     Copy(Source, AuthorizationSnapshot),
-    Finish(bool),
+    Finish(Finish),
     Quit,
     Restart(u64),
 }
@@ -86,6 +105,7 @@ pub enum Screen {
 pub enum Layer {
     None,
     Changes,
+    Duplicate,
     Delete,
     Restore(i64, bool, AuthorizationSnapshot),
 }
@@ -103,6 +123,7 @@ pub enum Status {
     SaveFailed,
     LockFailed,
     Duplicating,
+    Duplicated,
     DuplicateFailed,
     Deleting,
     DeleteFailed,
@@ -139,32 +160,35 @@ enum Operation {
         EditorGuard,
         AuthorizationSnapshot,
     ),
-    Duplicate(String, AuthorizationSnapshot),
-    Delete(String, AuthorizationSnapshot),
+    Duplicate(String, Option<String>, AuthorizationSnapshot),
+    Delete(TrashReceipt),
     Snapshot(String, String, i64, AuthorizationSnapshot),
     Restore(String, i64, i64, AuthorizationSnapshot),
 }
 
 impl Job {
-    pub fn run(self, state: &AppState) -> Result<Option<Prompt>, AppError> {
+    pub fn run(self, state: &AppState) -> Result<Outcome, AppError> {
         let result = match self.operation {
             Operation::Load(id) => prompt_get(id, state),
             Operation::Create(input, access) => prompt_create_at(*input, access, state),
             Operation::Update(id, patch, guard, access) => {
                 prompt_update_fields_at(&id, *patch, guard, access, state)
             }
-            Operation::Duplicate(id, access) => prompt_duplicate_at(id, access, state),
+            Operation::Duplicate(id, title, access) => {
+                prompt_duplicate_at(id, title, access, state)
+            }
             Operation::Snapshot(id, name, expected, access) => {
                 prompt_version_create_at(&id, name, expected, access, state)
             }
             Operation::Restore(id, version, expected, access) => {
                 prompt_version_rollback_at(&id, version, expected, access, state)
             }
-            Operation::Delete(id, access) => {
-                return prompt_delete_at(id, access, state).map(|()| None);
+            Operation::Delete(receipt) => {
+                return prompt_trash_at(receipt.id.clone(), receipt.authorization, state)
+                    .map(|()| Outcome::Trashed(receipt));
             }
         };
-        result.map(Some)
+        result.map(|prompt| Outcome::Prompt(Box::new(prompt)))
     }
 }
 
@@ -182,6 +206,7 @@ pub struct Session {
     pub existing: Signal<bool>,
     pub version: Signal<i64>,
     pub record: Signal<Option<Record>>,
+    pub duplicate_error: Signal<bool>,
     pub locked: Option<Box<PromptListItem>>,
     pub draft: Draft,
     pub chat: Signal<bool>,
@@ -215,6 +240,7 @@ impl Session {
             existing: signal(false),
             version: signal(0),
             record: signal(None),
+            duplicate_error: signal(false),
             locked: None,
             draft: Draft::new(),
             chat: signal(false),
@@ -236,8 +262,18 @@ impl Session {
         self.id.as_deref()
     }
 
+    pub fn saved_title(&self) -> &str {
+        &self.saved.title
+    }
+
     pub fn dirty(&self) -> bool {
         self.draft.changed(&self.saved)
+    }
+
+    fn revert_draft(&mut self) {
+        self.draft.present(&self.saved, None);
+        self.chat.set(!self.messages.with_untracked(Vec::is_empty));
+        self.status.set(Status::Idle);
     }
 
     pub fn initial_mode(&mut self, chat: bool) {
@@ -329,6 +365,7 @@ impl Session {
         self.access = None;
         self.next = None;
         self.layer.set(Layer::None);
+        self.duplicate_error.set(false);
         self.status.set(Status::Idle);
         self.screen.set(screen);
         self.id = None;
@@ -433,6 +470,9 @@ impl Session {
             (Layer::Changes, Action::Discard) => {
                 self.layer.set(Layer::None);
                 let intent = self.next.take().unwrap();
+                if matches!(intent, Intent::Duplicate) {
+                    self.revert_draft();
+                }
                 self.proceed(intent, state)
             }
             (Layer::None, Action::Restore(version, private, access)) => {
@@ -457,12 +497,23 @@ impl Session {
                     Operation::Snapshot(id, name, expected, access)
                 })
             }
+            (Layer::Duplicate, Action::ConfirmDuplicate(raw)) => {
+                let title = raw.trim();
+                if title.is_empty() {
+                    self.duplicate_error.set(true);
+                    return Effect::None;
+                }
+                self.duplicate_error.set(false);
+                self.start_duplicate(title.to_owned(), state)
+            }
             (Layer::Delete, Action::ConfirmDelete) => {
                 self.layer.set(Layer::None);
+                self.revert_draft();
                 self.mutate(Status::Deleting, state)
             }
             (_, Action::Escape) => {
                 self.layer.set(Layer::None);
+                self.duplicate_error.set(false);
                 self.next = None;
                 Effect::None
             }
@@ -471,6 +522,9 @@ impl Session {
     }
 
     fn navigate(&mut self, intent: Intent, state: &AppState) -> Effect {
+        if matches!(intent, Intent::Delete) {
+            return self.proceed(intent, state);
+        }
         if self.dirty() && (!matches!(intent, Intent::Lock) || self.access.is_some()) {
             self.next = Some(intent);
             self.layer.set(Layer::Changes);
@@ -511,7 +565,10 @@ impl Session {
             }
             Intent::Close => {
                 self.clear(Screen::Closed);
-                return Effect::Finish(std::mem::take(&mut self.changed));
+                return Effect::Finish(Finish {
+                    changed: std::mem::take(&mut self.changed),
+                    trashed: None,
+                });
             }
             Intent::Quit => {
                 self.clear(Screen::Closed);
@@ -524,9 +581,19 @@ impl Session {
                     _ => Effect::None,
                 };
             }
-            Intent::Delete if self.existing.get_untracked() => self.layer.set(Layer::Delete),
+            Intent::Delete if self.existing.get_untracked() => {
+                if self.dirty() {
+                    self.layer.set(Layer::Delete);
+                } else {
+                    return self.mutate(Status::Deleting, state);
+                }
+            }
             Intent::Duplicate if self.existing.get_untracked() => {
-                return self.mutate(Status::Duplicating, state);
+                self.check_access(state);
+                if self.existing.get_untracked() {
+                    self.duplicate_error.set(false);
+                    self.layer.set(Layer::Duplicate);
+                }
             }
             Intent::Duplicate | Intent::Delete => {}
         }
@@ -556,6 +623,23 @@ impl Session {
         self.start(permit, operation)
     }
 
+    fn start_duplicate(&mut self, title: String, state: &AppState) -> Effect {
+        let Ok((permit, _)) = self.reads.request(state) else {
+            self.layer.set(Layer::None);
+            self.failure(Status::Duplicating);
+            return Effect::None;
+        };
+        let access = permit.authorization();
+        if self.access.is_some_and(|old| old != access) {
+            self.clear(Screen::Revoked);
+            return Effect::None;
+        }
+        self.layer.set(Layer::None);
+        let id = self.id().unwrap().to_owned();
+        self.status.set(Status::Duplicating);
+        self.start(permit, Operation::Duplicate(id, Some(title), access))
+    }
+
     fn mutate(&mut self, status: Status, state: &AppState) -> Effect {
         let Ok((permit, _)) = self.reads.request(state) else {
             self.failure(status);
@@ -566,14 +650,13 @@ impl Session {
             self.clear(Screen::Revoked);
             return Effect::None;
         }
-        let id = self.id().unwrap().to_owned();
-        self.status.set(status);
-        let operation = if status == Status::Deleting {
-            Operation::Delete(id, access)
-        } else {
-            Operation::Duplicate(id, access)
+        let receipt = TrashReceipt {
+            id: self.id().unwrap().to_owned(),
+            title: self.saved.title.clone(),
+            authorization: access,
         };
-        self.start(permit, operation)
+        self.status.set(status);
+        self.start(permit, Operation::Delete(receipt))
     }
 
     fn start(&mut self, permit: Read, operation: Operation) -> Effect {
@@ -649,7 +732,7 @@ impl Session {
     pub fn complete(
         &mut self,
         ticket: u64,
-        result: Result<Option<Prompt>, AppError>,
+        result: Result<Outcome, AppError>,
         state: &AppState,
     ) -> Effect {
         if self.sequence != ticket {
@@ -679,12 +762,27 @@ impl Session {
                 }
                 return Effect::None;
             }
-            Ok(None) => {
+            Ok(Outcome::Trashed(receipt)) => {
                 self.changed = true;
+                let mut delivered = None;
+                let published = permit.publish(state, || {
+                    delivered = Some(receipt);
+                });
+                if !matches!(published, Ok(true)) {
+                    self.clear(Screen::Revoked);
+                    return Effect::None;
+                }
                 let next = self.next.take().unwrap_or(Intent::Close);
+                if matches!(next, Intent::Close) {
+                    self.clear(Screen::Closed);
+                    return Effect::Finish(Finish {
+                        changed: std::mem::take(&mut self.changed),
+                        trashed: delivered,
+                    });
+                }
                 return self.proceed(next, state);
             }
-            Ok(Some(prompt)) => prompt,
+            Ok(Outcome::Prompt(prompt)) => *prompt,
         };
         self.changed |= status.writing();
         let access = permit.authorization();
@@ -712,6 +810,7 @@ impl Session {
                     usage_count: prompt.usage_count,
                     created_at: prompt.created_at,
                     updated_at: prompt.updated_at,
+                    deleted_at: None,
                 }));
                 return;
             }
@@ -765,6 +864,8 @@ impl Session {
             ) && clean
             {
                 Status::Saved
+            } else if status == Status::Duplicating && clean {
+                Status::Duplicated
             } else {
                 Status::Idle
             },

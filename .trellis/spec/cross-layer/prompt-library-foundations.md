@@ -17,6 +17,13 @@ show the success type; failures are `AppError`.
 ```text
 prompt_search(SearchQuery, &AppState) -> PromptPage
 prompt_update_fields_at(&str, PromptUpdate, EditorGuard, AuthorizationSnapshot, &AppState) -> Prompt
+prompt_duplicate_at(String, Option<String>, AuthorizationSnapshot, &AppState) -> Prompt
+prompt_trash_at(String, AuthorizationSnapshot, &AppState) -> ()
+prompt_restore_at(String, AuthorizationSnapshot, &AppState) -> ()
+prompt_delete_permanent_at(String, AuthorizationSnapshot, &AppState) -> ()
+prompt_empty_trash_at(AuthorizationSnapshot, &AppState) -> u64
+prompt_trash_search(TrashSearchQuery, &AppState) -> PromptPage
+prompt_trash_get_at(String, AuthorizationSnapshot, &AppState) -> TrashPromptDetail
 prompt_batch_at(&BTreeMap<String, i64>, BatchChange, AuthorizationSnapshot, &AppState) -> ()
 prompt_type_list(&AppState) -> Vec<PromptTypeDefinition>
 prompt_type_create(PromptTypeCreate, &AppState) -> PromptTypeDefinition
@@ -47,6 +54,9 @@ prompts to definitions, and type snapshots on revisions. Version 6 adds prompt
 references. Version 7 removes orphaned evaluation records and adds cascading
 relationships for labels, prompt runs, matrices and cells. Version 8 adds
 `prompt_usage_events` for the [Dashboard usage trend](./dashboard-stats.md).
+Version 9 adds nullable `prompts.deleted_at INTEGER` and
+`idx_prompts_deleted_at` to support soft-delete Trash lifecycle without
+removing active rows, revisions, folder assignments, or reference edges.
 
 ### 3. Contracts
 
@@ -64,6 +74,39 @@ relationships for labels, prompt runs, matrices and cells. Version 8 adds
   Invalidate superseded queries and return focus by identity, not row index.
   Batch changes act on an explicit nonempty map of IDs to captured versions,
   never on whatever a refreshed query happens to return.
+- Active rows satisfy `deleted_at IS NULL`; trashed rows satisfy
+  `deleted_at IS NOT NULL`. FTS rebuild and sync triggers include only
+  `is_private = 0 AND deleted_at IS NULL`, removing trashed prompts on soft
+  delete and re-indexing public prompts on restore.
+- `prompt_trash_search` runs under one SQLite read snapshot with
+  `deleted_at IS NOT NULL`, sorting by `deleted_at`/title/updated/created with
+  `id ASC` tie-breaking. Keyword filtering uses non-FTS case-insensitive
+  substring matching over title, unlocked description, and tags; locked private
+  descriptions are redacted before matching so ciphertext or plaintext is never
+  probed.
+- `prompt_trash_get_at` returns read-only `TrashPromptDetail` with
+  `deleted_at`, surviving `folder_name`, and locked-state redaction.
+  `prompt_trash_at`, `prompt_restore_at`, `prompt_delete_permanent_at`,
+  `prompt_empty_trash_at`, and `prompt_batch_at` (`Move`, `AddTags`, `Trash`,
+  `Restore`, `PermanentDelete`) run in `IMMEDIATE` transactions and reject any
+  locked private member atomically with `UNAUTHORIZED` without partial writes
+  or silently dropping IDs. `prompt_empty_trash_at` checks every trashed row
+  globally (never just the filtered page) and deletes all revision history
+  only when unlocked or free of private rows.
+- `prompt_duplicate_at` accepts an optional custom title, trims it, rejects
+  blank titles with `VALIDATION`, preserves private ciphertext and outgoing
+  reference edges by target ID, and starts a new revision history.
+- In the desktop, Prompt Context Menus cover Active Library and Trash across
+  List and Grid: single menus on normal mode and **unchecked** Multi-select
+  items (preserving batch selections, including off-page checks, via
+  `TargetScope::Single` for Active `Move`/`AddTags` and single Trash
+  `Restore`/`Permanent Delete`), and count-labeled batch menus on **checked**
+  Multi-select items (even when opened on a checked locked private prompt)
+  routed to version-checked atomic `prompt_batch_at`. Single Trash from the
+  editor or context menu issues a `TrashReceipt`-bound Undo toast dismissed
+  and suppressed on authorization change. Confirmed Duplicate selects/focuses
+  in-view results and leaves out-of-view queries untouched with a one-click
+  `Open` notice.
 - Helper `get` uses the same non-private scope regardless of desktop lock state.
   Private and absent IDs return the same `NOT_FOUND`. A successful read returns
   the stored system/user text and ordered messages with literal references and
@@ -153,6 +196,10 @@ relationships for labels, prompt runs, matrices and cells. Version 8 adds
 | Private prompt is read while locked | Return metadata with `isLocked=true` and redacted content |
 | `security_set_master_password` when a verifier already exists | `CONFLICT`; verifier and `ENC::` rows unchanged. `set_initial_master_password` checks under the key-replacement lock. Re-key only through `security_change_master_password`. |
 | Create or update private content while locked | `UNAUTHORIZED`; no Prompt write |
+| Custom duplicate title is empty or whitespace | `VALIDATION`; clone nothing |
+| Move/AddTags targets a trashed prompt | `NOT_FOUND`; rollback batch |
+| Trash target is already trashed, or Restore/PermanentDelete targets an active prompt | `CONFLICT`; rollback transaction |
+| Batch Move/AddTags/Trash/Restore/PermanentDelete or Empty Trash hits a locked private prompt | `UNAUTHORIZED`; rollback transaction and keep all checked IDs |
 
 ### 5. Good / Base / Bad Cases
 
@@ -193,8 +240,14 @@ relationships for labels, prompt runs, matrices and cells. Version 8 adds
   create/update writing nothing.
 - Desktop: delayed results after lock/unlock, concurrent helper tag writes,
   versioned multi-selection, and confirmation after archive replacement or
-  authorization change. Run `just ci`; exercise export, preview and import
-  separately with isolated data before claiming desktop coverage.
+  authorization change. Also cover Schema v9 FTS soft-delete/restore sync,
+  Trash non-FTS substring redaction, global `empty_trash` locked-private
+  refusal, `TrashReceipt` Undo toast revocation, confirmed Duplicate in-view
+  vs out-of-view behavior, and Prompt Context Menus across Active/Trash
+  single and Multi-select (checked locked private atomic rejection, unchecked
+  selection preservation, keyboard trigger, focus return, and revocation).
+  Run `just ci`; exercise export, preview and import separately with isolated
+  data before claiming desktop coverage.
 
 ### 7. Wrong vs Correct
 

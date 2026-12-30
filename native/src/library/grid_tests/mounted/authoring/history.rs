@@ -210,7 +210,12 @@ fn definition_is_independent_of_history_and_empty_deleted_and_failed_are_distinc
     window.press("history-retry");
     window.until(|w| w.find("history-empty").is_some());
     window.press("editor-definition");
-    prompthub_core::commands::prompt::prompt_delete(id, &state).unwrap();
+    prompthub_core::commands::prompt::prompt_trash_at(
+        id,
+        state.authorization_snapshot().unwrap(),
+        &state,
+    )
+    .unwrap();
     window.press("editor-history");
     window.until(|w| w.find("history-missing").is_some());
     assert!(window.find("history-create").is_none());
