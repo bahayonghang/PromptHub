@@ -72,11 +72,13 @@ a locked marker at PH00061 or a concurrently revised member, require an
 actionable rejection and no partial changes. Compare revisions before and
 after, not just the count.
 
-Start each scope trial with checks. Retain them on a no-op, IME preedit or
-cancel, a page change and Recent when it only resets ordering or page.
-Commit a different query, change folder, tag or Favorites, or choose Recent
-with a filter: clear checks with a visible announcement before a new batch
-can use stale results. Keep the mode on. Try selecting during loading and
+Start each scope trial with checks. Retain them on a no-op (including
+clicking Prompt library in the Library with no rail filter active), IME
+preedit or cancel, a sort change and a page change. Commit a different query,
+change folder, tag or Favorites (plain click or Ctrl/Cmd-click), remove a
+filter, or click Prompt library in the Library while a rail filter is active:
+clear checks with a visible announcement before a new batch can use stale
+results. Keep the mode on. Try selecting during loading and
 after an empty result. Invoke Favorites from outside Library twice, checking
 an item in between: only the first change of scope clears the selection.
 Clear all and re-enter the mode. After lock and immediate unlock, no old
@@ -210,7 +212,21 @@ with closing(sqlite3.connect(path)) as db:
             db.execute("""UPDATE prompts SET title=id||' · Library 任务 歴史 and reference steps',
                 description=CASE WHEN rowid%4=0 THEN NULL ELSE
                 'Compare this entry across sessions and check the result. A second sentence completes the example.' END,
-                tags='["guide","Test"]', folder_id='1'""")
+                folder_id='1'""")
+            db.executemany(
+                "UPDATE prompts SET tags=? WHERE id=?",
+                [
+                    (json.dumps(["guide", "Test"] + [
+                        name for name, keep in (
+                            ("alpha", i % 2 == 0), ("beta", i % 3 == 0),
+                            ("draft", i % 4 == 0), ("review", i % 5 == 0),
+                            ("ops", i % 7 == 0), ("notes", i % 8 == 0),
+                            ("solo-a", i == 1), ("solo-b", i == 2),
+                        ) if keep
+                    ]), f"PH{i:05}")
+                    for i in range(1, size + 1)
+                ],
+            )
             db.execute("""UPDATE prompts SET title='Matching prompt', user_prompt='Synthetic '||id
                           WHERE id IN ('PH00002','PH00003')""")
             db.execute("UPDATE prompts SET type_definition_id='t1' WHERE id='PH00001'")
@@ -233,6 +249,21 @@ with closing(sqlite3.connect(path)) as db:
         assert db.execute(f"SELECT count(*) FROM {table}").fetchone() == (size,)
 print(root, hashlib.sha256(path.read_bytes()).hexdigest())  # Keep this local.
 ```
+
+The interactive fixture assigns ten tags (`guide`, `Test`, `alpha`, `beta`,
+`draft`, `review`, `ops`, `notes`, `solo-a`, `solo-b`), keeping `solo-a`
+(`PH00001`) and `solo-b` (`PH00002`) disjoint behind `More (+2)`. Expected
+totals without a keyword:
+
+- `size = 25`: `All prompts` / folder `1` / `guide` / `Test` = 25,
+  `Favorites` / `review` = 5, `alpha` = 12, `beta` = 8, `draft` = 6,
+  `ops` = 3, `notes` = 3, `solo-a` = 1, `solo-b` = 1; combined `alpha` +
+  `beta` = 4, `Favorites` + `alpha` = 2, `solo-a` + `solo-b` = 0.
+- `size = 10000`: `All prompts` / folder `1` / `guide` / `Test` = 10000,
+  `Favorites` / `review` = 2000, `alpha` = 5000, `beta` = 3333,
+  `draft` = 2500, `ops` = 1428, `notes` = 1250, `solo-a` = 1, `solo-b` = 1;
+  combined `alpha` + `beta` = 1666, `Favorites` + `alpha` = 1000,
+  `Favorites` + `alpha` + `beta` = 333, `solo-a` + `solo-b` = 0.
 
 Record the closed database digest. Privately retain the exact new root.
 Launch the staged desktop directly with no arguments. Remove inherited

@@ -204,7 +204,7 @@ mod tests {
         let (owner, context) = create_root(Context::new);
         let delayed = context.counts.begin(&state).unwrap();
         let mut search = Search::default();
-        search.change(Change::Favorites);
+        search.change(Change::Select(crate::library::search::Filter::Favorites));
         let (permit, query) = search.request(&state).unwrap();
         let result = fetch_page(query, &state).unwrap();
         let mut page = None;

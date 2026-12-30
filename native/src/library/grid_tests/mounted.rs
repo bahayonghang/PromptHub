@@ -458,6 +458,21 @@ impl Window {
         self.render();
     }
 
+    fn ctrl_press(&mut self, name: &str) {
+        let press = nsh_core::PressEvent {
+            clicks: 1,
+            modifiers: nsh_core::keymap::Modifiers {
+                ctrl: !cfg!(target_os = "macos"),
+                cmd: cfg!(target_os = "macos"),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        self.core
+            .component_event(self.id(name), EventKind::Press, &EventPayload::Press(press));
+        self.render();
+    }
+
     // GPUI maps AccessKit Click to the declared "activate" action, not
     // to a generic keyboard Press. UIA Select targets the outer option.
     fn invoke(&mut self, name: &str) {
@@ -852,9 +867,9 @@ fn organize_tags_count_prompts_and_reconcile_only_the_edited_filter() {
     window.press("tags-expand");
     assert_eq!(window.label("filter-tag-zulu"), "zulu · 1");
     window.press("filter-favorites");
-    window.press(&format!("filter-folder-{}", folder.id));
-    window.press("filter-tag-alpha");
-    window.press("filter-tag-zulu");
+    window.ctrl_press(&format!("filter-folder-{}", folder.id));
+    window.ctrl_press("filter-tag-alpha");
+    window.ctrl_press("filter-tag-zulu");
     window.until(|w| w.titles("prompt-row-") == [first.as_str()]);
     window.press("tag-edit-zulu");
     window.enter("  ");
@@ -933,13 +948,13 @@ fn organize_folders_reject_cycles_reorder_siblings_and_restore_nested_scope() {
     window.confirm();
     window.press("batch-toggle");
     window.press("filter-favorites");
-    window.press("filter-tag-alpha");
-    window.press("filter-tag-beta");
-    window.press(&filter(&c));
+    window.ctrl_press("filter-tag-alpha");
+    window.ctrl_press("filter-tag-beta");
+    window.ctrl_press(&filter(&c));
     window.until(|w| w.settled() && w.titles("prompt-row-") == ids);
     window.press("remove-folder");
     assert!(window.find("remove-folder").is_none());
-    window.press(&filter(&c));
+    window.ctrl_press(&filter(&c));
     window.press(&edit(&b));
     window.press("organize-delete");
     window.press("organize-cancel");

@@ -465,6 +465,50 @@ static class GpuiChecks
         }
     }
 
+    static void WorkbenchFavorites()
+    {
+        Box client = new(0, 0, 1200, 800);
+        GpuiNode N(string id, string name, Box area) => new(id, name, area, true, false, null, null, null);
+        string Title(string id) => id + ((int.Parse(id.AsSpan(2)) % 4) switch {
+            0 => " a ab", 2 => " a", _ => " x"
+        });
+        GpuiNode[] Row(string id, int y) => [
+            N($"prompt-cell-{id}", Title(id), new(240, y, 960, 56)),
+            N($"prompt-row-{id}", Title(id) + " · Edit prompt", new(240, y, 800, 56))
+                with { Kind = System.Windows.Automation.ControlType.Button },
+            N($"prompt-reading-{id}", Title(id) + " · Preview", new(256, y+6, 632, 44)),
+            N($"prompt-count-{id}", "Uses: 0", new(900, y+18, 100, 20)),
+            N($"prompt-favorite-{id}", Title(id) + " · Favorite", new(1052, y+10, 36, 36)),
+            N($"prompt-copy-{id}", Title(id) + " · Copy", new(1132, y+10, 36, 36))
+        ];
+        string[] favorites = ["PH00005", "PH00010", "PH00015", "PH00020", "PH00025"];
+        GpuiNode[] rows = favorites.SelectMany((id, i) => Row(id, 100 + 56*i)).ToArray();
+        GpuiNode[] controls = [
+            N("nav-settings", "Settings", new(0, 740, 120, 32)),
+            N("search-input", "", new(240, 8, 300, 32)) with { Value = "" },
+            N("remove-favorites", "Remove Favorites", new(240, 48, 120, 32)),
+            N("layout-list", "", new(800, 48, 48, 32)) with { Toggled = true },
+            N("layout-grid", "", new(856, 48, 48, 32)) with { Toggled = false },
+            N("search-results", "1 to 5 of 5", new(240, 740, 140, 32)),
+            N("prompt-list", "Prompt titles", new(240, 100, 960, 600))
+        ];
+        var library = N("nav-library", "Prompt library", new(0, 0, 120, 32)) with { Selected = false };
+        GpuiView Current(GpuiNode tab, params GpuiNode[] extra) =>
+            new(client, [tab, .. controls, .. rows, .. extra], workbench: true);
+        Current(library).Expect("favorites", 25);
+        Reject(() => Current(library with { Selected = true }).Expect("favorites", 25));
+        Reject(() => Current(library, N("nav-dashboard", "Dashboard", new(0, 40, 120, 32)) with { Selected = true }).Expect("favorites", 25));
+        Reject(() => Current(library with { Enabled = false }).Expect("favorites", 25));
+        Reject(() => new GpuiView(client, [.. controls, .. rows], workbench: true).Expect("favorites", 25));
+        Reject(() => new GpuiView(client, [library, .. controls.Where(n => n.Id != "remove-favorites"), .. rows], workbench: true).Expect("favorites", 25));
+        Reject(() => new GpuiView(client, [library, .. controls.Select(n => n.Id == "search-results" ? n with { Name = "1 to 4 of 4" } : n), .. rows], workbench: true).Expect("favorites", 25));
+
+        // Pinned baseline builds still mark Prompt library as selected while filtered.
+        var baselineRows = favorites.Select((id, i) => N($"prompt-row-{id}", Title(id), new(240, 100 + 56*i, 800, 56))).ToArray();
+        new GpuiView(client, [library with { Selected = true }, .. controls, .. baselineRows], baseline: true).Expect("favorites", 25);
+        Reject(() => new GpuiView(client, [library, .. controls, .. baselineRows], baseline: true).Expect("favorites", 25));
+    }
+
     static void DiagnosticDpi()
     {
         static bool Never() => throw new InvalidDataException("Unexpected DPI override");
@@ -503,6 +547,7 @@ static class GpuiChecks
         WorkbenchBack();
         Cadence();
         WorkbenchCommands();
+        WorkbenchFavorites();
         ResultAndProbe();
         Presentations();
         var client = new Box(10, 10, 1200, 800);

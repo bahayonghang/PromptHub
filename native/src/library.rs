@@ -530,6 +530,26 @@ impl Session {
         }
     }
 
+    pub(crate) fn rail_filtered(&self) -> bool {
+        search::has_rail_filters(self.search.borrow().view.query())
+    }
+
+    pub(crate) fn rail_filtered_reactive(&self) -> bool {
+        self.scope_changed.get();
+        self.rail_filtered()
+    }
+
+    pub(crate) fn clear_filters(&self) {
+        if !self.visible.get()
+            || self.panel.host.covers_content()
+            || self.modal_active()
+            || !self.rail_filtered()
+        {
+            return;
+        }
+        self.change(Change::ClearFilters);
+    }
+
     fn change(&self, change: Change<'_>) {
         // Commands can set the destination while away. Navigation will fetch it.
         if !self.visible.get() && !matches!(change, Change::ShowFavorites) {

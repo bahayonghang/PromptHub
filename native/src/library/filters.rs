@@ -1,7 +1,8 @@
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, rc::Rc, sync::LazyLock};
 
 use nsh_core::{
     element::{after_render, modal, on_key_with},
+    keymap::{Key, Keystroke, Modifiers},
     prelude::*,
 };
 use prompthub_core::models::{PromptCounts, SearchQuery};
@@ -13,12 +14,11 @@ use crate::{
     workbench::rail,
 };
 
-use super::{Change, Load, Screen, Session, Words, organize::Goal};
+use super::{Change, Load, Screen, Session, Words, organize::Goal, search::Filter};
 
 #[derive(Clone)]
 enum Choice {
     Favorites,
-    Recent,
     Folder(SharedString),
     Tag(SharedString),
 }
@@ -27,28 +27,75 @@ impl Choice {
     fn selected(&self, query: &SearchQuery) -> bool {
         match self {
             Self::Favorites => query.is_favorite == Some(true),
-            Self::Recent => false,
             Self::Folder(id) => query.folder_id.as_deref() == Some(id.as_str()),
             Self::Tag(tag) => query.tags.iter().flatten().any(|t| t == tag.as_str()),
         }
     }
 
-    fn change(&self) -> Change<'_> {
+    fn filter(&self) -> Filter<'_> {
         match self {
-            Self::Favorites => Change::Favorites,
-            Self::Recent => Change::Recent,
-            Self::Folder(id) => Change::Folder(id.as_str()),
-            Self::Tag(tag) => Change::Tag(tag.as_str()),
+            Self::Favorites => Filter::Favorites,
+            Self::Folder(id) => Filter::Folder(id.as_str()),
+            Self::Tag(tag) => Filter::Tag(tag.as_str()),
         }
     }
 
     fn count(&self, counts: &PromptCounts) -> Option<u64> {
         match self {
             Self::Favorites => Some(counts.favorites),
-            Self::Recent => None,
             Self::Folder(id) => counts.folders.get(id.as_str()).copied(),
             Self::Tag(tag) => counts.tags.get(tag.as_str()).copied(),
         }
+    }
+}
+
+fn combine_held(modifiers: Modifiers) -> bool {
+    !modifiers.alt_graph
+        && !modifiers.alt
+        && if cfg!(target_os = "macos") {
+            modifiers.cmd
+        } else {
+            modifiers.ctrl
+        }
+}
+
+fn combine_hint(words: &Words) -> SharedString {
+    let key = nsh_core::element::key_label("mod+enter");
+    let modifier = if key.contains('⌘') { "⌘" } else { "Ctrl" };
+    words
+        .combine_hint
+        .replace("{{mod}}", modifier)
+        .replace("{{key}}", &key)
+        .into()
+}
+
+fn filter_keys() -> KeyCapture {
+    static KEYS: LazyLock<KeyCapture> = LazyLock::new(|| {
+        let combine = Keystroke::parse_with("mod+enter", cfg!(target_os = "macos"))
+            .expect("filter combine shortcut");
+        KeyCapture::keys(
+            [Key::Enter, Key::Char(' ')]
+                .map(|key| Keystroke {
+                    key,
+                    modifiers: Modifiers::default(),
+                })
+                .into_iter()
+                .chain([combine]),
+        )
+    });
+    KEYS.clone()
+}
+
+fn handle_filter_key(event: &KeyEvent, activate: impl FnOnce(bool)) {
+    if !event.default_prevented || event.repeat || event.is_composing || event.modifiers.alt_graph {
+        return;
+    }
+    match event.key.as_str() {
+        "Enter" if combine_held(event.modifiers) && !event.modifiers.shift => activate(true),
+        "Enter" | " " if !event.modifiers.holds_shortcut() && !event.modifiers.shift => {
+            activate(false)
+        }
+        _ => {}
     }
 }
 
@@ -98,53 +145,63 @@ impl Session {
         let region = element_ref();
         let focused = track_focus(region);
         let search = self.search_field;
-        let mut group = view().flex_col().flex_1().min_h(px(0.)).gap_1();
-        for (choice, id, icon, label) in [
-            (
-                Choice::Favorites,
-                "filter-favorites",
-                rail::Icon::Favorites,
-                words.favorites,
-            ),
-            (
-                Choice::Recent,
-                "filter-recent",
-                rail::Icon::Recent,
-                words.recent,
-            ),
-        ] {
-            let live = self.clone();
-            let target = focus_ref();
-            let selected = self.choice_selected(choice.clone());
-            let mut row = rail::item(compact, colors, icon, label, target, move || {
-                live.change(choice.change());
-                after_render(move || target.focus());
-            })
-            .test_id(id)
-            .accessibility_state(move || AccessibilityState {
-                selected: selected.get(),
-                ..Default::default()
-            });
-            if matches!(icon, rail::Icon::Favorites) {
-                let counts = self.context.counts.value;
-                let favorites = self.context.favorite_count;
-                let amount = computed(move || {
-                    favorites.get().map_or_else(
-                        || counts.with(|v| count_label(v, |c| Some(c.favorites))),
-                        |n| n.to_string().into(),
-                    )
-                });
-                let name = move || format!("{label} · {}", amount.get());
-                row = row
-                    .label(name)
-                    .tooltip(rail::tooltip(name, colors))
-                    .child(rail_count(amount, colors.muted).style_when(compact, |s| s.hidden()));
-            } else {
-                row = row.tooltip(rail::tooltip(label, colors));
+        let group = view().flex_col().flex_1().min_h(px(0.)).gap_1();
+        let hint = combine_hint(words);
+        let live = self.clone();
+        let target = focus_ref();
+        let selected = self.choice_selected(Choice::Favorites);
+        let activate = Rc::new(move |combine: bool| {
+            if live.panel.host.covers_content() {
+                return;
             }
-            group = group.child(rail::highlight(row, selected, colors));
-        }
+            live.change(if combine {
+                Change::Combine(Filter::Favorites)
+            } else {
+                Change::Select(Filter::Favorites)
+            });
+            after_render(move || target.focus());
+        });
+        let press_activate = activate.clone();
+        let counts = self.context.counts.value;
+        let favorites = self.context.favorite_count;
+        let amount = computed(move || {
+            favorites.get().map_or_else(
+                || counts.with(|v| count_label(v, |c| Some(c.favorites))),
+                |n| n.to_string().into(),
+            )
+        });
+        let name = move || format!("{} · {}", words.favorites, amount.get());
+        let row = rail::item_with(
+            compact,
+            colors,
+            rail::Icon::Favorites,
+            words.favorites,
+            target,
+            move |event: &PressEvent| press_activate(combine_held(event.modifiers)),
+        )
+        .test_id("filter-favorites")
+        .label(name)
+        .hint(hint.clone())
+        .tooltip(rail::filter_tooltip(name, hint, colors))
+        .accessibility_state(move || AccessibilityState {
+            selected: selected.get(),
+            ..Default::default()
+        })
+        .capture_keys(filter_keys())
+        .on_key_down(move |event: &KeyEvent| handle_filter_key(event, |c| activate(c)))
+        .child(rail_count(amount, colors.muted).style_when(compact, |s| s.hidden()));
+        let context_active = {
+            let current = self.clone();
+            computed(move || {
+                current.scope_changed.get();
+                let search = current.search.borrow();
+                let query = search.view.query();
+                query.folder_id.is_some()
+                    || query.tags.as_deref().is_some_and(|tags| !tags.is_empty())
+            })
+        };
         group
+            .child(rail::highlight(row, selected, colors))
             .child(dynamic(move || {
                 let was_focused = focused.get();
                 if compact.get() {
@@ -164,11 +221,16 @@ impl Session {
                     .label(title.clone())
                     .tooltip(rail::tooltip(title, colors))
                     .accessibility_state(move || AccessibilityState {
+                        selected: context_active.get(),
                         expanded: Some(open.get()),
                         has_popup: true,
                         ..Default::default()
                     });
-                    view().element_ref(&region).flex_1().child(trigger)
+                    view().element_ref(&region).flex_1().child(rail::highlight(
+                        trigger,
+                        context_active,
+                        colors,
+                    ))
                 } else {
                     if open.get_untracked() || was_focused {
                         open.set(false);
@@ -494,35 +556,50 @@ impl Session {
         };
         let target = focus_ref();
         let full_name = computed(move || SharedString::from(format!("{name} · {}", amount.get())));
+        let hint = combine_hint(Words::for_tag(self.panel.language.get()));
+        let activate = Rc::new(move |combine: bool| {
+            if live.panel.host.covers_content() || live.task_modal_active() {
+                return;
+            }
+            live.change(if combine {
+                Change::Combine(choice.filter())
+            } else {
+                Change::Select(choice.filter())
+            });
+            if live.context_open.get_untracked() {
+                if !combine {
+                    live.close_context();
+                } else {
+                    after_render(move || target.focus());
+                }
+                return;
+            }
+            after_render(move || {
+                target.focus();
+                target.reveal(
+                    nsh_core::RevealOptions::default()
+                        .vertical(nsh_core::ScrollAlignment::Nearest)
+                        .animated(false),
+                );
+            });
+        });
+        let press_activate = activate.clone();
         view()
             .test_id(id)
             .element_ref(&target)
             .focusable(true)
             .accessible(true)
             .role(AccessibilityRole::Button)
-            .tooltip(rail::tooltip(full_name, colors))
+            .tooltip(rail::filter_tooltip(full_name, hint.clone(), colors))
             .label(full_name)
+            .hint(hint)
             .accessibility_state(move || AccessibilityState {
                 selected: selected.get(),
                 ..Default::default()
             })
-            .on_press(move || {
-                if live.panel.host.covers_content() || live.task_modal_active() {
-                    return;
-                }
-                live.change(choice.change());
-                if live.context_open.get_untracked() {
-                    return live.close_context();
-                }
-                after_render(move || {
-                    target.focus();
-                    target.reveal(
-                        nsh_core::RevealOptions::default()
-                            .vertical(nsh_core::ScrollAlignment::Nearest)
-                            .animated(false),
-                    );
-                });
-            })
+            .capture_keys(filter_keys())
+            .on_key_down(move |event: &KeyEvent| handle_filter_key(event, |c| activate(c)))
+            .on_press(move |event: &PressEvent| press_activate(combine_held(event.modifiers)))
             .flex_row()
             .items_center()
             .gap_2()
@@ -741,9 +818,9 @@ impl Session {
             return;
         }
         match key {
-            ScopeKey::Favorites => self.change(Change::Favorites),
-            ScopeKey::Folder(id) => self.change(Change::Folder(&id)),
-            ScopeKey::Tag(tag) => self.change(Change::Tag(&tag)),
+            ScopeKey::Favorites => self.change(Change::Remove(Filter::Favorites)),
+            ScopeKey::Folder(id) => self.change(Change::Remove(Filter::Folder(&id))),
+            ScopeKey::Tag(tag) => self.change(Change::Remove(Filter::Tag(&tag))),
         }
         self.context_open.set(false);
         let search = self.search_field;

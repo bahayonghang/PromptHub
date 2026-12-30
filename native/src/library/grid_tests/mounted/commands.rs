@@ -744,7 +744,7 @@ fn organize_batch_empty_refresh_keeps_checks_until_the_user_clears_them() {
 }
 
 #[test]
-fn organize_batch_scope_changes_clear_visibly_but_recent_only_resets_order_without_filters() {
+fn organize_batch_scope_changes_clear_visibly_while_sort_and_noop_library_keep_checks() {
     use prompthub_core::{commands::folder::folder_create, services::folder::CreateFolderInput};
 
     let root = tempfile::tempdir().unwrap();
@@ -763,17 +763,18 @@ fn organize_batch_scope_changes_clear_visibly_but_recent_only_resets_order_witho
         by_title(),
         desktop(nsh_core::platform::Os::Windows),
     );
+    assert!(w.find("filter-recent").is_none());
     w.press("batch-toggle");
     w.invoke(&format!("prompt-row-{}", ids[1]));
-    for sort in ["sort-created", "filter-recent", "filter-recent"] {
-        w.press(sort);
+    for noop in ["sort-created", "nav-library"] {
+        w.press(noop);
         w.until(|w| w.settled() && w.find("prompt-list").is_some());
         assert_eq!(w.label("batch-count"), "Selected: 1 · Off page: 0");
         assert!(w.find("batch-notice").is_none());
     }
     for filter in [
         "filter-favorites",
-        "filter-recent",
+        "nav-library",
         "filter-tag-alpha",
         "remove-tag-alpha",
         &format!("filter-folder-{}", folder.id),

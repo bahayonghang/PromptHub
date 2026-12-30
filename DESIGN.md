@@ -22,9 +22,6 @@ Confirmed on 2026-12-30 in [spec #80](https://github.com/bahayonghang/PromptHub/
 "Current desktop" below still describes the shipped behavior. When a sub-issue
 lands, update its rule there and remove it here.
 
-- A plain click goes to one filter; Ctrl-click (Command on macOS) combines.
-  Inside the Library, Prompt library clears the rail filters and keeps the
-  keyword and sort. From another destination it only returns. Remove Recent. A real recently used view is separate future work.
 - Align rail names and counts, and show the manage button on hover or
   keyboard focus.
 
@@ -106,6 +103,27 @@ folder and tag positions never shift. Reserve a fixed-height notice row inside
 the Multi-select bar while Multi-select is on for scope-change clearing
 announcements; authorization-change notices end Multi-select and may change the
 layout.
+
+For Favorites, folders and tags in the rail, a plain click (or Enter/Space)
+makes that row the only active filter, or clears all three filter kinds if it
+was already the only active filter. Ctrl-click (Command on macOS) or Ctrl+Enter
+(Command+Enter on macOS) adds or removes that filter while keeping the others,
+and Ctrl-clicking a second folder replaces the single active folder. Every
+transition keeps the keyword and sort and returns to page one. Clicking Prompt
+library inside the Library clears Favorites, folder and tags while keeping the
+keyword and sort (doing nothing—no read, remount or clearing notice—when no
+rail filter is active); from another destination it returns to the Library with
+its filters, position and focus. Mark only the current place: Prompt library is
+selected in the Library only while no rail filter is active, each combined
+filter row is marked, and in the compact rail `nav-context` is marked while a
+folder or tag is active. Remove Recent from the expanded and compact rail (a
+real recently used view is separate future work). State the combine gesture in
+each filter row's tooltip and accessible hint without custom accessibility
+actions; ignore repeats and IME composition on filter rows and do not bind
+Ctrl+Space. In the expanded rail focus stays on the used row; in the compact
+filter panel a plain click applies, closes and returns focus to its opener,
+while Ctrl-click and Ctrl+Enter apply and leave the panel open with focus and
+scroll position unchanged.
 
 Use [static Kubai Line](https://github.com/bahayonghang/PromptHub/issues/72)
 for functional marks, assigning distinct semantic marks across Appearance
@@ -323,7 +341,8 @@ the total and off-page count in the toolbar and in Move, Add tags and Delete
 confirmations. Confirm only the reviewed IDs and versions. Do not collect
 IDs from an old, loading or missing page. Keep checks across sorting, paging,
 layout, resize and same-scope refresh. Compare the committed keyword, folder,
-tag set and Favorites, including the final scope after Recent or a command.
+tag set and Favorites, including the final scope after clearing rail filters
+or a command.
 Clear a nonempty set with notice when that scope changes, never on preedit.
 Invalidate reviewed work on scope or authorization change.
 

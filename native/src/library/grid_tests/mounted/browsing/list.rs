@@ -609,9 +609,9 @@ fn scope_line_shows_filters_keyword_omits_pending_total_and_moves_focus_on_remov
 
     // Combined filters and committed keyword, excluding IME preedit.
     w.press("filter-favorites");
-    w.press(&format!("filter-folder-{}", folder.id));
-    w.press("filter-tag-alpha");
-    w.press("filter-tag-beta");
+    w.ctrl_press(&format!("filter-folder-{}", folder.id));
+    w.ctrl_press("filter-tag-alpha");
+    w.ctrl_press("filter-tag-beta");
     w.until(|w| w.settled());
     w.type_text("search-input", "First", 1);
     clock.advance_to(w.core.next_task_timer().unwrap());
@@ -652,7 +652,7 @@ fn scope_line_shows_filters_keyword_omits_pending_total_and_moves_focus_on_remov
     w.until(|w| w.settled() && w.find("scope-total").is_some());
 
     // Removing moves focus to next remaining item, previous when last, then search.
-    w.press("filter-tag-beta");
+    w.ctrl_press("filter-tag-beta");
     w.until(|w| w.settled() && w.find("scope-total").is_some());
     w.press("remove-favorites");
     assert_eq!(w.focus, Some(w.id("remove-folder")));
@@ -787,7 +787,7 @@ fn rail_and_toolbar_bounds_stay_fixed_across_filters_removals_and_batch_notice()
         w.until(|w| w.settled());
         assert_eq!(rail_bounds(&w), baseline, "scrolled={scrolled}, +alpha");
         no_rail_chips(&w);
-        w.press("filter-tag-beta");
+        w.ctrl_press("filter-tag-beta");
         w.until(|w| w.settled());
         assert_eq!(rail_bounds(&w), baseline, "scrolled={scrolled}, +beta");
         no_rail_chips(&w);
@@ -797,7 +797,7 @@ fn rail_and_toolbar_bounds_stay_fixed_across_filters_removals_and_batch_notice()
             .map(|(name, _)| name)
             .collect();
         assert_eq!(hits, ["filter-tag-alpha"], "scrolled={scrolled}");
-        w.press(&hits[0]);
+        w.ctrl_press(&hits[0]);
         w.until(|w| w.settled());
         assert_eq!(rail_bounds(&w), baseline, "scrolled={scrolled}, -alpha");
         w.press("remove-tag-beta");

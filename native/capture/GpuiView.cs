@@ -222,6 +222,9 @@ sealed partial class GpuiView(Box client, GpuiNode[] nodes, bool baseline = fals
         return true;
     }
 
+    bool HasRailFilter => nodes.Any(n =>
+        n.Id is "remove-favorites" or "remove-folder" ||
+        n.Id.StartsWith("remove-tag-", StringComparison.Ordinal));
     static int Step(string state) => GpuiRelease.Plan.GetProperty("querySteps")
         .GetProperty(state is "library" or "grid" ? "all" : state).GetInt32();
     internal void Expect(string expected, int size)
@@ -239,24 +242,35 @@ sealed partial class GpuiView(Box client, GpuiNode[] nodes, bool baseline = fals
             if (!Contains(dialog.Area, Region)) throw new InvalidDataException();
             return;
         }
-        var tab = Visible(nodes.SingleOrDefault(n => n.Selected == true));
-        if (state == "commands")
+        if (!baseline && (state == "favorites" || (state is "grid" or "no-matches" && HasRailFilter)))
         {
-            // Anchor on the selected destination and Back, not a blinking caret.
-            Region = tab.Area;
-            Detail = Target("back").Area;
-            return;
+            // Filtered Library pages leave Prompt library unselected in #83+.
+            if (nodes.Any(n => n.Selected == true)) throw new InvalidDataException();
+            var library = Visible(Find("nav-library") ?? Named("Prompt library"));
+            if (!library.Enabled || library.Selected == true || !Target("nav-settings").Enabled)
+                throw new InvalidDataException();
         }
-        if (state is "general-on" or "general-off" or "appearance")
+        else
         {
-            Target("back");
-            Target("appearance");
-            Region = state == "appearance" ? Visible(Named("Color mode: Light")).Area : Target("autosave").Area;
-            if (expected.StartsWith("saved-", StringComparison.Ordinal))
-                Detail = Visible(workbench ? receipt : nodes.SingleOrDefault(n => n.Name == "Saved")).Area;
-            return;
+            var tab = Visible(nodes.SingleOrDefault(n => n.Selected == true));
+            if (state == "commands")
+            {
+                // Anchor on the selected destination and Back, not a blinking caret.
+                Region = tab.Area;
+                Detail = Target("back").Area;
+                return;
+            }
+            if (state is "general-on" or "general-off" or "appearance")
+            {
+                Target("back");
+                Target("appearance");
+                Region = state == "appearance" ? Visible(Named("Color mode: Light")).Area : Target("autosave").Area;
+                if (expected.StartsWith("saved-", StringComparison.Ordinal))
+                    Detail = Visible(workbench ? receipt : nodes.SingleOrDefault(n => n.Name == "Saved")).Area;
+                return;
+            }
+            if (tab.Name != "Prompt library" || !Target("nav-settings").Enabled) throw new InvalidDataException();
         }
-        if (tab.Name != "Prompt library" || !Target("nav-settings").Enabled) throw new InvalidDataException();
         var search = Target("search-input");
         if (!search.Enabled || search.Value != (expected is "a" or "ab" or "abc" ? expected : ""))
             throw new InvalidDataException();
