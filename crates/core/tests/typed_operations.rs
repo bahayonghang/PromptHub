@@ -31,7 +31,9 @@ fn editor_mutations_cannot_borrow_a_later_unlock_or_modify_locked_content() {
         };
         for result in [
             prompt_update_at(id.clone(), edit, snapshot, &state).map(drop),
-            prompt_duplicate_at(id.clone(), snapshot, &state).map(drop),
+            prompt_duplicate_at(id.clone(), None, snapshot, &state).map(drop),
+            prompt_duplicate_at(id.clone(), Some("   ".into()), snapshot, &state).map(drop),
+            prompt_duplicate_at(id.clone(), Some("Custom".into()), snapshot, &state).map(drop),
             prompt_delete_at(id.clone(), snapshot, &state),
         ] {
             assert_eq!(result.unwrap_err().code_str(), "UNAUTHORIZED");
@@ -43,10 +45,189 @@ fn editor_mutations_cannot_borrow_a_later_unlock_or_modify_locked_content() {
     reject_changes(submitted);
     assert_eq!(prompt_list(&state).unwrap(), [original]);
     let current = state.authorization_snapshot().unwrap();
-    let copy = prompt_duplicate_at(id, current, &state).unwrap();
+    let copy = prompt_duplicate_at(id, None, current, &state).unwrap();
     assert!(copy.is_private);
     assert_eq!(copy.user_prompt, "Unchanged");
     prompt_delete_at(copy.id, current, &state).unwrap();
+}
+
+#[test]
+fn duplicate_with_title_validates_inherits_and_preserves_references() {
+    use prompthub_core::commands::{
+        folder::folder_create, prompt::*, prompt_type::prompt_type_create, security::*,
+        version::prompt_version_list,
+    };
+    use prompthub_core::models::{PromptMessage, PromptType, Variable};
+    use prompthub_core::services::folder::CreateFolderInput;
+    use prompthub_core::services::prompt::{PromptCreate, PromptUpdate};
+    use prompthub_core::services::prompt_type::PromptTypeCreate;
+
+    let root = TempDir::new().unwrap();
+    let state = startup::state_from_base(root.path());
+    startup::run_startup(&state).unwrap();
+    let password = "test-only duplicate passphrase";
+    security_set_master_password(password.into(), &state).unwrap();
+
+    let folder = folder_create(
+        CreateFolderInput {
+            name: "Inherited".into(),
+            parent_id: None,
+            icon: None,
+        },
+        &state,
+    )
+    .unwrap();
+    let definition = prompt_type_create(
+        PromptTypeCreate {
+            name: "Storyboard".into(),
+            base_kind: "image".into(),
+        },
+        &state,
+    )
+    .unwrap();
+    let target = prompt_create(
+        PromptCreate {
+            title: "Target".into(),
+            user_prompt: "Target body".into(),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap();
+    let source = prompt_create(
+        PromptCreate {
+            title: "Source".into(),
+            description: Some("Summary".into()),
+            prompt_type: Some("image".into()),
+            type_definition_id: Some(definition.id.clone()),
+            system_prompt: Some("System".into()),
+            user_prompt: "Call @@Target@@ with {{who}}".into(),
+            messages: Some(vec![PromptMessage {
+                role: "user".into(),
+                content: "Call @@Target@@ with {{who}}".into(),
+            }]),
+            variables: Some(vec![Variable {
+                name: "who".into(),
+                label: Some("Who".into()),
+                r#type: "text".into(),
+                required: true,
+                default_value: Some("Ada".into()),
+                options: None,
+            }]),
+            tags: Some(vec!["alpha".into()]),
+            folder_id: Some(folder.id.clone()),
+            images: Some(vec!["ref.png".into()]),
+            videos: Some(vec!["ref.mp4".into()]),
+            is_favorite: Some(true),
+            is_pinned: Some(true),
+            is_private: Some(false),
+            source: Some("manual".into()),
+            notes: Some("Keep notes".into()),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap();
+    prompt_increment_usage(source.id.clone(), &state).unwrap();
+    prompt_update(
+        target.id.clone(),
+        PromptUpdate {
+            title: Some("Renamed Target".into()),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap();
+
+    let current = state.authorization_snapshot().unwrap();
+    for blank in ["", "   ", "\t\n"] {
+        let err = prompt_duplicate_at(source.id.clone(), Some(blank.into()), current, &state)
+            .unwrap_err();
+        assert_eq!(err.code_str(), "VALIDATION");
+    }
+    assert_eq!(prompt_list(&state).unwrap().len(), 2);
+
+    // Custom title trims whitespace and collides with the original token title,
+    // yet the duplicate keeps the outgoing reference bound to `target.id`.
+    let copy = prompt_duplicate_at(
+        source.id.clone(),
+        Some("  Target  ".into()),
+        current,
+        &state,
+    )
+    .unwrap();
+    assert_ne!(copy.id, source.id);
+    assert_eq!(copy.title, "Target");
+    assert_eq!(copy.description.as_deref(), Some("Summary"));
+    assert_eq!(copy.prompt_type, PromptType::Image);
+    assert_eq!(
+        copy.type_definition_id.as_deref(),
+        Some(definition.id.as_str())
+    );
+    assert_eq!(copy.system_prompt.as_deref(), Some("System"));
+    assert_eq!(copy.user_prompt, "Call @@Target@@ with {{who}}");
+    assert_eq!(copy.messages.len(), 1);
+    assert_eq!(copy.variables.len(), 1);
+    assert_eq!(copy.tags, ["alpha"]);
+    assert_eq!(copy.folder_id.as_deref(), Some(folder.id.as_str()));
+    assert_eq!(copy.images, ["ref.png"]);
+    assert_eq!(copy.videos, ["ref.mp4"]);
+    assert!(copy.is_favorite);
+    assert!(copy.is_pinned);
+    assert!(!copy.is_private);
+    assert_eq!(copy.source.as_deref(), Some("manual"));
+    assert_eq!(copy.notes.as_deref(), Some("Keep notes"));
+    assert_eq!(copy.usage_count, 0);
+    assert_eq!(copy.current_version, 1);
+
+    let revisions = prompt_version_list(copy.id.clone(), &state).unwrap();
+    assert_eq!(revisions.len(), 1);
+    assert_eq!(
+        revisions[0].note.as_deref(),
+        Some(format!("Duplicated from {}", source.id).as_str())
+    );
+    let refs = reference_list(copy.id.clone(), &state).unwrap();
+    assert_eq!(refs.outgoing.len(), 1);
+    assert_eq!(refs.outgoing[0].token_title, "Target");
+    assert_eq!(refs.outgoing[0].resolution, "resolved");
+    assert_eq!(
+        refs.outgoing[0].target_prompt_id.as_deref(),
+        Some(target.id.as_str())
+    );
+
+    let default_copy = prompt_duplicate_at(source.id.clone(), None, current, &state).unwrap();
+    assert_eq!(default_copy.title, "Source copy");
+
+    let private_source = prompt_create(
+        PromptCreate {
+            title: "Private Source".into(),
+            user_prompt: "Private @@Renamed Target".into(),
+            is_private: Some(true),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap();
+    let private_copy = prompt_duplicate_at(
+        private_source.id.clone(),
+        Some("  Renamed Target  ".into()),
+        current,
+        &state,
+    )
+    .unwrap();
+    assert!(private_copy.is_private);
+    assert_eq!(private_copy.title, "Renamed Target");
+    assert_eq!(private_copy.user_prompt, "Private @@Renamed Target");
+    let private_refs = reference_list(private_copy.id.clone(), &state).unwrap();
+    assert_eq!(private_refs.outgoing.len(), 1);
+    assert_eq!(private_refs.outgoing[0].resolution, "resolved");
+    assert_eq!(
+        private_refs.outgoing[0].target_prompt_id.as_deref(),
+        Some(target.id.as_str())
+    );
+    security_lock(&state).unwrap();
+    let locked_copy = prompt_get(private_copy.id, &state).unwrap();
+    assert!(locked_copy.is_locked && locked_copy.user_prompt.is_empty());
 }
 
 #[test]

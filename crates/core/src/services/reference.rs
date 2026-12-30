@@ -754,6 +754,58 @@ mod tests {
     }
 
     #[test]
+    fn duplicate_preserves_target_identity_after_rename_and_title_collision() {
+        let conn = conn();
+        let encryption = Mutex::new(crate::state::EncryptionState::default());
+        crate::services::security::set_master_password(&conn, &encryption, "ref-dup-key").unwrap();
+        let target = create_titled(&conn, "Target", "body-target");
+        let source = create_titled(&conn, "Source", "see @@Target");
+        let private_source = prompt::create_secure(
+            &conn,
+            &encryption,
+            PromptCreate {
+                title: "Private Source".into(),
+                user_prompt: "see @@Target".into(),
+                is_private: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        prompt::update(
+            &conn,
+            &target.id,
+            PromptUpdate {
+                title: Some("Renamed Target".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        // Even if the duplicate's own custom title collides with the original
+        // token title, duplicating must keep the source's stored target identity.
+        let copy = prompt::duplicate_with_title(&conn, &source.id, Some("  Target  ")).unwrap();
+        assert_eq!(copy.title, "Target");
+        let listed = list(&conn, &copy.id).unwrap();
+        assert_eq!(listed.outgoing.len(), 1);
+        assert_eq!(listed.outgoing[0].token_title, "Target");
+        assert_eq!(listed.outgoing[0].resolution, "resolved");
+        assert_eq!(
+            listed.outgoing[0].target_prompt_id.as_deref(),
+            Some(target.id.as_str())
+        );
+
+        let private_copy =
+            prompt::duplicate_with_title(&conn, &private_source.id, Some("Target")).unwrap();
+        let private_listed = list(&conn, &private_copy.id).unwrap();
+        assert_eq!(private_listed.outgoing.len(), 1);
+        assert_eq!(private_listed.outgoing[0].token_title, "Target");
+        assert_eq!(private_listed.outgoing[0].resolution, "resolved");
+        assert_eq!(
+            private_listed.outgoing[0].target_prompt_id.as_deref(),
+            Some(target.id.as_str())
+        );
+    }
+
+    #[test]
     fn expand_two_level_chain_and_four_level_hits_depth() {
         let conn = conn();
         create_titled(&conn, "C", "leaf");

@@ -30,6 +30,7 @@ pub enum Action {
     Save,
     Escape,
     Discard,
+    ConfirmDuplicate(String),
     ConfirmDelete,
     Snapshot(String, AuthorizationSnapshot),
     Restore(i64, bool, AuthorizationSnapshot),
@@ -86,6 +87,7 @@ pub enum Screen {
 pub enum Layer {
     None,
     Changes,
+    Duplicate,
     Delete,
     Restore(i64, bool, AuthorizationSnapshot),
 }
@@ -103,6 +105,7 @@ pub enum Status {
     SaveFailed,
     LockFailed,
     Duplicating,
+    Duplicated,
     DuplicateFailed,
     Deleting,
     DeleteFailed,
@@ -139,7 +142,7 @@ enum Operation {
         EditorGuard,
         AuthorizationSnapshot,
     ),
-    Duplicate(String, AuthorizationSnapshot),
+    Duplicate(String, Option<String>, AuthorizationSnapshot),
     Delete(String, AuthorizationSnapshot),
     Snapshot(String, String, i64, AuthorizationSnapshot),
     Restore(String, i64, i64, AuthorizationSnapshot),
@@ -153,7 +156,9 @@ impl Job {
             Operation::Update(id, patch, guard, access) => {
                 prompt_update_fields_at(&id, *patch, guard, access, state)
             }
-            Operation::Duplicate(id, access) => prompt_duplicate_at(id, access, state),
+            Operation::Duplicate(id, title, access) => {
+                prompt_duplicate_at(id, title, access, state)
+            }
             Operation::Snapshot(id, name, expected, access) => {
                 prompt_version_create_at(&id, name, expected, access, state)
             }
@@ -182,6 +187,7 @@ pub struct Session {
     pub existing: Signal<bool>,
     pub version: Signal<i64>,
     pub record: Signal<Option<Record>>,
+    pub duplicate_error: Signal<bool>,
     pub locked: Option<Box<PromptListItem>>,
     pub draft: Draft,
     pub chat: Signal<bool>,
@@ -215,6 +221,7 @@ impl Session {
             existing: signal(false),
             version: signal(0),
             record: signal(None),
+            duplicate_error: signal(false),
             locked: None,
             draft: Draft::new(),
             chat: signal(false),
@@ -236,8 +243,18 @@ impl Session {
         self.id.as_deref()
     }
 
+    pub fn saved_title(&self) -> &str {
+        &self.saved.title
+    }
+
     pub fn dirty(&self) -> bool {
         self.draft.changed(&self.saved)
+    }
+
+    fn revert_draft(&mut self) {
+        self.draft.present(&self.saved, None);
+        self.chat.set(!self.messages.with_untracked(Vec::is_empty));
+        self.status.set(Status::Idle);
     }
 
     pub fn initial_mode(&mut self, chat: bool) {
@@ -329,6 +346,7 @@ impl Session {
         self.access = None;
         self.next = None;
         self.layer.set(Layer::None);
+        self.duplicate_error.set(false);
         self.status.set(Status::Idle);
         self.screen.set(screen);
         self.id = None;
@@ -433,6 +451,9 @@ impl Session {
             (Layer::Changes, Action::Discard) => {
                 self.layer.set(Layer::None);
                 let intent = self.next.take().unwrap();
+                if matches!(intent, Intent::Duplicate) {
+                    self.revert_draft();
+                }
                 self.proceed(intent, state)
             }
             (Layer::None, Action::Restore(version, private, access)) => {
@@ -457,12 +478,22 @@ impl Session {
                     Operation::Snapshot(id, name, expected, access)
                 })
             }
+            (Layer::Duplicate, Action::ConfirmDuplicate(raw)) => {
+                let title = raw.trim();
+                if title.is_empty() {
+                    self.duplicate_error.set(true);
+                    return Effect::None;
+                }
+                self.duplicate_error.set(false);
+                self.start_duplicate(title.to_owned(), state)
+            }
             (Layer::Delete, Action::ConfirmDelete) => {
                 self.layer.set(Layer::None);
                 self.mutate(Status::Deleting, state)
             }
             (_, Action::Escape) => {
                 self.layer.set(Layer::None);
+                self.duplicate_error.set(false);
                 self.next = None;
                 Effect::None
             }
@@ -526,7 +557,11 @@ impl Session {
             }
             Intent::Delete if self.existing.get_untracked() => self.layer.set(Layer::Delete),
             Intent::Duplicate if self.existing.get_untracked() => {
-                return self.mutate(Status::Duplicating, state);
+                self.check_access(state);
+                if self.existing.get_untracked() {
+                    self.duplicate_error.set(false);
+                    self.layer.set(Layer::Duplicate);
+                }
             }
             Intent::Duplicate | Intent::Delete => {}
         }
@@ -556,6 +591,23 @@ impl Session {
         self.start(permit, operation)
     }
 
+    fn start_duplicate(&mut self, title: String, state: &AppState) -> Effect {
+        let Ok((permit, _)) = self.reads.request(state) else {
+            self.layer.set(Layer::None);
+            self.failure(Status::Duplicating);
+            return Effect::None;
+        };
+        let access = permit.authorization();
+        if self.access.is_some_and(|old| old != access) {
+            self.clear(Screen::Revoked);
+            return Effect::None;
+        }
+        self.layer.set(Layer::None);
+        let id = self.id().unwrap().to_owned();
+        self.status.set(Status::Duplicating);
+        self.start(permit, Operation::Duplicate(id, Some(title), access))
+    }
+
     fn mutate(&mut self, status: Status, state: &AppState) -> Effect {
         let Ok((permit, _)) = self.reads.request(state) else {
             self.failure(status);
@@ -568,12 +620,7 @@ impl Session {
         }
         let id = self.id().unwrap().to_owned();
         self.status.set(status);
-        let operation = if status == Status::Deleting {
-            Operation::Delete(id, access)
-        } else {
-            Operation::Duplicate(id, access)
-        };
-        self.start(permit, operation)
+        self.start(permit, Operation::Delete(id, access))
     }
 
     fn start(&mut self, permit: Read, operation: Operation) -> Effect {
@@ -766,6 +813,8 @@ impl Session {
             ) && clean
             {
                 Status::Saved
+            } else if status == Status::Duplicating && clean {
+                Status::Duplicated
             } else {
                 Status::Idle
             },

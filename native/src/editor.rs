@@ -15,7 +15,7 @@ use prompthub_core::{error::AppError, state::AuthorizationSnapshot};
 use crate::{
     controls::{
         FocusMemory, FocusStop, Panel, action, dialog_button, focus_ref, primary, quiet,
-        switch_track,
+        switch_track, text_input,
     },
     copy::CopyFlow,
     design::{Design, overlay},
@@ -38,6 +38,11 @@ crate::catalog!(
     save,
     close,
     duplicate,
+    duplicate_prompt,
+    duplicate_title,
+    duplicate_default => valid_duplicate_default,
+    duplicate_confirm,
+    duplicated,
     delete,
     cancel,
     retry,
@@ -61,6 +66,16 @@ crate::catalog!(
     deleting,
     delete_failed,
 );
+
+fn valid_duplicate_default(template: &str) -> bool {
+    template.matches("{title}").count() == 1 && template.matches(['{', '}']).count() == 2
+}
+
+pub(crate) fn duplicate_default_title(language: &str, title: &str) -> String {
+    Words::for_tag(language)
+        .duplicate_default
+        .replace("{title}", title)
+}
 
 pub struct Editor {
     pub copy: Rc<CopyFlow>,
@@ -291,7 +306,8 @@ impl Editor {
                     }))
                     .child(dynamic(move || {
                         let layer = layer.get();
-                        (layer != Layer::None).then(|| confirm.confirmation(words, layer))
+                        (layer != Layer::None)
+                            .then(|| confirm.confirmation(words, layer, composing))
                     })),
             )
         })
@@ -369,17 +385,22 @@ impl Editor {
             )
     }
 
-    fn confirmation(self: &Rc<Self>, w: &'static Words, layer: Layer) -> Dialog {
+    fn confirmation(
+        self: &Rc<Self>,
+        w: &'static Words,
+        layer: Layer,
+        composing: Signal<bool>,
+    ) -> Dialog {
         let changes = layer == Layer::Changes;
         let history = form::history::HistoryWords::for_tag(self.panel.language.get());
-        let heading = if matches!(layer, Layer::Restore(..)) {
-            history.confirm
-        } else if !changes {
-            w.delete_prompt
-        } else if self.session.borrow().locking() {
-            privacy::Words::for_tag(self.panel.language.get()).lock_changes
-        } else {
-            w.changes
+        let heading = match layer {
+            Layer::Restore(..) => history.confirm,
+            Layer::Duplicate => w.duplicate_prompt,
+            Layer::Delete => w.delete_prompt,
+            Layer::Changes if self.session.borrow().locking() => {
+                privacy::Words::for_tag(self.panel.language.get()).lock_changes
+            }
+            Layer::Changes | Layer::None => w.changes,
         };
         let dialog = element_ref();
         self.decision_origin.replace(
@@ -388,7 +409,7 @@ impl Editor {
                 .map(|origin| (origin, dialog)),
         );
         let safe = focus_ref();
-        after_render(move || safe.focus());
+        let mut initial = safe;
         let mut buttons = actions().child(
             self.button(if changes { w.keep } else { w.cancel }, Action::Escape)
                 .element_ref(&safe)
@@ -411,6 +432,61 @@ impl Editor {
                         .hint(key_label("mod+s"))
                         .test_id("editor-confirm-save"),
                 );
+        } else if layer == Layer::Duplicate {
+            let (seed, duplicate_error) = {
+                let session = self.session.borrow();
+                (
+                    duplicate_default_title(self.panel.language.get(), session.saved_title()),
+                    session.duplicate_error,
+                )
+            };
+            let draft_title = signal(seed);
+            let input = element_ref();
+            initial = input;
+            let confirm = self.clone();
+            let submit = Rc::new(move || {
+                if !composing.get_untracked() {
+                    let raw = draft_title.get_untracked();
+                    confirm.act(Action::ConfirmDuplicate(raw));
+                    if confirm.session.borrow().duplicate_error.get_untracked() {
+                        input.focus();
+                    } else if confirm.session.borrow().layer.get_untracked() == Layer::None {
+                        confirm.decision_origin.replace(None);
+                    }
+                }
+            });
+            let enter = submit.clone();
+            let click = submit.clone();
+            details = details
+                .child(text(w.duplicate_title).font_weight(FontWeight::SEMIBOLD))
+                .child(
+                    text_input(w.duplicate_title, design)
+                        .test_id("editor-duplicate-input")
+                        .element_ref(&input)
+                        .value(draft_title)
+                        .on_change(move |raw: &str| {
+                            draft_title.set(raw.to_owned());
+                            if duplicate_error.get_untracked() && !raw.trim().is_empty() {
+                                duplicate_error.set(false);
+                            }
+                        })
+                        .on_composition_change(move |event: &Composition| {
+                            composing.set(event.composing)
+                        })
+                        .on_blur(move || composing.set(false))
+                        .on_submit(move |_: &str| enter()),
+                )
+                .child(dynamic(move || {
+                    duplicate_error.get().then(|| {
+                        announce(w.title_required)
+                            .test_id("editor-duplicate-error")
+                            .font_weight(FontWeight::SEMIBOLD)
+                    })
+                }));
+            buttons = buttons.child(
+                dialog_button(w.duplicate_confirm, design, true, move || click())
+                    .test_id("editor-confirm-duplicate"),
+            );
         } else if let Layer::Restore(version, private, _) = layer {
             let privacy = privacy::Words::for_tag(self.panel.language.get());
             let visibility = if private { w.private } else { privacy.public };
@@ -432,6 +508,7 @@ impl Editor {
                     .test_id("editor-confirm-delete"),
             );
         }
+        after_render(move || initial.focus());
         let panel = sheet(design)
             .role(AccessibilityRole::AlertDialog)
             .label(heading)
@@ -442,7 +519,10 @@ impl Editor {
             .child(scroll().min_h(px(0.)).flex_shrink_1().child(details))
             .child(buttons.flex_none());
         let host = self.panel.host;
-        self.dialog(self.panel.blocking(panel, move || host.active()), || true)
+        self.dialog(
+            self.panel.blocking(panel, move || host.active()),
+            move || !composing.get_untracked(),
+        )
     }
 
     fn form(
@@ -584,6 +664,7 @@ impl Editor {
                 _ if editor.session.borrow().publishing() => words.public_warning,
                 _ if editor.session.borrow().dirty() => return Some((w.unsaved, Tone::Muted)),
                 Status::Saved => return Some((w.saved, Tone::Saved)),
+                Status::Duplicated => return Some((w.duplicated, Tone::Saved)),
                 _ => return None,
             };
             Some((
@@ -725,4 +806,27 @@ fn announce(message: &'static str) -> Text {
     text(message)
         .role(AccessibilityRole::Status)
         .accessibility_live_region(|| LiveRegion::Polite)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn duplicate_default_template_validation_and_formatting() {
+        assert!(valid_duplicate_default("{title} (Copy)"));
+        assert!(!valid_duplicate_default("Copy"));
+        assert!(!valid_duplicate_default("{title} {title}"));
+        assert!(!valid_duplicate_default("{title} {other}"));
+        assert_eq!(
+            duplicate_default_title("en", "A {title}"),
+            "A {title} (Copy)"
+        );
+        assert_eq!(duplicate_default_title("zh", "测试"), "测试（副本）");
+        assert_eq!(duplicate_default_title("zh-TW", "測試"), "測試（副本）");
+        assert_eq!(duplicate_default_title("ja", "テスト"), "テスト（コピー）");
+        assert_eq!(duplicate_default_title("de", "Probe"), "Probe (Kopie)");
+        assert_eq!(duplicate_default_title("es", "Prueba"), "Prueba (Copia)");
+        assert_eq!(duplicate_default_title("fr", "Essai"), "Essai (Copie)");
+    }
 }

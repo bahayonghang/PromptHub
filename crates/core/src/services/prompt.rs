@@ -1088,10 +1088,30 @@ pub fn empty_trash(conn: &Connection, unlocked: bool) -> Result<u64, AppError> {
 
 /// Clones a prompt, preserving private ciphertext and starting new revision history.
 pub fn duplicate(conn: &Connection, id: &str) -> Result<Prompt, AppError> {
+    duplicate_with_title(conn, id, None)
+}
+
+/// Clones a prompt using an optional trimmed custom title, preserving stored
+/// outgoing references by target identity for both public and private prompts.
+pub fn duplicate_with_title(
+    conn: &Connection,
+    id: &str,
+    title: Option<&str>,
+) -> Result<Prompt, AppError> {
+    let custom_title = match title {
+        Some(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return Err(AppError::validation("title is required"));
+            }
+            Some(trimmed)
+        }
+        None => None,
+    };
     let source = get(conn, id)?;
     let duplicate_id = uuid::Uuid::new_v4().to_string();
     let now = now_millis();
-    let title = format!("{} copy", source.title);
+    let title = custom_title.map_or_else(|| format!("{} copy", source.title), str::to_owned);
     let tx = conn
         .unchecked_transaction()
         .map_err(|error| db_err("failed to begin duplicate transaction", error))?;
@@ -1130,15 +1150,7 @@ pub fn duplicate(conn: &Connection, id: &str) -> Result<Prompt, AppError> {
         PromptRevisionSource::Create,
         None,
     )?;
-    if source.is_private {
-        crate::services::reference::copy_outgoing(&tx, &source.id, &duplicate_id)?;
-    } else {
-        crate::services::reference::resolve_and_store(
-            &tx,
-            &duplicate_id,
-            &crate::services::reference::ReferenceScan::from_prompt(&source),
-        )?;
-    }
+    crate::services::reference::copy_outgoing(&tx, &source.id, &duplicate_id)?;
     tx.commit()
         .map_err(|error| db_err("failed to commit duplicate transaction", error))?;
     get(conn, &duplicate_id)
