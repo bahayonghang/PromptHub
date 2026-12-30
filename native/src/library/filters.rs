@@ -69,8 +69,8 @@ fn combine_hint(words: &Words) -> SharedString {
         .into()
 }
 
-fn filter_keys() -> KeyCapture {
-    static KEYS: LazyLock<KeyCapture> = LazyLock::new(|| {
+fn filter_keys(menu: bool) -> KeyCapture {
+    static BASE: LazyLock<KeyCapture> = LazyLock::new(|| {
         let combine = Keystroke::parse_with("mod+enter", cfg!(target_os = "macos"))
             .expect("filter combine shortcut");
         KeyCapture::keys(
@@ -83,11 +83,75 @@ fn filter_keys() -> KeyCapture {
                 .chain([combine]),
         )
     });
+    static WITH_MENU: LazyLock<KeyCapture> = LazyLock::new(|| {
+        let combine = Keystroke::parse_with("mod+enter", cfg!(target_os = "macos"))
+            .expect("filter combine shortcut");
+        let shift_f10 = Keystroke {
+            key: Key::F(10),
+            modifiers: Modifiers {
+                shift: true,
+                ..Default::default()
+            },
+        };
+        KeyCapture::keys(
+            [Key::Enter, Key::Char(' ')]
+                .map(|key| Keystroke {
+                    key,
+                    modifiers: Modifiers::default(),
+                })
+                .into_iter()
+                .chain([combine, shift_f10]),
+        )
+    });
+    if menu {
+        WITH_MENU.clone()
+    } else {
+        BASE.clone()
+    }
+}
+
+pub(super) fn context_menu_keys() -> KeyCapture {
+    static KEYS: LazyLock<KeyCapture> = LazyLock::new(|| {
+        KeyCapture::keys([Keystroke {
+            key: Key::F(10),
+            modifiers: Modifiers {
+                shift: true,
+                ..Default::default()
+            },
+        }])
+    });
     KEYS.clone()
 }
 
-fn handle_filter_key(event: &KeyEvent, activate: impl FnOnce(bool)) {
-    if !event.default_prevented || event.repeat || event.is_composing || event.modifiers.alt_graph {
+pub(super) fn is_context_key(event: &KeyEvent) -> bool {
+    if event.repeat
+        || event.is_composing
+        || event.modifiers.alt_graph
+        || event.modifiers.holds_shortcut()
+    {
+        return false;
+    }
+    if event.key.eq_ignore_ascii_case("f10") {
+        return event.default_prevented && event.modifiers.shift;
+    }
+    !event.modifiers.shift
+        && matches!(
+            event.key.to_ascii_lowercase().as_str(),
+            "contextmenu" | "menu" | "apps"
+        )
+}
+
+fn handle_filter_key(event: &KeyEvent, activate: impl FnOnce(bool), open_menu: Option<&dyn Fn()>) {
+    if event.repeat || event.is_composing || event.modifiers.alt_graph {
+        return;
+    }
+    if let Some(open) = open_menu
+        && is_context_key(event)
+    {
+        open();
+        return;
+    }
+    if !event.default_prevented {
         return;
     }
     match event.key.as_str() {
@@ -187,8 +251,8 @@ impl Session {
             selected: selected.get(),
             ..Default::default()
         })
-        .capture_keys(filter_keys())
-        .on_key_down(move |event: &KeyEvent| handle_filter_key(event, |c| activate(c)))
+        .capture_keys(filter_keys(false))
+        .on_key_down(move |event: &KeyEvent| handle_filter_key(event, |c| activate(c), None))
         .child(rail_count(amount, colors.muted).style_when(compact, |s| s.hidden()));
         let context_active = {
             let current = self.clone();
@@ -413,46 +477,49 @@ impl Session {
                 let words = self.organization_words();
                 let live = self.clone();
                 let target = focus_ref();
-                let new = action(
-                    words.create_folder,
-                    words.create_folder,
-                    colors,
-                    move || {
+                let create = rail::Icon::Create
+                    .button(words.create_folder, colors)
+                    .on_press(move || {
                         live.begin_organization(Goal::Folder(None), target);
-                    },
-                )
-                .test_id("folder-create")
-                .element_ref(&target)
-                .py_1()
-                .px_1()
-                .border(px(0.));
+                    })
+                    .element_ref(&target)
+                    .test_id("folder-create");
+                let heading = section_header(copy.folders, self.context_caption(colors))
+                    .test_id("folders-header")
+                    .child(create);
+                let heading = self.folder_target(heading, None, colors);
                 let mut rows = Vec::with_capacity(list.len());
                 super::organize::folders::hierarchy(list, None, |folder, depth, path| {
+                    let goal = Goal::Folder(Some(folder.id.clone()));
                     let filter = self.named_choice(
                         Choice::Folder(folder.id.clone().into()),
                         &format!("filter-folder-{}", folder.id),
+                        &format!("count-folder-{}", folder.id),
                         &folder.name,
                         path,
+                        Some(goal.clone()),
                         colors,
                     );
                     let filter = self.folder_target(filter, Some(folder), colors);
-                    rows.push(
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .pl(px(8. * depth.min(4) as f32))
-                            .child(filter.flex_1().min_w(px(0.)))
-                            .child(self.manage_button(
-                                Goal::Folder(Some(folder.id.clone())),
-                                &format!("folder-edit-{}", folder.id),
-                                format!("{}: {path}", words.edit_folder),
-                                colors,
-                            )),
+                    let manage = self.manage_button(
+                        goal,
+                        &format!("folder-edit-{}", folder.id),
+                        format!("{}: {path}", words.edit_folder),
+                        colors,
                     );
+                    rows.push(context_row(
+                        &format!("row-folder-{}", folder.id),
+                        filter,
+                        manage,
+                        depth,
+                    ));
                 });
                 Some(
-                    section(copy.folders, self.context_caption(colors))
-                        .child(self.folder_target(new, None, colors))
+                    view()
+                        .flex_col()
+                        .gap_1()
+                        .pt_2()
+                        .child(heading)
                         .children(rows),
                 )
             }
@@ -482,24 +549,22 @@ impl Session {
                 tags.truncate(PREVIEW);
             }
             for (tag, _) in tags {
+                let goal = Goal::Tag(tag.clone());
                 let filter = self.choice(
                     Choice::Tag(tag.clone().into()),
                     &format!("filter-tag-{tag}"),
+                    &format!("count-tag-{tag}"),
                     tag,
+                    Some(goal.clone()),
                     colors,
                 );
-                items = items.child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .child(filter.flex_1().min_w(px(0.)))
-                        .child(self.manage_button(
-                            Goal::Tag(tag.clone()),
-                            &format!("tag-edit-{tag}"),
-                            format!("{}: {tag}", w.edit_tag),
-                            colors,
-                        )),
+                let manage = self.manage_button(
+                    goal,
+                    &format!("tag-edit-{tag}"),
+                    format!("{}: {tag}", w.edit_tag),
+                    colors,
                 );
+                items = items.child(context_row(&format!("row-tag-{tag}"), filter, manage, 0));
             }
             if c.tags.len() > PREVIEW {
                 let label = if all {
@@ -523,8 +588,16 @@ impl Session {
         })
     }
 
-    fn choice(self: &Rc<Self>, choice: Choice, id: &str, label: &str, colors: Palette) -> View {
-        self.named_choice(choice, id, label, label, colors)
+    fn choice(
+        self: &Rc<Self>,
+        choice: Choice,
+        id: &str,
+        count_id: &str,
+        label: &str,
+        manage: Option<Goal>,
+        colors: Palette,
+    ) -> View {
+        self.named_choice(choice, id, count_id, label, label, manage, colors)
     }
 
     fn choice_selected(self: &Rc<Self>, choice: Choice) -> Memo<bool> {
@@ -535,12 +608,15 @@ impl Session {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn named_choice(
         self: &Rc<Self>,
         choice: Choice,
         id: &str,
+        count_id: &str,
         label: &str,
         path: &str,
+        manage: Option<Goal>,
         colors: Palette,
     ) -> View {
         let selected = self.choice_selected(choice.clone());
@@ -583,8 +659,23 @@ impl Session {
                 );
             });
         });
+        let open_menu = manage.map(|goal| {
+            let live = self.clone();
+            Rc::new(move || live.begin_organization(goal.clone(), target)) as Rc<dyn Fn()>
+        });
         let press_activate = activate.clone();
-        view()
+        let key_menu = open_menu.clone();
+        let count = view()
+            .test_id(count_id)
+            .flex_none()
+            .flex_row()
+            .justify_end()
+            .min_w(px(28.))
+            .opacity(1.)
+            .group_hover(|s| s.opacity(0.))
+            .group_focus_within(|s| s.opacity(0.))
+            .child(rail_count(amount, self.context_caption(colors)));
+        let mut row = view()
             .test_id(id)
             .element_ref(&target)
             .focusable(true)
@@ -597,18 +688,26 @@ impl Session {
                 selected: selected.get(),
                 ..Default::default()
             })
-            .capture_keys(filter_keys())
-            .on_key_down(move |event: &KeyEvent| handle_filter_key(event, |c| activate(c)))
+            .capture_keys(filter_keys(open_menu.is_some()))
+            .on_key_down(move |event: &KeyEvent| {
+                handle_filter_key(event, |c| activate(c), key_menu.as_deref())
+            })
             .on_press(move |event: &PressEvent| press_activate(combine_held(event.modifiers)))
             .flex_row()
             .items_center()
             .gap_2()
-            .px_2()
+            .pl(px(35.))
+            .pr(px(7.))
             .py_1()
+            .min_h(px(36.))
             .rounded(px(6.))
             .map(|item| rail::highlight(choice_feedback(item, colors), selected, colors))
             .child(text(label).text_sm().flex_1().min_w(px(0.)).truncate())
-            .child(rail_count(amount, self.context_caption(colors)))
+            .child(count);
+        if let Some(open) = open_menu {
+            row = row.on_context_menu(move |_: &ContextMenuEvent| open());
+        }
+        row
     }
 
     pub(super) fn scope_line(
@@ -864,13 +963,58 @@ fn reveal_horizontal(target: ElementRef) {
     );
 }
 
+fn context_row(row_id: &str, filter: View, manage: View, depth: usize) -> View {
+    view()
+        .test_id(row_id)
+        .group()
+        .relative()
+        .flex_row()
+        .items_center()
+        .pl(px(8. * depth.min(4) as f32))
+        .child(filter.flex_1().min_w(px(0.)))
+        .child(
+            view()
+                .absolute()
+                .top(px(0.))
+                .bottom(px(0.))
+                .right(px(0.))
+                .flex_row()
+                .items_center()
+                .child(
+                    manage
+                        .opacity(0.)
+                        .group_hover(|s| s.opacity(1.))
+                        .group_focus_within(|s| s.opacity(1.)),
+                ),
+        )
+}
+
+fn section_header(label: &str, caption: u32) -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .min_h(px(36.))
+        .gap_2()
+        .child(
+            view().pl_2().flex_shrink_1().min_w(px(0.)).child(
+                text(label.to_owned())
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(caption))
+                    .truncate(),
+            ),
+        )
+}
+
 fn section(label: &str, caption: u32) -> View {
     view().flex_col().gap_1().pt_2().child(
-        text(label.to_owned())
-            .px_2()
-            .text_xs()
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(rgb(caption)),
+        view().px_2().child(
+            text(label.to_owned())
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(caption)),
+        ),
     )
 }
 

@@ -881,3 +881,664 @@ fn localized_navigation_stays_named_and_reachable_on_solid_light_and_dark_surfac
         }
     }
 }
+
+#[test]
+fn rail_aligns_columns_indents_folders_and_moves_create_to_folders_header() {
+    use nsh_core::{FontVariant, TouchPhase};
+    use prompthub_core::{commands::prompt::prompt_create, services::prompt::PromptCreate};
+
+    let bounds = |w: &Window, id: NodeId| {
+        let m = w.core.measure(id).unwrap();
+        Bounds::new(m.page, m.frame.size)
+    };
+    let text_bounds_in = |w: &Window, parent: NodeId, needle: &str| {
+        let outer = bounds(w, parent);
+        w.text
+            .iter()
+            .filter_map(|(&id, value)| {
+                if value != needle {
+                    return None;
+                }
+                let m = w.core.measure(id)?;
+                let b = Bounds::new(m.page, m.frame.size);
+                b.is_contained_within(&outer).then_some((id, b))
+            })
+            .next()
+            .unwrap_or_else(|| panic!("missing text {needle:?} inside {parent:?}"))
+    };
+    let icon_bounds = |w: &Window, parent: &str| {
+        let outer = bounds(w, w.id(parent));
+        w.nodes
+            .iter()
+            .filter_map(|(&id, props)| {
+                if props.accessibility.role != AccessibilityRole::Image {
+                    return None;
+                }
+                let m = w.core.measure(id)?;
+                let b = Bounds::new(m.page, m.frame.size);
+                (b.is_contained_within(&outer) && b.size.width > px(0.)).then_some(b)
+            })
+            .next()
+            .unwrap_or_else(|| panic!("missing icon inside {parent}"))
+    };
+
+    // Empty library: Folders section shows only its caption and the plus button.
+    let empty_root = tempfile::tempdir().unwrap();
+    let empty_state = startup::open(empty_root.path()).unwrap();
+    let mut empty = Window::with_context(
+        empty_state.state.clone(),
+        by_title(),
+        desktop(nsh_core::platform::Os::Windows),
+    );
+    assert!(empty.titles("filter-folder-").is_empty());
+    let create = bounds(&empty, empty.id("folder-create"));
+    assert_eq!(create.size, size(px(36.), px(36.)));
+    assert_eq!(empty.label("folder-create"), "New folder");
+    assert!(create.is_contained_within(&bounds(&empty, empty.id("folders-header"))));
+    assert_eq!(
+        text_bounds_in(&empty, empty.id("folders-header"), "Folders")
+            .1
+            .left(),
+        px(20.)
+    );
+    assert_eq!(icon_bounds(&empty, "folder-create").right(), px(212.));
+    empty
+        .core
+        .set_input_modality(nsh_core::platform::InputModality::Keyboard);
+    empty.core.set_states(
+        empty.id("folder-create"),
+        nsh_core::tailwind::state::FOCUSED,
+    );
+    empty.render();
+    assert!(empty.text.values().any(|s| s == "New folder"));
+
+    // Populated library with nesting depth 0..=5 and long mixed-script names.
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let long_suffix = " · 長い研究用フォルダ and mixed script name for truncation";
+    let mut folders = Vec::new();
+    let mut parent = None;
+    for depth in 0..=5 {
+        let name = format!("Depth{depth}{long_suffix}");
+        let folder = folder_create(
+            CreateFolderInput {
+                name: name.clone(),
+                parent_id: parent.clone(),
+                ..Default::default()
+            },
+            &state,
+        )
+        .unwrap();
+        parent = Some(folder.id.clone());
+        folders.push((depth, folder.id, name));
+    }
+    let long_tag = "very-long-mixed-tag-長いタグ名-overflow";
+    prompt_create(
+        PromptCreate {
+            title: "Entry".into(),
+            user_prompt: "fixture".into(),
+            is_favorite: Some(true),
+            folder_id: Some(folders[0].1.clone()),
+            tags: Some(vec![long_tag.into(), "beta".into()]),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap();
+
+    let (send, reading) = tokio::sync::watch::channel(Reading::default());
+    let mut w = Window::with_context(
+        state.state.clone(),
+        by_title(),
+        desktop(nsh_core::platform::Os::Windows).with(reading),
+    );
+    w.core.set_viewport(size(px(1200.), px(900.)));
+    w.render();
+
+    // Default 232 rail column alignment.
+    let rail = bounds(&w, w.id("workbench-rail"));
+    assert_eq!(rail.size.width, px(232.));
+    assert_eq!(
+        text_bounds_in(&w, w.id("nav-identity"), "PromptHub")
+            .1
+            .left(),
+        px(48.)
+    );
+    assert_eq!(
+        text_bounds_in(&w, w.id("nav-library"), "Prompt library")
+            .1
+            .left(),
+        px(48.)
+    );
+    assert_eq!(
+        text_bounds_in(&w, w.id("nav-dashboard"), "Dashboard")
+            .1
+            .left(),
+        px(48.)
+    );
+    assert_eq!(
+        text_bounds_in(&w, w.id("filter-favorites"), "Favorites")
+            .1
+            .left(),
+        px(48.)
+    );
+    assert_eq!(
+        text_bounds_in(&w, w.id("folders-header"), "Folders")
+            .1
+            .left(),
+        px(20.)
+    );
+    assert_eq!(
+        text_bounds_in(&w, w.id("nav-context-list"), "Tags")
+            .1
+            .left(),
+        px(20.)
+    );
+    assert_eq!(icon_bounds(&w, "folder-create").right(), px(212.));
+    assert_eq!(bounds(&w, w.id("folder-create")).right(), px(220.));
+    let (lib_total_id, lib_total) = text_bounds_in(&w, w.id("library-total"), "1");
+    assert_eq!(lib_total.right(), px(212.));
+    assert!(
+        w.text_styles[&lib_total_id]
+            .font_variant
+            .has(FontVariant::TABULAR_NUMS)
+    );
+    let (fav_count_id, fav_count) = text_bounds_in(&w, w.id("filter-favorites"), "1");
+    assert_eq!(fav_count.right(), px(212.));
+    assert!(
+        w.text_styles[&fav_count_id]
+            .font_variant
+            .has(FontVariant::TABULAR_NUMS)
+    );
+
+    let drag_rail = |w: &mut Window, to: f32| {
+        let divider = w.id("workbench-divider");
+        let start = bounds(w, w.id("workbench-rail")).size.width.0;
+        w.pointer(divider, TouchPhase::Start, point(px(start), px(100.)));
+        w.pointer(divider, TouchPhase::Move, point(px(to), px(100.)));
+        w.pointer(divider, TouchPhase::End, point(px(to), px(100.)));
+    };
+
+    // Check expanded widths 184, 232, and max (719 at 1200 client), plus 200% high contrast.
+    for (width, percent, contrast) in [
+        (232., 100, false),
+        (184., 100, false),
+        (719., 100, false),
+        (184., 200, true),
+        (232., 200, true),
+    ] {
+        send.send(Reading { percent, contrast }).unwrap();
+        w.core.set_font_scale(percent as f32 / 100.);
+        w.render();
+        drag_rail(&mut w, width);
+        assert_eq!(bounds(&w, w.id("workbench-rail")).size.width, px(width));
+        let edge = px(width - 20.);
+        assert_eq!(icon_bounds(&w, "folder-create").right(), edge);
+        for (depth, id, name) in &folders {
+            let filter_id = format!("filter-folder-{id}");
+            let count_id = format!("count-folder-{id}");
+            let edit_id = format!("folder-edit-{id}");
+            let expected_left = px(48. + 8. * (*depth).min(4) as f32);
+            let (_, label_b) = text_bounds_in(&w, w.id(&filter_id), name);
+            let count_b = bounds(&w, w.id(&count_id));
+            let expected_count = if *depth == 0 { "1" } else { "0" };
+            let (count_text_id, count_text_b) = text_bounds_in(&w, w.id(&count_id), expected_count);
+            assert_eq!(
+                label_b.left(),
+                expected_left,
+                "w={width} {percent}% d={depth}"
+            );
+            assert_eq!(count_b.right(), edge, "w={width} {percent}% d={depth}");
+            assert_eq!(count_text_b.right(), edge, "w={width} {percent}% d={depth}");
+            assert!(
+                w.text_styles[&count_text_id]
+                    .font_variant
+                    .has(FontVariant::TABULAR_NUMS)
+            );
+            assert!(
+                label_b.right() + px(8.) <= count_b.left(),
+                "w={width} {percent}% d={depth}: label={label_b:?} count={count_b:?}"
+            );
+            let edit_b = bounds(&w, w.id(&edit_id));
+            assert_eq!(edit_b.size, size(px(36.), px(36.)));
+            assert_eq!(icon_bounds(&w, &edit_id).right(), edge);
+        }
+        for (tag, expected_count) in [(long_tag, "1"), ("beta", "1")] {
+            let filter_id = format!("filter-tag-{tag}");
+            let count_id = format!("count-tag-{tag}");
+            let (_, label_b) = text_bounds_in(&w, w.id(&filter_id), tag);
+            let count_b = bounds(&w, w.id(&count_id));
+            let (count_text_id, count_text_b) = text_bounds_in(&w, w.id(&count_id), expected_count);
+            assert_eq!(label_b.left(), px(48.), "w={width} {percent}% tag={tag}");
+            assert_eq!(count_b.right(), edge, "w={width} {percent}% tag={tag}");
+            assert_eq!(count_text_b.right(), edge, "w={width} {percent}% tag={tag}");
+            assert!(
+                w.text_styles[&count_text_id]
+                    .font_variant
+                    .has(FontVariant::TABULAR_NUMS)
+            );
+            assert!(
+                label_b.right() + px(8.) <= count_b.left(),
+                "w={width} {percent}% tag={tag}: label={label_b:?} count={count_b:?}"
+            );
+        }
+    }
+
+    // Compact filter panel keeps the same relative columns and truncation.
+    send.send(Reading::default()).unwrap();
+    w.core.set_font_scale(1.);
+    w.core.set_viewport(size(px(720.), px(600.)));
+    w.render();
+    w.press("nav-context");
+    let content_left = bounds(&w, w.id("nav-context-list")).left() + px(4.);
+    let right_edge = icon_bounds(&w, "folder-create").right();
+    assert_eq!(
+        text_bounds_in(&w, w.id("folders-header"), "Folders")
+            .1
+            .left(),
+        content_left + px(8.)
+    );
+    assert_eq!(
+        text_bounds_in(&w, w.id("nav-context-list"), "Tags")
+            .1
+            .left(),
+        content_left + px(8.)
+    );
+    let (_, d0_label) = text_bounds_in(
+        &w,
+        w.id(&format!("filter-folder-{}", folders[0].1)),
+        &folders[0].2,
+    );
+    let d0_count = bounds(&w, w.id(&format!("count-folder-{}", folders[0].1)));
+    assert_eq!(d0_label.left(), content_left + px(36.));
+    assert_eq!(d0_count.right(), right_edge);
+    assert!(d0_label.right() + px(8.) <= d0_count.left());
+    let (_, tag_label) = text_bounds_in(&w, w.id(&format!("filter-tag-{long_tag}")), long_tag);
+    let tag_count = bounds(&w, w.id(&format!("count-tag-{long_tag}")));
+    assert_eq!(tag_label.left(), content_left + px(36.));
+    assert_eq!(tag_count.right(), right_edge);
+    assert!(tag_label.right() + px(8.) <= tag_count.left());
+    w.command("escape");
+}
+
+#[test]
+fn rail_manage_button_swaps_by_paint_only_and_opens_from_context_menu_and_keys() {
+    use nsh_core::keymap::{Key, Keystroke, Modifiers};
+    use nsh_core::tailwind::state::{FOCUSED, HOVERED};
+    use prompthub_core::commands::prompt::{prompt_counts, prompt_create};
+    use prompthub_core::services::prompt::PromptCreate;
+
+    let bounds = |w: &Window, id: NodeId| {
+        let m = w.core.measure(id).unwrap();
+        Bounds::new(m.page, m.frame.size)
+    };
+    let send_raw_key = |w: &mut Window,
+                        name: &str,
+                        key_name: &'static str,
+                        stroke: Option<Keystroke>,
+                        modifiers: Modifiers,
+                        repeat: bool,
+                        composing: bool| {
+        let id = w.id(name);
+        let captured = stroke
+            .as_ref()
+            .is_some_and(|s| w.nodes[&id].key_capture.captures_key(Some(s)));
+        let mut event = KeyEvent::default();
+        event.key = key_name.into();
+        event.default_prevented = captured;
+        event.modifiers = modifiers;
+        event.repeat = repeat;
+        event.is_composing = composing;
+        w.core
+            .component_event(id, EventKind::KeyDown, &EventPayload::Key(event));
+        w.render();
+    };
+    let context_menu = |w: &mut Window, name: &str| {
+        let id = w.id(name);
+        assert!(w.core.component_event(
+            id,
+            EventKind::ContextMenu,
+            &EventPayload::ContextMenu(nsh_core::ContextMenuEvent::default()),
+        ));
+        w.render();
+    };
+
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let folder = folder_create(
+        CreateFolderInput {
+            name: "Studio".into(),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap();
+    let pid = prompt_create(
+        PromptCreate {
+            title: "Entry".into(),
+            user_prompt: "fixture".into(),
+            is_favorite: Some(true),
+            folder_id: Some(folder.id.clone()),
+            tags: Some(vec!["alpha".into()]),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap()
+    .id;
+
+    let shift_f10 = Keystroke {
+        key: Key::F(10),
+        modifiers: Modifiers {
+            shift: true,
+            ..Default::default()
+        },
+    };
+    let ctrl_space = Keystroke::parse_with("ctrl+space", cfg!(target_os = "macos")).unwrap();
+
+    let clock = nsh_core::time::Clock::manual(std::time::SystemTime::now());
+    let _clock = clock.enter();
+    let (send, reading) = tokio::sync::watch::channel(Reading::default());
+    let mut w = Window::with_context(
+        state.state.clone(),
+        by_title(),
+        desktop(nsh_core::platform::Os::Windows).with(reading),
+    );
+    let folder_filter = format!("filter-folder-{}", folder.id);
+    let folder_row = format!("row-folder-{}", folder.id);
+    let folder_count = format!("count-folder-{}", folder.id);
+    let folder_edit = format!("folder-edit-{}", folder.id);
+
+    // Paint-only swap on hover, row focus, and manage-button focus in normal and high contrast.
+    for contrast in [false, true] {
+        send.send(Reading {
+            percent: 100,
+            contrast,
+        })
+        .unwrap();
+        w.render();
+        for (row_name, filter_name, count_name, edit_name, expected_label, edit_label) in [
+            (
+                folder_row.as_str(),
+                folder_filter.as_str(),
+                folder_count.as_str(),
+                folder_edit.as_str(),
+                "Studio · 1",
+                "Edit folder: Studio",
+            ),
+            (
+                "row-tag-alpha",
+                "filter-tag-alpha",
+                "count-tag-alpha",
+                "tag-edit-alpha",
+                "alpha · 1",
+                "Edit tag: alpha",
+            ),
+        ] {
+            let row = w.id(row_name);
+            let filter = w.id(filter_name);
+            let count = w.id(count_name);
+            let edit = w.id(edit_name);
+            let row_before = bounds(&w, row);
+            let filter_before = bounds(&w, filter);
+            assert!(w.nodes[&edit].focus_stop(true), "{edit_name}");
+            assert!(!w.nodes[&edit].accessibility.hidden, "{edit_name}");
+            assert_eq!(w.nodes[&edit].accessibility.role, AccessibilityRole::Button);
+            assert_eq!(bounds(&w, edit).size, size(px(36.), px(36.)));
+            assert_eq!(w.label(edit_name), edit_label);
+            assert_eq!(w.label(filter_name), expected_label);
+            assert_eq!(w.styles.get(&count).map_or(1., |s| s.opacity), 1.);
+            assert_eq!(w.styles[&edit].opacity, 0.);
+
+            // Hover row.
+            w.core.set_states(row, HOVERED);
+            w.render();
+            assert_eq!(w.styles[&count].opacity, 0.);
+            assert_eq!(w.styles[&edit].opacity, 1.);
+            assert_eq!(bounds(&w, row), row_before);
+            assert_eq!(bounds(&w, filter), filter_before);
+            assert_eq!(w.label(filter_name), expected_label);
+            w.core.set_states(row, 0);
+            w.render();
+            assert_eq!(w.styles[&count].opacity, 1.);
+            assert_eq!(w.styles[&edit].opacity, 0.);
+
+            // Focus filter row.
+            w.core.set_states(filter, FOCUSED);
+            w.render();
+            assert_eq!(w.styles[&count].opacity, 0.);
+            assert_eq!(w.styles[&edit].opacity, 1.);
+            assert_eq!(bounds(&w, row), row_before);
+            assert_eq!(w.label(filter_name), expected_label);
+
+            // Focus manage button.
+            w.core.set_states(filter, 0);
+            w.core.set_states(edit, FOCUSED);
+            w.render();
+            assert_eq!(w.styles[&count].opacity, 0.);
+            assert_eq!(w.styles[&edit].opacity, 1.);
+            assert_eq!(bounds(&w, row), row_before);
+            assert_eq!(w.label(filter_name), expected_label);
+
+            // Return to rest.
+            w.core.set_states(edit, 0);
+            w.core.run_frame(nsh_core::time::now());
+            w.render();
+            assert_eq!(w.styles[&count].opacity, 1.);
+            assert_eq!(w.styles[&edit].opacity, 0.);
+        }
+    }
+
+    // Key capture rules: Shift+F10 on folders/tags/manage buttons; never Ctrl+Space; not Favorites.
+    for name in [
+        folder_filter.as_str(),
+        "filter-tag-alpha",
+        folder_edit.as_str(),
+        "tag-edit-alpha",
+    ] {
+        let capture = &w.nodes[&w.id(name)].key_capture;
+        assert!(capture.captures_key(Some(&shift_f10)), "{name}");
+        assert!(!capture.captures_key(Some(&ctrl_space)), "{name}");
+    }
+    assert!(
+        !w.nodes[&w.id("filter-favorites")]
+            .key_capture
+            .captures_key(Some(&shift_f10))
+    );
+
+    // Right-click, Shift+F10, and Menu/ContextMenu/Apps open once without changing the filter.
+    for (opener, expected_value) in [
+        (folder_filter.as_str(), "Studio"),
+        ("filter-tag-alpha", "alpha"),
+        (folder_edit.as_str(), "Studio"),
+        ("tag-edit-alpha", "alpha"),
+    ] {
+        for trigger in ["context", "shift+f10", "Menu", "ContextMenu", "Apps"] {
+            match trigger {
+                "context" => context_menu(&mut w, opener),
+                "shift+f10" => send_raw_key(
+                    &mut w,
+                    opener,
+                    "F10",
+                    Some(shift_f10),
+                    shift_f10.modifiers,
+                    false,
+                    false,
+                ),
+                key_name => send_raw_key(
+                    &mut w,
+                    opener,
+                    key_name,
+                    None,
+                    Modifiers::default(),
+                    false,
+                    false,
+                ),
+            }
+            assert!(
+                w.nodes[&w.id("nav-library")].accessibility.state.selected,
+                "{opener} {trigger} changed filter"
+            );
+            assert_eq!(
+                w.text[&w.id("organize-input")],
+                expected_value,
+                "{opener} {trigger}"
+            );
+            if trigger == "shift+f10" {
+                w.press("organize-cancel");
+            } else {
+                w.command("escape");
+            }
+            assert!(w.find("organize-dialog").is_none());
+            assert_eq!(w.focus, Some(w.id(opener)), "{opener} {trigger}");
+        }
+    }
+
+    // Repeats, IME composition, and Ctrl+Shift+F10 are ignored.
+    send_raw_key(
+        &mut w,
+        &folder_filter,
+        "F10",
+        Some(shift_f10),
+        shift_f10.modifiers,
+        true,
+        false,
+    );
+    send_raw_key(
+        &mut w,
+        &folder_filter,
+        "F10",
+        Some(shift_f10),
+        shift_f10.modifiers,
+        false,
+        true,
+    );
+    send_raw_key(
+        &mut w,
+        &folder_filter,
+        "F10",
+        Some(shift_f10),
+        Modifiers {
+            shift: true,
+            ctrl: true,
+            ..Default::default()
+        },
+        false,
+        false,
+    );
+    send_raw_key(
+        &mut w,
+        "filter-tag-alpha",
+        "Menu",
+        None,
+        Modifiers::default(),
+        true,
+        false,
+    );
+    send_raw_key(
+        &mut w,
+        "filter-tag-alpha",
+        "Menu",
+        None,
+        Modifiers::default(),
+        false,
+        true,
+    );
+    assert!(w.find("organize-dialog").is_none());
+
+    // Guards: open dialog, search IME composition, and pending favorite write block reopening.
+    context_menu(&mut w, &folder_edit);
+    assert_eq!(w.text[&w.id("organize-input")], "Studio");
+    context_menu(&mut w, "filter-tag-alpha");
+    send_raw_key(
+        &mut w,
+        "filter-tag-alpha",
+        "F10",
+        Some(shift_f10),
+        shift_f10.modifiers,
+        false,
+        false,
+    );
+    assert_eq!(w.text[&w.id("organize-input")], "Studio");
+    w.command("escape");
+    w.compose_at("search-input", true);
+    context_menu(&mut w, &folder_filter);
+    send_raw_key(
+        &mut w,
+        &folder_filter,
+        "Menu",
+        None,
+        Modifiers::default(),
+        false,
+        false,
+    );
+    assert!(w.find("organize-dialog").is_none());
+    w.compose_at("search-input", false);
+    w.dispatch_search(&clock);
+    w.until(|w| w.settled());
+    let pool = state.pool.lock().unwrap().clone().unwrap();
+    let held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
+    w.press(&format!("prompt-favorite-{pid}"));
+    context_menu(&mut w, &folder_filter);
+    send_raw_key(
+        &mut w,
+        "filter-tag-alpha",
+        "Menu",
+        None,
+        Modifiers::default(),
+        false,
+        false,
+    );
+    assert!(w.find("organize-dialog").is_none());
+    drop(held);
+    w.until(|w| w.label("filter-favorites") == "Favorites · 0");
+
+    // Compact filter panel: cancel returns to opener; save closes panel and focuses search.
+    w.core.set_viewport(size(px(720.), px(600.)));
+    w.render();
+    w.press("nav-context");
+    context_menu(&mut w, "filter-tag-alpha");
+    assert!(w.find("nav-context-close").is_some());
+    w.command("escape");
+    assert!(w.find("organize-dialog").is_none());
+    assert!(w.find("nav-context-close").is_some());
+    assert_eq!(w.focus, Some(w.id("filter-tag-alpha")));
+    send_raw_key(
+        &mut w,
+        "tag-edit-alpha",
+        "F10",
+        Some(shift_f10),
+        shift_f10.modifiers,
+        false,
+        false,
+    );
+    w.command("escape");
+    assert_eq!(w.focus, Some(w.id("tag-edit-alpha")));
+    send_raw_key(
+        &mut w,
+        "filter-tag-alpha",
+        "Menu",
+        None,
+        Modifiers::default(),
+        false,
+        false,
+    );
+    w.enter("renamed");
+    w.press("organize-confirm");
+    w.until(|w| {
+        w.find("organize-dialog").is_none() && w.find("nav-context-close").is_none() && w.settled()
+    });
+    assert_eq!(w.focus, Some(w.id("search-input")));
+    assert!(prompt_counts(&state).unwrap().tags.contains_key("renamed"));
+
+    // Deleting a tag from the compact panel also closes it and focuses search.
+    w.press("nav-context");
+    context_menu(&mut w, "filter-tag-renamed");
+    w.press("organize-delete");
+    w.press("organize-confirm");
+    w.until(|w| {
+        w.find("organize-dialog").is_none() && w.find("nav-context-close").is_none() && w.settled()
+    });
+    assert_eq!(w.focus, Some(w.id("search-input")));
+    assert!(!prompt_counts(&state).unwrap().tags.contains_key("renamed"));
+}

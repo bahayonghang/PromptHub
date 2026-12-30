@@ -345,7 +345,7 @@ pub(crate) fn item_with(
         .flex_row()
         .items_center()
         .rounded(px(6.))
-        .px_3()
+        .px(px(if primary { 12. } else { 11. }))
         .gap_2()
         .min_h(px(36.))
         .style_when(compact, |s| s.px_0().justify_center())

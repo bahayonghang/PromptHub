@@ -16,15 +16,6 @@ own their automated checks and replay instructions. The
 owns foreground acceptance. Keep it and the parent spec open until the
 required interaction and visual evidence is complete.
 
-## Agreed Library changes, not implemented
-
-Confirmed on 2026-12-30 in [spec #80](https://github.com/bahayonghang/PromptHub/issues/80).
-"Current desktop" below still describes the shipped behavior. When a sub-issue
-lands, update its rule there and remove it here.
-
-- Align rail names and counts, and show the manage button on hover or
-  keyboard focus.
-
 ## Current desktop
 
 Keep the system title bar, sizing frame and caption controls. On Windows 11
@@ -194,9 +185,26 @@ observation, not a nominal rail width.
 The library rail pins identity, primary navigation and bottom utilities around
 independently scrolling folders and tags. Settings replaces these with its
 categories. Use quiet one-unit separators between groups. Keep icon centers,
-label starts and trailing counts aligned. Distinguish New from the marked
-current location. At a client width of 760 or less, use a 56-unit icon rail
-with accessible names.
+label starts and trailing counts aligned. At the default 232-unit rail, section
+captions start on the icon column (20 units), destination, Favorites, folder
+and tag names start at 48 units (nested folders indent 8 units per level up to
+4 levels), and Library, Favorites, folder and tag counts use tabular figures
+sharing one right edge (212 units). At rest folder and tag rows show their name
+and count; while hovered or while keyboard focus is on the row or its manage
+button, paint-only opacity swaps the manage button (36-unit target, localized
+name, always in focus order and the accessibility tree) over the count slot
+without moving other elements or changing row height, and the count stays in
+the accessible name. Right-click, Shift+F10 and the Menu key on a folder or tag
+row open the same dialog as the manage button once without changing the filter
+(keeping open-dialog, composition, pending-write and authorization guards);
+Cancel, Escape and Close return focus to the opener, while save and delete keep
+closing the compact panel and moving focus to search. Replace the New folder
+block with a 36-unit `folder-create` plus button at the end of the Folders
+caption on the count column (localized name and tooltip); when there are no
+folders, show only the caption and this button. The Folders caption row also
+accepts folder drops back to the top level with the existing outline.
+Distinguish New from the marked current location. At a client width of 760 or
+less, use a 56-unit icon rail with accessible names.
 
 [Library, Dashboard and Settings](https://github.com/bahayonghang/PromptHub/issues/73)
 share a preferred width of 232 logical units by default. Above 760, drag
