@@ -133,26 +133,25 @@ impl UndoToast {
 
 impl Session {
     pub(super) fn show_trash_toast(&self, receipt: TrashReceipt) {
+        let auth = receipt.authorization;
         let mut shown = false;
-        let delivered = self
-            .panel
-            .state
-            .publish_if_current(receipt.authorization, || {
-                self.duplicate.dismiss_notice();
-                self.toast.cancel_timer();
-                let next = self.toast.serial.get().wrapping_add(1);
-                self.toast.serial.set(next);
-                self.toast.busy.set(false);
-                self.toast.failed.set(false);
-                self.toast.entry.set(Some(Rc::new(Entry {
-                    serial: next,
-                    receipt,
-                })));
-                self.toast
-                    .schedule_timer(next, &self.panel, self.surface.session);
-                shown = true;
-            });
-        if !matches!(delivered, Ok(true)) || !shown {
+        let delivered = self.panel.state.publish_if_current(auth, || {
+            self.duplicate.dismiss_notice();
+            self.toast.cancel_timer();
+            let next = self.toast.serial.get().wrapping_add(1);
+            self.toast.serial.set(next);
+            self.toast.busy.set(false);
+            self.toast.failed.set(false);
+            self.toast.entry.set(Some(Rc::new(Entry {
+                serial: next,
+                receipt,
+            })));
+            self.toast
+                .schedule_timer(next, &self.panel, self.surface.session);
+            shown = true;
+        });
+        if (!matches!(delivered, Ok(true)) || !shown) && self.page_authorization.get() == Some(auth)
+        {
             self.revoke_page();
         }
     }
@@ -184,7 +183,10 @@ impl Session {
         }
         let auth = entry.receipt.authorization;
         if self.panel.state.authorization_snapshot().ok() != Some(auth) {
-            self.revoke_page();
+            self.toast.dismiss();
+            if self.page_authorization.get() == Some(auth) {
+                self.revoke_page();
+            }
             return;
         }
         // Capture focus before disabling the buttons blurs the active control.
@@ -226,7 +228,11 @@ impl Session {
                     }
                 });
                 if !matches!(admitted, Ok(true)) || revoked {
-                    live.revoke_page();
+                    if live.page_authorization.get() == Some(auth) {
+                        live.revoke_page();
+                    } else {
+                        live.toast.dismiss();
+                    }
                 } else if restored {
                     live.context.counts.refresh(&live.panel);
                     if live.visible.get() {

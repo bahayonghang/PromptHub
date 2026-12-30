@@ -279,7 +279,8 @@ impl Session {
                         Ok(detail) => req.body.set(DetailLoad::Ready(Box::new(detail))),
                         Err(error) => req.body.set(DetailLoad::Failed(error.code)),
                     });
-                    if !matches!(admitted, Ok(true)) {
+                    if !matches!(admitted, Ok(true)) && live.page_authorization.get() == Some(auth)
+                    {
                         live.revoke_page();
                     }
                 });
@@ -393,7 +394,7 @@ impl Session {
                     }
                     Err(error) => req.error.set(Some(error.code)),
                 });
-                if !matches!(admitted, Ok(true)) {
+                if !matches!(admitted, Ok(true)) && live.page_authorization.get() == Some(auth) {
                     live.revoke_page();
                 } else if let Some(origin) = restored_origin {
                     live.reload(false, Some(origin));
@@ -614,7 +615,7 @@ impl Session {
                     }
                     Err(error) => req.error.set(Some(error.code)),
                 });
-                if !matches!(admitted, Ok(true)) {
+                if !matches!(admitted, Ok(true)) && live.page_authorization.get() == Some(auth) {
                     live.revoke_page();
                 } else if completed {
                     let focus_search = origin.is_none();
