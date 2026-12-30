@@ -633,6 +633,43 @@ In a fresh empty library, test New with Ctrl+N before focusing anything, then
 close and press Ctrl+F. Type into search and use Ctrl+N again. Neither path
 requires a selected row. On macOS substitute Command for Ctrl.
 
+### Prompt context menus, Trash, Undo toast, and Duplicate (#91–#95)
+
+In Active Library List and Grid views, right-click, Shift+F10, and the Menu/Apps
+key on a prompt row or card open the opaque, viewport-clamped context menu.
+Verify keyboard navigation skips disabled items, Escape and outside clicks
+restore focus, and scroll, layout change, pane resize, deactivation, or
+lock/unlock dismiss the menu. Verify locked private prompts keep only
+`View info` enabled. Test `Duplicate…` with whitespace rejection, an in-view
+duplicate (auto-selected and focused), and an out-of-view duplicate hidden by
+paging or a keyword (notice offers `Open` while keeping query, page, and focus
+intact). Test single `Move to Trash` from the context menu and editor: confirm
+immediate soft-delete, polite Undo toast restoration, and suppression of any
+stale toast after lock/unlock.
+
+In Active Multi-select, check one on-page and one off-page prompt. Verify a
+context menu on an **unchecked** prompt runs independent single-target
+`Move to folder…` or `Add tags…` without altering the reviewed count across
+confirm, success, or cancel (and keeps only `View info` enabled when locked).
+Verify a context menu on a **checked** prompt (including a checked locked
+private prompt) opens the count-labeled batch menu (`Move {count} prompts to
+folder…`, `Add tags to {count} prompts…`, `Move {count} prompts to Trash`);
+if any checked on-page or off-page member is locked private, submission must
+fail atomically with unlock guidance and drop no checked ID.
+
+Open **Trash** from the sidebar in both List and Grid. Verify non-FTS
+substring search matches titles, unlocked descriptions, and tags without
+probing locked descriptions. Verify `Empty Trash` tracks the global Trash
+count and refuses atomically while any private prompt is trashed and locked.
+Verify single Trash context menus (`View details`, `Restore`,
+`Permanent Delete`) keep only `View details` enabled when locked, and that
+`Permanent Delete` opens an `AlertDialog` defaulting focus to Cancel. In Trash
+Multi-select, check items across pages (including a locked private member):
+verify **checked** prompts open `Restore {count} prompts` and
+`Permanently delete {count} prompts` with atomic `UNAUTHORIZED` unlock
+guidance when locked, while **unchecked** prompts open the single Trash menu
+without altering checked IDs.
+
 ### Reading and focus replay (#43)
 
 Use the [paired recorder](capture/) for Windows timings. A layout screenshot,

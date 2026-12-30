@@ -354,6 +354,54 @@ or a command.
 Clear a nonempty set with notice when that scope changes, never on preedit.
 Invalidate reviewed work on scope or authorization change.
 
+Right-click, Shift+F10, and the Menu/Apps key on a prompt row or card open the
+opaque, viewport-clamped **Prompt Context Menu** in both List and Grid, with
+Up/Down/Home/End skipping disabled items, Enter/Space activating, and dismissal
+on activation, Escape, outside press/context click, scroll, layout or width
+change, viewport resize, window deactivation, or authorization revocation.
+Dismissal restores focus to the invoking row or card (or a surviving neighbor).
+In Active Library normal mode or on an **unchecked** prompt during Active
+Multi-select, show `Open` (`View info` when locked), `Copy prompt`,
+`Favorite`/`Unfavorite`, `Duplicate…`, `Move to folder…`, `Add tags…`, and
+`Move to Trash`. On locked private prompts, keep only `View info` enabled.
+`Move to folder…` and `Add tags…` target only that prompt via an independent
+single-target dialog without changing or clearing Multi-select checks
+(including off-page checks) across confirmation, success, or cancellation.
+When Active Multi-select is active, opening the menu on any **checked** prompt
+(including a checked locked private prompt) opens the count-labeled batch menu
+(`Move {count} prompts to folder…`, `Add tags to {count} prompts…`,
+`Move {count} prompts to Trash`) wired to the version-checked atomic batch
+dialogs; any on-page or off-page locked private member rejects atomically with
+`UNAUTHORIZED` unlock guidance and keeps every checked ID.
+
+`Duplicate…` opens a confirmation dialog pre-filled with a localized copy
+title, rejects blank or whitespace-only input inline, and clones with outgoing
+references preserved. If the duplicate lands on the current view, select and
+focus it with a polite status notice; if filters or paging hide it, keep the
+current query, page, and focus intact and offer a one-click `Open` action on
+the notice. Moving a single prompt to Trash from the editor or context menu
+executes immediately without a confirmation dialog and raises an 8-second
+`TrashReceipt`-bound Undo toast (revoked on authorization change) that
+restores the prompt and counts without leaving the current view.
+
+**Trash** lives in the sidebar with its live count and switches List/Grid to
+soft-deleted prompts searched by non-FTS case-insensitive substring matching
+over title, unlocked description, and tags (locked descriptions redacted
+before matching). Clicking a Trash row/card or choosing `View details` opens a
+read-only detail dialog with deletion date, surviving folder name, and
+redacted unlock guidance when locked. `Empty Trash` binds to the global Trash
+count (hidden when zero) and refuses atomically with unlock guidance if any
+trashed prompt is private while locked. Single-item Trash menus (normal mode
+or **unchecked** prompts in Trash Multi-select) offer `View details`,
+`Restore`, and `Permanent Delete` (keeping only `View details` enabled when
+locked) without altering checked selections. Checking a prompt in Trash
+Multi-select (including a locked private prompt) switches its context menu to
+`Restore {count} prompts` and `Permanently delete {count} prompts` wired to
+the same version-checked atomic batch flows and `UNAUTHORIZED` unlock
+guidance. `Permanent Delete` always opens a high-friction `AlertDialog`
+defaulting focus to Cancel and warning that revision history is removed
+irreversibly.
+
 [List and toolbar #65](https://github.com/bahayonghang/PromptHub/issues/65)
 keep the reading surface flat. Align a semibold title over a regular muted
 summary. Start List titles and summaries on the same left edge as the search
