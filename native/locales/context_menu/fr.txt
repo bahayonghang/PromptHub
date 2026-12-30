@@ -1,0 +1,15 @@
+menu_label=Actions du prompt
+open=Ouvrir
+view_info=Voir les infos
+copy_prompt=Copier le prompt
+favorite=Favori
+unfavorite=Retirer des favoris
+duplicate=Dupliquer…
+move_to_folder=Déplacer vers un dossier…
+add_tags=Ajouter des étiquettes…
+move_to_trash=Déplacer vers la corbeille
+trash_failed=Impossible de déplacer le prompt vers la corbeille. Réessayez.
+duplicate_created=Copie « {title} » créée.
+duplicate_out_of_view=« {title} » a été créé hors de la vue actuelle.
+open_duplicate=Ouvrir
+close_notice=Fermer

@@ -14,6 +14,7 @@ use prompthub_core::{
 mod browsing;
 mod bundle;
 mod commands;
+mod context_menu;
 mod data;
 mod trash;
 mod trash_toast;
@@ -214,7 +215,16 @@ impl Component for Fixture {
             return mounted;
         }
         view()
+            .relative()
             .size_full()
+            .on_layout({
+                let live = live.clone();
+                move |bounds: &Bounds<Points>| {
+                    if let Some(origin) = live.context_menu.set_viewport(bounds.size) {
+                        live.restore_origin(origin);
+                    }
+                }
+            })
             .flex_row()
             .child(view().w(px(200.)).child(live.filters(
                 surface.copy(),
@@ -223,7 +233,9 @@ impl Component for Fixture {
             )))
             .child(live.results())
             .child(live.toast_overlay())
+            .child(live.duplicate_notice_overlay())
             .child(live.organization_dialog())
+            .child(live.duplicate_dialog())
             .child(dynamic({
                 let live = live.clone();
                 move || live.trash_detail_dialog()
@@ -232,6 +244,7 @@ impl Component for Fixture {
                 let live = live.clone();
                 move || live.trash_confirm_dialog()
             }))
+            .child(live.context_menu_overlay())
             .child(live.copy.overlay())
             .child(live.editor.overlay())
             .into_element()

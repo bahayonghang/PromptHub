@@ -110,7 +110,7 @@ fn filter_keys(menu: bool) -> KeyCapture {
     }
 }
 
-pub(super) fn context_menu_keys() -> KeyCapture {
+pub(crate) fn context_menu_keys() -> KeyCapture {
     static KEYS: LazyLock<KeyCapture> = LazyLock::new(|| {
         KeyCapture::keys([Keystroke {
             key: Key::F(10),
@@ -123,7 +123,7 @@ pub(super) fn context_menu_keys() -> KeyCapture {
     KEYS.clone()
 }
 
-pub(super) fn is_context_key(event: &KeyEvent) -> bool {
+pub(crate) fn is_context_key(event: &KeyEvent) -> bool {
     if event.repeat
         || event.is_composing
         || event.modifiers.alt_graph

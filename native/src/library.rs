@@ -1,7 +1,8 @@
 mod commands;
 mod context;
+pub(crate) mod context_menu;
 mod favorite;
-mod filters;
+pub(crate) mod filters;
 #[cfg(test)]
 mod grid_tests;
 mod organize;
@@ -147,7 +148,8 @@ pub struct Surface {
 
 /// Keep only identities and scroll geometry across the modal lifetime.
 /// The old cell refs cease to be valid when authorization remounts the page.
-pub(super) struct Origin {
+#[derive(Clone)]
+pub(crate) struct Origin {
     pub(super) target: Option<Invoker>,
     pub(super) row: Option<(usize, Vec<SharedString>)>,
     pub(super) viewport: Viewport,
@@ -156,6 +158,12 @@ pub(super) struct Origin {
 enum FocusGoal {
     Origin(Origin),
     Restored(String),
+    Duplicated {
+        id: String,
+        title: String,
+        auth: AuthorizationSnapshot,
+        origin: Origin,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -189,6 +197,8 @@ pub struct Session {
     pub(crate) pane_width: Signal<f32>,
     favorites: Favorites,
     pub(crate) organize: organize::Organization,
+    pub(crate) context_menu: context_menu::ContextMenuState,
+    pub(crate) duplicate: context_menu::duplicate::DuplicateState,
     pub(crate) toast: toast::UndoToast,
     pub(crate) trash: trash::TrashState,
     origin: RefCell<Option<Origin>>,
@@ -273,6 +283,8 @@ impl Session {
             pane_width: signal(0.),
             favorites: Favorites::new(),
             organize: organize::Organization::new(),
+            context_menu: context_menu::ContextMenuState::new(),
+            duplicate: context_menu::duplicate::DuplicateState::new(),
             toast: toast::UndoToast::new(),
             trash: trash::TrashState::new(),
             origin: RefCell::default(),
@@ -514,6 +526,9 @@ impl Session {
         self.context.offset.replace(0.);
         self.context.clear();
         self.origin.take();
+        self.context_menu.dismiss_without_focus();
+        self.duplicate.dismiss_dialog();
+        self.duplicate.dismiss_notice();
         self.toast.dismiss();
         self.organize.revoke();
         self.search.borrow_mut().view.select(None);
@@ -530,6 +545,8 @@ impl Session {
         self.reading_position.replace(Default::default());
         self.context.invalidate();
         self.context_open.set(false);
+        self.context_menu.dismiss_without_focus();
+        self.duplicate.dismiss_dialog();
         self.organize.dismiss();
         self.trash.dismiss();
         self.favorites.leave_page();
@@ -609,6 +626,7 @@ impl Session {
             return;
         }
         self.cancel_timer();
+        self.context_menu.dismiss_without_focus();
         self.organize.return_to_toggle.replace(false);
         self.favorites.leave_page();
         batch(|| {
@@ -694,6 +712,8 @@ impl Session {
             || self.editor.active()
             || self.organize.open()
             || self.trash.open()
+            || self.context_menu.open()
+            || self.duplicate.open()
     }
 
     pub fn create(&self) {
@@ -795,6 +815,26 @@ impl Session {
         self.read_page_with(false, goal, None, None);
     }
 
+    pub(super) fn reload_duplicated(
+        &self,
+        id: String,
+        title: String,
+        auth: AuthorizationSnapshot,
+        origin: Origin,
+    ) {
+        self.read_page_with(
+            false,
+            Some(FocusGoal::Duplicated {
+                id,
+                title,
+                auth,
+                origin,
+            }),
+            None,
+            None,
+        );
+    }
+
     fn reload_keeping_timer(&self, user_action: bool, origin: Option<Origin>) {
         let keep = self
             .pending
@@ -815,10 +855,17 @@ impl Session {
         kept_generation: Option<u64>,
     ) {
         self.cancel_timer();
+        self.context_menu.dismiss_without_focus();
         self.resume.replace(None);
         if self.search.borrow().composing || !self.visible.get() {
             if let Some(generation) = kept_generation {
                 self.finish_pending(generation);
+            }
+            if let Some(FocusGoal::Duplicated {
+                id, title, auth, ..
+            }) = origin
+            {
+                self.show_duplicate_notice(id, title, auth, true);
             }
             return;
         }
@@ -838,6 +885,12 @@ impl Session {
                     self.reading_position.replace(Default::default());
                     display.set(Screen::Failed(error));
                 });
+                if let Some(FocusGoal::Duplicated {
+                    id, title, auth, ..
+                }) = origin
+                {
+                    self.show_duplicate_notice(id, title, auth, true);
+                }
                 return;
             }
         };
@@ -917,6 +970,12 @@ impl Session {
                     return;
                 }
                 let is_origin = origin.is_some();
+                let dup_fallback = match &origin {
+                    Some(FocusGoal::Duplicated {
+                        id, title, auth, ..
+                    }) => Some((id.clone(), title.clone(), *auth)),
+                    _ => None,
+                };
                 Screen::deliver_with(
                     request,
                     &state,
@@ -1002,6 +1061,54 @@ impl Session {
                                         }));
                                     }
                                 }
+                                FocusGoal::Duplicated {
+                                    id,
+                                    title,
+                                    auth,
+                                    origin,
+                                } => {
+                                    let in_view = page.items.iter().position(|item| item.id == id);
+                                    let restore = live.can_restore(memory);
+                                    if let Some(index) = in_view {
+                                        selected.set(Some(id.clone()));
+                                        resume.replace(Some(Resume {
+                                            index: restore.then_some(index),
+                                            viewport: live.viewport.get(),
+                                        }));
+                                        if authorization == auth {
+                                            live.present_duplicate_notice_unlocked(
+                                                id, title, auth, false,
+                                            );
+                                        }
+                                    } else {
+                                        let index = origin.row.and_then(|(index, ids)| {
+                                            if corrected {
+                                                return page.items.len().checked_sub(1);
+                                            }
+                                            nearest(
+                                                &ids,
+                                                index,
+                                                page.items.iter().map(|item| item.id.as_str()),
+                                            )
+                                        });
+                                        if let Some(index) = index {
+                                            selected.set(Some(page.items[index].id.clone()));
+                                        } else if restore {
+                                            live.restore_target(live.empty_focus_target());
+                                        }
+                                        if !page.items.is_empty() {
+                                            resume.replace(Some(Resume {
+                                                index: index.filter(|_| restore),
+                                                viewport: origin.viewport,
+                                            }));
+                                        }
+                                        if authorization == auth {
+                                            live.present_duplicate_notice_unlocked(
+                                                id, title, auth, true,
+                                            );
+                                        }
+                                    }
+                                }
                             }
                         } else if visit.is_none()
                             && let Some(pending_resume) = resume.get()
@@ -1037,6 +1144,16 @@ impl Session {
                             if page_move && live.may_move_focus(memory) {
                                 let search = live.search_field;
                                 after_render(move || search.focus());
+                            }
+                            if let Some((id, title, auth)) = &dup_fallback
+                                && authorization == *auth
+                            {
+                                live.present_duplicate_notice_unlocked(
+                                    id.clone(),
+                                    title.clone(),
+                                    *auth,
+                                    true,
+                                );
                             }
                             true
                         } else {

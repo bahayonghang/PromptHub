@@ -1,0 +1,15 @@
+menu_label=Prompt actions
+open=Open
+view_info=View info
+copy_prompt=Copy prompt
+favorite=Favorite
+unfavorite=Unfavorite
+duplicate=Duplicate…
+move_to_folder=Move to folder…
+add_tags=Add tags…
+move_to_trash=Move to Trash
+trash_failed=Couldn’t move prompt to Trash. Try again.
+duplicate_created=Duplicate “{title}” created.
+duplicate_out_of_view=Created “{title}” outside the current view.
+open_duplicate=Open
+close_notice=Close

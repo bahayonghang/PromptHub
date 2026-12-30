@@ -22,7 +22,7 @@ use prompthub_core::{
 };
 use prompthub_native::routes::modal_keys;
 
-use super::{Load, Session};
+use super::{Load, Origin, Session};
 use crate::{
     controls::{action, focus_ref, text_input, track_focus},
     design::Palette,
@@ -112,8 +112,24 @@ pub(super) enum Goal {
     DeleteFolder(String),
 }
 
+pub(super) enum TargetScope {
+    Batch,
+    Single {
+        id: String,
+        title: SharedString,
+        revision: i64,
+        origin: Origin,
+    },
+}
+
+enum RequestScope {
+    Batch,
+    Single { title: SharedString, origin: Origin },
+}
+
 struct Request {
     goal: Goal,
+    scope: RequestScope,
     direct: bool,
     target: ElementRef,
     auth: Option<AuthorizationSnapshot>,
@@ -585,6 +601,7 @@ impl Session {
             self.organize.error.set(None);
             self.organize.dialog.set(Some(Rc::new(Request {
                 goal,
+                scope: RequestScope::Batch,
                 direct: false,
                 target: request.target,
                 auth: request.auth,
@@ -596,7 +613,16 @@ impl Session {
     }
 
     pub(super) fn begin_organization(self: &Rc<Self>, goal: Goal, target: ElementRef) {
-        if let Some(request) = self.request_organization(goal, target) {
+        self.begin_organization_for(goal, TargetScope::Batch, target);
+    }
+
+    pub(super) fn begin_organization_for(
+        self: &Rc<Self>,
+        goal: Goal,
+        scope: TargetScope,
+        target: ElementRef,
+    ) {
+        if let Some(request) = self.request_organization(goal, scope, target) {
             let direct_restore = request.direct && matches!(request.goal, Goal::Restore);
             let request = Rc::new(request);
             self.organize.dialog.set(Some(request.clone()));
@@ -606,7 +632,12 @@ impl Session {
         }
     }
 
-    fn request_organization(&self, goal: Goal, target: ElementRef) -> Option<Request> {
+    fn request_organization(
+        &self,
+        goal: Goal,
+        scope: TargetScope,
+        target: ElementRef,
+    ) -> Option<Request> {
         if self.panel.host.covers_content()
             || self.task_modal_active()
             || self.composing()
@@ -625,26 +656,52 @@ impl Session {
                 _ => Some(Arc::default()),
             })?;
         self.settle_search();
-        let selected = self.organize.selection.get_untracked();
         let auth = self.panel.state.authorization_snapshot().ok();
-        let is_batch = matches!(
-            goal,
-            Goal::Move | Goal::AddTags | Goal::Delete | Goal::Restore | Goal::PermanentDelete
-        );
-        let off_page = if is_batch {
-            if selected.is_empty()
-                || !self.organize.batch.get_untracked()
-                || self.pending.get_untracked()
-            {
-                return None;
+        let (request_scope, selected, off_page) = match scope {
+            TargetScope::Single {
+                id,
+                title,
+                revision,
+                origin,
+            } => {
+                if self.pending.get_untracked() || self.published_in_trash() {
+                    return None;
+                }
+                if auth.is_none() || auth != self.page_authorization.get() {
+                    self.revoke_page();
+                    return None;
+                }
+                let mut single = BTreeMap::new();
+                single.insert(id, revision);
+                (RequestScope::Single { title, origin }, Arc::new(single), 0)
             }
-            if auth.is_none() || auth != self.page_authorization.get() {
-                self.revoke_page();
-                return None;
+            TargetScope::Batch => {
+                let selected = self.organize.selection.get_untracked();
+                let is_batch = matches!(
+                    goal,
+                    Goal::Move
+                        | Goal::AddTags
+                        | Goal::Delete
+                        | Goal::Restore
+                        | Goal::PermanentDelete
+                );
+                let off_page = if is_batch {
+                    if selected.is_empty()
+                        || !self.organize.batch.get_untracked()
+                        || self.pending.get_untracked()
+                    {
+                        return None;
+                    }
+                    if auth.is_none() || auth != self.page_authorization.get() {
+                        self.revoke_page();
+                        return None;
+                    }
+                    self.off_page(&selected)
+                } else {
+                    0
+                };
+                (RequestScope::Batch, selected, off_page)
             }
-            self.off_page(&selected)
-        } else {
-            0
         };
         let direct = matches!(goal, Goal::Restore) && auth.is_some();
         self.organize
@@ -652,6 +709,7 @@ impl Session {
             .set(auth.is_none().then_some(ErrorCode::Unauthorized));
         Some(Request {
             goal,
+            scope: request_scope,
             direct,
             target,
             auth,
@@ -667,7 +725,10 @@ impl Session {
         }
         if let Some(request) = self.organize.dialog.get_untracked() {
             self.organize.dialog.set(None);
-            self.restore_target(request.target);
+            match &request.scope {
+                RequestScope::Single { origin, .. } => self.restore_origin(origin.clone()),
+                RequestScope::Batch => self.restore_target(request.target),
+            }
         }
     }
 
@@ -700,25 +761,36 @@ impl Session {
                 }
                 live.organize.busy.set(false);
                 let mut focus = None;
+                let mut single_origin = None;
                 let delivered = live.panel.state.publish_if_current(auth, || match result {
                     Err(error) => live.organize.error.set(Some(error.code)),
                     Ok(write) => {
                         live.organize.dialog.set(None);
                         live.context_open.set(false);
-                        focus = Some(match write {
-                            Committed::Batch => {
-                                // The read can finish before the platform reports
-                                // focus. A blur or a new query cancels this handoff.
-                                live.organize.return_to_toggle.replace(true);
-                                live.organize.toggle
+                        match &request.scope {
+                            RequestScope::Single { origin, .. } => {
+                                single_origin = Some(origin.clone());
                             }
-                            _ => live.search_field,
-                        });
-                        live.reconcile_organization(write);
+                            RequestScope::Batch => {
+                                focus = Some(match write {
+                                    Committed::Batch => {
+                                        // The read can finish before the platform reports
+                                        // focus. A blur or a new query cancels this handoff.
+                                        live.organize.return_to_toggle.replace(true);
+                                        live.organize.toggle
+                                    }
+                                    _ => live.search_field,
+                                });
+                                live.reconcile_organization(write);
+                            }
+                        }
                     }
                 });
                 if !matches!(delivered, Ok(true)) {
                     live.revoke_page();
+                } else if let Some(origin) = single_origin {
+                    live.reload(false, Some(origin));
+                    live.context.counts.refresh(&live.panel);
                 } else if let Some(target) = focus {
                     live.reload(false, None);
                     // Preserve the viewport without letting the reloaded list steal
@@ -899,11 +971,22 @@ impl Session {
                 None
             }
             goal => {
-                fields = fields.child(
-                    text(w.count(request.selected.len(), request.off_page))
-                        .test_id("organize-count")
-                        .tabular_nums(),
-                );
+                match &request.scope {
+                    RequestScope::Single { title, .. } => {
+                        fields = fields.child(
+                            text(title.clone())
+                                .test_id("organize-target-title")
+                                .font_weight(FontWeight::SEMIBOLD),
+                        );
+                    }
+                    RequestScope::Batch => {
+                        fields = fields.child(
+                            text(w.count(request.selected.len(), request.off_page))
+                                .test_id("organize-count")
+                                .tabular_nums(),
+                        );
+                    }
+                }
                 if matches!(goal, Goal::Delete) {
                     fields = fields.child(text(w.trash_note).test_id("organize-note"));
                 }

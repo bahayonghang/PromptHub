@@ -1,0 +1,15 @@
+menu_label=Prompt-Aktionen
+open=Öffnen
+view_info=Info anzeigen
+copy_prompt=Prompt kopieren
+favorite=Favorit
+unfavorite=Aus Favoriten entfernen
+duplicate=Duplizieren…
+move_to_folder=In Ordner verschieben…
+add_tags=Tags hinzufügen…
+move_to_trash=In Papierkorb verschieben
+trash_failed=Prompt konnte nicht in den Papierkorb verschoben werden. Bitte erneut versuchen.
+duplicate_created=Duplikat „{title}“ erstellt.
+duplicate_out_of_view=„{title}“ wurde außerhalb der aktuellen Ansicht erstellt.
+open_duplicate=Öffnen
+close_notice=Schließen

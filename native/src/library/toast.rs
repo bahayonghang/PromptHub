@@ -138,6 +138,7 @@ impl Session {
             .panel
             .state
             .publish_if_current(receipt.authorization, || {
+                self.duplicate.dismiss_notice();
                 self.toast.cancel_timer();
                 let next = self.toast.serial.get().wrapping_add(1);
                 self.toast.serial.set(next);

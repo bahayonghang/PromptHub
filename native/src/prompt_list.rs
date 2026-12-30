@@ -444,9 +444,10 @@ impl ListView {
             let offset = event.offset.y.0;
             if offset != previous.offset {
                 state.clicks.replace(BodyClicks::default());
-                state
-                    .session
-                    .with(|s| s.row_focused_since_scroll.set(false));
+                state.session.with(|s| {
+                    s.row_focused_since_scroll.set(false);
+                    s.dismiss_context_menu(true);
+                });
                 viewport.replace(crate::return_point::Viewport { offset, ..previous });
             }
         })
@@ -669,8 +670,48 @@ impl ListView {
         self.session.with(|live| live.edit(index, ids, origin));
     }
 
+    fn menu_target(self, index: usize) -> Option<crate::library::context_menu::PromptMenuTarget> {
+        if self.in_trash || !self.current(index) {
+            return None;
+        }
+        let target = self.target(index);
+        self.rows.with(|rows| {
+            let row = rows.get(index)?;
+            Some(crate::library::context_menu::PromptMenuTarget {
+                index,
+                id: row.id.clone(),
+                title: row.title.clone(),
+                revision: row.revision,
+                favorite: row.favorite,
+                locked: row.locked,
+                ids: rows.iter().map(|item| item.id.clone()).collect(),
+                target,
+            })
+        })
+    }
+
+    fn open_menu_pointer(self, index: usize, event: &ContextMenuEvent) {
+        if let Some(target) = self.menu_target(index) {
+            self.session
+                .with(|s| s.open_prompt_menu(target, event.page_position));
+        }
+    }
+
+    fn open_menu_keyboard(self, index: usize) {
+        if let Some(target) = self.menu_target(index) {
+            self.session.with(|s| s.open_prompt_menu_at_element(target));
+        }
+    }
+
     fn navigate(self, index: usize, event: &KeyEvent) {
-        if !event.default_prevented || event.is_composing || !self.current(index) {
+        if event.is_composing || !self.current(index) {
+            return;
+        }
+        if !self.in_trash && crate::library::filters::is_context_key(event) {
+            self.open_menu_keyboard(index);
+            return;
+        }
+        if !event.default_prevented {
             return;
         }
         self.clicks.replace(BodyClicks::default());
@@ -782,6 +823,13 @@ impl ListView {
         static ROW_KEYS: LazyLock<KeyCapture> = LazyLock::new(|| {
             let copy = Keystroke::parse_with("mod+enter", cfg!(target_os = "macos"))
                 .expect("copy shortcut");
+            let menu = Keystroke {
+                key: Key::F(10),
+                modifiers: Modifiers {
+                    shift: true,
+                    ..Default::default()
+                },
+            };
             KeyCapture::keys(
                 navigation_keys()
                     .chain([Key::Char('f'), Key::Left, Key::Right])
@@ -790,7 +838,7 @@ impl ListView {
                         modifiers: Default::default(),
                     })
                     .chain(activation_keys())
-                    .chain([copy]),
+                    .chain([copy, menu]),
             )
         });
         let colors = self.design.colors;
@@ -972,7 +1020,13 @@ impl ListView {
                         }))
                 })
             }));
-        let frame = self.cell_frame(index, row, chosen);
+        let frame = self
+            .cell_frame(index, row, chosen)
+            .when(!self.in_trash, |frame| {
+                frame.on_context_menu(move |event: &ContextMenuEvent| {
+                    self.open_menu_pointer(index, event)
+                })
+            });
         let actions = (!self.in_trash).then(|| self.actions(index, row, busy));
         if grid {
             self.grid_card(row, main, frame, usage, actions)
