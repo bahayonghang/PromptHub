@@ -1050,7 +1050,10 @@ mod tests {
         prompt::move_to_trash(&conn, &target.id, true).unwrap();
 
         let dup = prompt::duplicate_with_title(&conn, &source.id, Some("ArchivedTarget")).unwrap();
-        assert_eq!(list(&conn, &dup.id).unwrap().outgoing[0].resolution, "missing");
+        assert_eq!(
+            list(&conn, &dup.id).unwrap().outgoing[0].resolution,
+            "missing"
+        );
 
         prompt::restore_from_trash(&conn, &target.id, true).unwrap();
         let resolved = list(&conn, &dup.id).unwrap();
