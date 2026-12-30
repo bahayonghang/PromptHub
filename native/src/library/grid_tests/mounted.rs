@@ -16,6 +16,7 @@ mod bundle;
 mod commands;
 mod data;
 mod trash;
+mod trash_toast;
 
 #[derive(Clone, Copy)]
 pub(super) enum TypesReply {
@@ -221,6 +222,7 @@ impl Component for Fixture {
                 computed(|| false),
             )))
             .child(live.results())
+            .child(live.toast_overlay())
             .child(live.organization_dialog())
             .child(dynamic({
                 let live = live.clone();
@@ -1149,7 +1151,7 @@ fn organize_locked_targets_reject_the_whole_batch_tag_edit_and_subtree_delete() 
     let selected = [(ids[0].clone(), 1), (private.id.clone(), 1)].into();
     let tree = folder_list(&state).unwrap();
     for access in [auth, state.authorization_snapshot().unwrap()] {
-        let error = prompt_batch_at(&selected, BatchChange::Delete, access, &state).unwrap_err();
+        let error = prompt_batch_at(&selected, BatchChange::Trash, access, &state).unwrap_err();
         assert_eq!(error.code_str(), "UNAUTHORIZED");
         let error = prompt_tag_at("alpha", Some("beta"), access, &state).unwrap_err();
         assert_eq!(error.code_str(), "UNAUTHORIZED");

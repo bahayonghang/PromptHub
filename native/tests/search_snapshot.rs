@@ -42,7 +42,7 @@ fn a_commit_between_count_and_page_is_visible_only_on_refresh() {
             ) && let Some(id) = victim.take()
             {
                 if delete {
-                    prompt::delete(&writer, &id).unwrap();
+                    prompt::move_to_trash(&writer, &id, false).unwrap();
                 } else {
                     create(&writer);
                 }
@@ -89,7 +89,7 @@ fn sidebar_tag_counts_cannot_lose_a_row_included_in_the_favorites_total() {
             }
         ) && let Some(id) = victim.take()
         {
-            prompt::delete(&writer, &id).unwrap();
+            prompt::move_to_trash(&writer, &id, false).unwrap();
         }
         Authorization::Allow
     }));

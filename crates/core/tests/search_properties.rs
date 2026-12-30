@@ -144,8 +144,8 @@ proptest! {
         let found = prompt::search(&conn, keyword_query(&token)).unwrap();
         prop_assert_eq!(id_list(&found), vec![target.id.clone()]);
 
-        // After deletion the index no longer returns it.
-        prompt::delete(&conn, &target.id).unwrap();
+        // After moving to Trash the index no longer returns it.
+        prompt::move_to_trash(&conn, &target.id, false).unwrap();
         let after = prompt::search(&conn, keyword_query(&token)).unwrap();
         prop_assert!(after.is_empty(), "deleted prompt still found for token {}", token);
     }

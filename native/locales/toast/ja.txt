@@ -1,0 +1,5 @@
+moved=「{title}」をゴミ箱へ移動しました。
+undo=元に戻す
+close=閉じる
+restoring=復元しています…
+restore_failed=プロンプトを復元できませんでした。もう一度お試しください。

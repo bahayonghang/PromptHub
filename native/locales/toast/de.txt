@@ -1,0 +1,5 @@
+moved=„{title}“ wurde in den Papierkorb verschoben.
+undo=Rückgängig
+close=Schließen
+restoring=Wird wiederhergestellt…
+restore_failed=Prompt konnte nicht wiederhergestellt werden. Bitte erneut versuchen.

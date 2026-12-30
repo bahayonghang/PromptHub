@@ -7,7 +7,7 @@ use nsh_core::prelude::*;
 use prompthub_core::{
     commands::{
         prompt::{
-            prompt_create_at, prompt_delete_at, prompt_duplicate_at, prompt_get,
+            prompt_create_at, prompt_duplicate_at, prompt_get, prompt_trash_at,
             prompt_update_fields_at,
         },
         prompt_copy::Source,
@@ -64,11 +64,29 @@ pub fn shortcuts(composing: bool, layer: Layer) -> impl Iterator<Item = (&'stati
     .flatten()
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrashReceipt {
+    pub id: String,
+    pub title: String,
+    pub authorization: AuthorizationSnapshot,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Finish {
+    pub changed: bool,
+    pub trashed: Option<TrashReceipt>,
+}
+
+pub enum Outcome {
+    Prompt(Box<Prompt>),
+    Trashed(TrashReceipt),
+}
+
 pub enum Effect {
     None,
     Run(Job),
     Copy(Source, AuthorizationSnapshot),
-    Finish(bool),
+    Finish(Finish),
     Quit,
     Restart(u64),
 }
@@ -143,13 +161,13 @@ enum Operation {
         AuthorizationSnapshot,
     ),
     Duplicate(String, Option<String>, AuthorizationSnapshot),
-    Delete(String, AuthorizationSnapshot),
+    Delete(TrashReceipt),
     Snapshot(String, String, i64, AuthorizationSnapshot),
     Restore(String, i64, i64, AuthorizationSnapshot),
 }
 
 impl Job {
-    pub fn run(self, state: &AppState) -> Result<Option<Prompt>, AppError> {
+    pub fn run(self, state: &AppState) -> Result<Outcome, AppError> {
         let result = match self.operation {
             Operation::Load(id) => prompt_get(id, state),
             Operation::Create(input, access) => prompt_create_at(*input, access, state),
@@ -165,11 +183,12 @@ impl Job {
             Operation::Restore(id, version, expected, access) => {
                 prompt_version_rollback_at(&id, version, expected, access, state)
             }
-            Operation::Delete(id, access) => {
-                return prompt_delete_at(id, access, state).map(|()| None);
+            Operation::Delete(receipt) => {
+                return prompt_trash_at(receipt.id.clone(), receipt.authorization, state)
+                    .map(|()| Outcome::Trashed(receipt));
             }
         };
-        result.map(Some)
+        result.map(|prompt| Outcome::Prompt(Box::new(prompt)))
     }
 }
 
@@ -489,6 +508,7 @@ impl Session {
             }
             (Layer::Delete, Action::ConfirmDelete) => {
                 self.layer.set(Layer::None);
+                self.revert_draft();
                 self.mutate(Status::Deleting, state)
             }
             (_, Action::Escape) => {
@@ -502,6 +522,9 @@ impl Session {
     }
 
     fn navigate(&mut self, intent: Intent, state: &AppState) -> Effect {
+        if matches!(intent, Intent::Delete) {
+            return self.proceed(intent, state);
+        }
         if self.dirty() && (!matches!(intent, Intent::Lock) || self.access.is_some()) {
             self.next = Some(intent);
             self.layer.set(Layer::Changes);
@@ -542,7 +565,10 @@ impl Session {
             }
             Intent::Close => {
                 self.clear(Screen::Closed);
-                return Effect::Finish(std::mem::take(&mut self.changed));
+                return Effect::Finish(Finish {
+                    changed: std::mem::take(&mut self.changed),
+                    trashed: None,
+                });
             }
             Intent::Quit => {
                 self.clear(Screen::Closed);
@@ -555,7 +581,13 @@ impl Session {
                     _ => Effect::None,
                 };
             }
-            Intent::Delete if self.existing.get_untracked() => self.layer.set(Layer::Delete),
+            Intent::Delete if self.existing.get_untracked() => {
+                if self.dirty() {
+                    self.layer.set(Layer::Delete);
+                } else {
+                    return self.mutate(Status::Deleting, state);
+                }
+            }
             Intent::Duplicate if self.existing.get_untracked() => {
                 self.check_access(state);
                 if self.existing.get_untracked() {
@@ -618,9 +650,13 @@ impl Session {
             self.clear(Screen::Revoked);
             return Effect::None;
         }
-        let id = self.id().unwrap().to_owned();
+        let receipt = TrashReceipt {
+            id: self.id().unwrap().to_owned(),
+            title: self.saved.title.clone(),
+            authorization: access,
+        };
         self.status.set(status);
-        self.start(permit, Operation::Delete(id, access))
+        self.start(permit, Operation::Delete(receipt))
     }
 
     fn start(&mut self, permit: Read, operation: Operation) -> Effect {
@@ -696,7 +732,7 @@ impl Session {
     pub fn complete(
         &mut self,
         ticket: u64,
-        result: Result<Option<Prompt>, AppError>,
+        result: Result<Outcome, AppError>,
         state: &AppState,
     ) -> Effect {
         if self.sequence != ticket {
@@ -726,12 +762,27 @@ impl Session {
                 }
                 return Effect::None;
             }
-            Ok(None) => {
+            Ok(Outcome::Trashed(receipt)) => {
                 self.changed = true;
+                let mut delivered = None;
+                let published = permit.publish(state, || {
+                    delivered = Some(receipt);
+                });
+                if !matches!(published, Ok(true)) {
+                    self.clear(Screen::Revoked);
+                    return Effect::None;
+                }
                 let next = self.next.take().unwrap_or(Intent::Close);
+                if matches!(next, Intent::Close) {
+                    self.clear(Screen::Closed);
+                    return Effect::Finish(Finish {
+                        changed: std::mem::take(&mut self.changed),
+                        trashed: delivered,
+                    });
+                }
                 return self.proceed(next, state);
             }
-            Ok(Some(prompt)) => prompt,
+            Ok(Outcome::Prompt(prompt)) => *prompt,
         };
         self.changed |= status.writing();
         let access = permit.authorization();

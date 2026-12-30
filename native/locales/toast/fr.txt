@@ -1,0 +1,5 @@
+moved=« {title} » a été déplacé vers la corbeille.
+undo=Annuler
+close=Fermer
+restoring=Restauration…
+restore_failed=Impossible de restaurer le prompt. Réessayez.

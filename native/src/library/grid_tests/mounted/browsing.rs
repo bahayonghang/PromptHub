@@ -529,13 +529,24 @@ fn deleting_the_invoked_prompt_restores_its_visible_neighbor_or_empty_control() 
         w.until(|w| w.find("editor-body").is_some());
         assert!(w.text[&w.id("editor-title")].starts_with("Atlas 15"));
         w.press("editor-delete");
-        w.press("editor-confirm-delete");
-        w.until(|w| w.find(&body).is_none() && w.find(&next).is_some() && w.focus == w.find(&next));
+        assert!(w.find("editor-confirm").is_none());
+        w.until(|w| {
+            w.find(&body).is_none()
+                && w.find(&next).is_some()
+                && w.find("undo-toast").is_some()
+                && w.focus == w.find(&next)
+        });
         assert!(in_view(&w, list, &next));
         assert!((w.scroll[&w.id(list)] - offset).abs() < 1.);
         let page = fetch_page(by_title(), &state).unwrap();
         assert!(!page.items.iter().any(|item| item.id == ids[15]));
         assert_eq!(page.items[15].id, ids[16]);
+        assert_eq!(
+            prompthub_core::commands::prompt::prompt_counts(&state)
+                .unwrap()
+                .trash,
+            1
+        );
     }
 
     for filtered in [false, true] {
@@ -553,13 +564,17 @@ fn deleting_the_invoked_prompt_restores_its_visible_neighbor_or_empty_control() 
         w.invoke(&body);
         w.until(|w| w.find("editor-body").is_some());
         w.press("editor-delete");
-        w.press("editor-confirm-delete");
+        assert!(w.find("editor-confirm").is_none());
         let target = if filtered {
             "search-input"
         } else {
             "prompt-new"
         };
-        w.until(|w| w.find(&body).is_none() && w.focus == Some(w.id(target)));
+        w.until(|w| {
+            w.find(&body).is_none()
+                && w.find("undo-toast").is_some()
+                && w.focus == Some(w.id(target))
+        });
         assert_eq!(w.find("search-reset").is_some(), filtered);
     }
 }

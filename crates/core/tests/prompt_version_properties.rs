@@ -379,7 +379,7 @@ proptest! {
                 }).unwrap_err()
             }
             FailingOp::DeleteMissing => {
-                prompt::delete(&conn, MISSING_ID).unwrap_err()
+                prompt::move_to_trash(&conn, MISSING_ID, false).unwrap_err()
             }
             FailingOp::VersionCreateMissing => {
                 version::create(&conn, MISSING_ID, None).unwrap_err()

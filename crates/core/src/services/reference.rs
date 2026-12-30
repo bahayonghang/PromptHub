@@ -730,7 +730,8 @@ mod tests {
         let conn = conn();
         let target = create_titled(&conn, "A", "body-a");
         let source = create_titled(&conn, "S", "see @@A");
-        prompt::delete(&conn, &target.id).unwrap();
+        prompt::move_to_trash(&conn, &target.id, false).unwrap();
+        prompt::delete_permanent(&conn, &target.id, false).unwrap();
         let listed = list(&conn, &source.id).unwrap();
         assert_eq!(listed.outgoing[0].resolution, "missing");
         assert!(listed.outgoing[0].target_prompt_id.is_none());

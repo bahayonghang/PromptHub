@@ -1,0 +1,5 @@
+moved=已将“{title}”移至回收站。
+undo=撤销
+close=关闭
+restoring=正在恢复…
+restore_failed=无法恢复提示词，请重试。

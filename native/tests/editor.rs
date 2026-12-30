@@ -22,7 +22,9 @@ use prompthub_core::{
     },
     state::AppState,
 };
-use session::{Action, Effect, Intent, Layer, Screen, Session, Status};
+use session::{
+    Action, Effect, Finish, Intent, Layer, Outcome, Screen, Session, Status, TrashReceipt,
+};
 
 fn fixture(check: impl FnOnce(&mut Session, &AppState)) {
     let root = tempfile::tempdir().unwrap();
@@ -425,7 +427,10 @@ fn late_reads_cannot_overwrite_the_new_selection_or_restore_a_closed_draft() {
         };
         assert!(matches!(
             editor.act(Action::Escape, state),
-            Effect::Finish(false)
+            Effect::Finish(Finish {
+                changed: false,
+                trashed: None,
+            })
         ));
         let ticket = job.ticket;
         editor.complete(ticket, job.run(state), state);
@@ -553,21 +558,45 @@ fn saving_only_edited_fields_preserves_concurrent_changes_and_duplicate_history(
         assert_eq!(prompt_version_list(source.clone(), state).unwrap().len(), 3);
         editor.title.set("Uncommitted".into());
         editor.act(Action::Go(Intent::Delete), state);
-        assert!(editor.layer.get() == Layer::Changes);
-        editor.act(Action::Discard, state);
         assert!(editor.layer.get() == Layer::Delete);
         editor.act(Action::Escape, state);
+        assert_eq!(editor.title.get(), "Uncommitted");
+        assert!(editor.dirty());
         assert!(prompt_get(id.clone(), state).is_ok());
         editor.act(Action::Go(Intent::Delete), state);
-        assert!(editor.layer.get() == Layer::Changes);
-        editor.act(Action::Discard, state);
-        assert!(matches!(
-            perform(editor, state, Action::ConfirmDelete),
-            Effect::Finish(true)
-        ));
-        assert_eq!(prompt_get(id, state).unwrap_err().code_str(), "NOT_FOUND");
+        assert!(editor.layer.get() == Layer::Delete);
+        let Effect::Finish(Finish {
+            changed: true,
+            trashed: Some(receipt),
+        }) = perform(editor, state, Action::ConfirmDelete)
+        else {
+            panic!("expected Finish with TrashReceipt");
+        };
+        assert_eq!(receipt.id, id);
+        assert_eq!(receipt.title, "Copied");
+        assert_eq!(
+            prompt_get(id.clone(), state).unwrap_err().code_str(),
+            "NOT_FOUND"
+        );
+        assert_eq!(
+            prompthub_core::commands::prompt::prompt_counts(state)
+                .unwrap()
+                .trash,
+            1
+        );
         perform(editor, state, Action::Go(Intent::Open(source)));
         assert_eq!(editor.body.get(), "Shorter");
+        // Clean prompt moves to Trash immediately without Layer::Delete.
+        let Effect::Finish(Finish {
+            changed: true,
+            trashed: Some(clean_receipt),
+        }) = perform(editor, state, Action::Go(Intent::Delete))
+        else {
+            panic!("expected immediate Trash receipt on clean editor");
+        };
+        assert_eq!(clean_receipt.title, "Renamed elsewhere");
+        let _: TrashReceipt = clean_receipt;
+        assert!(editor.layer.get() == Layer::None);
     });
 }
 
@@ -1048,7 +1077,7 @@ fn private_pending_detail_and_dirty_visibility_change_cannot_survive_revocation(
         };
         let ticket = load.ticket;
         let pending = load.run(state);
-        assert!(matches!(&pending, Ok(Some(prompt)) if prompt.description.is_some()));
+        assert!(matches!(&pending, Ok(Outcome::Prompt(prompt)) if prompt.description.is_some()));
         editor.act(Action::Go(Intent::Lock), state);
         let locked = prompt_get(id.clone(), state).unwrap();
         assert!(locked.is_locked && locked.description.is_none());
@@ -1310,5 +1339,50 @@ fn platform_shortcuts_leave_ime_commit_selection_and_undo_to_the_text_input() {
             editor.act(Action::Go(Intent::Close), state);
             editor.act(Action::Discard, state);
         }
+    });
+}
+
+#[test]
+fn clean_delete_and_lock_unlock_completion_enforce_receipt_publication_contract() {
+    fixture(|editor, state| {
+        let key = "Test-Passphrase-93";
+        security_set_master_password(key.into(), state).unwrap();
+        security_unlock(key.into(), state).unwrap();
+        let original = create(state, "Original", true);
+        let original_auth = state.authorization_snapshot().unwrap();
+        perform(editor, state, Action::Go(Intent::Open(original.clone())));
+
+        // Lock then immediately unlock while the Trash worker result is in flight.
+        let Effect::Run(job) = editor.act(Action::Go(Intent::Delete), state) else {
+            panic!("clean delete must skip confirmation");
+        };
+        assert!(editor.layer.get() == Layer::None);
+        let ticket = job.ticket;
+        let result = job.run(state);
+        assert!(result.is_ok());
+        security_lock(state).unwrap();
+        security_unlock(key.into(), state).unwrap();
+        assert_ne!(state.authorization_snapshot().unwrap(), original_auth);
+        assert!(matches!(
+            editor.complete(ticket, result, state),
+            Effect::None
+        ));
+        assert!(editor.screen.get() == Screen::Revoked);
+
+        // Clean delete under a live snapshot emits the exact prompt ID, title, and auth snapshot.
+        let live_auth = state.authorization_snapshot().unwrap();
+        let second = create(state, "Live Target", false);
+        perform(editor, state, Action::Go(Intent::Open(second.clone())));
+        let Effect::Finish(Finish {
+            changed: true,
+            trashed: Some(receipt),
+        }) = perform(editor, state, Action::Go(Intent::Delete))
+        else {
+            panic!("expected Finish with TrashReceipt");
+        };
+        assert_eq!(receipt.id, second);
+        assert_eq!(receipt.title, "Live Target");
+        assert_eq!(receipt.authorization, live_auth);
+        assert_ne!(receipt.id, original);
     });
 }

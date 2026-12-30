@@ -962,32 +962,6 @@ fn sidebar_counts(conn: &Transaction<'_>) -> Result<PromptCounts, AppError> {
     })
 }
 
-/// Deletes an active prompt by identifier (Req 6.5).
-///
-/// Transitional shim for `prompt_delete_at` until desktop callers migrate to
-/// Trash in #93; new physical deletions must use [`delete_permanent`] or
-/// [`empty_trash`]. Returns `NOT_FOUND` when the prompt does not exist or is in
-/// Trash (Req 6.12).
-pub fn delete(conn: &Connection, id: &str) -> Result<(), AppError> {
-    get(conn, id)?;
-    let tx = conn
-        .unchecked_transaction()
-        .map_err(|e| db_err("failed to begin delete-prompt transaction", e))?;
-    crate::services::reference::mark_incoming_missing(&tx, id)?;
-    let affected = tx
-        .execute(
-            "DELETE FROM prompts WHERE id = ?1 AND deleted_at IS NULL",
-            [id],
-        )
-        .map_err(|e| db_err("failed to delete prompt", e))?;
-    if affected == 0 {
-        return Err(AppError::not_found(format!("prompt `{id}` not found")));
-    }
-    tx.commit()
-        .map_err(|e| db_err("failed to commit delete-prompt transaction", e))?;
-    Ok(())
-}
-
 /// Permanently deletes a single trashed prompt inside an active transaction,
 /// clearing incoming references and explicit `prompt_label_history` entries
 /// while preserving `test_sets`-owned evaluation records.
@@ -1160,8 +1134,6 @@ pub fn duplicate_with_title(
 pub enum BatchChange<'a> {
     Move(Option<&'a str>),
     AddTags(&'a [String]),
-    /// Transitional shim until desktop batch organization migrates to Trash in #93.
-    Delete,
     Trash,
     Restore,
     PermanentDelete,
@@ -1199,10 +1171,7 @@ pub(crate) fn apply_one(
         .optional()
         .map_err(|e| db_err("failed to check batch target", e))?
         .ok_or_else(|| AppError::not_found("missing batch target"))?;
-    let active_only = matches!(
-        change,
-        BatchChange::Move(_) | BatchChange::AddTags(_) | BatchChange::Delete
-    );
+    let active_only = matches!(change, BatchChange::Move(_) | BatchChange::AddTags(_));
     if active_only && deleted_at.is_some() {
         return Err(AppError::not_found("missing batch target"));
     }
@@ -1213,15 +1182,6 @@ pub(crate) fn apply_one(
         return Err(AppError::conflict("batch target changed"));
     }
     let note = match change {
-        BatchChange::Delete => {
-            crate::services::reference::mark_incoming_missing(tx, id)?;
-            tx.execute(
-                "DELETE FROM prompts WHERE id = ?1 AND deleted_at IS NULL",
-                [id],
-            )
-            .map_err(|e| db_err("failed to delete prompt", e))?;
-            return Ok(());
-        }
         BatchChange::Trash => {
             if deleted_at.is_some() {
                 return Err(AppError::conflict("prompt is already in Trash"));
@@ -2331,19 +2291,30 @@ mod tests {
         let conn = pool.get().unwrap();
         let created = create(&conn, sample_create()).unwrap();
 
-        delete(&conn, &created.id).unwrap();
+        assert_eq!(
+            delete_permanent(&conn, &created.id, false)
+                .unwrap_err()
+                .code,
+            ErrorCode::Conflict
+        );
+        move_to_trash(&conn, &created.id, false).unwrap();
         assert_eq!(
             get(&conn, &created.id).unwrap_err().code,
             ErrorCode::NotFound
         );
         assert!(list(&conn).unwrap().is_empty());
+        assert_eq!(counts(&conn).unwrap().trash, 1);
+        delete_permanent(&conn, &created.id, false).unwrap();
+        assert_eq!(counts(&conn).unwrap().trash, 0);
     }
 
     #[test]
     fn delete_missing_id_returns_not_found() {
         let pool = schema_pool();
         let conn = pool.get().unwrap();
-        let err = delete(&conn, "missing").unwrap_err();
+        let err = move_to_trash(&conn, "missing", false).unwrap_err();
+        assert_eq!(err.code, ErrorCode::NotFound);
+        let err = delete_permanent(&conn, "missing", false).unwrap_err();
         assert_eq!(err.code, ErrorCode::NotFound);
     }
 
@@ -2363,12 +2334,24 @@ mod tests {
             .unwrap();
         assert_eq!(before, 1);
 
-        delete(&conn, &created.id).unwrap();
+        move_to_trash(&conn, &created.id, false).unwrap();
+        let trashed_versions: i64 = conn
+            .query_row("SELECT COUNT(*) FROM prompt_versions", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(
+            trashed_versions, 1,
+            "moving a prompt to Trash should preserve its versions"
+        );
+
+        delete_permanent(&conn, &created.id, false).unwrap();
 
         let after: i64 = conn
             .query_row("SELECT COUNT(*) FROM prompt_versions", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(after, 0, "deleting a prompt should cascade to its versions");
+        assert_eq!(
+            after, 0,
+            "permanently deleting a trashed prompt should cascade to its versions"
+        );
     }
 
     #[test]
@@ -2430,12 +2413,13 @@ mod tests {
         assert_eq!(get(&conn, &first.id).unwrap(), before);
 
         selected.remove("missing");
-        apply_batch(&conn, &selected, BatchChange::Delete, false).unwrap();
+        apply_batch(&conn, &selected, BatchChange::Trash, false).unwrap();
         assert_eq!(get(&conn, &first.id).unwrap_err().code, ErrorCode::NotFound);
         assert_eq!(
             get(&conn, &second.id).unwrap_err().code,
             ErrorCode::NotFound
         );
+        assert_eq!(counts(&conn).unwrap().trash, 2);
     }
 
     // --- copy + tag operation tests (task 4.2; Req 6.8–6.11) ---------------
@@ -2695,11 +2679,31 @@ mod tests {
         let conn = pool.get().unwrap();
         let target = create_tagged(&conn, "A", "body-a", &[]);
         let source = create_tagged(&conn, "S", "see @@A", &[]);
-        let selected = BTreeMap::from([(target.id, target.current_version)]);
-        apply_batch(&conn, &selected, BatchChange::Delete, false).unwrap();
+        let selected = BTreeMap::from([(target.id.clone(), target.current_version)]);
+        apply_batch(&conn, &selected, BatchChange::Trash, false).unwrap();
+        let trashed = crate::services::reference::list(&conn, &source.id).unwrap();
+        assert_eq!(trashed.outgoing[0].resolution, "missing");
+        assert!(trashed.outgoing[0].target_prompt_id.is_none());
+        let stored: (Option<String>, String) = conn
+            .query_row(
+                "SELECT target_prompt_id, resolution FROM prompt_references WHERE source_prompt_id = ?1",
+                params![source.id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(stored, (Some(target.id), "resolved".to_string()));
+        apply_batch(&conn, &selected, BatchChange::PermanentDelete, false).unwrap();
         let listed = crate::services::reference::list(&conn, &source.id).unwrap();
         assert_eq!(listed.outgoing[0].resolution, "missing");
         assert!(listed.outgoing[0].target_prompt_id.is_none());
+        let stored_after: (Option<String>, String) = conn
+            .query_row(
+                "SELECT target_prompt_id, resolution FROM prompt_references WHERE source_prompt_id = ?1",
+                params![source.id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(stored_after, (None, "missing".to_string()));
     }
 
     #[test]
@@ -3268,8 +3272,8 @@ mod tests {
         .unwrap();
         assert_eq!(titles(&after), vec!["Zephyr Engine".to_string()]);
 
-        // Delete, then search: no longer findable.
-        delete(&conn, &created.id).unwrap();
+        // Move to Trash, then search: no longer findable.
+        move_to_trash(&conn, &created.id, false).unwrap();
         let gone = search(
             &conn,
             SearchQuery {

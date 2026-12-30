@@ -24,6 +24,7 @@ use crate::{
 };
 use prompthub_native::routes::modal_keys;
 use session::{Action, Effect, Intent, Layer, Screen, Session, Status, shortcuts};
+pub use session::{Finish, TrashReceipt};
 
 crate::catalog!(
     Words,
@@ -44,6 +45,7 @@ crate::catalog!(
     duplicate_confirm,
     duplicated,
     delete,
+    delete_confirm,
     cancel,
     retry,
     changes,
@@ -85,11 +87,11 @@ pub struct Editor {
     pub authorization: Signal<Option<AuthorizationSnapshot>>,
     panel: Panel,
     session: RefCell<Session>,
-    finish: Rc<dyn Fn(bool)>,
+    finish: Rc<dyn Fn(Finish)>,
 }
 
 impl Editor {
-    pub fn new(panel: Panel, finish: Rc<dyn Fn(bool)>) -> Rc<Self> {
+    pub fn new(panel: Panel, finish: Rc<dyn Fn(Finish)>) -> Rc<Self> {
         let authorization = panel.host.authorization;
         authorization.set(panel.state.authorization_snapshot().ok());
         let editor = Rc::new(Self {
@@ -196,7 +198,7 @@ impl Editor {
     fn apply(self: &Rc<Self>, effect: Effect) {
         match effect {
             Effect::None => {}
-            Effect::Finish(changed) => (self.finish)(changed),
+            Effect::Finish(finish) => (self.finish)(finish),
             Effect::Quit => self.panel.host.approved(Exit::Quit),
             Effect::Restart(epoch) => self.panel.host.approved(Exit::Restart(epoch)),
             Effect::Copy(source, access) => {
@@ -392,6 +394,7 @@ impl Editor {
         composing: Signal<bool>,
     ) -> Dialog {
         let changes = layer == Layer::Changes;
+        let discard_trash = layer == Layer::Delete;
         let history = form::history::HistoryWords::for_tag(self.panel.language.get());
         let heading = match layer {
             Layer::Restore(..) => history.confirm,
@@ -411,9 +414,16 @@ impl Editor {
         let safe = focus_ref();
         let mut initial = safe;
         let mut buttons = actions().child(
-            self.button(if changes { w.keep } else { w.cancel }, Action::Escape)
-                .element_ref(&safe)
-                .test_id("editor-cancel"),
+            self.button(
+                if changes || discard_trash {
+                    w.keep
+                } else {
+                    w.cancel
+                },
+                Action::Escape,
+            )
+            .element_ref(&safe)
+            .test_id("editor-cancel"),
         );
         let design = self.panel.design;
         let mut details = view()
@@ -504,7 +514,7 @@ impl Editor {
         } else {
             details = details.child(text(w.delete_note));
             buttons = buttons.child(
-                self.button(w.delete, Action::ConfirmDelete)
+                self.button(w.delete_confirm, Action::ConfirmDelete)
                     .test_id("editor-confirm-delete"),
             );
         }

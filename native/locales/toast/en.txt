@@ -1,0 +1,5 @@
+moved=Moved “{title}” to Trash.
+undo=Undo
+close=Close
+restoring=Restoring…
+restore_failed=Couldn’t restore prompt. Try again.

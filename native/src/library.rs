@@ -6,6 +6,7 @@ mod filters;
 mod grid_tests;
 mod organize;
 mod search;
+mod toast;
 mod toolbar;
 mod trash;
 mod words;
@@ -34,7 +35,7 @@ use crate::{
     controls::{FocusMemory, Panel, focus_ref, primary, track_focus},
     copy::CopyFlow,
     design::{Design, Palette, Reading, system_design},
-    editor::Editor,
+    editor::{Editor, Finish},
     prompt_list,
     return_point::{Invoker, Viewport, nearest, nearest_by},
     window, workbench,
@@ -152,6 +153,11 @@ pub(super) struct Origin {
     pub(super) viewport: Viewport,
 }
 
+enum FocusGoal {
+    Origin(Origin),
+    Restored(String),
+}
+
 #[derive(Clone, Copy)]
 pub struct Resume {
     pub index: Option<usize>,
@@ -183,6 +189,7 @@ pub struct Session {
     pub(crate) pane_width: Signal<f32>,
     favorites: Favorites,
     pub(crate) organize: organize::Organization,
+    pub(crate) toast: toast::UndoToast,
     pub(crate) trash: trash::TrashState,
     origin: RefCell<Option<Origin>>,
     away: Cell<Option<Visit>>,
@@ -224,9 +231,9 @@ impl Session {
         });
         let editor = Editor::new(
             panel.clone(),
-            Rc::new(move |changed| {
+            Rc::new(move |finish| {
                 if let Some(live) = session.get_untracked() {
-                    live.finish_edit(changed);
+                    live.finish_edit(finish);
                 }
             }),
         );
@@ -266,6 +273,7 @@ impl Session {
             pane_width: signal(0.),
             favorites: Favorites::new(),
             organize: organize::Organization::new(),
+            toast: toast::UndoToast::new(),
             trash: trash::TrashState::new(),
             origin: RefCell::default(),
             away: Cell::new(None),
@@ -506,6 +514,7 @@ impl Session {
         self.context.offset.replace(0.);
         self.context.clear();
         self.origin.take();
+        self.toast.dismiss();
         self.organize.revoke();
         self.search.borrow_mut().view.select(None);
         self.surface.selected.set(None);
@@ -726,15 +735,24 @@ impl Session {
         Invoker::Control(target).restore(fallback);
     }
 
-    fn finish_edit(&self, changed: bool) {
+    fn finish_edit(&self, finish: Finish) {
         let Some(origin) = self.origin.take() else {
             // Locking invalidates the return target, not a surviving public edit.
-            if changed {
-                self.refresh(false);
+            if finish.changed {
+                if self.visible.get() {
+                    self.refresh(false);
+                } else {
+                    self.context.counts.refresh(&self.panel);
+                }
+            }
+            if let Some(receipt) = finish.trashed {
+                self.show_trash_toast(receipt);
             }
             return;
         };
-        if !changed && let Some(target) = origin.target {
+        if !finish.changed
+            && let Some(target) = origin.target
+        {
             // A refresh can replace the invoking cell under the editor.
             // Resolve against the current page and viewport, without another
             // read or transferring the old selection to its neighbor.
@@ -760,13 +778,21 @@ impl Session {
             return target.restore(self.search_field);
         }
         self.reload(false, Some(origin));
-        if changed {
+        if finish.changed {
             self.context.refresh(&self.panel);
+        }
+        if let Some(receipt) = finish.trashed {
+            self.show_trash_toast(receipt);
         }
     }
 
     fn reload(&self, user_action: bool, origin: Option<Origin>) {
-        self.read_page_with(user_action, origin, None, None);
+        self.read_page_with(user_action, origin.map(FocusGoal::Origin), None, None);
+    }
+
+    fn reload_restored(&self, id: String, restore_focus: bool) {
+        let goal = restore_focus.then_some(FocusGoal::Restored(id));
+        self.read_page_with(false, goal, None, None);
     }
 
     fn reload_keeping_timer(&self, user_action: bool, origin: Option<Origin>) {
@@ -774,17 +800,17 @@ impl Session {
             .pending
             .get_untracked()
             .then(|| self.read_generation.get());
-        self.read_page_with(user_action, origin, None, keep);
+        self.read_page_with(user_action, origin.map(FocusGoal::Origin), None, keep);
     }
 
     fn read_page(&self, user_action: bool, origin: Option<Origin>, visit: Option<Visit>) {
-        self.read_page_with(user_action, origin, visit, None);
+        self.read_page_with(user_action, origin.map(FocusGoal::Origin), visit, None);
     }
 
     fn read_page_with(
         &self,
         user_action: bool,
-        origin: Option<Origin>,
+        origin: Option<FocusGoal>,
         visit: Option<Visit>,
         kept_generation: Option<u64>,
     ) {
@@ -933,24 +959,49 @@ impl Session {
                                 });
                             }
                         }
-                        if let Some(origin) = origin {
-                            let index = origin.row.and_then(|(index, ids)| {
-                                if corrected {
-                                    return page.items.len().checked_sub(1);
+                        if let Some(goal) = origin {
+                            match goal {
+                                FocusGoal::Origin(origin) => {
+                                    let index = origin.row.and_then(|(index, ids)| {
+                                        if corrected {
+                                            return page.items.len().checked_sub(1);
+                                        }
+                                        nearest(
+                                            &ids,
+                                            index,
+                                            page.items.iter().map(|item| item.id.as_str()),
+                                        )
+                                    });
+                                    let restore = live.can_restore(memory);
+                                    if let Some(index) = index {
+                                        selected.set(Some(page.items[index].id.clone()));
+                                    } else if restore {
+                                        live.restore_target(live.empty_focus_target());
+                                    }
+                                    if !page.items.is_empty() {
+                                        resume.replace(Some(Resume {
+                                            index: index.filter(|_| restore),
+                                            viewport: origin.viewport,
+                                        }));
+                                    }
                                 }
-                                nearest(&ids, index, page.items.iter().map(|item| item.id.as_str()))
-                            });
-                            let restore = live.can_restore(memory);
-                            if let Some(index) = index {
-                                selected.set(Some(page.items[index].id.clone()));
-                            } else if restore {
-                                live.restore_target(live.empty_focus_target());
-                            }
-                            if !page.items.is_empty() {
-                                resume.replace(Some(Resume {
-                                    index: index.filter(|_| restore),
-                                    viewport: origin.viewport,
-                                }));
+                                FocusGoal::Restored(id) => {
+                                    let index = page.items.iter().position(|item| item.id == id);
+                                    let restore = live.can_restore(memory);
+                                    if index.is_some() {
+                                        if restore {
+                                            selected.set(Some(id));
+                                        }
+                                    } else if restore {
+                                        live.restore_target(live.search_field);
+                                    }
+                                    if !page.items.is_empty() {
+                                        resume.replace(Some(Resume {
+                                            index: index.filter(|_| restore),
+                                            viewport: live.viewport.get(),
+                                        }));
+                                    }
+                                }
                             }
                         } else if visit.is_none()
                             && let Some(pending_resume) = resume.get()

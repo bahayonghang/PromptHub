@@ -41,7 +41,9 @@ crate::catalog!(
     page,
     clear,
     delete,
+    move_to_trash,
     delete_prompts,
+    trash_note,
     cancel,
     failed,
     changed,
@@ -147,7 +149,7 @@ impl Write {
         match self {
             Self::Move(folder) => apply(BatchChange::Move(folder.as_deref())),
             Self::AddTags(tags) => apply(BatchChange::AddTags(&tags)),
-            Self::Delete => apply(BatchChange::Delete),
+            Self::Delete => apply(BatchChange::Trash),
             Self::Restore => apply(BatchChange::Restore),
             Self::PermanentDelete => apply(BatchChange::PermanentDelete),
             Self::Tag(old, new) => {
@@ -501,7 +503,7 @@ impl Session {
             for (id, label, icon, goal) in [
                 ("batch-move", w.move_to, Icon::Move, Goal::Move),
                 ("batch-add", w.add, Icon::AddTags, Goal::AddTags),
-                ("batch-delete", w.delete, Icon::Delete, Goal::Delete),
+                ("batch-delete", w.move_to_trash, Icon::Delete, Goal::Delete),
             ] {
                 let target = focus_ref();
                 let live = self.clone();
@@ -868,7 +870,7 @@ impl Session {
             Goal::DeleteFolder(_) => (w.delete_folder, w.delete),
             Goal::Tag(_) => (w.edit_tag, w.rename),
             Goal::DeleteTag(_) => (w.delete_tag, w.delete),
-            Goal::Delete => (w.delete_prompts, w.delete),
+            Goal::Delete => (w.delete_prompts, w.move_to_trash),
             Goal::Restore => (trash_words.restore, trash_words.restore),
             Goal::PermanentDelete => (
                 trash_words.confirm_batch_delete_title,
@@ -902,6 +904,9 @@ impl Session {
                         .test_id("organize-count")
                         .tabular_nums(),
                 );
+                if matches!(goal, Goal::Delete) {
+                    fields = fields.child(text(w.trash_note).test_id("organize-note"));
+                }
                 if matches!(goal, Goal::PermanentDelete) {
                     fields = fields.child(
                         text(trash_words.batch_delete_warning(request.selected.len()))

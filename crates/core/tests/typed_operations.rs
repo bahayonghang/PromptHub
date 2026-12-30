@@ -34,7 +34,7 @@ fn editor_mutations_cannot_borrow_a_later_unlock_or_modify_locked_content() {
             prompt_duplicate_at(id.clone(), None, snapshot, &state).map(drop),
             prompt_duplicate_at(id.clone(), Some("   ".into()), snapshot, &state).map(drop),
             prompt_duplicate_at(id.clone(), Some("Custom".into()), snapshot, &state).map(drop),
-            prompt_delete_at(id.clone(), snapshot, &state),
+            prompt_trash_at(id.clone(), snapshot, &state),
         ] {
             assert_eq!(result.unwrap_err().code_str(), "UNAUTHORIZED");
         }
@@ -48,7 +48,13 @@ fn editor_mutations_cannot_borrow_a_later_unlock_or_modify_locked_content() {
     let copy = prompt_duplicate_at(id, None, current, &state).unwrap();
     assert!(copy.is_private);
     assert_eq!(copy.user_prompt, "Unchanged");
-    prompt_delete_at(copy.id, current, &state).unwrap();
+    assert_eq!(
+        prompt_delete_permanent_at(copy.id.clone(), current, &state)
+            .unwrap_err()
+            .code_str(),
+        "CONFLICT"
+    );
+    prompt_trash_at(copy.id, current, &state).unwrap();
 }
 
 #[test]

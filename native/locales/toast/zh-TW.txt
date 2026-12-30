@@ -1,0 +1,5 @@
+moved=已將「{title}」移至資源回收筒。
+undo=復原
+close=關閉
+restoring=正在還原…
+restore_failed=無法還原提示詞，請重試。

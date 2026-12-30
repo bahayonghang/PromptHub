@@ -315,6 +315,9 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                 })),
         )
         // Keep blocking forms outside the rail and results, which rebuild on appearance changes.
+        .child(dynamic(move || {
+            surface.session.get().map(|live| live.toast_overlay())
+        }))
         .child(dynamic(move || surface.session.get()?.context_dialog()))
         .child(dynamic(move || {
             surface.session.get().map(|live| live.organization_dialog())

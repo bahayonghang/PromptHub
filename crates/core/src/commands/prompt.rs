@@ -138,15 +138,6 @@ pub fn prompt_duplicate_at(
     })
 }
 
-/// Transitional shim for desktop callers migrating to Trash in #93.
-pub fn prompt_delete_at(
-    id: String,
-    submitted: AuthorizationSnapshot,
-    state: &AppState,
-) -> Result<(), AppError> {
-    editor_write(&id, submitted, state, |conn, _| prompt::delete(conn, &id))
-}
-
 pub fn prompt_trash_at(
     id: String,
     submitted: AuthorizationSnapshot,
