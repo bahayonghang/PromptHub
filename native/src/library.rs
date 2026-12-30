@@ -65,7 +65,7 @@ impl Screen {
         refreshed: bool,
         ready: impl FnOnce(&PromptPage),
     ) {
-        Self::deliver_with(request, state, display, result, refreshed, ready, |_| {});
+        Self::deliver_with(request, state, display, result, refreshed, ready, |_| true);
     }
 
     fn deliver_with(
@@ -75,7 +75,7 @@ impl Screen {
         result: Result<PromptPage, AppError>,
         refreshed: bool,
         ready: impl FnOnce(&PromptPage),
-        mut failed: impl FnMut(&AppError),
+        mut failed: impl FnMut(&AppError) -> bool,
     ) {
         batch(|| {
             if let Err(error) = request.publish(state, || match result {
@@ -84,11 +84,12 @@ impl Screen {
                     display.set(Self::Ready { page, refreshed });
                 }
                 Err(error) => {
-                    failed(&error);
-                    display.set(Self::Failed(error));
+                    if failed(&error) {
+                        display.set(Self::Failed(error));
+                    }
                 }
-            }) {
-                failed(&error);
+            }) && failed(&error)
+            {
                 display.set(Self::Failed(error));
             }
         });
@@ -937,7 +938,7 @@ impl Session {
                     },
                     |_| {
                         let Some(live) = session.get_untracked() else {
-                            return;
+                            return false;
                         };
                         if live.read_generation.get() == generation {
                             live.published_query.replace(None);
@@ -950,6 +951,9 @@ impl Session {
                                 let search = live.search_field;
                                 after_render(move || search.focus());
                             }
+                            true
+                        } else {
+                            false
                         }
                     },
                 );
@@ -1296,5 +1300,45 @@ mod failure_tests {
                 assert!(!message.contains("invalid selected database"), "{tag}");
             }
         }
+    }
+
+    #[test]
+    fn suppressed_failure_preserves_the_retained_page() {
+        use nsh_core::element::{Runtime, create_root};
+
+        let root = tempfile::TempDir::new().unwrap();
+        let state = startup::open(root.path()).unwrap();
+        let mut view = prompthub_native::publication::LibraryView::default();
+        let (request, _) = view.request(&state.state).unwrap();
+        let runtime = Runtime::default();
+        let _entered = runtime.enter();
+        let (owner, display) = create_root(|| {
+            signal_with(
+                Screen::Ready {
+                    page: PromptPage {
+                        items: Vec::new(),
+                        total: 7,
+                        offset: 0,
+                        limit: 50,
+                        has_more: false,
+                    },
+                    refreshed: false,
+                },
+                SignalEquals::Never,
+            )
+        });
+        Screen::deliver_with(
+            request,
+            &state.state,
+            display,
+            Err(AppError::internal("superseded failure")),
+            false,
+            |_| panic!("failure must not call ready"),
+            |_| false,
+        );
+        assert!(display.with_untracked(|screen| {
+            matches!(screen, Screen::Ready { page, .. } if page.total == 7)
+        }));
+        owner.dispose();
     }
 }
