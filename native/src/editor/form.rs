@@ -223,6 +223,7 @@ impl Form {
                 })
             })
             .map(|tab| choice_feedback(tab, design))
+            .hover(|s| s.aria_pressed(|s| s.bg(move || rgb(design.get().colors.rail))))
             .child(
                 text(caption)
                     .max_w_full()

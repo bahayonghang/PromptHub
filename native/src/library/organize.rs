@@ -247,57 +247,75 @@ impl Session {
         let w = self.organization_words();
         let live = self.clone();
         let mode = self.organize.batch;
-        action(w.multi_select, w.multi_select, colors, move || {
-            if !live.modal_active() {
-                batch(|| {
-                    let exiting = mode.get_untracked();
-                    live.organize.clear();
-                    mode.set(!exiting);
-                    if exiting
-                        && live
-                            .surface
-                            .display
-                            .with_untracked(|s| s.results().is_none())
-                    {
-                        let search = live.search_field;
-                        after_render(move || search.focus());
-                    }
-                });
-            }
-        })
-        .element_ref(&self.organize.toggle)
-        .test_id("batch-toggle")
-        .role(AccessibilityRole::Checkbox)
-        .tooltip(tooltip(w.multi_select, colors))
-        .accessibility_state(move || AccessibilityState {
-            checked: Some(if mode.get() {
-                Checked::True
-            } else {
-                Checked::False
-            }),
-            ..Default::default()
-        })
-        .px_2()
-        .py_1()
-        .min_h(px(36.))
-        .flex_row()
-        .gap_2()
-        .child(
-            view()
-                .size(px(24.))
-                .border_1()
-                .border_color(rgb(colors.edge()))
-                .rounded(px(4.))
-                .items_center()
-                .justify_center()
-                .style_when(mode, |s| {
-                    s.bg(rgb(colors.accent)).border_color(rgb(colors.accent))
-                })
-                .child(dynamic(move || {
-                    mode.get().then(|| Icon::Check.draw(colors.on_accent()))
-                })),
-        )
-        .style_when(mode, |s| s.bg(rgb(colors.rail)))
+        view()
+            .element_ref(&self.organize.toggle)
+            .test_id("batch-toggle")
+            .accessible(true)
+            .focusable(true)
+            .role(AccessibilityRole::Checkbox)
+            .label(w.multi_select)
+            .tooltip(tooltip(w.multi_select, colors))
+            .accessibility_state(move || AccessibilityState {
+                checked: Some(if mode.get() {
+                    Checked::True
+                } else {
+                    Checked::False
+                }),
+                ..Default::default()
+            })
+            .on_press(move || {
+                if !live.modal_active() {
+                    batch(|| {
+                        let exiting = mode.get_untracked();
+                        live.organize.clear();
+                        mode.set(!exiting);
+                        if exiting
+                            && live
+                                .surface
+                                .display
+                                .with_untracked(|s| s.results().is_none())
+                        {
+                            let search = live.search_field;
+                            after_render(move || search.focus());
+                        }
+                    });
+                }
+            })
+            .flex_none()
+            .flex_row()
+            .items_center()
+            .justify_center()
+            .gap_2()
+            .px_2()
+            .py_1()
+            .min_h(px(36.))
+            .rounded(px(6.))
+            .map(|item| crate::controls::choice_feedback(item, colors))
+            .hover(|s| s.checked(|s| s.bg(rgb(colors.rail))))
+            .map(|item| {
+                crate::workbench::rail::highlight_horizontal(
+                    item,
+                    computed(move || mode.get()),
+                    colors,
+                )
+            })
+            .child(
+                view()
+                    .size(px(24.))
+                    .flex_none()
+                    .border_1()
+                    .border_color(rgb(colors.edge()))
+                    .rounded(px(4.))
+                    .items_center()
+                    .justify_center()
+                    .style_when(mode, |s| {
+                        s.bg(rgb(colors.accent)).border_color(rgb(colors.accent))
+                    })
+                    .child(dynamic(move || {
+                        mode.get().then(|| Icon::Check.draw(colors.on_accent()))
+                    })),
+            )
+            .child(text(w.multi_select).text_sm().text_color(rgb(colors.ink)))
     }
 
     fn off_page(&self, ids: &BTreeMap<String, i64>) -> usize {

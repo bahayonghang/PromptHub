@@ -30,8 +30,8 @@ lands, update its rule there and remove it here.
   Inside the Library, Prompt library clears the rail filters and keeps the
   keyword and sort. From another destination it only returns. Remove Recent. A real recently used view is separate future work.
 - Align rail names and counts, and show the manage button on hover or
-  keyboard focus. Use one selected style. Hide zero usage and the default
-  Text label in List and Grid.
+  keyboard focus. Hide zero usage and the default Text label in List and
+  Grid.
 - Keep Acrylic and raise its tints. Settle the values by measurement.
 
 ## Current desktop
@@ -61,6 +61,29 @@ divider. Use a 4-unit spacing rhythm, small control corners and at most 8
 units on overlays. Menus and text wells stay opaque. Use immediate press,
 selection and keyboard focus feedback without idle animation or subtree
 opacity.
+
+In the Library, use one selected style across navigation, filters, sort keys,
+List/Grid and active Multi-select: the selection fill (`colors.rail`) plus a
+marker in the focus color (`colors.focus()`), drawn as a 3-unit leading bar in
+vertical lists and a 2-unit bottom bar in horizontal groups. Selected text
+keeps the normal ink and weight; folders and tags have no underline, and the
+active sort key uses normal ink while keeping its direction arrow. Hover uses
+a neutral fill (`Palette::hover()`, distinct from `rail`, `window()` and
+`sheet` across every palette and variant), while hovering a selected item keeps
+its selection fill. In high contrast and monochrome reading mode, hover uses a
+1-unit `edge()` border (with a transparent 1-unit border reserved at rest to
+avoid layout shift), distinct from the press inset outline (1 unit, offset -1,
+`focus()`), the 2-unit keyboard focus outline (`focus()`) and the selected
+marker. Multi-select shows a checkbox and its label without a resting fill,
+uses the horizontal selected style when enabled and keeps its `Checkbox` role
+and checked state. Disabled icon buttons (`rail::disabled_mark`) draw a dashed
+`edge()` outline only in high contrast and monochrome reading mode where fills
+disappear; elsewhere they use a quieter `well()` fill with no outline while
+preserving their 36×36 size, accessible disabled state and exclusion from
+focus order. Hide both pager buttons (`page-previous` and `page-next`) when
+results fit on one page while keeping the range status; with more than one
+page show both and disable whichever does not apply, returning focus to search
+if a focused pager button disappears.
 
 Use [static Kubai Line](https://github.com/bahayonghang/PromptHub/issues/72)
 for functional marks, assigning distinct semantic marks across Appearance
@@ -107,6 +130,7 @@ Use these opaque composites for solid states and opaque text wells:
 | Content | `#F9F9F9` | `#292929` |
 | Ink / muted | `#1A1A1A` / `#464646` | `#F3F3F3` / `#C8C8C8` |
 | Selection | `#DBE7F1` | `#334750` |
+| Hover | `#E6E6E6` | `#383838` |
 | Accent text | `#004584` | `#76D4FF` |
 | Output | `#155224` | `#8DDB99` |
 | Focus / primary | `#005FB8` | `#60CDFF` |

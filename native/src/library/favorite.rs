@@ -234,15 +234,9 @@ impl Session {
                         ..Default::default()
                     })
                     .on_press(move || mode.set(layout))
-                    .style_when(current, |s| s.bg(rgb(colors.rail)))
-                    .child(
-                        view()
-                            .absolute()
-                            .bottom(px(2.))
-                            .w(px(16.))
-                            .h(px(2.))
-                            .style_when(current, |s| s.bg(rgb(colors.focus()))),
-                    ),
+                    .map(|button| {
+                        crate::workbench::rail::highlight_horizontal(button, current, colors)
+                    }),
             );
         }
         group

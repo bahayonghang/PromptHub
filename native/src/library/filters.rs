@@ -534,14 +534,7 @@ impl Session {
             .py_1()
             .rounded(px(6.))
             .map(|item| rail::highlight(choice_feedback(item, colors), selected, colors))
-            .child(
-                text(label)
-                    .text_sm()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .truncate()
-                    .style_when(selected, |s| s.underline()),
-            )
+            .child(text(label).text_sm().flex_1().min_w(px(0.)).truncate())
             .child(rail_count(amount, self.context_caption(colors)))
     }
 

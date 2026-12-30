@@ -54,7 +54,9 @@ Use fresh [GPUI fixtures](fixtures/README.md). Compare the first page and totals
 
 For each final action, read the visible range and the ordered `prompt-row-PH…` IDs from Windows UI Automation. Starting at offset zero, move down through overlapping viewports until the last row of the page appears. Keep the exact order, including overlap. A transient loading state is not an empty result. Do not export input text, titles, bodies, paths or raw trees.
 
-Change scope on page two, remove each filter, clear a query before dispatch and retry a failed read. The editable search and correct page must survive a missing sidebar count.
+Change scope on page two, remove each filter, clear a query before dispatch and retry a failed read. The editable search and correct page must survive a missing sidebar count. When all results fit on one page, both `page-previous` and `page-next` are hidden while `search-results` stays visible; with multiple pages both buttons appear with the inapplicable direction disabled.
+
+In both normal light/dark and monochrome contrast modes, check the unified Library selected style (fill plus 3-unit leading bar in vertical lists or 2-unit bottom bar in horizontal groups, normal ink and weight, no underline on folders or tags, sort arrow retained), neutral hover fill distinct from selection/rail/sheet (or 1-unit `edge()` hover border in monochrome), Multi-select without a resting fill, and dashed outlines on disabled icon buttons only in high contrast or monochrome reading mode.
 
 ### Multi-page selection (#71)
 

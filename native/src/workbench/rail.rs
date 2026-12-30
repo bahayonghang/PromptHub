@@ -180,6 +180,7 @@ impl Icon {
             .py_1()
             .border_1()
             .border_color(move || rgb(theme.colors().edge()))
+            .hover(|s| s.border_color(move || rgb(theme.colors().edge())))
             .style_when(compact, |s| s.px_0())
             .child(text(caption).text_sm().style_when(compact, |s| s.hidden()))
     }
@@ -207,10 +208,20 @@ impl Icon {
 // A well alone disappears in system monochrome. Keep the same outer hit area.
 pub(crate) fn disabled_mark(button: View, theme: impl Colors) -> View {
     button.disabled_style(|s| {
-        s.bg(move || rgb(theme.colors().well()))
-            .border_1()
-            .border_dashed()
-            .border_color(move || rgb(theme.colors().edge()))
+        s.bg(move || {
+            let c = theme.colors();
+            rgb(if c.high_contrast() { c.sheet } else { c.well() })
+        })
+        .border_1()
+        .border_dashed()
+        .border_color(move || {
+            let c = theme.colors();
+            if c.high_contrast() {
+                rgb(c.edge()).into()
+            } else {
+                AdaptiveColor::TRANSPARENT
+            }
+        })
     })
 }
 
@@ -255,6 +266,19 @@ pub(crate) fn highlight(item: View, selected: Memo<bool>, colors: Palette) -> Vi
                 .w(px(3.))
                 .h(px(16.))
                 .rounded(px(2.))
+                .style_when(selected, |s| s.bg(rgb(colors.focus()))),
+        )
+}
+
+pub(crate) fn highlight_horizontal(item: View, selected: Memo<bool>, colors: Palette) -> View {
+    item.relative()
+        .style_when(selected, |s| s.bg(rgb(colors.rail)))
+        .child(
+            view()
+                .absolute()
+                .bottom(px(2.))
+                .w(px(16.))
+                .h(px(2.))
                 .style_when(selected, |s| s.bg(rgb(colors.focus()))),
         )
 }

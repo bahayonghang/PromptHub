@@ -43,6 +43,14 @@ impl Palette {
         channel(16) | channel(8) | channel(0)
     }
 
+    fn channel_gap(a: u32, b: u32) -> u32 {
+        [16, 8, 0]
+            .into_iter()
+            .map(|shift| ((a >> shift) & 255).abs_diff((b >> shift) & 255))
+            .max()
+            .unwrap_or(0)
+    }
+
     fn tint(self, percent: u32) -> u32 {
         if self.high_contrast() {
             self.sheet
@@ -78,6 +86,27 @@ impl Palette {
             LIGHT => 0xe0e0e0,
             DARK => 0x2b2b2b,
             _ => self.tint(8),
+        }
+    }
+
+    /// Neutral hover fill that stays visibly distinct from rail, reading
+    /// sheet and selection wash in normal modes, and collapses to sheet in
+    /// high contrast where an edge line marks hover instead.
+    pub fn hover(self) -> u32 {
+        if self.high_contrast() {
+            return self.sheet;
+        }
+        match self {
+            LIGHT => 0xe6e6e6,
+            DARK => 0x383838,
+            _ => {
+                let base = self.tint(8);
+                if Self::channel_gap(base, self.rail) < 8 {
+                    self.tint(10)
+                } else {
+                    base
+                }
+            }
         }
     }
 
@@ -635,6 +664,7 @@ mod tests {
             assert_eq!(design.colors.rail, paper);
             assert_eq!(design.colors.ink, ink);
             assert_eq!(design.colors.accent, ink);
+            assert_eq!(design.colors.hover(), paper);
             assert_eq!(design.scale, 1.5);
             assert!(design.reduced_motion);
             check_contrast(design.colors);
@@ -770,6 +800,7 @@ mod tests {
                         rgba(0),
                         rgb(palette.well()),
                         rgb(palette.control()),
+                        rgb(palette.hover()),
                         rgb(palette.rail),
                     ] {
                         let paper = paint(surface, state);
@@ -860,6 +891,7 @@ mod tests {
             palette.sheet,
             palette.well(),
             palette.control(),
+            palette.hover(),
             palette.rail,
         ] {
             // Selected captions keep their accent during hover and press.
@@ -879,6 +911,13 @@ mod tests {
         // A black source is darkest under a light sheet. A white source
         // is brightest under a dark one. All filtered colors lie between.
         if !palette.high_contrast() {
+            for surface in [palette.rail, palette.window(), palette.sheet] {
+                assert!(
+                    Palette::channel_gap(palette.hover(), surface) >= 8,
+                    "hover #{:06x} too close to #{surface:06x}",
+                    palette.hover()
+                );
+            }
             let dark = luminance(palette.sheet) < luminance(palette.ink);
             let paper = if dark {
                 Palette::composite(palette.sheet, 0xffffff, 11)

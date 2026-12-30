@@ -124,6 +124,7 @@ impl Session {
         });
         let headings = element_ref();
         let headings_focused = track_focus(headings);
+        let pager_focused = stored(false);
         let live = self.clone();
         let footer = self.clone();
         let width = self.pane_width;
@@ -154,9 +155,15 @@ impl Session {
             .child(self.favorite_status(colors))
             .child(dynamic(move || {
                 display.with(|screen| {
-                    screen
-                        .results()
-                        .map(|page| footer.pager(words, colors, screen.message(copy, None), page))
+                    screen.results().map(|page| {
+                        footer.pager(
+                            words,
+                            colors,
+                            screen.message(copy, None),
+                            page,
+                            pager_focused,
+                        )
+                    })
                 })
             }))
             .into_element()
@@ -225,8 +232,8 @@ impl Session {
                     .justify_center()
                     .rounded(px(6.))
                     .map(|item| choice_feedback(item, colors))
-                    .style_when(selected, |s| {
-                        s.bg(rgb(colors.rail)).text_color(rgb(colors.accent))
+                    .map(|item| {
+                        crate::workbench::rail::highlight_horizontal(item, selected, colors)
                     })
                     .child(text(short).text_sm())
                     // Reserve the direction even when inactive. Neither the
@@ -289,6 +296,7 @@ impl Session {
         colors: Palette,
         message: String,
         page: &PromptPage,
+        pager_focused: Stored<bool>,
     ) -> View {
         let enlarged = self.panel.design.get().enlarged;
         let footer = view()
@@ -330,27 +338,42 @@ impl Session {
             .offset
             .checked_add(page.limit)
             .filter(|_| page.has_more);
-        for (target, id, arrow, label) in [
-            (previous, "page-previous", Icon::Previous, words.previous),
-            (next, "page-next", Icon::Next, words.next),
-        ] {
-            let live = self.clone();
-            buttons = buttons.child(
-                arrow
-                    .button(label, colors)
-                    .on_press(move || {
-                        if let Some(offset) = target {
-                            live.change(Change::Page(offset));
-                            // The pager leaves the tree during the read. A successful
-                            // page resumes its first row; failures keep search usable.
-                            let search = live.search_field;
-                            after_render(move || search.focus());
-                        }
-                    })
-                    .test_id(id)
-                    .disabled(target.is_none())
-                    .focusable(target.is_some()),
-            );
+        if previous.is_some() || next.is_some() {
+            let mut pager = view().flex_row().flex_none().items_center().gap_2();
+            for (target, id, arrow, label) in [
+                (previous, "page-previous", Icon::Previous, words.previous),
+                (next, "page-next", Icon::Next, words.next),
+            ] {
+                let live = self.clone();
+                let btn = focus_ref();
+                btn.on_focus_in(move || {
+                    pager_focused.replace(true);
+                });
+                btn.on_focus_out(move || {
+                    pager_focused.replace(false);
+                });
+                pager = pager.child(
+                    arrow
+                        .button(label, colors)
+                        .element_ref(&btn)
+                        .on_press(move || {
+                            if let Some(offset) = target {
+                                pager_focused.replace(false);
+                                live.change(Change::Page(offset));
+                                // The pager leaves the tree during the read. A successful
+                                // page resumes its first row; failures keep search usable.
+                                let search = live.search_field;
+                                after_render(move || search.focus());
+                            }
+                        })
+                        .test_id(id)
+                        .disabled(target.is_none())
+                        .focusable(target.is_some()),
+                );
+            }
+            buttons = buttons.child(pager);
+        } else if pager_focused.replace(false) && !untracked(|| self.modal_active()) {
+            self.restore_target(self.search_field);
         }
         footer.child(buttons)
     }

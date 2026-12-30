@@ -675,8 +675,15 @@ impl ListView {
             })
             .border_color(rgb(colors.line))
             .hover(|s| {
-                s.border_color(rgb(colors.edge()))
-                    .style_when(move || !chosen.get(), |s| s.bg(rgb(colors.well())))
+                s.border_color(rgb(colors.edge())).bg(move || {
+                    rgb(if chosen.get() {
+                        colors.rail
+                    } else if colors.high_contrast() {
+                        colors.sheet
+                    } else {
+                        colors.hover()
+                    })
+                })
             })
             .style_when(chosen, |s| s.bg(rgb(colors.rail)))
     }
