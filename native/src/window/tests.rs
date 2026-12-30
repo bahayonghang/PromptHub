@@ -234,6 +234,139 @@ fn native_glass_rechecks_each_blocker_before_retrying_a_failed_request() {
     check(request, Material::Acrylic);
 }
 
+#[test]
+fn acrylic_deactivation_and_reactivation_switch_between_tints_and_solid() {
+    use super::material::{BackdropPreference, Material, Request};
+    use crate::design::Palette;
+    use nsh_core::desktop::Backdrop;
+
+    let light = Palette {
+        sheet: 0xf9f9f9,
+        rail: 0xdbe7f1,
+        ink: 0x1a1a1a,
+        muted: 0x464646,
+        accent: 0x004584,
+        line: 0xe4e4e4,
+    };
+    let dark = Palette {
+        sheet: 0x292929,
+        rail: 0x334750,
+        ink: 0xf3f3f3,
+        muted: 0xc8c8c8,
+        accent: 0x76d4ff,
+        line: 0x303030,
+    };
+    assert_eq!(light.window(), 0xf3f3f3);
+    assert_eq!(dark.window(), 0x202020);
+
+    let active = Request {
+        build: 22621,
+        composited: true,
+        native_glass: true,
+        preference: BackdropPreference::Acrylic,
+        active: true,
+        high_contrast: false,
+        transparency: true,
+        effects: true,
+    };
+
+    for (palette, mica_reading_alpha) in [(light, 0.52), (dark, 0.48)] {
+        let nav_acrylic = u32::from(rgb(palette.window()).alpha(0.65));
+        let read_acrylic = u32::from(rgb(palette.sheet).alpha(0.85));
+        let nav_solid = u32::from(rgb(palette.window()));
+        let read_solid = u32::from(rgb(palette.sheet));
+
+        assert_eq!(
+            u32::from(Material::Mica.navigation(palette)),
+            u32::from(rgb(palette.window()).alpha(0.12))
+        );
+        assert_eq!(
+            u32::from(Material::Mica.reading(palette)),
+            u32::from(rgb(palette.sheet).alpha(mica_reading_alpha))
+        );
+        assert_eq!(
+            u32::from(Material::MicaAlt.navigation(palette)),
+            u32::from(rgb(palette.window()).alpha(0.12))
+        );
+        assert_eq!(
+            u32::from(Material::MicaAlt.reading(palette)),
+            u32::from(rgb(palette.sheet).alpha(mica_reading_alpha))
+        );
+
+        let steps = [
+            (
+                Material::Solid,
+                active,
+                Material::Acrylic,
+                Some(Backdrop::Popover),
+                rgba(0),
+                nav_acrylic,
+                read_acrylic,
+            ),
+            (
+                Material::Acrylic,
+                Request {
+                    active: false,
+                    ..active
+                },
+                Material::Inactive,
+                Some(Backdrop::None),
+                rgb(palette.window()),
+                nav_solid,
+                read_solid,
+            ),
+            (
+                Material::Inactive,
+                Request {
+                    active: false,
+                    transparency: false,
+                    ..active
+                },
+                Material::TransparencyOff,
+                None,
+                rgb(palette.window()),
+                nav_solid,
+                read_solid,
+            ),
+            (
+                Material::TransparencyOff,
+                Request {
+                    transparency: false,
+                    ..active
+                },
+                Material::TransparencyOff,
+                None,
+                rgb(palette.window()),
+                nav_solid,
+                read_solid,
+            ),
+            (
+                Material::TransparencyOff,
+                active,
+                Material::Acrylic,
+                Some(Backdrop::Popover),
+                rgba(0),
+                nav_acrylic,
+                read_acrylic,
+            ),
+        ];
+
+        for (prev, request, expected, transition, bg, nav, read) in steps {
+            let next = request
+                .resolve::<()>(|target| {
+                    assert_eq!(target, Material::Acrylic);
+                    Ok(())
+                })
+                .unwrap();
+            assert_eq!(next, expected);
+            assert_eq!(prev.transition(next), transition);
+            assert_eq!(next.background(palette.window()), bg);
+            assert_eq!(u32::from(next.navigation(palette)), nav);
+            assert_eq!(u32::from(next.reading(palette)), read);
+        }
+    }
+}
+
 #[cfg(windows)]
 #[test]
 fn windows_system_high_contrast_and_observe_work_without_core_window() {

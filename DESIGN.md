@@ -29,7 +29,6 @@ lands, update its rule there and remove it here.
   keyword and sort. From another destination it only returns. Remove Recent. A real recently used view is separate future work.
 - Align rail names and counts, and show the manage button on hover or
   keyboard focus.
-- Keep Acrylic and raise its tints. Settle the values by measurement.
 
 ## Current desktop
 
@@ -43,7 +42,9 @@ Windows 11 hosts, and hide the backdrop picker on unsupported systems while
 retaining the saved `windowBackdrop` preference across themes and
 restrictions. Keep the root clear while a glass backdrop is active. Use a
 calibrated neutral rail tint and protective reading tint: `Acrylic` uses
-36% light / 38% dark on the rail and 58% / 60% on the reading surface;
+65% on the rail and 85% on the reading surface in both light and dark
+(raised computed targets awaiting Windows 11 foreground synthetic-backdrop
+measurement in #88);
 `Mica` and `Mica Alt` use 12% / 12% on the rail and 52% / 48% on the
 reading surface; opaque fallback, `Solid` and overrides use 100%
 (`alpha == 1.0`). The header, List, Grid, empty states and all Settings
