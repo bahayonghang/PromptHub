@@ -12,6 +12,7 @@ recent=Zuletzt
 tags=Tags
 types=Benutzerdefinierte Typen
 filters=Filter
+all_prompts=Alle Prompts
 remove={{label}} entfernen
 sort=Sortieren nach
 updated=Zuletzt aktualisiert

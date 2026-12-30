@@ -424,6 +424,13 @@ fn retained_page_keeps_rows_pager_and_toolbar_across_every_commit_and_waits_200m
             .frame
             .size
             .height;
+        let initial_scope = w
+            .core
+            .measure(w.id("library-scope"))
+            .unwrap()
+            .frame
+            .size
+            .height;
         let initial_refresh = w.core.measure(w.id("search-refresh")).unwrap().frame.size;
         let initial_range = words.page_range(1, 2, 4);
         let held: Vec<_> = (0..pool.max_size()).map(|_| pool.get().unwrap()).collect();
@@ -452,6 +459,20 @@ fn retained_page_keeps_rows_pager_and_toolbar_across_every_commit_and_waits_200m
                     .height,
                 initial_toolbar,
                 "{action}: toolbar height changed"
+            );
+            assert_eq!(
+                w.core
+                    .measure(w.id("library-scope"))
+                    .unwrap()
+                    .frame
+                    .size
+                    .height,
+                initial_scope,
+                "{action}: scope height changed"
+            );
+            assert!(
+                w.find("scope-total").is_none(),
+                "{action}: stale scope-total shown while pending"
             );
             let refresh_state = &w.nodes[&refresh_id].accessibility.state;
             let status_text = &w.text[&w.id("search-results")];

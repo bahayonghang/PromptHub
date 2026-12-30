@@ -1,4 +1,4 @@
-use std::rc::Rc;
+use std::{cell::RefCell, rc::Rc};
 
 use nsh_core::{
     element::{after_render, modal, on_key_with},
@@ -13,7 +13,7 @@ use crate::{
     workbench::rail,
 };
 
-use super::{Change, Load, Session, Words, organize::Goal};
+use super::{Change, Load, Screen, Session, Words, organize::Goal};
 
 #[derive(Clone)]
 enum Choice {
@@ -272,7 +272,6 @@ impl Session {
 
     fn context_list(self: &Rc<Self>, copy: &'static LibraryText, colors: Palette) -> AnyElement {
         let words = Words::for_tag(self.panel.language.get());
-        let active = self.clone();
         let tags = self.clone();
         let folders = self.clone();
         let types = self.clone();
@@ -283,7 +282,6 @@ impl Session {
             .flex_col()
             .p_1()
             .gap_2()
-            .child(dynamic(move || active.chips(words, colors)))
             .child(dynamic(move || {
                 retry_counts
                     .context
@@ -516,7 +514,6 @@ impl Session {
                 if live.context_open.get_untracked() {
                     return live.close_context();
                 }
-                // The removable filters may shift this row in its scroller.
                 after_render(move || {
                     target.focus();
                     target.reveal(
@@ -537,62 +534,257 @@ impl Session {
             .child(rail_count(amount, self.context_caption(colors)))
     }
 
-    fn chips(self: &Rc<Self>, words: &'static Words, colors: Palette) -> Option<View> {
-        self.scope_changed.get();
-        let search = self.search.borrow();
-        let query = search.view.query();
-        if query.folder_id.is_none() && query.tags.is_none() && query.is_favorite.is_none() {
-            return None;
-        }
-        let mut chips = section(words.filters, self.context_caption(colors)).pb_2();
-        if query.is_favorite == Some(true) {
-            let live = self.clone();
-            chips = chips.child(chip(
-                words,
-                colors,
-                "remove-favorites",
-                words.favorites,
-                move || live.remove(Change::Favorites),
-            ));
-        }
-        if let Some(id) = &query.folder_id {
-            let name = self.context.folders.value.with(|folders| match folders {
-                Load::Ready(list) => list.iter().find(|f| &f.id == id).map(|f| f.name.clone()),
-                _ => None,
+    pub(super) fn scope_line(
+        self: &Rc<Self>,
+        words: &'static Words,
+        colors: Palette,
+        scope_ref: ElementRef,
+    ) -> AnyElement {
+        let design = self.panel.design;
+        let display = self.surface.display;
+        let pending = self.pending;
+        let live = self.clone();
+        let refs: Rc<RefCell<Vec<(ScopeKey, ElementRef)>>> = Rc::default();
+        let refs_for_items = refs.clone();
+        let total = computed(move || {
+            if pending.get() {
+                return None;
+            }
+            display.with(|screen| match screen {
+                Screen::Ready { page, .. } => Some(page.total),
+                Screen::Loading | Screen::Failed(_) => None,
+            })
+        });
+        let reset_state = self.clone();
+        let show_reset = computed(move || {
+            reset_state.query_changed.get();
+            reset_state.scope_changed.get();
+            display.with(|screen| screen.results().is_some()) && reset_state.can_reset()
+        });
+        let reset_live = self.clone();
+        let items = dynamic(move || {
+            live.query_changed.get();
+            live.scope_changed.get();
+            let scale = design.get().scale;
+            let (favorite, folder_id, tags, keyword) = {
+                let search = live.search.borrow();
+                let query = search.view.query();
+                (
+                    query.is_favorite == Some(true),
+                    query.folder_id.clone(),
+                    query.tags.clone().unwrap_or_default(),
+                    committed_keyword(query).map(str::to_owned),
+                )
+            };
+            let folder_name = folder_id.as_ref().map(|id| {
+                live.context.folders.value.with(|folders| match folders {
+                    Load::Ready(list) => list
+                        .iter()
+                        .find(|f| &f.id == id)
+                        .map(|f| f.name.clone())
+                        .unwrap_or_else(|| live.surface.copy().folders.to_owned()),
+                    _ => live.surface.copy().folders.to_owned(),
+                })
             });
-            let id = id.clone();
-            let live = self.clone();
-            chips = chips.child(chip(
-                words,
-                colors,
-                "remove-folder",
-                name.as_deref().unwrap_or(self.surface.copy().folders),
-                move || live.remove(Change::Folder(&id)),
-            ));
-        }
-        for tag in query.tags.iter().flatten() {
-            let live = self.clone();
-            let value = tag.clone();
-            chips = chips.child(chip(
-                words,
-                colors,
-                &format!("remove-tag-{tag}"),
-                tag,
-                move || live.remove(Change::Tag(&value)),
-            ));
-        }
-        Some(chips)
+            let mut keys = Vec::new();
+            if favorite {
+                keys.push(ScopeKey::Favorites);
+            }
+            if let Some(id) = &folder_id {
+                keys.push(ScopeKey::Folder(id.clone()));
+            }
+            for tag in &tags {
+                keys.push(ScopeKey::Tag(tag.clone()));
+            }
+            if keys.is_empty() && keyword.is_none() {
+                refs_for_items.borrow_mut().clear();
+                return view()
+                    .flex_row()
+                    .items_center()
+                    .h_full()
+                    .child(
+                        text(words.all_prompts)
+                            .test_id("scope-all")
+                            .text_sm()
+                            .text_color(rgb(colors.ink))
+                            .flex_none(),
+                    )
+                    .into_element();
+            }
+            let mut row = view().flex_row().items_center().h_full().gap_1();
+            let mut mounted = Vec::with_capacity(keys.len());
+            for (index, key) in keys.iter().enumerate() {
+                let next_key = keys
+                    .get(index + 1)
+                    .or_else(|| index.checked_sub(1).and_then(|p| keys.get(p)))
+                    .cloned();
+                let target = focus_ref();
+                mounted.push((key.clone(), target));
+                let remove_refs = refs_for_items.clone();
+                let session = live.clone();
+                let remove_key = key.clone();
+                let (id, label) = match key {
+                    ScopeKey::Favorites => {
+                        ("remove-favorites".to_owned(), words.favorites.to_owned())
+                    }
+                    ScopeKey::Folder(_) => (
+                        "remove-folder".to_owned(),
+                        folder_name.clone().unwrap_or_default(),
+                    ),
+                    ScopeKey::Tag(tag) => (format!("remove-tag-{tag}"), tag.clone()),
+                };
+                row = row.child(scope_chip(
+                    words,
+                    colors,
+                    scale,
+                    &id,
+                    &label,
+                    target,
+                    move || {
+                        session.remove_scope(
+                            remove_key.clone(),
+                            next_key.clone(),
+                            remove_refs.clone(),
+                        );
+                    },
+                ));
+            }
+            refs_for_items.replace(mounted);
+            if let Some(keyword) = keyword {
+                row = row.child(scope_keyword(colors, scale, keyword));
+            }
+            row.into_element()
+        });
+        // NSH enables content_culling on desktop, which otherwise unmounts
+        // horizontal scroll items past one viewport width. Binding an inert
+        // 1.0 animated scale keeps reach_of() unbounded so every chip and the
+        // keyword stay mounted for keyboard navigation and accessibility with
+        // no animation frames or visual change.
+        let keep_mounted = animated_value(1.);
+        view()
+            .element_ref(&scope_ref)
+            .test_id("library-scope")
+            .relative()
+            .flex_row()
+            .items_center()
+            .flex_shrink_0()
+            .h(move || px(line_height(design.get().scale, 36.)))
+            .px_5()
+            .gap_2()
+            .child(
+                scroll()
+                    .horizontal()
+                    .test_id("library-scope-scroll")
+                    .flex_1()
+                    .min_w(px(0.))
+                    .h_full()
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .h_full()
+                            .bind_scale(&keep_mounted)
+                            .child(items),
+                    ),
+            )
+            .child(
+                view()
+                    .flex_none()
+                    .flex_row()
+                    .items_center()
+                    .h_full()
+                    .gap_2()
+                    .child(dynamic(move || {
+                        total.get().map(|count| {
+                            text(format!("· {count}"))
+                                .test_id("scope-total")
+                                .text_sm()
+                                .tabular_nums()
+                                .text_color(rgb(colors.muted))
+                                .flex_none()
+                        })
+                    }))
+                    .child(dynamic(move || {
+                        show_reset.get().then(|| {
+                            reset_live
+                                .reset_button(words, colors)
+                                .py_0()
+                                .h_full()
+                                .flex_none()
+                                .focus_visible(move |s| {
+                                    s.outline(px(2.))
+                                        .outline_offset(px(-2.))
+                                        .outline_color(rgb(colors.focus()))
+                                })
+                        })
+                    })),
+            )
+            .child(
+                view()
+                    .absolute()
+                    .left(px(0.))
+                    .right(px(0.))
+                    .bottom(px(0.))
+                    .h(px(1.))
+                    .bg(rgb(colors.line)),
+            )
+            .into_element()
     }
 
-    fn remove(&self, change: Change<'_>) {
+    fn remove_scope(
+        &self,
+        key: ScopeKey,
+        next: Option<ScopeKey>,
+        refs: Rc<RefCell<Vec<(ScopeKey, ElementRef)>>>,
+    ) {
         if self.panel.host.covers_content() || self.task_modal_active() {
             return;
         }
-        let target = self.search_field;
-        self.change(change);
+        match key {
+            ScopeKey::Favorites => self.change(Change::Favorites),
+            ScopeKey::Folder(id) => self.change(Change::Folder(&id)),
+            ScopeKey::Tag(tag) => self.change(Change::Tag(&tag)),
+        }
         self.context_open.set(false);
-        after_render(move || target.focus());
+        let search = self.search_field;
+        after_render(move || {
+            let target = next.as_ref().and_then(|key| {
+                refs.borrow()
+                    .iter()
+                    .find_map(|(k, r)| (k == key).then_some(*r))
+            });
+            if let Some(target) = target {
+                target.focus();
+                reveal_horizontal(target);
+            } else {
+                search.focus();
+            }
+        });
     }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+enum ScopeKey {
+    Favorites,
+    Folder(String),
+    Tag(String),
+}
+
+fn committed_keyword(query: &SearchQuery) -> Option<&str> {
+    query.keyword.as_deref().filter(|k| !k.trim().is_empty())
+}
+
+pub(super) fn line_height(scale: f32, minimum: f32) -> f32 {
+    ((20. * scale / 4.).ceil() * 4.).max(minimum)
+}
+
+fn reveal_horizontal(target: ElementRef) {
+    target.reveal(
+        nsh_core::RevealOptions::default()
+            .horizontal(nsh_core::ScrollAlignment::Nearest)
+            .vertical(nsh_core::ScrollAlignment::Nearest)
+            .animated(false),
+    );
 }
 
 fn section(label: &str, caption: u32) -> View {
@@ -619,30 +811,87 @@ fn retry_action(
         .py_1()
 }
 
-fn chip(
+fn scope_chip(
     words: &Words,
     colors: Palette,
+    scale: f32,
     id: &str,
     label: &str,
+    target: ElementRef,
     remove: impl Fn() + 'static,
 ) -> View {
+    target.on_focus_in(move || reveal_horizontal(target));
+    let name: SharedString = label.to_owned().into();
+    let accessible = words.remove.replace("{{label}}", label);
     view()
         .test_id(id)
-        .element_ref(&focus_ref())
+        .element_ref(&target)
         .focusable(true)
         .accessible(true)
         .role(AccessibilityRole::Button)
-        .label(words.remove.replace("{{label}}", label))
+        .label(accessible)
+        .tooltip(rail::tooltip(name.clone(), colors))
         .on_press(remove)
+        .flex_none()
         .flex_row()
         .items_center()
+        .max_w(px(160. * scale.max(1.)))
+        .h_full()
         .px_2()
-        .py_1()
-        .gap_2()
+        .py_0()
+        .gap_1()
         .bg(rgb(colors.control()))
         .rounded_full()
         .map(|chip| choice_feedback(chip, colors))
-        .child(text(label.to_owned()).flex_1().min_w(px(0.)).truncate())
-        .min_h(px(36.))
-        .child(rail::Icon::Close.small(colors.accent))
+        .focus_visible(move |s| {
+            s.outline(px(2.))
+                .outline_offset(px(-2.))
+                .outline_color(rgb(colors.focus()))
+        })
+        .child(
+            text(name)
+                .text_sm()
+                .text_color(rgb(colors.ink))
+                .min_w(px(0.))
+                .flex_shrink_1()
+                .truncate(),
+        )
+        .child(
+            view()
+                .flex_none()
+                .child(rail::Icon::Close.small(colors.accent)),
+        )
+}
+
+fn scope_keyword(colors: Palette, scale: f32, keyword: String) -> View {
+    let target = focus_ref();
+    target.on_focus_in(move || reveal_horizontal(target));
+    let quoted: SharedString = format!("\"{keyword}\"").into();
+    view()
+        .test_id("scope-keyword")
+        .element_ref(&target)
+        .focusable(true)
+        .accessible(true)
+        .label(quoted.clone())
+        .tooltip(rail::tooltip(quoted.clone(), colors))
+        .flex_none()
+        .flex_row()
+        .items_center()
+        .max_w(px(160. * scale.max(1.)))
+        .h_full()
+        .px_2()
+        .rounded(px(6.))
+        .focus_visible(move |s| {
+            s.outline(px(2.))
+                .outline_offset(px(-2.))
+                .outline_color(rgb(colors.focus()))
+        })
+        .child(
+            text(quoted)
+                .text_sm()
+                .text_color(rgb(colors.ink))
+                .min_w(px(0.))
+                .flex_shrink_1()
+                .truncate(),
+        )
 }

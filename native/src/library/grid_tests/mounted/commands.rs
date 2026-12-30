@@ -629,7 +629,8 @@ fn exiting_batch_with_no_matches_restores_keyboard_search() {
     window.press("filter-favorites");
     window.until(|w| w.find("search-reset").is_some());
     window.press("batch-toggle");
-    assert!(window.find("batch-toggle").is_none());
+    assert!(window.find("batch-toggle").is_some());
+    assert!(window.find("library-scope").is_some());
     assert_eq!(window.focus, Some(window.id("search-input")));
 }
 
@@ -1064,8 +1065,9 @@ fn recovered_empty_sort_returns_focus_only_if_the_toolbar_still_owns_it() {
         }
         window.press("sort-title");
         window.until(|w| w.find("search-reset").is_some());
-        assert!(window.find("sort-title").is_none());
-        assert_eq!(window.focus == Some(window.id("search-input")), !move_away);
+        assert_eq!(window.id("sort-title"), sort);
+        assert!(window.find("library-scope").is_some());
+        assert_eq!(window.focus, None);
     }
 }
 

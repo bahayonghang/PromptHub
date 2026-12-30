@@ -12,6 +12,7 @@ recent=Recent
 tags=Tags
 types=Custom types
 filters=Filters
+all_prompts=All prompts
 remove=Remove {{label}}
 sort=Sort by
 updated=Last updated

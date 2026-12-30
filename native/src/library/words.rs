@@ -15,6 +15,7 @@ crate::catalog!(
     tags,
     types,
     filters,
+    all_prompts,
     remove,
     sort,
     updated,

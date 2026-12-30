@@ -370,30 +370,27 @@ impl Session {
     pub(super) fn batch_toolbar(self: &Rc<Self>, colors: Palette) -> AnyElement {
         let live = self.clone();
         let notice = self.organize.notice;
+        let batch_mode = self.organize.batch;
         let w = self.organization_words();
         view()
             .flex_col()
             .flex_none()
             .child(dynamic(move || {
-                live.organize
-                    .batch
-                    .get()
-                    .then(|| live.batch_controls(colors))
+                batch_mode.get().then(|| live.batch_controls(colors))
             }))
             .child(dynamic(move || {
-                let message = match notice.get()? {
-                    Notice::Scope => w.scope_cleared,
-                    Notice::Access => w.access_cleared,
-                };
+                if batch_mode.get() || notice.get() != Some(Notice::Access) {
+                    return None;
+                }
                 Some(
                     view()
                         .test_id("batch-notice")
                         .accessible(true)
-                        .label(message)
+                        .label(w.access_cleared)
                         .accessibility_live_region(|| LiveRegion::Polite)
                         .px_3()
                         .py_1()
-                        .child(text(message)),
+                        .child(text(w.access_cleared)),
                 )
             }))
             .into_element()
@@ -432,12 +429,10 @@ impl Session {
         let mut bar = view()
             .flex_row()
             .flex_wrap()
-            .flex_shrink_0()
             .gap_1()
             .px_3()
             .py_1()
             .items_center()
-            .bg(rgb(colors.rail))
             .child(
                 view()
                     .accessible(true)
@@ -491,7 +486,32 @@ impl Session {
                 .disabled_style(|s| s.bg(rgb(colors.well()))),
             );
         }
-        bar
+        let notice = self.organize.notice;
+        let design = self.panel.design;
+        let notice_row = view()
+            .flex_none()
+            .h(move || px(super::filters::line_height(design.get().scale, 24.)))
+            .px_3()
+            .justify_center()
+            .child(dynamic(move || {
+                (notice.get() == Some(Notice::Scope)).then(|| {
+                    view()
+                        .test_id("batch-notice")
+                        .accessible(true)
+                        .label(w.scope_cleared)
+                        .tooltip(tooltip(w.scope_cleared, colors))
+                        .accessibility_live_region(|| LiveRegion::Polite)
+                        .min_w(px(0.))
+                        .max_w_full()
+                        .child(text(w.scope_cleared).text_sm().max_w_full().truncate())
+                })
+            }));
+        view()
+            .flex_col()
+            .flex_shrink_0()
+            .bg(rgb(colors.rail))
+            .child(bar)
+            .child(notice_row)
     }
 
     pub(super) fn manage_button(

@@ -249,6 +249,7 @@ struct Window {
     order: Vec<NodeId>,
     focus: Option<NodeId>,
     scroll: HashMap<NodeId, f32>,
+    scroll_x: HashMap<NodeId, f32>,
     applied: HashMap<NodeId, u32>,
     text: HashMap<NodeId, String>,
     fills: HashMap<NodeId, u32>,
@@ -295,6 +296,7 @@ impl Window {
             order: vec![],
             focus: None,
             scroll: HashMap::new(),
+            scroll_x: HashMap::new(),
             applied: HashMap::new(),
             text: HashMap::new(),
             fills: HashMap::new(),
@@ -346,8 +348,9 @@ impl Window {
                     }
                     MountItem::Command {
                         id,
-                        command: Command::ScrollTo { y, .. },
+                        command: Command::ScrollTo { x, y, .. },
                     } => {
+                        self.scroll_x.insert(id, x.0);
                         self.scroll.insert(id, y.0);
                         *self.applied.entry(id).or_default() += 1;
                     }
@@ -372,6 +375,7 @@ impl Window {
                     }
                     MountItem::Delete { id } => {
                         self.applied.remove(&id);
+                        self.scroll_x.remove(&id);
                         self.nodes.remove(&id);
                         self.text.remove(&id);
                         self.fills.remove(&id);

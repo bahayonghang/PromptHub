@@ -526,6 +526,7 @@ impl Session {
     fn settle_search(&self) {
         if self.search.borrow_mut().commit_pending() {
             self.organize.scope_changed();
+            self.query_changed.set(());
         }
     }
 

@@ -12,6 +12,7 @@ recent=Recents
 tags=Etiquettes
 types=Types personnalisés
 filters=Filtres
+all_prompts=Tous les prompts
 remove=Retirer {{label}}
 sort=Trier par
 updated=Dernière mise à jour
