@@ -30,6 +30,7 @@ crate::catalog!(
 
 // Only public metadata and an authorized description cross into the cell
 // and its disclosure. Never retain a locked description in a view binding.
+#[derive(Clone)]
 struct Row {
     id: SharedString,
     title: SharedString,
@@ -111,18 +112,35 @@ impl Row {
         name.into()
     }
 
-    fn subtitle(&self, words: &ListText) -> String {
+    fn subtitle(&self, words: &ListText, custom: Option<&str>, include_text: bool) -> String {
         let mut line = String::new();
         if let Some(description) = &self.description {
+            if let Some(name) = custom {
+                line.push_str(first_line(name));
+                line.push_str(" · ");
+            }
             line.push_str(first_line(description));
         } else {
-            line.push_str(self.kind(words));
+            let label = custom
+                .map(first_line)
+                .or_else(|| (include_text || self.kind != PromptType::Text).then(|| self.kind(words)));
+            if let Some(label) = label {
+                line.push_str(label);
+            }
             if self.tags.is_empty() {
-                line.push_str(" · ");
-                line.push_str(self.updated.split('T').next().unwrap());
+                if !line.is_empty() {
+                    line.push_str(" · ");
+                }
+                line.push_str(self.updated.split('T').next().unwrap_or_default());
             } else {
                 for (index, tag) in self.tags.iter().take(2).enumerate() {
-                    line.push_str(if index == 0 { " · " } else { ", " });
+                    if index == 0 {
+                        if !line.is_empty() {
+                            line.push_str(" · ");
+                        }
+                    } else {
+                        line.push_str(", ");
+                    }
                     line.push_str(first_line(tag));
                 }
                 if self.tags.len() > 2 {
@@ -131,6 +149,14 @@ impl Row {
             }
         }
         line
+    }
+
+    fn visible_subtitle(&self, words: &ListText, custom: Option<&str>) -> String {
+        self.subtitle(words, custom, false)
+    }
+
+    fn accessible_subtitle(&self, words: &ListText, custom: Option<&str>) -> String {
+        self.subtitle(words, custom, true)
     }
 
     fn metadata(&self, words: &ListText, usage: i64) -> String {
@@ -841,7 +867,7 @@ impl ListView {
             .overflow_hidden()
             .style_when(grid, |s| s.rounded_t(px(6.)))
             .map(|body| crate::workbench::rail::highlight(body, chosen, colors))
-            .pl(px(if grid { 12. } else { 16. }))
+            .pl(px(if grid { 12. } else { 20. }))
             .map(|s| {
                 if grid {
                     s.flex_row_reverse()
@@ -1045,10 +1071,47 @@ mod tests {
         let words = ListText::for_tag("en");
         let mut item = item();
         let row = Row::from(&item);
-        assert_eq!(row.subtitle(words).as_str(), "First line");
+        assert_eq!(row.visible_subtitle(words, None), "First line");
+        assert_eq!(row.accessible_subtitle(words, None), "First line");
+        assert_eq!(
+            row.visible_subtitle(words, Some("Analysis")),
+            "Analysis · First line"
+        );
+        assert_eq!(
+            row.accessible_subtitle(words, Some("Analysis")),
+            "Analysis · First line"
+        );
         item.description = Some(" \r\n ".into());
         let row = Row::from(&item);
-        assert_eq!(row.subtitle(words).as_str(), "Text · alpha, beta +1");
+        assert_eq!(row.visible_subtitle(words, None), "alpha, beta +1");
+        assert_eq!(
+            row.accessible_subtitle(words, None),
+            "Text · alpha, beta +1"
+        );
+        assert_eq!(
+            row.visible_subtitle(words, Some("Analysis")),
+            "Analysis · alpha, beta +1"
+        );
+        assert_eq!(
+            row.accessible_subtitle(words, Some("Analysis")),
+            "Analysis · alpha, beta +1"
+        );
+        let no_tags = Row::from(&PromptListItem {
+            tags: vec![],
+            ..item.clone()
+        });
+        assert_eq!(no_tags.visible_subtitle(words, None), "2026-05-04");
+        assert_eq!(no_tags.accessible_subtitle(words, None), "Text · 2026-05-04");
+        for (kind, label) in [(PromptType::Image, "Image"), (PromptType::Video, "Video")] {
+            let media = Row::from(&PromptListItem {
+                prompt_type: kind,
+                tags: vec![],
+                ..item.clone()
+            });
+            let expected = format!("{label} · 2026-05-04");
+            assert_eq!(media.visible_subtitle(words, None), expected);
+            assert_eq!(media.accessible_subtitle(words, None), expected);
+        }
         let details = row.metadata(words, row.usage);
         assert!(details.contains("alpha, beta, 发布"));
         assert!(details.contains("2026-05-04T15:20:10Z"));
@@ -1085,7 +1148,11 @@ mod tests {
         };
         let row = Row::from(&item);
         let words = ListText::for_tag("en");
-        assert_eq!(row.subtitle(words), "Text · alpha, beta +1");
+        assert_eq!(row.visible_subtitle(words, None), "alpha, beta +1");
+        assert_eq!(
+            row.accessible_subtitle(words, None),
+            "Text · alpha, beta +1"
+        );
         assert!(row.description.is_none());
         assert!(!row.metadata(words, row.usage).contains("First line"));
     }

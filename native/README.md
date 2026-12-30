@@ -612,7 +612,12 @@ Do not enable the screen reader during timing runs.
    to be nonempty, contained and pairwise disjoint. The `prompt-row-<id>`
    body includes the reading block and excludes both actions. Reject
    a clipped Copy target even when the title fits. Exclude mounted overscan.
-   Check title baselines, then repeat at 100/125/150/200%, both light and
+   Check title baselines, empty visible text on zero usage with non-empty
+   `prompt-count-<id>` (`Uses: 0`), hidden default `Text` on blank
+   descriptions with `prompt-reading-<id>` keeping the type, reactive custom
+   type resolution in both layouts (including fallback before the catalog is
+   ready or on failure), and aligned List edges (`253` left, `1180` right at
+   default 1200×800), then repeat at 100/125/150/200%, both light and
    dark, increased and OS contrast, with and without reduced motion. Distinguish
    window zoom from OS scaling. Verify the last page, rail and batch actions
    remain reachable and the full long CJK title is available in the editor or locked Info.
