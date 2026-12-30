@@ -120,14 +120,23 @@ impl Session {
         let display = self.surface.display;
         let batch = self.organize.batch;
         let previous = Cell::new(false);
+        let live_controls = self.clone();
         let controls = computed(move || {
+            live_controls.query_changed.get();
+            live_controls.scope_changed.get();
+            let pending = live_controls.pending.get();
+            let filtered = live_controls.filtered();
             let visible = display.with(|screen| match screen {
-                Screen::Ready { page, .. } => !page.items.is_empty(),
+                Screen::Ready { page, .. } => {
+                    !page.items.is_empty() || filtered || (pending && previous.get())
+                }
                 Screen::Loading | Screen::Failed(_) => previous.get(),
             });
             previous.set(visible);
             visible || batch.get()
         });
+        let scope = element_ref();
+        let scope_focused = track_focus(scope);
         let headings = element_ref();
         let headings_focused = track_focus(headings);
         let pager_prev_focused = track_focus(self.pager_previous);
@@ -143,11 +152,19 @@ impl Session {
             .flex_col()
             .child(dynamic(move || {
                 if controls.get() {
-                    return Some(live.headings(words, colors).element_ref(&headings));
+                    return Some(
+                        view()
+                            .flex_col()
+                            .flex_shrink_0()
+                            .child(live.scope_line(words, colors, scope))
+                            .child(live.headings(words, colors).element_ref(&headings)),
+                    );
                 }
                 // A retry through a retained sort can publish zero matches.
                 // Do not pull focus back from a user who has already moved on.
-                if headings_focused.get() && !untracked(|| live.modal_active()) {
+                if (headings_focused.get() || scope_focused.get())
+                    && !untracked(|| live.modal_active())
+                {
                     let target = if live.filtered() {
                         live.search_field
                     } else {
@@ -356,9 +373,6 @@ impl Session {
             .items_center()
             .justify_end()
             .gap_2();
-        if self.can_reset() {
-            buttons = buttons.child(self.reset_button(words, colors));
-        }
         let previous = page.offset.checked_sub(page.limit);
         let next = page
             .offset
@@ -412,7 +426,7 @@ impl Session {
         footer.child(buttons)
     }
 
-    fn can_reset(&self) -> bool {
+    pub(super) fn can_reset(&self) -> bool {
         let search = self.search.borrow();
         let query = search.view.query();
         self.filtered()

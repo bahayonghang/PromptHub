@@ -22,8 +22,6 @@ Confirmed on 2026-12-30 in [spec #80](https://github.com/bahayonghang/PromptHub/
 "Current desktop" below still describes the shipped behavior. When a sub-issue
 lands, update its rule there and remove it here.
 
-- Show the active filters and total in one fixed line above the list, not in
-  the rail.
 - A plain click goes to one filter; Ctrl-click (Command on macOS) combines.
   Inside the Library, Prompt library clears the rail filters and keeps the
   keyword and sort. From another destination it only returns. Remove Recent. A real recently used view is separate future work.
@@ -82,6 +80,32 @@ focus order. Hide both pager buttons (`page-previous` and `page-next`) when
 results fit on one page while keeping the range status; with more than one
 page show both and disable whichever does not apply, returning focus to search
 if a focused pager button disappears.
+
+Between the search header and the sort toolbar, show one fixed-height scope
+line (`library-scope`, `((20 * scale / 4).ceil() * 4).max(36)`: 36 units at
+100–150%, 40 at 200%) in both List and Grid. Hide this line and the toolbar
+only before the first result arrives and on first use (empty published result,
+no filter or keyword, Multi-select off), decided from the published result
+rather than library counts; keep them mounted when filters or a keyword match
+nothing, while a retained reset is pending, when Multi-select remains on with
+reviewed checks, or after a read fails. Without active filters or a committed
+keyword, show all prompts and the total (for example `All prompts · 25`);
+otherwise show each active filter (Favorites, folder, tags) with its own remove
+button (`remove-favorites`, `remove-folder`, `remove-tag-…`), then the
+committed keyword in quotes, never IME preedit. Keep all items mounted inside a
+horizontally scrolling area with long names truncated (full name in tooltip and
+accessible label) and focus revealing the target into view; omit the total
+while a read is pending or failed, and keep the total and `Clear filters`
+(`search-reset`) fixed at the end. Mount exactly one `search-reset` at a time:
+in the scope line when results exist and there is something to clear, otherwise
+in the empty message, and never in the pager. `search-results` stays the only
+live region that announces a result; removing a scope item focuses the next
+remaining item (or previous when removing the last) or search when none remain.
+Remove the Filters block from the expanded rail and compact filter panel so
+folder and tag positions never shift. Reserve a fixed-height notice row inside
+the Multi-select bar while Multi-select is on for scope-change clearing
+announcements; authorization-change notices end Multi-select and may change the
+layout.
 
 Use [static Kubai Line](https://github.com/bahayonghang/PromptHub/issues/72)
 for functional marks, assigning distinct semantic marks across Appearance

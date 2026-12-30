@@ -12,6 +12,7 @@ recent=最近
 tags=タグ
 types=カスタムタイプ
 filters=フィルター
+all_prompts=すべての Prompt
 remove={{label}} を外す
 sort=並び替え
 updated=更新日時

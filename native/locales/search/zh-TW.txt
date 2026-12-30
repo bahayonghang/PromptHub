@@ -12,6 +12,7 @@ recent=最近
 tags=標籤
 types=自訂類型
 filters=篩選
+all_prompts=全部提示詞
 remove=移除 {{label}}
 sort=排序方式
 updated=最近更新
