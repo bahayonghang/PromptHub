@@ -1041,4 +1041,23 @@ mod tests {
             Some(replacement.id.as_str())
         );
     }
+
+    #[test]
+    fn duplicate_with_title_on_public_source_preserves_trashed_target_edge_until_restore() {
+        let conn = conn();
+        let target = create_titled(&conn, "ArchivedTarget", "target body");
+        let source = create_titled(&conn, "ActiveSource", "ref @@ArchivedTarget");
+        prompt::move_to_trash(&conn, &target.id, true).unwrap();
+
+        let dup = prompt::duplicate_with_title(&conn, &source.id, Some("ArchivedTarget")).unwrap();
+        assert_eq!(list(&conn, &dup.id).unwrap().outgoing[0].resolution, "missing");
+
+        prompt::restore_from_trash(&conn, &target.id, true).unwrap();
+        let resolved = list(&conn, &dup.id).unwrap();
+        assert_eq!(resolved.outgoing[0].resolution, "resolved");
+        assert_eq!(
+            resolved.outgoing[0].target_prompt_id.as_deref(),
+            Some(target.id.as_str())
+        );
+    }
 }
