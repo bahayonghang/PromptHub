@@ -143,6 +143,7 @@ fn list_keeps_status_and_summary_visible_with_large_multilingual_titles() {
             "batch-clear",
             "batch-move",
             "batch-add",
+            "batch-classify",
             "batch-delete",
         ] {
             assert!(in_view(&w, "workbench-content", id), "{language}: {id}");

@@ -1,0 +1,14 @@
+agents_label=Agentes objetivo
+models_label=Modelos objetivo
+agent_placeholder=Añadir agente personalizado…
+model_placeholder=Añadir modelo personalizado…
+add=Añadir
+presets=Preajustes
+library_used=Usados en la biblioteca
+none_selected=Sin selección
+remove_value=Quitar {value}
+mode_add=Añadir
+mode_replace=Reemplazar
+agents_mode=Modo de agentes objetivo
+models_mode=Modo de modelos objetivo
+replace_empty_hint=Déjalo vacío para borrar los valores existentes.

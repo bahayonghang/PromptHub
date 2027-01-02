@@ -713,6 +713,8 @@ impl ListView {
                 favorite: row.favorite,
                 locked: row.locked,
                 in_trash: self.in_trash,
+                agents: row.agents.clone(),
+                models: row.models.clone(),
                 ids: rows.iter().map(|item| item.id.clone()).collect(),
                 target,
             })

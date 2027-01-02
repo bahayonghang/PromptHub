@@ -37,9 +37,11 @@ crate::catalog!(
     duplicate,
     move_to_folder,
     add_tags,
+    set_classification,
     move_to_trash,
     batch_move_to_folder => valid_count,
     batch_add_tags => valid_count,
+    batch_set_classification => valid_count,
     batch_move_to_trash => valid_count,
     batch_restore => valid_count,
     batch_permanent_delete => valid_count,
@@ -74,6 +76,11 @@ impl ContextMenuWords {
 
     pub(super) fn batch_tags_label(&self, count: usize) -> String {
         self.batch_add_tags.replace("{count}", &count.to_string())
+    }
+
+    pub(super) fn batch_classification_label(&self, count: usize) -> String {
+        self.batch_set_classification
+            .replace("{count}", &count.to_string())
     }
 
     pub(super) fn batch_trash_label(&self, count: usize) -> String {
@@ -120,6 +127,8 @@ pub(crate) struct PromptMenuTarget {
     pub(crate) favorite: bool,
     pub(crate) locked: bool,
     pub(crate) in_trash: bool,
+    pub(crate) agents: Vec<String>,
+    pub(crate) models: Vec<String>,
     pub(crate) ids: Vec<SharedString>,
     pub(crate) target: ElementRef,
 }
@@ -494,6 +503,8 @@ impl Session {
         let title = target.title.clone();
         let revision = target.revision;
         let favorite = target.favorite;
+        let agents = target.agents;
+        let models = target.models;
         let ids = target.ids;
         let row_ref = target.target;
         let batch_checked =
@@ -596,6 +607,19 @@ impl Session {
                 let live = self.clone();
                 Rc::new(move || live.begin_organization(Goal::AddTags, row_ref))
             };
+            let classification_action = {
+                let live = self.clone();
+                let make_origin = make_origin.clone();
+                Rc::new(move || {
+                    live.begin_organization_for(
+                        Goal::SetClassification,
+                        TargetScope::Batch {
+                            origin: Some(make_origin()),
+                        },
+                        row_ref,
+                    )
+                })
+            };
             let trash_action = {
                 let live = self.clone();
                 Rc::new(move || live.begin_organization(Goal::Delete, row_ref))
@@ -612,6 +636,12 @@ impl Session {
                     label: words.batch_tags_label(selected_count).into(),
                     disabled: false,
                     action: tags_action,
+                }),
+                MenuEntry::Item(MenuItem {
+                    test_id: "context-menu-batch-classification".into(),
+                    label: words.batch_classification_label(selected_count).into(),
+                    disabled: false,
+                    action: classification_action,
                 }),
                 MenuEntry::Divider,
                 MenuEntry::Item(MenuItem {
@@ -684,6 +714,7 @@ impl Session {
                             title: title.clone(),
                             revision,
                             origin: make_origin(),
+                            classification: None,
                         },
                         row_ref,
                     );
@@ -702,6 +733,28 @@ impl Session {
                             title: title.clone(),
                             revision,
                             origin: make_origin(),
+                            classification: None,
+                        },
+                        row_ref,
+                    );
+                })
+            };
+            let classification_action = {
+                let live = self.clone();
+                let id = id.clone();
+                let title = title.clone();
+                let agents = agents.clone();
+                let models = models.clone();
+                let make_origin = make_origin.clone();
+                Rc::new(move || {
+                    live.begin_organization_for(
+                        Goal::SetClassification,
+                        TargetScope::Single {
+                            id: id.to_string(),
+                            title: title.clone(),
+                            revision,
+                            origin: make_origin(),
+                            classification: Some((agents.clone(), models.clone())),
                         },
                         row_ref,
                     );
@@ -758,6 +811,12 @@ impl Session {
                     label: words.add_tags.into(),
                     disabled: locked,
                     action: tags_action,
+                }),
+                MenuEntry::Item(MenuItem {
+                    test_id: "context-menu-classification".into(),
+                    label: words.set_classification.into(),
+                    disabled: locked,
+                    action: classification_action,
                 }),
                 MenuEntry::Divider,
                 MenuEntry::Item(MenuItem {
@@ -1198,6 +1257,7 @@ mod tests {
             for rendered in [
                 words.batch_move_label(3),
                 words.batch_tags_label(3),
+                words.batch_classification_label(3),
                 words.batch_trash_label(3),
                 words.batch_restore_label(3),
                 words.batch_permanent_delete_label(3),

@@ -1,0 +1,14 @@
+agents_label=目标 Agent
+models_label=目标模型
+agent_placeholder=输入自定义 Agent…
+model_placeholder=输入自定义模型…
+add=添加
+presets=预设
+library_used=库中已使用
+none_selected=未选择
+remove_value=移除 {value}
+mode_add=追加
+mode_replace=替换
+agents_mode=目标 Agent 模式
+models_mode=目标模型模式
+replace_empty_hint=留空将清空现有值。

@@ -13,6 +13,7 @@ use prompthub_core::{
 
 mod browsing;
 mod bundle;
+mod classification;
 mod commands;
 mod context_menu;
 mod data;

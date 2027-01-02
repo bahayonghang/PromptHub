@@ -34,6 +34,29 @@ pub(crate) fn nearest_by<'a, T>(
     page: impl ExactSizeIterator<Item = &'a str> + Clone,
 ) -> Option<usize> {
     let end = page.len().checked_sub(1)?;
+    nearest_surviving_by(before, index, key, page).or(Some(index.min(end)))
+}
+
+/// Recover the original Prompt ID or its closest surviving neighbor from
+/// `before`. Returns `None` when none of the captured identities survive on
+/// `page` so callers never focus a recycled or unrelated row.
+pub(crate) fn nearest_surviving<'a>(
+    before: &[impl AsRef<str>],
+    index: usize,
+    page: impl ExactSizeIterator<Item = &'a str> + Clone,
+) -> Option<usize> {
+    nearest_surviving_by(before, index, AsRef::as_ref, page)
+}
+
+pub(crate) fn nearest_surviving_by<'a, T>(
+    before: &[T],
+    index: usize,
+    key: impl Fn(&T) -> &str,
+    page: impl ExactSizeIterator<Item = &'a str> + Clone,
+) -> Option<usize> {
+    if page.len() == 0 {
+        return None;
+    }
     let position = |i: usize| {
         let id = key(before.get(i)?);
         page.clone().position(|candidate| candidate == id)
@@ -48,7 +71,7 @@ pub(crate) fn nearest_by<'a, T>(
             return Some(found);
         }
     }
-    Some(index.min(end))
+    None
 }
 
 #[derive(Clone, Copy, Default)]
@@ -78,6 +101,17 @@ mod tests {
         assert_eq!(focus(&["e", "b", "a"]), Some(1));
         assert_eq!(focus(&["a", "e"]), Some(1));
         assert_eq!(focus(&["replacement"]), Some(0));
+        assert_eq!(focus(&[]), None);
+    }
+
+    #[test]
+    fn nearest_surviving_never_falls_back_to_a_recycled_row() {
+        let original = ["a", "b", "c"];
+        let focus = |page: &[&str]| nearest_surviving(&original, 1, page.iter().copied());
+        assert_eq!(focus(&["c", "b", "a"]), Some(1));
+        assert_eq!(focus(&["a", "c"]), Some(1));
+        assert_eq!(focus(&["a"]), Some(0));
+        assert_eq!(focus(&["recycled"]), None);
         assert_eq!(focus(&[]), None);
     }
 

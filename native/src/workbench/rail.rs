@@ -81,6 +81,7 @@ pub(crate) enum Icon {
     ChevronRight,
     Agent,
     Model,
+    Classify,
     Destination(Location),
 }
 
@@ -148,6 +149,7 @@ impl Icon {
             Self::ChevronRight => line::chevron_right(),
             Self::Agent => line::terminal(),
             Self::Model => line::cpu(),
+            Self::Classify => line::sparkles(),
         }
     }
 

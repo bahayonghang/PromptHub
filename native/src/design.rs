@@ -412,7 +412,7 @@ impl Appearance {
         }
     }
 
-    fn palette(self, system_dark: bool) -> Palette {
+    pub(crate) fn palette(self, system_dark: bool) -> Palette {
         let dark = self.mode == "dark" || (self.mode == "system" && system_dark);
         let (sheet, rail, ink, muted, line) = match (self.family, dark, self.variant) {
             ("prompthub", false, _) => (0xf5f7fa, 0xffffff, 0x151925, 0x5b6376, 0xe2e5ee),

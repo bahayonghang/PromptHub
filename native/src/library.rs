@@ -39,7 +39,7 @@ use crate::{
     design::{Design, Palette, Reading, system_design},
     editor::{Editor, Finish},
     prompt_list,
-    return_point::{Invoker, Viewport, nearest, nearest_by},
+    return_point::{Invoker, Viewport, nearest, nearest_by, nearest_surviving},
     window, workbench,
 };
 
@@ -158,6 +158,10 @@ pub(crate) struct Origin {
 
 enum FocusGoal {
     Origin(Origin),
+    OriginStrict(Origin),
+    BatchToolbar {
+        fallback: ElementRef,
+    },
     Restored(String),
     Duplicated {
         id: String,
@@ -828,6 +832,19 @@ impl Session {
         self.read_page_with(user_action, origin.map(FocusGoal::Origin), None, None);
     }
 
+    pub(super) fn reload_strict_origin(&self, origin: Origin) {
+        self.read_page_with(false, Some(FocusGoal::OriginStrict(origin)), None, None);
+    }
+
+    pub(super) fn reload_batch_toolbar(&self, fallback: ElementRef) {
+        self.read_page_with(
+            false,
+            Some(FocusGoal::BatchToolbar { fallback }),
+            None,
+            None,
+        );
+    }
+
     fn reload_restored(&self, id: String, restore_focus: bool) {
         let goal = restore_focus.then_some(FocusGoal::Restored(id));
         self.read_page_with(false, goal, None, None);
@@ -1060,6 +1077,50 @@ impl Session {
                                             index: index.filter(|_| restore),
                                             viewport: origin.viewport,
                                         }));
+                                    }
+                                }
+                                FocusGoal::OriginStrict(origin) => {
+                                    let index = origin.row.and_then(|(index, ids)| {
+                                        nearest_surviving(
+                                            &ids,
+                                            index,
+                                            page.items.iter().map(|item| item.id.as_str()),
+                                        )
+                                    });
+                                    let restore = live.can_restore(memory);
+                                    if let Some(index) = index {
+                                        selected.set(Some(page.items[index].id.clone()));
+                                        resume.replace(Some(Resume {
+                                            index: restore.then_some(index),
+                                            viewport: origin.viewport,
+                                        }));
+                                    } else {
+                                        if restore {
+                                            live.restore_target(live.empty_focus_target());
+                                        }
+                                        if !page.items.is_empty() {
+                                            resume.replace(Some(Resume {
+                                                index: None,
+                                                viewport: origin.viewport,
+                                            }));
+                                        }
+                                    }
+                                }
+                                FocusGoal::BatchToolbar { fallback } => {
+                                    let restore = live.can_restore(memory);
+                                    if !page.items.is_empty() {
+                                        resume.replace(Some(Resume {
+                                            index: None,
+                                            viewport: live.viewport.get(),
+                                        }));
+                                    }
+                                    if restore {
+                                        let target = if page.items.is_empty() {
+                                            live.empty_focus_target()
+                                        } else {
+                                            fallback
+                                        };
+                                        live.restore_target(target);
                                     }
                                 }
                                 FocusGoal::Restored(id) => {
