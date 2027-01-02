@@ -84,6 +84,8 @@ pub fn prompt_from_row(row: &Row<'_>) -> rusqlite::Result<Prompt> {
         messages: get_json_array(row, "messages")?,
         variables: get_json_array(row, "variables")?,
         tags: get_json_array(row, "tags")?,
+        agents: get_json_array(row, "agents")?,
+        models: get_json_array(row, "models")?,
         folder_id: row.get("folder_id")?,
         images: get_json_array(row, "images")?,
         videos: get_json_array(row, "videos")?,
@@ -110,6 +112,8 @@ pub fn prompt_list_item_from_row(row: &Row<'_>) -> rusqlite::Result<PromptListIt
         prompt_type: get_enum(row, "prompt_type")?,
         type_definition_id: row.get("type_definition_id")?,
         tags: get_json_array(row, "tags")?,
+        agents: get_json_array(row, "agents")?,
+        models: get_json_array(row, "models")?,
         folder_id: row.get("folder_id")?,
         is_favorite: row.get("is_favorite")?,
         is_pinned: row.get("is_pinned")?,
@@ -163,6 +167,8 @@ pub fn prompt_version_from_row(row: &Row<'_>) -> rusqlite::Result<PromptVersion>
             _ => None,
         },
         tags: get_json_array(row, "tags")?,
+        agents: get_json_array(row, "agents")?,
+        models: get_json_array(row, "models")?,
         folder_id: row.get("folder_id")?,
         images: get_json_array(row, "images")?,
         videos: get_json_array(row, "videos")?,
@@ -309,6 +315,8 @@ mod tests {
         assert_eq!(prompt.prompt_type, PromptType::Text);
         assert!(prompt.variables.is_empty());
         assert!(prompt.tags.is_empty());
+        assert!(prompt.agents.is_empty());
+        assert!(prompt.models.is_empty());
         assert!(prompt.images.is_empty());
         assert!(prompt.videos.is_empty());
         assert_eq!(prompt.created_at, "1970-01-01T00:00:00.000Z");

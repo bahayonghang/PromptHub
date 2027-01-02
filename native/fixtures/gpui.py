@@ -23,13 +23,13 @@ def schema():
     # hand-maintained subset of the schema. Reject a changed source contract.
     core = (STORAGE / 'mod.rs').read_text('utf-8')
     fts = (STORAGE / 'fts.rs').read_text('utf-8')
-    if 'pub const CURRENT_SCHEMA_VERSION: u32 = 9;' not in core:
-        raise ValueError('expected schema v9')
+    if 'pub const CURRENT_SCHEMA_VERSION: u32 = 10;' not in core:
+        raise ValueError('expected schema v10')
     tables, = re.findall(r'const SCHEMA_SQL: &str = r#"(.*?)"#;', core, re.S)
     mirror, = re.findall(r'const FTS_SETUP: &str = r#"(.*?)"#;', fts, re.S)
     triggers, = re.findall(r'const SYNC_TRIGGERS: .*? = \[(.*?)\n\];', fts, re.S)
     insert, delete, update = re.findall(r'r#"(.*?)"#', triggers, re.S)
-    return '\n'.join((tables, mirror, insert + ';', delete + ';', update + ';', 'PRAGMA user_version=9;'))
+    return '\n'.join((tables, mirror, insert + ';', delete + ';', update + ';', 'PRAGMA user_version=10;'))
 
 
 def populate(db, size):
@@ -45,7 +45,7 @@ def populate(db, size):
 
 def verify(db, size):
     if (db.execute('PRAGMA integrity_check').fetchall() != [('ok',)] or db.execute('PRAGMA foreign_key_check').fetchone()
-            or db.execute('PRAGMA user_version').fetchone() != (9,)
+            or db.execute('PRAGMA user_version').fetchone() != (10,)
             or db.execute('SELECT count(*) FROM prompt_versions').fetchone() != (size,)):
         raise ValueError('invalid synthetic snapshot')
     results = {}
@@ -62,13 +62,13 @@ def verify(db, size):
         if total != (size // step if step else 0) or ids != [f'PH{i * step:05}' for i in range(1, min(50, total) + 1)]:
             raise ValueError('synthetic query mismatch')
         results[key] = dict(total=total, ids=ids)
-    digest = hashlib.sha256(b'gpui-v3:9\n')
+    digest = hashlib.sha256(b'gpui-v3:10\n')
     for table in ('prompts', 'prompt_versions'):
         for row in db.execute(f'SELECT * FROM {table} ORDER BY id'):
             digest.update(json.dumps(row, separators=(',', ':')).encode() + b'\n')
     if digest.hexdigest() != PLAN['snapshots'][str(size)]:
         raise ValueError('synthetic snapshot mismatch')
-    return dict(version=3, schema=9, seed=SEED, size=size, snapshotSha256=digest.hexdigest(), results=results)
+    return dict(version=3, schema=10, seed=SEED, size=size, snapshotSha256=digest.hexdigest(), results=results)
 
 
 @contextmanager

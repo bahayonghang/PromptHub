@@ -36,11 +36,139 @@
 //! through [`crate::storage::mapping`] (Requirement 4.9).
 
 use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
 
 use crate::error::AppError;
-use crate::models::{Prompt, PromptRevisionSource, PromptVersion};
+use crate::models::{
+    Prompt, PromptMessage, PromptRevisionSource, PromptType, PromptTypeSnapshot, PromptVersion,
+    Variable,
+};
 use crate::storage::mapping::{prompt_from_row, prompt_version_from_row};
 use crate::storage::time::now_millis;
+
+/// Structured before/after change for a single field in [`PromptRevisionDiff`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RevisionFieldChange<T> {
+    pub before: T,
+    pub after: T,
+}
+
+/// Structured field-level diff between an optional prior revision and a target revision.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PromptRevisionDiff {
+    pub title: Option<RevisionFieldChange<Option<String>>>,
+    pub description: Option<RevisionFieldChange<Option<String>>>,
+    pub prompt_type: Option<RevisionFieldChange<Option<PromptType>>>,
+    pub type_definition: Option<RevisionFieldChange<Option<PromptTypeSnapshot>>>,
+    pub system_prompt: Option<RevisionFieldChange<Option<String>>>,
+    pub user_prompt: Option<RevisionFieldChange<Option<String>>>,
+    pub messages: Option<RevisionFieldChange<Vec<PromptMessage>>>,
+    pub variables: Option<RevisionFieldChange<Vec<Variable>>>,
+    pub tags: Option<RevisionFieldChange<Vec<String>>>,
+    pub agents: Option<RevisionFieldChange<Vec<String>>>,
+    pub models: Option<RevisionFieldChange<Vec<String>>>,
+    pub folder_id: Option<RevisionFieldChange<Option<String>>>,
+    pub images: Option<RevisionFieldChange<Vec<String>>>,
+    pub videos: Option<RevisionFieldChange<Vec<String>>>,
+    pub is_favorite: Option<RevisionFieldChange<Option<bool>>>,
+    pub is_pinned: Option<RevisionFieldChange<Option<bool>>>,
+    pub is_private: Option<RevisionFieldChange<Option<bool>>>,
+    pub source: Option<RevisionFieldChange<Option<String>>>,
+    pub notes: Option<RevisionFieldChange<Option<String>>>,
+    pub ai_response: Option<RevisionFieldChange<Option<String>>>,
+}
+
+impl PromptRevisionDiff {
+    /// Returns `true` when every compared field is unchanged.
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+fn diff_opt<T: PartialEq + Clone>(
+    before: Option<T>,
+    after: Option<T>,
+) -> Option<RevisionFieldChange<Option<T>>> {
+    (before != after).then_some(RevisionFieldChange { before, after })
+}
+
+fn diff_vec<T: PartialEq + Clone>(
+    before: &[T],
+    after: &[T],
+) -> Option<RevisionFieldChange<Vec<T>>> {
+    (before != after).then(|| RevisionFieldChange {
+        before: before.to_vec(),
+        after: after.to_vec(),
+    })
+}
+
+/// Computes a structured field-level diff between an optional predecessor
+/// revision and `after`, including `agents` and `models`.
+pub fn diff_revisions(before: Option<&PromptVersion>, after: &PromptVersion) -> PromptRevisionDiff {
+    PromptRevisionDiff {
+        title: diff_opt(before.map(|r| r.title.clone()), Some(after.title.clone())),
+        description: diff_opt(
+            before.and_then(|r| r.description.clone()),
+            after.description.clone(),
+        ),
+        prompt_type: diff_opt(before.map(|r| r.prompt_type), Some(after.prompt_type)),
+        type_definition: diff_opt(
+            before.and_then(|r| r.type_definition.clone()),
+            after.type_definition.clone(),
+        ),
+        system_prompt: diff_opt(
+            before.and_then(|r| r.system_prompt.clone()),
+            after.system_prompt.clone(),
+        ),
+        user_prompt: diff_opt(
+            before.map(|r| r.user_prompt.clone()),
+            Some(after.user_prompt.clone()),
+        ),
+        messages: diff_vec(
+            before.map_or(&[][..], |r| r.messages.as_slice()),
+            after.messages.as_slice(),
+        ),
+        variables: diff_vec(
+            before.map_or(&[][..], |r| r.variables.as_slice()),
+            after.variables.as_slice(),
+        ),
+        tags: diff_vec(
+            before.map_or(&[][..], |r| r.tags.as_slice()),
+            after.tags.as_slice(),
+        ),
+        agents: diff_vec(
+            before.map_or(&[][..], |r| r.agents.as_slice()),
+            after.agents.as_slice(),
+        ),
+        models: diff_vec(
+            before.map_or(&[][..], |r| r.models.as_slice()),
+            after.models.as_slice(),
+        ),
+        folder_id: diff_opt(
+            before.and_then(|r| r.folder_id.clone()),
+            after.folder_id.clone(),
+        ),
+        images: diff_vec(
+            before.map_or(&[][..], |r| r.images.as_slice()),
+            after.images.as_slice(),
+        ),
+        videos: diff_vec(
+            before.map_or(&[][..], |r| r.videos.as_slice()),
+            after.videos.as_slice(),
+        ),
+        is_favorite: diff_opt(before.map(|r| r.is_favorite), Some(after.is_favorite)),
+        is_pinned: diff_opt(before.map(|r| r.is_pinned), Some(after.is_pinned)),
+        is_private: diff_opt(before.map(|r| r.is_private), Some(after.is_private)),
+        source: diff_opt(before.and_then(|r| r.source.clone()), after.source.clone()),
+        notes: diff_opt(before.and_then(|r| r.notes.clone()), after.notes.clone()),
+        ai_response: diff_opt(
+            before.and_then(|r| r.ai_response.clone()),
+            after.ai_response.clone(),
+        ),
+    }
+}
 
 /// Maximum allowed length, in characters, of a version note (Req 7.8).
 pub const MAX_NOTE_CHARS: usize = 1000;
@@ -80,9 +208,9 @@ fn source_wire(source: PromptRevisionSource) -> &'static str {
 
 pub(crate) const INSERT_VERSION: &str = "INSERT INTO prompt_versions \
      (id,prompt_id,version,system_prompt,user_prompt,messages,variables,title,description,prompt_type,\
-      type_definition_id,type_definition_name,type_definition_base_kind,tags,folder_id,images,videos,\
+      type_definition_id,type_definition_name,type_definition_base_kind,tags,agents,models,folder_id,images,videos,\
       is_favorite,is_pinned,is_private,source,notes,note,ai_response,source_action,parent_revision_id,created_at) \
-     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27)";
+     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29)";
 
 /// Appends a complete immutable snapshot. The caller owns the surrounding
 /// transaction when this is part of a prompt mutation.
@@ -121,6 +249,8 @@ pub(crate) fn append_snapshot(
         .map(|id| crate::services::prompt_type::get(conn, id))
         .transpose()?;
 
+    let normalized_agents = crate::services::classification::normalize_agents(&prompt.agents);
+    let normalized_models = crate::services::classification::normalize_models(&prompt.models);
     conn.execute(
         INSERT_VERSION,
         params![
@@ -140,6 +270,8 @@ pub(crate) fn append_snapshot(
                 .as_ref()
                 .map(|definition| prompt_type_wire(definition.base_kind)),
             json_array(&prompt.tags),
+            json_array(&normalized_agents),
+            json_array(&normalized_models),
             prompt.folder_id,
             json_array(&prompt.images),
             json_array(&prompt.videos),
@@ -328,10 +460,12 @@ pub(crate) fn rollback_checked(
         }
     }
     let now = now_millis();
+    let restored_agents = crate::services::classification::normalize_agents(&snapshot.agents);
+    let restored_models = crate::services::classification::normalize_models(&snapshot.models);
     tx.execute(
         "UPDATE prompts SET title=?1,description=?2,prompt_type=?3,type_definition_id=?4,system_prompt=?5,user_prompt=?6,messages=?7,\
-         variables=?8,tags=?9,folder_id=?10,images=?11,videos=?12,is_favorite=?13,is_pinned=?14,\
-         is_private=?15,source=?16,notes=?17,last_ai_response=?18,updated_at=?19 WHERE id=?20",
+         variables=?8,tags=?9,agents=?10,models=?11,folder_id=?12,images=?13,videos=?14,is_favorite=?15,is_pinned=?16,\
+         is_private=?17,source=?18,notes=?19,last_ai_response=?20,updated_at=?21 WHERE id=?22",
         params![
             snapshot.title,
             snapshot.description,
@@ -342,6 +476,8 @@ pub(crate) fn rollback_checked(
             json_array(&snapshot.messages),
             variables_json(&snapshot.variables),
             json_array(&snapshot.tags),
+            json_array(&restored_agents),
+            json_array(&restored_models),
             snapshot.folder_id,
             json_array(&snapshot.images),
             json_array(&snapshot.videos),
@@ -748,5 +884,112 @@ mod tests {
             PromptRevisionSource::Rollback
         );
         assert_eq!(rollback_revision.parent_revision_id, Some(original.id));
+    }
+
+    #[test]
+    fn classification_persists_through_revisions_noop_detection_diff_and_rollback() {
+        let pool = schema_pool();
+        let conn = pool.get().unwrap();
+
+        let created = prompt::create(
+            &conn,
+            PromptCreate {
+                title: "Classified".into(),
+                user_prompt: "Run checks".into(),
+                agents: Some(vec!["  codex ".into(), "CustomBot".into()]),
+                models: Some(vec!["gpt-5.4".into()]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let revisions = list(&conn, &created.id).unwrap();
+        assert_eq!(revisions.len(), 1);
+        let v1 = revisions[0].clone();
+        assert_eq!(v1.agents, vec!["Codex", "CustomBot"]);
+        assert_eq!(v1.models, vec!["GPT-5.4"]);
+
+        let initial_diff = diff_revisions(None, &v1);
+        assert_eq!(
+            initial_diff.agents,
+            Some(RevisionFieldChange {
+                before: vec![],
+                after: vec!["Codex".into(), "CustomBot".into()],
+            })
+        );
+        assert_eq!(
+            initial_diff.models,
+            Some(RevisionFieldChange {
+                before: vec![],
+                after: vec!["GPT-5.4".into()],
+            })
+        );
+
+        // Equivalent unnormalized classification (preset casing + trimmed/deduped
+        // custom casing) is a no-op save and must not append a revision.
+        prompt::update(
+            &conn,
+            &created.id,
+            PromptUpdate {
+                agents: Some(vec![
+                    "CODEX".into(),
+                    "  CustomBot ".into(),
+                    "custombot".into(),
+                    "".into(),
+                ]),
+                models: Some(vec!["  GPT-5.4 ".into(), "gpt-5.4".into()]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(list(&conn, &created.id).unwrap().len(), 1);
+
+        // Changing classification appends a new revision and surfaces in structured diff.
+        prompt::update(
+            &conn,
+            &created.id,
+            PromptUpdate {
+                agents: Some(vec!["claude code".into(), "codex".into()]),
+                models: Some(vec!["claude opus 4.6".into()]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let revisions = list(&conn, &created.id).unwrap();
+        assert_eq!(revisions.len(), 2);
+        let v2 = revisions[1].clone();
+        assert_eq!(v2.agents, vec!["Claude Code", "Codex"]);
+        assert_eq!(v2.models, vec!["Claude Opus 4.6"]);
+
+        let diff = diff_revisions(Some(&v1), &v2);
+        assert!(!diff.is_empty());
+        assert_eq!(diff.title, None);
+        assert_eq!(diff.tags, None);
+        assert_eq!(
+            diff.agents,
+            Some(RevisionFieldChange {
+                before: vec!["Codex".into(), "CustomBot".into()],
+                after: vec!["Claude Code".into(), "Codex".into()],
+            })
+        );
+        assert_eq!(
+            diff.models,
+            Some(RevisionFieldChange {
+                before: vec!["GPT-5.4".into()],
+                after: vec!["Claude Opus 4.6".into()],
+            })
+        );
+        assert!(diff_revisions(Some(&v2), &v2).is_empty());
+
+        // Rollback restores v1 classification and appends a Rollback revision.
+        let restored = rollback(&conn, &created.id, v1.version).unwrap();
+        assert_eq!(restored.agents, vec!["Codex", "CustomBot"]);
+        assert_eq!(restored.models, vec!["GPT-5.4"]);
+        let revisions = list(&conn, &created.id).unwrap();
+        assert_eq!(revisions.len(), 3);
+        let v3 = &revisions[2];
+        assert_eq!(v3.source_action, PromptRevisionSource::Rollback);
+        assert_eq!(v3.parent_revision_id.as_deref(), Some(v1.id.as_str()));
+        assert_eq!(v3.agents, vec!["Codex", "CustomBot"]);
+        assert_eq!(v3.models, vec!["GPT-5.4"]);
     }
 }

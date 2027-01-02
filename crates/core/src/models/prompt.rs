@@ -51,6 +51,12 @@ pub struct Prompt {
     pub variables: Vec<Variable>,
     /// Free-form tags.
     pub tags: Vec<String>,
+    /// Target Agents assigned to this prompt (public organizational metadata).
+    #[serde(default)]
+    pub agents: Vec<String>,
+    /// Target Models assigned to this prompt (public organizational metadata).
+    #[serde(default)]
+    pub models: Vec<String>,
     /// Containing folder, or `None` when at the root.
     pub folder_id: Option<String>,
     /// Image file references.
@@ -136,6 +142,10 @@ pub struct PromptVersion {
     #[serde(default)]
     pub type_definition: Option<PromptTypeSnapshot>,
     pub tags: Vec<String>,
+    #[serde(default)]
+    pub agents: Vec<String>,
+    #[serde(default)]
+    pub models: Vec<String>,
     pub folder_id: Option<String>,
     pub images: Vec<String>,
     pub videos: Vec<String>,
@@ -166,6 +176,18 @@ pub struct SearchQuery {
     pub keyword: Option<String>,
     /// Tag filters (conjunctive).
     pub tags: Option<Vec<String>>,
+    /// Target Agent filters (disjunctive OR within dimension, case-insensitive).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agents: Option<Vec<String>>,
+    /// Target Model filters (disjunctive OR within dimension, case-insensitive).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub models: Option<Vec<String>>,
+    /// Match only prompts without assigned Target Agents.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unassigned_agents: Option<bool>,
+    /// Match only prompts without assigned Target Models.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unassigned_models: Option<bool>,
     /// Folder filter.
     pub folder_id: Option<String>,
     /// Favorite filter.
@@ -191,6 +213,10 @@ pub struct PromptListItem {
     #[serde(default)]
     pub type_definition_id: Option<String>,
     pub tags: Vec<String>,
+    #[serde(default)]
+    pub agents: Vec<String>,
+    #[serde(default)]
+    pub models: Vec<String>,
     pub folder_id: Option<String>,
     pub is_favorite: bool,
     pub is_pinned: bool,
@@ -209,7 +235,7 @@ pub struct PromptListItem {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TrashSearchQuery {
-    /// Case-insensitive substring filter over title, unlocked description, and tags.
+    /// Case-insensitive substring filter over title, unlocked description, tags, agents, and models.
     pub keyword: Option<String>,
     /// Sort field; defaults to `deletedAt`.
     pub sort_by: Option<TrashSortField>,
@@ -249,12 +275,20 @@ impl std::ops::Deref for PromptPage {
     }
 }
 
-/// Folder/tag/library totals returned by `prompt.counts`.
+/// Folder/tag/classification/library totals returned by `prompt.counts`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PromptCounts {
     pub folders: BTreeMap<String, u64>,
     pub tags: BTreeMap<String, u64>,
+    #[serde(default)]
+    pub agents: BTreeMap<String, u64>,
+    #[serde(default)]
+    pub models: BTreeMap<String, u64>,
+    #[serde(default)]
+    pub unassigned_agents: u64,
+    #[serde(default)]
+    pub unassigned_models: u64,
     pub total: u64,
     pub favorites: u64,
     pub trash: u64,

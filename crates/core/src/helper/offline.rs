@@ -153,7 +153,7 @@ fn check_idle(db: &Path, write: bool) -> Result<(), AppError> {
     }
 }
 
-pub(super) fn inspect(base: &Path, write: bool) -> Result<(PathBuf, Connection), AppError> {
+pub(crate) fn inspect(base: &Path, write: bool) -> Result<(PathBuf, Connection), AppError> {
     let dir = data_path::selected_directory(base)
         .map_err(|err| {
             AppError::new(
@@ -197,7 +197,10 @@ fn validate_schema(reader: &Connection) -> Result<(), AppError> {
          (SELECT count(*) FROM prompts_fts_docsize) = (SELECT count(*) FROM prompts WHERE is_private=0 AND deleted_at IS NULL)",
         [], |row| row.get(0)
     ).map_err(|_| invalid_library())?;
-    if !ready || !storage::fts::has_sync_triggers(reader).map_err(|_| invalid_library())? {
+    if !ready
+        || !storage::fts::has_expected_columns(reader).map_err(|_| invalid_library())?
+        || !storage::fts::has_sync_triggers(reader).map_err(|_| invalid_library())?
+    {
         return Err(invalid_library());
     }
     // Compile the same writes the service will use. Preparing on the read-only

@@ -801,6 +801,8 @@ impl Session {
                     prompt_type: prompt.prompt_type,
                     type_definition_id: prompt.type_definition_id,
                     tags: prompt.tags,
+                    agents: prompt.agents,
+                    models: prompt.models,
                     folder_id: prompt.folder_id,
                     is_favorite: prompt.is_favorite,
                     is_pinned: prompt.is_pinned,

@@ -668,8 +668,8 @@ fn offline_helper_isolates_trashed_prompts_and_checks_active_docsize() {
     // A stale docsize row counting the trashed prompt must fail preflight.
     let conn = Connection::open(&db).unwrap();
     conn.execute_batch(
-        "INSERT INTO prompts_fts(rowid, title, description, system_prompt, user_prompt, tags)
-         SELECT rowid, title, description, system_prompt, user_prompt, tags
+        "INSERT INTO prompts_fts(rowid, title, description, system_prompt, user_prompt, tags, agents, models)
+         SELECT rowid, title, description, system_prompt, user_prompt, tags, agents, models
          FROM prompts WHERE deleted_at IS NOT NULL;",
     )
     .unwrap();

@@ -608,6 +608,8 @@ proptest! {
                 required: true,
             }]),
             tags: Some(vec!["x".into(), "y".into()]),
+            agents: Some(vec!["Codex".into()]),
+            models: Some(vec!["GPT-5.4".into()]),
             images: Some(vec!["i.png".into()]),
             videos: Some(vec!["v.mp4".into()]),
             is_favorite: Some(true),
@@ -636,6 +638,8 @@ proptest! {
             messages: None,
             variables: p_vars.clone(),
             tags: p_tags.clone(),
+            agents: None,
+            models: None,
             folder_id: None,
             images: None,
             videos: None,
@@ -709,6 +713,8 @@ proptest! {
         }
 
         // Fields never supplied through this patch are always preserved.
+        prop_assert_eq!(&updated.agents, &before.agents);
+        prop_assert_eq!(&updated.models, &before.models);
         prop_assert_eq!(&updated.images, &before.images);
         prop_assert_eq!(&updated.videos, &before.videos);
         prop_assert_eq!(&updated.folder_id, &before.folder_id);

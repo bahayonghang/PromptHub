@@ -3,9 +3,9 @@
   "method": "gpui-uia-sendinput-dxgi-v3",
   "baseline": "0e8acee428b132e7e9a87793e4656676342c1ec2",
   "snapshots": {
-    "0": "d3c068c4ef09c497c185e66da0f7d3704995bddcea1043e58480ee7aff65ee24",
-    "25": "bd8f9731432a5ca0e7a9c8d4b9f24fe542807d5ec957429fe0566d483c26fd89",
-    "10000": "58b5fccabce519e24ca86c90df4a2a9616f4033fadf0c073dcfba055abfcf8ab"
+    "0": "e96e10d008ebbf681a71c28e0e95bcdcdb4fde10ba3de4363c297f6a5c5a041e",
+    "25": "ea817c0e11da8a254ab1383dec0d70cfe69a3231982f341f7dbce5a6e5165cbc",
+    "10000": "9961ffac9327ab47e7d260ee42cd27b85bd98aed20c250bd80ff3f0e7c350053"
   },
   "querySteps": {"all": 1, "favorites": 5, "a": 2, "ab": 4, "abc": 0},
   "quota": 100,

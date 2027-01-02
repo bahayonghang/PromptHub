@@ -75,6 +75,10 @@ pub struct PromptCreate {
     pub variables: Option<Vec<Variable>>,
     /// Free-form tags.
     pub tags: Option<Vec<String>>,
+    /// Target Agents assigned to this prompt.
+    pub agents: Option<Vec<String>>,
+    /// Target Models assigned to this prompt.
+    pub models: Option<Vec<String>>,
     /// Containing folder, or `None` for the root level.
     pub folder_id: Option<String>,
     /// Image file references.
@@ -121,6 +125,10 @@ pub struct PromptUpdate {
     pub variables: Option<Vec<Variable>>,
     /// Replacement tags.
     pub tags: Option<Vec<String>>,
+    /// Replacement Target Agents.
+    pub agents: Option<Vec<String>>,
+    /// Replacement Target Models.
+    pub models: Option<Vec<String>>,
     /// Replacement folder association.
     pub folder_id: Option<String>,
     /// Replacement image references.
@@ -211,9 +219,9 @@ fn validate_messages(messages: &[PromptMessage]) -> Result<(), AppError> {
 
 pub(crate) const INSERT_PROMPT: &str = "INSERT INTO prompts \
      (id, title, description, prompt_type, type_definition_id, system_prompt, user_prompt, messages, variables, tags, \
-      folder_id, images, videos, is_favorite, is_pinned, is_private, current_version, usage_count, \
+      agents, models, folder_id, images, videos, is_favorite, is_pinned, is_private, current_version, usage_count, \
       source, notes, last_ai_response, created_at, updated_at) \
-     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23)";
+     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25)";
 
 /// Creates a prompt and returns the stored record (Req 6.1, 6.6, 6.7).
 ///
@@ -262,6 +270,12 @@ fn create_inner(
     let variables = json_array(&input.variables.unwrap_or_default());
     let messages = json_array(&messages);
     let tags = json_array(&input.tags.unwrap_or_default());
+    let agents = json_array(&crate::services::classification::normalize_agents(
+        &input.agents.unwrap_or_default(),
+    ));
+    let models = json_array(&crate::services::classification::normalize_models(
+        &input.models.unwrap_or_default(),
+    ));
     let images = json_array(&input.images.unwrap_or_default());
     let videos = json_array(&input.videos.unwrap_or_default());
 
@@ -281,6 +295,8 @@ fn create_inner(
             messages,
             variables,
             tags,
+            agents,
+            models,
             input.folder_id,
             images,
             videos,
@@ -449,6 +465,16 @@ fn update_checked(
             .with_details(serde_json::json!({ "field": "tags" })));
     }
     let tags = patch.tags.unwrap_or_else(|| existing.tags.clone());
+    let agents = patch
+        .agents
+        .as_deref()
+        .map(crate::services::classification::normalize_agents)
+        .unwrap_or_else(|| existing.agents.clone());
+    let models = patch
+        .models
+        .as_deref()
+        .map(crate::services::classification::normalize_models)
+        .unwrap_or_else(|| existing.models.clone());
     let folder_id = if guard.clear_folder {
         None
     } else {
@@ -475,6 +501,8 @@ fn update_checked(
         || messages != existing.messages
         || variables != existing.variables
         || tags != existing.tags
+        || agents != existing.agents
+        || models != existing.models
         || folder_id != existing.folder_id
         || images != existing.images
         || videos != existing.videos
@@ -492,10 +520,10 @@ fn update_checked(
     tx.execute(
         "UPDATE prompts SET \
          title=?1, description=?2, prompt_type=?3, type_definition_id=?4, system_prompt=?5, user_prompt=?6, messages=?7, \
-         variables=?8, tags=?9, folder_id=?10, images=?11, videos=?12, is_favorite=?13, \
-         is_pinned=?14, is_private=?15, usage_count=?16, source=?17, notes=?18, last_ai_response=?19, \
-         updated_at=?20 \
-         WHERE id=?21 AND deleted_at IS NULL",
+         variables=?8, tags=?9, agents=?10, models=?11, folder_id=?12, images=?13, videos=?14, is_favorite=?15, \
+         is_pinned=?16, is_private=?17, usage_count=?18, source=?19, notes=?20, last_ai_response=?21, \
+         updated_at=?22 \
+         WHERE id=?23 AND deleted_at IS NULL",
         params![
             title,
             description,
@@ -506,6 +534,8 @@ fn update_checked(
             json_array(&messages),
             json_array(&variables),
             json_array(&tags),
+            json_array(&agents),
+            json_array(&models),
             folder_id,
             json_array(&images),
             json_array(&videos),
@@ -953,9 +983,47 @@ fn sidebar_counts(conn: &Transaction<'_>) -> Result<PromptCounts, AppError> {
         }
     }
 
+    let mut agent_rows = Vec::new();
+    let mut model_rows = Vec::new();
+    {
+        let mut stmt = conn
+            .prepare(
+                "SELECT agents, models FROM prompts WHERE deleted_at IS NULL ORDER BY created_at ASC, id ASC",
+            )
+            .map_err(|e| db_err("failed to prepare classification counts", e))?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((
+                    crate::storage::mapping::get_json_array::<String>(row, "agents")?,
+                    crate::storage::mapping::get_json_array::<String>(row, "models")?,
+                ))
+            })
+            .map_err(|e| db_err("failed to query classification counts", e))?;
+        for row in rows {
+            let (agents, models) =
+                row.map_err(|e| db_err("failed to read classification row", e))?;
+            agent_rows.push(agents);
+            model_rows.push(models);
+        }
+    }
+    let (agents, unassigned_agents) =
+        crate::services::classification::aggregate_classification_counts(
+            agent_rows,
+            crate::services::classification::TARGET_AGENT_PRESETS,
+        );
+    let (models, unassigned_models) =
+        crate::services::classification::aggregate_classification_counts(
+            model_rows,
+            crate::services::classification::TARGET_MODEL_PRESETS,
+        );
+
     Ok(PromptCounts {
         folders,
         tags,
+        agents,
+        models,
+        unassigned_agents,
+        unassigned_models,
         total: u64::try_from(total).map_err(|_| AppError::internal("prompt count was negative"))?,
         favorites,
         trash: u64::try_from(trash).map_err(|_| AppError::internal("trash count was negative"))?,
@@ -1086,12 +1154,14 @@ pub fn duplicate_with_title(
     let duplicate_id = uuid::Uuid::new_v4().to_string();
     let now = now_millis();
     let title = custom_title.map_or_else(|| format!("{} copy", source.title), str::to_owned);
+    let agents = crate::services::classification::normalize_agents(&source.agents);
+    let models = crate::services::classification::normalize_models(&source.models);
     let tx = conn
         .unchecked_transaction()
         .map_err(|error| db_err("failed to begin duplicate transaction", error))?;
     tx.execute(
-        "INSERT INTO prompts (id,title,description,prompt_type,type_definition_id,system_prompt,user_prompt,messages,variables,tags,folder_id,images,videos,is_favorite,is_pinned,is_private,current_version,usage_count,source,notes,last_ai_response,created_at,updated_at) \
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,0,0,?17,?18,?19,?20,?20)",
+        "INSERT INTO prompts (id,title,description,prompt_type,type_definition_id,system_prompt,user_prompt,messages,variables,tags,agents,models,folder_id,images,videos,is_favorite,is_pinned,is_private,current_version,usage_count,source,notes,last_ai_response,created_at,updated_at) \
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,0,0,?19,?20,?21,?22,?22)",
         params![
             duplicate_id,
             title,
@@ -1103,6 +1173,8 @@ pub fn duplicate_with_title(
             json_array(&source.messages),
             json_array(&source.variables),
             json_array(&source.tags),
+            json_array(&agents),
+            json_array(&models),
             source.folder_id,
             json_array(&source.images),
             json_array(&source.videos),
@@ -1130,10 +1202,27 @@ pub fn duplicate_with_title(
     get(conn, &duplicate_id)
 }
 
+/// Per-dimension classification operation for [`BatchChange::SetClassification`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClassificationMutation<'a> {
+    /// Append normalized entries while preserving existing custom casing.
+    Add(&'a [String]),
+    /// Replace the dimension with normalized entries (empty clears it).
+    Replace(&'a [String]),
+}
+
+/// Target Agent / Target Model mutation specification for atomic batch updates.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ClassificationBatchChange<'a> {
+    pub agents: Option<ClassificationMutation<'a>>,
+    pub models: Option<ClassificationMutation<'a>>,
+}
+
 #[derive(Clone, Copy)]
 pub enum BatchChange<'a> {
     Move(Option<&'a str>),
     AddTags(&'a [String]),
+    SetClassification(ClassificationBatchChange<'a>),
     Trash,
     Restore,
     PermanentDelete,
@@ -1147,6 +1236,13 @@ pub(crate) fn apply_batch(
     change: BatchChange<'_>,
     unlocked: bool,
 ) -> Result<(), AppError> {
+    if let BatchChange::SetClassification(spec) = change {
+        if spec.agents.is_none() && spec.models.is_none() {
+            return Err(AppError::validation(
+                "specify at least one agent or model change",
+            ));
+        }
+    }
     let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
         .map_err(|e| db_err("failed to begin batch", e))?;
     for (id, &version) in selected {
@@ -1171,7 +1267,10 @@ pub(crate) fn apply_one(
         .optional()
         .map_err(|e| db_err("failed to check batch target", e))?
         .ok_or_else(|| AppError::not_found("missing batch target"))?;
-    let active_only = matches!(change, BatchChange::Move(_) | BatchChange::AddTags(_));
+    let active_only = matches!(
+        change,
+        BatchChange::Move(_) | BatchChange::AddTags(_) | BatchChange::SetClassification(_)
+    );
     if active_only && deleted_at.is_some() {
         return Err(AppError::not_found("missing batch target"));
     }
@@ -1255,6 +1354,52 @@ pub(crate) fn apply_one(
             .map_err(|e| db_err("failed to tag prompt", e))?;
             "Batch tag update"
         }
+        BatchChange::SetClassification(spec) => {
+            if spec.agents.is_none() && spec.models.is_none() {
+                return Err(AppError::validation(
+                    "specify at least one agent or model change",
+                ));
+            }
+            let (existing_agents, existing_models): (Vec<String>, Vec<String>) = tx
+                .query_row(
+                    "SELECT agents, models FROM prompts WHERE id = ?1 AND deleted_at IS NULL",
+                    [id],
+                    |row| {
+                        Ok((
+                            crate::storage::mapping::get_json_array(row, "agents")?,
+                            crate::storage::mapping::get_json_array(row, "models")?,
+                        ))
+                    },
+                )
+                .map_err(|e| db_err("failed to read prompt classification", e))?;
+            let next_agents = match spec.agents {
+                Some(ClassificationMutation::Add(additions)) => {
+                    crate::services::classification::merge_agents(&existing_agents, additions)
+                }
+                Some(ClassificationMutation::Replace(values)) => {
+                    crate::services::classification::normalize_agents(values)
+                }
+                None => existing_agents.clone(),
+            };
+            let next_models = match spec.models {
+                Some(ClassificationMutation::Add(additions)) => {
+                    crate::services::classification::merge_models(&existing_models, additions)
+                }
+                Some(ClassificationMutation::Replace(values)) => {
+                    crate::services::classification::normalize_models(values)
+                }
+                None => existing_models.clone(),
+            };
+            if next_agents == existing_agents && next_models == existing_models {
+                return Ok(());
+            }
+            tx.execute(
+                "UPDATE prompts SET agents = ?1, models = ?2, updated_at = ?3 WHERE id = ?4 AND deleted_at IS NULL",
+                params![json_array(&next_agents), json_array(&next_models), now_millis(), id],
+            )
+            .map_err(|e| db_err("failed to update prompt classification", e))?;
+            "Batch classification update"
+        }
     };
     let updated = get(tx, id)?;
     crate::services::version::append_snapshot(
@@ -1296,7 +1441,8 @@ pub fn search_trash_secure(
             .map(str::to_lowercase);
         let sql = format!(
             "SELECT prompts.id, prompts.title, prompts.description, prompts.prompt_type, \
-             prompts.type_definition_id, prompts.tags, prompts.folder_id, prompts.is_favorite, \
+             prompts.type_definition_id, prompts.tags, prompts.agents, prompts.models, \
+             prompts.folder_id, prompts.is_favorite, \
              prompts.is_pinned, prompts.is_private, prompts.current_version, prompts.usage_count, \
              prompts.created_at, prompts.updated_at, prompts.deleted_at \
              FROM prompts WHERE prompts.deleted_at IS NOT NULL \
@@ -1326,7 +1472,15 @@ pub fn search_trash_secure(
                     .tags
                     .iter()
                     .any(|tag| tag.to_lowercase().contains(&needle));
-                if title_hit || desc_hit || tag_hit {
+                let agent_hit = item
+                    .agents
+                    .iter()
+                    .any(|agent| agent.to_lowercase().contains(&needle));
+                let model_hit = item
+                    .models
+                    .iter()
+                    .any(|model| model.to_lowercase().contains(&needle));
+                if title_hit || desc_hit || tag_hit || agent_hit || model_hit {
                     matched.push(item);
                 }
             }
@@ -1508,11 +1662,69 @@ pub(crate) enum SearchScope {
     NonPrivate,
 }
 
+/// Collects all distinct raw stored values in `prompts.<column>` (for active
+/// prompts) whose case-insensitive key matches `requested`. Runs inside the
+/// active read snapshot so Unicode case-insensitive OR filtering matches
+/// [`crate::services::classification`] identically without custom SQLite
+/// functions.
+fn matching_classification_values(
+    conn: &Transaction<'_>,
+    column: &str,
+    requested: &[String],
+) -> Result<Vec<String>, AppError> {
+    debug_assert!(matches!(column, "agents" | "models"));
+    let target_keys: std::collections::HashSet<String> = requested
+        .iter()
+        .map(|value| crate::services::classification::classification_key(value))
+        .collect();
+    let sql = format!(
+        "SELECT DISTINCT j.value FROM prompts, json_each(prompts.{column}) AS j \
+         WHERE prompts.deleted_at IS NULL AND prompts.{column} != '[]'"
+    );
+    let mut stmt = conn
+        .prepare(&sql)
+        .map_err(|e| db_err("failed to prepare classification filter lookup", e))?;
+    let rows = stmt
+        .query_map([], |row| row.get::<_, String>(0))
+        .map_err(|e| db_err("failed to query classification filter lookup", e))?;
+    let mut matched = Vec::new();
+    for row in rows {
+        let value = row.map_err(|e| db_err("failed to read classification value", e))?;
+        if target_keys.contains(&crate::services::classification::classification_key(&value)) {
+            matched.push(value);
+        }
+    }
+    Ok(matched)
+}
+
 pub(crate) fn search_scoped(
     conn: &Transaction<'_>,
     query: SearchQuery,
     scope: SearchScope,
 ) -> Result<PromptPage, AppError> {
+    let unassigned_agents = query.unassigned_agents == Some(true);
+    let unassigned_models = query.unassigned_models == Some(true);
+    let agents = query
+        .agents
+        .as_deref()
+        .map(crate::services::classification::normalize_agents)
+        .unwrap_or_default();
+    let models = query
+        .models
+        .as_deref()
+        .map(crate::services::classification::normalize_models)
+        .unwrap_or_default();
+    if unassigned_agents && !agents.is_empty() {
+        return Err(AppError::validation(
+            "unassignedAgents cannot be combined with specific agents",
+        ));
+    }
+    if unassigned_models && !models.is_empty() {
+        return Err(AppError::validation(
+            "unassignedModels cannot be combined with specific models",
+        ));
+    }
+
     let match_expr = query.keyword.as_deref().and_then(build_fts_match);
     let has_keyword = match_expr.is_some();
 
@@ -1524,30 +1736,78 @@ pub(crate) fn search_scoped(
         from_sql.push_str(" JOIN prompts_fts ON prompts_fts.rowid = prompts.rowid");
     }
 
-    let mut clauses: Vec<&str> = vec!["prompts.deleted_at IS NULL"];
+    let mut clauses: Vec<String> = vec!["prompts.deleted_at IS NULL".to_string()];
     let mut params: Vec<rusqlite::types::Value> = Vec::new();
 
     if matches!(scope, SearchScope::NonPrivate) {
-        clauses.push("prompts.is_private = 0");
+        clauses.push("prompts.is_private = 0".to_string());
     }
     if let Some(expr) = match_expr {
-        clauses.push("prompts_fts MATCH ?");
+        clauses.push("prompts_fts MATCH ?".to_string());
         params.push(rusqlite::types::Value::Text(expr));
     }
     if let Some(tags) = &query.tags {
         for tag in tags {
             // Exact membership: a tag matches only when it equals an element of
             // the JSON tags array, never as a substring of another tag.
-            clauses.push("EXISTS (SELECT 1 FROM json_each(prompts.tags) WHERE value = ?)");
+            clauses.push("EXISTS (SELECT 1 FROM json_each(prompts.tags) WHERE value = ?)".into());
             params.push(rusqlite::types::Value::Text(tag.clone()));
         }
     }
+    if unassigned_agents {
+        clauses.push(
+            "(prompts.agents = '[]' OR NOT EXISTS (SELECT 1 FROM json_each(prompts.agents) WHERE TRIM(CAST(value AS TEXT), char(9, 10, 11, 12, 13, 32)) != ''))"
+                .to_string(),
+        );
+    } else if !agents.is_empty() {
+        let matched = matching_classification_values(conn, "agents", &agents)?;
+        if matched.is_empty() {
+            return Ok(PromptPage {
+                items: Vec::new(),
+                total: 0,
+                limit,
+                offset,
+                has_more: false,
+            });
+        }
+        let placeholders = vec!["?"; matched.len()].join(", ");
+        clauses.push(format!(
+            "EXISTS (SELECT 1 FROM json_each(prompts.agents) WHERE value IN ({placeholders}))"
+        ));
+        for value in matched {
+            params.push(rusqlite::types::Value::Text(value));
+        }
+    }
+    if unassigned_models {
+        clauses.push(
+            "(prompts.models = '[]' OR NOT EXISTS (SELECT 1 FROM json_each(prompts.models) WHERE TRIM(CAST(value AS TEXT), char(9, 10, 11, 12, 13, 32)) != ''))"
+                .to_string(),
+        );
+    } else if !models.is_empty() {
+        let matched = matching_classification_values(conn, "models", &models)?;
+        if matched.is_empty() {
+            return Ok(PromptPage {
+                items: Vec::new(),
+                total: 0,
+                limit,
+                offset,
+                has_more: false,
+            });
+        }
+        let placeholders = vec!["?"; matched.len()].join(", ");
+        clauses.push(format!(
+            "EXISTS (SELECT 1 FROM json_each(prompts.models) WHERE value IN ({placeholders}))"
+        ));
+        for value in matched {
+            params.push(rusqlite::types::Value::Text(value));
+        }
+    }
     if let Some(folder_id) = &query.folder_id {
-        clauses.push("prompts.folder_id = ?");
+        clauses.push("prompts.folder_id = ?".to_string());
         params.push(rusqlite::types::Value::Text(folder_id.clone()));
     }
     if let Some(is_favorite) = query.is_favorite {
-        clauses.push("prompts.is_favorite = ?");
+        clauses.push("prompts.is_favorite = ?".to_string());
         params.push(rusqlite::types::Value::Integer(i64::from(is_favorite)));
     }
     if !clauses.is_empty() {
@@ -1574,7 +1834,8 @@ pub(crate) fn search_scoped(
     let order = query.sort_order.unwrap_or_default();
     let mut sql = format!(
         "SELECT prompts.id, prompts.title, prompts.description, prompts.prompt_type, \
-         prompts.type_definition_id, prompts.tags, prompts.folder_id, prompts.is_favorite, \
+         prompts.type_definition_id, prompts.tags, prompts.agents, prompts.models, \
+         prompts.folder_id, prompts.is_favorite, \
          prompts.is_pinned, prompts.is_private, prompts.current_version, prompts.usage_count, \
          prompts.created_at, prompts.updated_at{from_sql}"
     );
@@ -1956,6 +2217,8 @@ mod tests {
                 required: true,
             }]),
             tags: Some(vec!["a".into(), "b".into()]),
+            agents: None,
+            models: None,
             folder_id: None,
             images: Some(vec!["img1.png".into()]),
             videos: Some(vec![]),
@@ -4057,5 +4320,430 @@ mod tests {
         // Unlocked Empty Trash deletes both rows cleanly.
         assert_eq!(empty_trash(&conn, true).unwrap(), 2);
         assert_eq!(counts(&conn).unwrap().trash, 0);
+    }
+
+    #[test]
+    fn create_and_update_normalize_agents_models_while_keeping_tags_case_sensitive() {
+        let pool = schema_pool();
+        let conn = pool.get().unwrap();
+        crate::storage::fts::init_fts(&conn).unwrap();
+
+        let created = create(
+            &conn,
+            PromptCreate {
+                title: "Classification Prompt".into(),
+                user_prompt: "Run review".into(),
+                tags: Some(vec!["Alpha".into(), "alpha".into()]),
+                agents: Some(vec![
+                    "  codex ".into(),
+                    "CODEX".into(),
+                    "".into(),
+                    "  ".into(),
+                    "CustomBot".into(),
+                    "custombot".into(),
+                ]),
+                models: Some(vec![
+                    " gpt-5.4 ".into(),
+                    "GPT-5.4".into(),
+                    "LocalModel".into(),
+                    "localmodel".into(),
+                ]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(created.tags, vec!["Alpha", "alpha"]);
+        assert_eq!(created.agents, vec!["Codex", "CustomBot"]);
+        assert_eq!(created.models, vec!["GPT-5.4", "LocalModel"]);
+
+        let updated = update(
+            &conn,
+            &created.id,
+            PromptUpdate {
+                agents: Some(vec!["  claude code".into(), "CLAUDE CODE".into()]),
+                models: Some(vec!["deepseek r1".into()]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(updated.agents, vec!["Claude Code"]);
+        assert_eq!(updated.models, vec!["DeepSeek R1"]);
+        assert_eq!(updated.tags, vec!["Alpha", "alpha"]);
+
+        // FTS5 reflects updated classification terms and drops removed ones.
+        let hit = search(
+            &conn,
+            SearchQuery {
+                keyword: Some("DeepSeek".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(hit.total, 1);
+        let gone = search(
+            &conn,
+            SearchQuery {
+                keyword: Some("CustomBot".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(gone.total, 0);
+    }
+
+    #[test]
+    fn search_evaluates_classification_or_and_unassigned_and_rejects_conflicts() {
+        let pool = schema_pool();
+        let conn = pool.get().unwrap();
+        crate::storage::fts::init_fts(&conn).unwrap();
+        conn.execute(
+            "INSERT INTO folders (id, name, created_at) VALUES ('f1', 'Work', 0)",
+            [],
+        )
+        .unwrap();
+
+        let p1 = create(
+            &conn,
+            PromptCreate {
+                title: "Refactor Rust".into(),
+                user_prompt: "Refactor crate".into(),
+                tags: Some(vec!["rust".into()]),
+                agents: Some(vec!["Claude Code".into()]),
+                models: Some(vec!["Claude Opus 4.6".into()]),
+                folder_id: Some("f1".into()),
+                is_favorite: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let p2 = create(
+            &conn,
+            PromptCreate {
+                title: "Refactor TS".into(),
+                user_prompt: "Refactor web".into(),
+                tags: Some(vec!["rust".into()]),
+                agents: Some(vec!["Codex".into()]),
+                models: Some(vec!["GPT-5.4".into()]),
+                folder_id: Some("f1".into()),
+                is_favorite: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let p3 = create(
+            &conn,
+            PromptCreate {
+                title: "Model Only".into(),
+                user_prompt: "No agent yet".into(),
+                models: Some(vec!["GPT-5.4".into()]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let p4 = create(
+            &conn,
+            PromptCreate {
+                title: "Unclassified".into(),
+                user_prompt: "Nothing assigned".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        // Within-dimension OR (case-insensitive) over agents.
+        let or_agents = search(
+            &conn,
+            SearchQuery {
+                agents: Some(vec!["claude code".into(), "CODEX".into()]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(or_agents.total, 2);
+        let ids: std::collections::HashSet<_> =
+            or_agents.items.iter().map(|i| i.id.as_str()).collect();
+        assert!(ids.contains(p1.id.as_str()) && ids.contains(p2.id.as_str()));
+
+        // Cross-dimension AND across keyword, favorite, folder, tags, agents, models.
+        let intersected = search(
+            &conn,
+            SearchQuery {
+                keyword: Some("Refactor".into()),
+                tags: Some(vec!["rust".into()]),
+                folder_id: Some("f1".into()),
+                is_favorite: Some(true),
+                agents: Some(vec!["claude code".into(), "codex".into()]),
+                models: Some(vec!["gpt-5.4".into(), "deepseek v3".into()]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(intersected.total, 1);
+        assert_eq!(intersected.items[0].id, p2.id);
+
+        // Unassigned filters + cross-dimension combination.
+        let no_agent = search(
+            &conn,
+            SearchQuery {
+                unassigned_agents: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(no_agent.total, 2);
+        let no_agent_with_model = search(
+            &conn,
+            SearchQuery {
+                unassigned_agents: Some(true),
+                models: Some(vec!["gpt-5.4".into()]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(no_agent_with_model.total, 1);
+        assert_eq!(no_agent_with_model.items[0].id, p3.id);
+
+        let no_model = search(
+            &conn,
+            SearchQuery {
+                unassigned_models: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(no_model.total, 1);
+        assert_eq!(no_model.items[0].id, p4.id);
+
+        // Empty vec with unassigned_agents is allowed; non-empty values are rejected with VALIDATION.
+        let empty_ok = search(
+            &conn,
+            SearchQuery {
+                agents: Some(vec![]),
+                unassigned_agents: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(empty_ok.total, 2);
+
+        let agent_conflict = search(
+            &conn,
+            SearchQuery {
+                agents: Some(vec!["Codex".into()]),
+                unassigned_agents: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(agent_conflict.code, ErrorCode::Validation);
+
+        let model_conflict = search(
+            &conn,
+            SearchQuery {
+                models: Some(vec!["GPT-5.4".into()]),
+                unassigned_models: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(model_conflict.code, ErrorCode::Validation);
+    }
+
+    #[test]
+    fn counts_aggregates_live_classification_case_insensitively_without_zero_presets() {
+        let pool = schema_pool();
+        let conn = pool.get().unwrap();
+        let encryption = Mutex::new(EncryptionState::default());
+        crate::services::security::set_initial_master_password(
+            &conn,
+            &encryption,
+            "fixture-passphrase",
+        )
+        .unwrap();
+
+        create(
+            &conn,
+            PromptCreate {
+                title: "First".into(),
+                user_prompt: "body".into(),
+                agents: Some(vec!["MyTool".into(), "codex".into()]),
+                models: Some(vec!["gpt-5.4".into()]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        // Raw row simulating differing custom case + lowercase preset casing.
+        conn.execute(
+            "INSERT INTO prompts (id, title, user_prompt, agents, models, created_at, updated_at) \
+             VALUES ('raw-2', 'Second', 'body', '[\"mytool\",\"CODEX\"]', '[\"GPT-5.4\",\"CustomLLM\"]', 9999999999999, 9999999999999)",
+            [],
+        )
+        .unwrap();
+        create_secure(
+            &conn,
+            &encryption,
+            PromptCreate {
+                title: "Private Active".into(),
+                user_prompt: "secret".into(),
+                agents: Some(vec!["Cursor".into()]),
+                is_private: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        create(
+            &conn,
+            PromptCreate {
+                title: "Unassigned".into(),
+                user_prompt: "body".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let trashed = create(
+            &conn,
+            PromptCreate {
+                title: "Trashed".into(),
+                user_prompt: "body".into(),
+                agents: Some(vec!["Windsurf".into()]),
+                models: Some(vec!["DeepSeek V3".into()]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        move_to_trash(&conn, &trashed.id, true).unwrap();
+
+        let summary = counts(&conn).unwrap();
+        assert_eq!(summary.total, 4);
+        assert_eq!(summary.trash, 1);
+        assert_eq!(summary.unassigned_agents, 1);
+        assert_eq!(summary.unassigned_models, 2);
+        assert_eq!(
+            summary.agents,
+            BTreeMap::from([
+                ("Codex".to_string(), 2),
+                ("Cursor".to_string(), 1),
+                ("MyTool".to_string(), 2),
+            ])
+        );
+        assert_eq!(
+            summary.models,
+            BTreeMap::from([("CustomLLM".to_string(), 1), ("GPT-5.4".to_string(), 2)])
+        );
+        assert!(!summary.agents.contains_key("Windsurf"));
+        assert!(!summary.agents.contains_key("OpenCode"));
+        assert!(!summary.models.contains_key("DeepSeek V3"));
+    }
+
+    #[test]
+    fn locked_private_exposes_public_classification_excludes_fts_and_matches_trash_search() {
+        let pool = schema_pool();
+        let conn = pool.get().unwrap();
+        crate::storage::fts::init_fts(&conn).unwrap();
+        let encryption = Mutex::new(EncryptionState::default());
+        crate::services::security::set_initial_master_password(
+            &conn,
+            &encryption,
+            "fixture-passphrase",
+        )
+        .unwrap();
+
+        let secret = create_secure(
+            &conn,
+            &encryption,
+            PromptCreate {
+                title: "Private Classified".into(),
+                description: Some("hidden-secret-desc".into()),
+                user_prompt: "hidden-secret-body".into(),
+                agents: Some(vec!["claude code".into()]),
+                models: Some(vec!["claude opus 4.6".into()]),
+                is_private: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        crate::services::security::lock(&encryption).unwrap();
+
+        // Locked Prompt exposes public classification while redacting private content.
+        let locked_prompt = get_secure(&conn, &encryption, &secret.id).unwrap();
+        assert!(locked_prompt.is_locked);
+        assert!(locked_prompt.description.is_none());
+        assert!(locked_prompt.user_prompt.is_empty());
+        assert_eq!(locked_prompt.agents, vec!["Claude Code"]);
+        assert_eq!(locked_prompt.models, vec!["Claude Opus 4.6"]);
+
+        // Active filter matches locked private card by classification, while FTS keyword excludes it.
+        let by_filter = search_secure(
+            &conn,
+            &encryption,
+            SearchQuery {
+                agents: Some(vec!["CLAUDE CODE".into()]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(by_filter.total, 1);
+        assert!(by_filter.items[0].is_locked);
+        assert_eq!(by_filter.items[0].agents, vec!["Claude Code"]);
+        assert_eq!(by_filter.items[0].models, vec!["Claude Opus 4.6"]);
+
+        let by_fts = search_secure(
+            &conn,
+            &encryption,
+            SearchQuery {
+                keyword: Some("Opus".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(by_fts.total, 0);
+
+        // Trash search matches public agents/models on locked private rows without exposing content.
+        move_to_trash(&conn, &secret.id, true).unwrap();
+        let trash_agent_hit = search_trash_secure(
+            &conn,
+            &encryption,
+            TrashSearchQuery {
+                keyword: Some("claude code".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(trash_agent_hit.total, 1);
+        assert_eq!(trash_agent_hit.items[0].id, secret.id);
+        assert!(trash_agent_hit.items[0].is_locked);
+        assert!(trash_agent_hit.items[0].description.is_none());
+        assert_eq!(trash_agent_hit.items[0].agents, vec!["Claude Code"]);
+
+        let trash_model_hit = search_trash_secure(
+            &conn,
+            &encryption,
+            TrashSearchQuery {
+                keyword: Some("OPUS 4.6".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(trash_model_hit.total, 1);
+        assert_eq!(trash_model_hit.items[0].models, vec!["Claude Opus 4.6"]);
+
+        let trash_secret_miss = search_trash_secure(
+            &conn,
+            &encryption,
+            TrashSearchQuery {
+                keyword: Some("hidden-secret".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(trash_secret_miss.total, 0);
+
+        let locked_trash_detail = get_trash_detail(&conn, None, &secret.id).unwrap();
+        assert!(locked_trash_detail.prompt.is_locked);
+        assert!(locked_trash_detail.prompt.description.is_none());
+        assert!(locked_trash_detail.prompt.user_prompt.is_empty());
+        assert_eq!(locked_trash_detail.prompt.agents, vec!["Claude Code"]);
+        assert_eq!(locked_trash_detail.prompt.models, vec!["Claude Opus 4.6"]);
     }
 }

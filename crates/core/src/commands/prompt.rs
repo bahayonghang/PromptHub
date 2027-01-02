@@ -212,6 +212,13 @@ pub fn prompt_batch_at(
     if selected.is_empty() {
         return Err(AppError::validation("select at least one prompt"));
     }
+    if let prompt::BatchChange::SetClassification(spec) = change {
+        if spec.agents.is_none() && spec.models.is_none() {
+            return Err(AppError::validation(
+                "specify at least one agent or model change",
+            ));
+        }
+    }
     let connection = conn(state)?;
     state.with_admitted_key(submitted, |key| {
         prompt::apply_batch(&connection, selected, change, key.is_some())

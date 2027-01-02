@@ -2,6 +2,7 @@
 //! supply connections and other I/O dependencies to services (Req 6, 8, 15).
 
 pub mod agent_tags;
+pub mod classification;
 pub mod dashboard;
 pub mod data_path;
 pub mod evaluation;

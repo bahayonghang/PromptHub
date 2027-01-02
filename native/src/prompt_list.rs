@@ -1174,6 +1174,8 @@ mod tests {
             prompt_type: PromptType::Text,
             type_definition_id: None,
             tags: vec!["alpha".into(), "beta".into(), "发布".into()],
+            agents: vec![],
+            models: vec![],
             folder_id: None,
             is_favorite: false,
             is_pinned: true,

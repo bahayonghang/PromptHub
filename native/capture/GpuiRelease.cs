@@ -38,7 +38,7 @@ sealed record GpuiPair(string adapter, string profile, string delivery, string s
 
 static class GpuiRelease
 {
-    const string PlanHash = "3eb593bd275155b0501c0f41adc6a303da38a72c52c1b1fb5aa0ba8815a765aa";
+    const string PlanHash = "7247585b6b2eee4424b9820ac4f9547ab59c9bd659f500bbb08cff523e10b96d";
     static readonly JsonSerializerOptions Strict = new() { AllowDuplicateProperties = false,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, RespectRequiredConstructorParameters = true,
         RespectNullableAnnotations = true };
@@ -89,7 +89,7 @@ static class GpuiRelease
         using var marker = File.OpenRead(Path.Combine(path, "fixture.json"));
         using var db = File.OpenRead(Path.Combine(path, "data", "prompthub.db"));
         var m = JsonSerializer.Deserialize<JsonElement>(marker, Strict);
-        if (!single(db) || !single(marker) || m.GetProperty("version").GetInt32() != 3 || m.GetProperty("schema").GetInt32() != 9 ||
+        if (!single(db) || !single(marker) || m.GetProperty("version").GetInt32() != 3 || m.GetProperty("schema").GetInt32() != 10 ||
             m.GetProperty("seed").GetInt64() != 1735689600000 || m.GetProperty("databaseSha256").GetString() != Digest(db))
             throw new InvalidDataException();
         return (m.GetProperty("size").GetInt32(), m.GetProperty("snapshotSha256").GetString()!, m.GetProperty("databaseSha256").GetString()!);

@@ -624,6 +624,8 @@ mod tests {
                 messages: None,
                 variables: None,
                 tags: None,
+                agents: None,
+                models: None,
                 folder_id: None,
                 images: None,
                 videos: None,

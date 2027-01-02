@@ -1,7 +1,7 @@
 //! Versioned, one-request console entry point for the local agent skill.
 
 pub mod ipc;
-mod offline;
+pub(crate) mod offline;
 pub mod protocol;
 pub(crate) mod reads;
 

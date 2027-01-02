@@ -50,11 +50,14 @@ pub type DbPool = Pool<SqliteConnectionManager>;
 pub(crate) const BUSY_TIMEOUT_MS: u64 = 5_000;
 
 /// Latest ordered schema migration understood by this binary.
-pub const CURRENT_SCHEMA_VERSION: u32 = 9;
+pub const CURRENT_SCHEMA_VERSION: u32 = 10;
+
+type MigrationHook = fn(&rusqlite::Transaction<'_>) -> Result<(), AppError>;
 
 struct Migration {
     version: u32,
     sql: &'static str,
+    after: Option<MigrationHook>,
 }
 
 const MIGRATIONS: &[Migration] = &[
@@ -62,6 +65,7 @@ const MIGRATIONS: &[Migration] = &[
         version: 1,
         // Version 1 adopts the pre-migration desktop schema as the baseline.
         sql: "",
+        after: None,
     },
     Migration {
         version: 2,
@@ -95,6 +99,7 @@ SET title = COALESCE((SELECT title FROM prompts WHERE prompts.id = prompt_versio
 
 CREATE INDEX IF NOT EXISTS idx_versions_parent ON prompt_versions(parent_revision_id);
         "#,
+        after: None,
     },
     Migration {
         version: 3,
@@ -102,6 +107,7 @@ CREATE INDEX IF NOT EXISTS idx_versions_parent ON prompt_versions(parent_revisio
 ALTER TABLE prompts ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE prompt_versions ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0;
 "#,
+        after: None,
     },
     Migration {
         version: 4,
@@ -222,6 +228,7 @@ CREATE INDEX idx_evaluation_cells_run ON evaluation_cells(evaluation_run_id, sor
 CREATE INDEX idx_evaluation_cells_cache ON evaluation_cells(cache_key, status);
 CREATE INDEX idx_label_history_prompt ON prompt_label_history(prompt_id, label, created_at DESC);
 "#,
+        after: None,
     },
     Migration {
         version: 5,
@@ -242,6 +249,7 @@ ALTER TABLE prompt_versions ADD COLUMN type_definition_base_kind TEXT CHECK(type
 CREATE INDEX idx_prompts_type_definition ON prompts(type_definition_id);
 CREATE INDEX idx_versions_type_definition ON prompt_versions(type_definition_id);
 "#,
+        after: None,
     },
     Migration {
         version: 6,
@@ -257,6 +265,7 @@ CREATE TABLE IF NOT EXISTS prompt_references (
 CREATE INDEX IF NOT EXISTS idx_prompt_refs_source ON prompt_references(source_prompt_id);
 CREATE INDEX IF NOT EXISTS idx_prompt_refs_target ON prompt_references(target_prompt_id);
 "#,
+        after: None,
     },
     Migration {
         version: 7,
@@ -407,6 +416,7 @@ CREATE INDEX IF NOT EXISTS idx_evaluation_runs_started ON evaluation_runs(starte
 CREATE INDEX IF NOT EXISTS idx_evaluation_cells_run ON evaluation_cells(evaluation_run_id, sort_order);
 CREATE INDEX IF NOT EXISTS idx_evaluation_cells_cache ON evaluation_cells(cache_key, status);
 "#,
+        after: None,
     },
     Migration {
         version: 8,
@@ -422,12 +432,27 @@ CREATE TABLE IF NOT EXISTS prompt_usage_events (
 CREATE INDEX IF NOT EXISTS idx_usage_events_used_at ON prompt_usage_events(used_at);
 CREATE INDEX IF NOT EXISTS idx_usage_events_prompt ON prompt_usage_events(prompt_id, used_at);
 "#,
+        after: None,
     },
     Migration {
         version: 9,
         // Nullable soft-delete timestamp (epoch milliseconds) backing Trash.
         // Rows with `deleted_at IS NULL` belong to the Active Library.
         sql: "ALTER TABLE prompts ADD COLUMN deleted_at INTEGER;\nCREATE INDEX IF NOT EXISTS idx_prompts_deleted_at ON prompts(deleted_at);\n",
+        after: None,
+    },
+    Migration {
+        version: 10,
+        // Public Target Agent and Target Model classification arrays on prompts
+        // and revisions, plus explicit 7-column FTS5 virtual table recreation
+        // and unconditional active-public repopulation.
+        sql: r#"
+ALTER TABLE prompts ADD COLUMN agents TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE prompts ADD COLUMN models TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE prompt_versions ADD COLUMN agents TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE prompt_versions ADD COLUMN models TEXT NOT NULL DEFAULT '[]';
+"#,
+        after: Some(fts::recreate_fts_in_tx),
     },
 ];
 
@@ -545,7 +570,16 @@ pub(crate) fn upgrade_existing_with_injected_failure_for_test(
 ) -> Result<(), AppError> {
     let failing = [Migration {
         version: CURRENT_SCHEMA_VERSION,
-        sql: "ALTER TABLE prompts ADD COLUMN deleted_at INTEGER;\nTHIS IS INVALID SQL;\n",
+        sql: "ALTER TABLE prompts ADD COLUMN agents TEXT NOT NULL DEFAULT '[]';\n\
+              ALTER TABLE prompts ADD COLUMN models TEXT NOT NULL DEFAULT '[]';\n\
+              ALTER TABLE prompt_versions ADD COLUMN agents TEXT NOT NULL DEFAULT '[]';\n\
+              ALTER TABLE prompt_versions ADD COLUMN models TEXT NOT NULL DEFAULT '[]';\n\
+              DROP TRIGGER IF EXISTS prompts_ai;\n\
+              DROP TRIGGER IF EXISTS prompts_ad;\n\
+              DROP TRIGGER IF EXISTS prompts_au;\n\
+              DROP TABLE IF EXISTS prompts_fts;\n\
+              THIS IS INVALID SQL;\n",
+        after: None,
     }];
     upgrade_existing_with_migrations(path, selected, backup, &failing)
 }
@@ -680,6 +714,9 @@ fn apply_migration(tx: &rusqlite::Transaction<'_>, migration: &Migration) -> Res
             migration.version
         ))
     })?;
+    if let Some(after) = migration.after {
+        after(tx)?;
+    }
     tx.pragma_update(None, "user_version", migration.version)
         .map_err(|e| {
             AppError::internal(format!(
@@ -741,7 +778,9 @@ CREATE TABLE IF NOT EXISTS prompts (
   last_ai_response TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
-  deleted_at INTEGER
+  deleted_at INTEGER,
+  agents TEXT NOT NULL DEFAULT '[]',
+  models TEXT NOT NULL DEFAULT '[]'
 );
 
 CREATE TABLE IF NOT EXISTS prompt_references (
@@ -781,6 +820,8 @@ CREATE TABLE IF NOT EXISTS prompt_versions (
   source_action TEXT NOT NULL DEFAULT 'manual',
   parent_revision_id TEXT,
   created_at INTEGER NOT NULL,
+  agents TEXT NOT NULL DEFAULT '[]',
+  models TEXT NOT NULL DEFAULT '[]',
   UNIQUE(prompt_id, version)
 );
 
@@ -1219,6 +1260,7 @@ mod tests {
         let failing = Migration {
             version: CURRENT_SCHEMA_VERSION + 1,
             sql: "CREATE TABLE should_roll_back (id TEXT); THIS IS INVALID SQL;",
+            after: None,
         };
         let err = run_migrations(&conn, &[failing]).unwrap_err();
         assert!(err.message.contains("failed to apply schema migration"));
@@ -1363,8 +1405,12 @@ mod tests {
             CREATE TABLE prompts (
               id TEXT PRIMARY KEY,
               title TEXT NOT NULL,
+              description TEXT,
               prompt_type TEXT NOT NULL,
+              system_prompt TEXT,
               user_prompt TEXT NOT NULL,
+              tags TEXT NOT NULL DEFAULT '[]',
+              is_private INTEGER NOT NULL DEFAULT 0,
               created_at INTEGER NOT NULL,
               updated_at INTEGER NOT NULL
             );
@@ -1376,7 +1422,7 @@ mod tests {
               user_prompt TEXT NOT NULL,
               created_at INTEGER NOT NULL
             );
-            INSERT INTO prompts VALUES ('p1','Legacy','text','exact bytes',1,2);
+            INSERT INTO prompts (id,title,prompt_type,user_prompt,created_at,updated_at) VALUES ('p1','Legacy','text','exact bytes',1,2);
             INSERT INTO prompt_versions VALUES ('v1','p1',1,'text','exact bytes',1);
             PRAGMA user_version = 4;
             "#,
@@ -1419,7 +1465,11 @@ mod tests {
             CREATE TABLE prompts (
               id TEXT PRIMARY KEY,
               title TEXT NOT NULL,
+              description TEXT,
+              system_prompt TEXT,
               user_prompt TEXT NOT NULL,
+              tags TEXT NOT NULL DEFAULT '[]',
+              is_private INTEGER NOT NULL DEFAULT 0,
               created_at INTEGER NOT NULL,
               updated_at INTEGER NOT NULL
             );
@@ -1487,7 +1537,7 @@ mod tests {
               updated_at INTEGER NOT NULL,
               PRIMARY KEY(prompt_id, label)
             );
-            INSERT INTO prompts VALUES ('p1','Kept','body',1,2);
+            INSERT INTO prompts (id,title,user_prompt,created_at,updated_at) VALUES ('p1','Kept','body',1,2);
             INSERT INTO prompt_versions VALUES ('v1','p1',1,'body',1);
             INSERT INTO test_sets VALUES ('ts1','Set',1,1);
             INSERT INTO prompt_labels VALUES ('p1','candidate','v1',1);
@@ -1578,12 +1628,23 @@ mod tests {
             CREATE TABLE prompts (
               id TEXT PRIMARY KEY,
               title TEXT NOT NULL,
+              description TEXT,
+              system_prompt TEXT,
               user_prompt TEXT NOT NULL,
+              tags TEXT NOT NULL DEFAULT '[]',
+              is_private INTEGER NOT NULL DEFAULT 0,
               usage_count INTEGER NOT NULL DEFAULT 0,
               created_at INTEGER NOT NULL,
               updated_at INTEGER NOT NULL
             );
-            INSERT INTO prompts VALUES ('p1','Kept','body',7,1,2);
+            CREATE TABLE prompt_versions (
+              id TEXT PRIMARY KEY,
+              prompt_id TEXT NOT NULL,
+              version INTEGER NOT NULL,
+              user_prompt TEXT NOT NULL,
+              created_at INTEGER NOT NULL
+            );
+            INSERT INTO prompts (id,title,user_prompt,usage_count,created_at,updated_at) VALUES ('p1','Kept','body',7,1,2);
             PRAGMA user_version = 7;
             "#,
         )
@@ -1751,12 +1812,23 @@ mod tests {
             CREATE TABLE prompts (
               id TEXT PRIMARY KEY,
               title TEXT NOT NULL,
+              description TEXT,
+              system_prompt TEXT,
               user_prompt TEXT NOT NULL,
+              tags TEXT NOT NULL DEFAULT '[]',
+              is_private INTEGER NOT NULL DEFAULT 0,
               usage_count INTEGER NOT NULL DEFAULT 0,
               created_at INTEGER NOT NULL,
               updated_at INTEGER NOT NULL
             );
-            INSERT INTO prompts VALUES ('p1','Kept','body',7,1,2);
+            CREATE TABLE prompt_versions (
+              id TEXT PRIMARY KEY,
+              prompt_id TEXT NOT NULL,
+              version INTEGER NOT NULL,
+              user_prompt TEXT NOT NULL,
+              created_at INTEGER NOT NULL
+            );
+            INSERT INTO prompts (id,title,user_prompt,usage_count,created_at,updated_at) VALUES ('p1','Kept','body',7,1,2);
             PRAGMA user_version = 8;
             "#,
         )
@@ -1776,5 +1848,177 @@ mod tests {
             )
             .unwrap();
         assert_eq!(row, ("Kept".to_string(), 7, None));
+    }
+
+    #[test]
+    fn schema_v10_upgrade_recreates_seven_column_fts_even_when_v9_docsize_matched() {
+        let pool = create_memory_pool().unwrap();
+        let conn = pool.get().unwrap();
+        conn.execute_batch(
+            r#"
+            CREATE TABLE prompts (
+              id TEXT PRIMARY KEY,
+              title TEXT NOT NULL,
+              description TEXT,
+              prompt_type TEXT NOT NULL DEFAULT 'text',
+              system_prompt TEXT,
+              user_prompt TEXT NOT NULL,
+              tags TEXT NOT NULL DEFAULT '[]',
+              is_private INTEGER NOT NULL DEFAULT 0,
+              usage_count INTEGER NOT NULL DEFAULT 0,
+              created_at INTEGER NOT NULL,
+              updated_at INTEGER NOT NULL,
+              deleted_at INTEGER
+            );
+            CREATE TABLE prompt_versions (
+              id TEXT PRIMARY KEY,
+              prompt_id TEXT NOT NULL,
+              version INTEGER NOT NULL,
+              user_prompt TEXT NOT NULL,
+              created_at INTEGER NOT NULL
+            );
+            CREATE VIRTUAL TABLE prompts_fts USING fts5(
+              title, description, system_prompt, user_prompt, tags,
+              content='prompts', content_rowid='rowid'
+            );
+            CREATE TRIGGER prompts_ai AFTER INSERT ON prompts BEGIN
+              INSERT INTO prompts_fts(rowid, title, description, system_prompt, user_prompt, tags)
+              SELECT NEW.rowid, NEW.title, NEW.description, NEW.system_prompt, NEW.user_prompt, NEW.tags
+              WHERE NEW.is_private = 0 AND NEW.deleted_at IS NULL;
+            END;
+            CREATE TRIGGER prompts_ad AFTER DELETE ON prompts BEGIN
+              INSERT INTO prompts_fts(prompts_fts, rowid, title, description, system_prompt, user_prompt, tags)
+              SELECT 'delete', OLD.rowid, OLD.title, OLD.description, OLD.system_prompt, OLD.user_prompt, OLD.tags
+              WHERE OLD.is_private = 0 AND OLD.deleted_at IS NULL;
+            END;
+            CREATE TRIGGER prompts_au AFTER UPDATE ON prompts
+            WHEN NEW.title IS NOT OLD.title OR NEW.tags IS NOT OLD.tags OR NEW.is_private IS NOT OLD.is_private OR NEW.deleted_at IS NOT OLD.deleted_at
+            BEGIN
+              INSERT INTO prompts_fts(prompts_fts, rowid, title, description, system_prompt, user_prompt, tags)
+              SELECT 'delete', OLD.rowid, OLD.title, OLD.description, OLD.system_prompt, OLD.user_prompt, OLD.tags
+              WHERE OLD.is_private = 0 AND OLD.deleted_at IS NULL;
+              INSERT INTO prompts_fts(rowid, title, description, system_prompt, user_prompt, tags)
+              SELECT NEW.rowid, NEW.title, NEW.description, NEW.system_prompt, NEW.user_prompt, NEW.tags
+              WHERE NEW.is_private = 0 AND NEW.deleted_at IS NULL;
+            END;
+            INSERT INTO prompts (id, title, description, system_prompt, user_prompt, tags, is_private, created_at, updated_at, deleted_at) VALUES
+              ('pub1', 'Legacy Alpha Title', 'keep desc', 'sys', 'body alpha', '["KeepTag","MixedCase"]', 0, 1, 2, NULL),
+              ('priv1', 'Secret Beta Title', 'secret', 'sys', 'secret body', '["PrivTag"]', 1, 1, 2, NULL),
+              ('trash1', 'Trashed Gamma Title', 'trashed', 'sys', 'trashed body', '["TrashTag"]', 0, 1, 2, 100);
+            INSERT INTO prompt_versions (id, prompt_id, version, user_prompt, created_at)
+              VALUES ('v1', 'pub1', 1, 'body alpha', 1);
+            PRAGMA user_version = 9;
+            "#,
+        )
+        .unwrap();
+
+        // Precondition: populated v9 DB already has a synchronized 5-column FTS index.
+        let docsize_before: i64 = conn
+            .query_row("SELECT COUNT(*) FROM prompts_fts_docsize", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(docsize_before, 1);
+
+        run_migrations(&conn, MIGRATIONS).unwrap();
+        run_migrations(&conn, MIGRATIONS).unwrap();
+
+        assert_eq!(schema_version(&conn).unwrap(), 10);
+        let fts_cols: Vec<String> = conn
+            .prepare("PRAGMA table_info(prompts_fts)")
+            .unwrap()
+            .query_map([], |row| row.get::<_, String>(1))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            fts_cols,
+            vec![
+                "title",
+                "description",
+                "system_prompt",
+                "user_prompt",
+                "tags",
+                "agents",
+                "models",
+            ]
+        );
+        assert!(fts::has_sync_triggers(&conn).unwrap());
+
+        // Existing rows keep titles and tags untouched and default agents/models to '[]'.
+        let row: (String, String, String, String) = conn
+            .query_row(
+                "SELECT title, tags, agents, models FROM prompts WHERE id = 'pub1'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            row,
+            (
+                "Legacy Alpha Title".to_string(),
+                r#"["KeepTag","MixedCase"]"#.to_string(),
+                "[]".to_string(),
+                "[]".to_string(),
+            )
+        );
+        let ver_row: (String, String) = conn
+            .query_row(
+                "SELECT agents, models FROM prompt_versions WHERE id = 'v1'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(ver_row, ("[]".to_string(), "[]".to_string()));
+
+        // Existing searchable term still matches; private & trashed stay excluded.
+        let count_match = |q: &str| -> i64 {
+            conn.query_row(
+                "SELECT COUNT(*) FROM prompts_fts WHERE prompts_fts MATCH ?1",
+                [q],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(count_match("Alpha"), 1);
+        assert_eq!(count_match("KeepTag"), 1);
+        assert_eq!(count_match("Secret"), 0);
+        assert_eq!(count_match("Trashed"), 0);
+
+        // Classification-only update adds and removes tokens via upgraded triggers.
+        conn.execute(
+            "UPDATE prompts SET agents = '[\"Codex\"]', models = '[\"Claude Opus 4.6\"]' WHERE id = 'pub1'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(count_match("Codex"), 1);
+        assert_eq!(count_match("Opus"), 1);
+        conn.execute(
+            "UPDATE prompts SET agents = '[]', models = '[]' WHERE id = 'pub1'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(count_match("Codex"), 0);
+        assert_eq!(count_match("Opus"), 0);
+
+        // Private and trashed classification updates never enter FTS.
+        conn.execute(
+            "UPDATE prompts SET agents = '[\"PrivateOnlyAgent\"]' WHERE id = 'priv1'",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE prompts SET agents = '[\"TrashedOnlyAgent\"]' WHERE id = 'trash1'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(count_match("PrivateOnlyAgent"), 0);
+        assert_eq!(count_match("TrashedOnlyAgent"), 0);
+        let docsize_after: i64 = conn
+            .query_row("SELECT COUNT(*) FROM prompts_fts_docsize", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(docsize_after, 1);
     }
 }

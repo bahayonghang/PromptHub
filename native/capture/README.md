@@ -159,7 +159,7 @@ dotnet $recorder --gpui-v3 $pins $app $root $machine $dest
 if ($LASTEXITCODE) { throw 'Keep failed shard and stop' }
 ```
 
-The generator accepts no data path. It uses core's fresh v9 schema, FTS
+The generator accepts no data path. It uses core's fresh v10 schema, FTS
 setup and sync triggers in an empty temporary directory, creates one revision
 per prompt and verifies integrity, counts, FTS and ordered first-page IDs.
 `fixture.json` records logical and closed-file SHA-256 and `results`. The

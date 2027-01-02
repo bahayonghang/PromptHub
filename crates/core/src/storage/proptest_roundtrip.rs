@@ -149,6 +149,8 @@ fn prompt_strategy() -> impl Strategy<Value = Prompt> {
     let collections = (
         variables(),
         tags(),
+        tags(),
+        tags(),
         proptest::option::of(id()),
         refs(),
         refs(),
@@ -160,7 +162,7 @@ fn prompt_strategy() -> impl Strategy<Value = Prompt> {
     (core, collections, flags, opt, ts).prop_map(
         |(
             (id, title, description, prompt_type, system_prompt, user_prompt),
-            (variables, tags, folder_id, images, videos),
+            (variables, tags, agents, models, folder_id, images, videos),
             (is_favorite, is_pinned, current_version, usage_count),
             (source, notes, last_ai_response),
             (created_at, updated_at),
@@ -175,6 +177,8 @@ fn prompt_strategy() -> impl Strategy<Value = Prompt> {
             messages: vec![],
             variables,
             tags,
+            agents,
+            models,
             folder_id,
             images,
             videos,
@@ -231,6 +235,8 @@ fn prompt_version_strategy() -> impl Strategy<Value = PromptVersion> {
                 type_definition_id: None,
                 type_definition: None,
                 tags: vec!["tag".into()],
+                agents: vec!["Codex".into()],
+                models: vec!["GPT-5.4".into()],
                 folder_id: None,
                 images: vec!["image.png".into()],
                 videos: Vec::new(),
@@ -476,10 +482,10 @@ fn insert_prompt(conn: &Connection, p: &Prompt) {
     }
     conn.execute(
         "INSERT INTO prompts \
-         (id,title,description,prompt_type,system_prompt,user_prompt,variables,tags,folder_id,\
+         (id,title,description,prompt_type,system_prompt,user_prompt,variables,tags,agents,models,folder_id,\
           images,videos,is_favorite,is_pinned,current_version,usage_count,source,notes,\
           last_ai_response,created_at,updated_at) \
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20)",
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22)",
         params![
             p.id,
             p.title,
@@ -489,6 +495,8 @@ fn insert_prompt(conn: &Connection, p: &Prompt) {
             p.user_prompt,
             serde_json::to_string(&p.variables).unwrap(),
             serde_json::to_string(&p.tags).unwrap(),
+            serde_json::to_string(&p.agents).unwrap(),
+            serde_json::to_string(&p.models).unwrap(),
             p.folder_id,
             serde_json::to_string(&p.images).unwrap(),
             serde_json::to_string(&p.videos).unwrap(),
@@ -511,9 +519,9 @@ fn insert_prompt_version(conn: &Connection, v: &PromptVersion) {
     conn.execute(
         "INSERT INTO prompt_versions \
          (id,prompt_id,version,system_prompt,user_prompt,variables,title,description,prompt_type,\
-          tags,folder_id,images,videos,is_favorite,is_pinned,source,notes,note,ai_response,\
+          tags,agents,models,folder_id,images,videos,is_favorite,is_pinned,source,notes,note,ai_response,\
           source_action,parent_revision_id,created_at) \
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22)",
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24)",
         params![
             v.id,
             v.prompt_id,
@@ -525,6 +533,8 @@ fn insert_prompt_version(conn: &Connection, v: &PromptVersion) {
             v.description,
             enum_wire(&v.prompt_type),
             serde_json::to_string(&v.tags).unwrap(),
+            serde_json::to_string(&v.agents).unwrap(),
+            serde_json::to_string(&v.models).unwrap(),
             v.folder_id,
             serde_json::to_string(&v.images).unwrap(),
             serde_json::to_string(&v.videos).unwrap(),
