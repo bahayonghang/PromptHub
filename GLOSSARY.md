@@ -47,3 +47,27 @@ _Avoid_: Mention, include, embed
 **Prompt Context Menu**:
 The pointer-anchored or keyboard-triggered (`Shift+F10` or Menu key) action menu opened on a **Prompt** row or card in List or Grid view.
 _Avoid_: Right-click popup, dropdown, action sheet
+
+**Target Agent**:
+An AI agent or coding tool (such as Claude Code, Codex, or Cursor) that a **Prompt** is intended for; a **Prompt** may carry zero or more **Target Agents**.
+_Avoid_: Agent tag, platform, tool label
+
+**Target Model**:
+An AI model (such as GPT-5.4 or Claude Opus 4.6) that a **Prompt** is tuned for; a **Prompt** may carry zero or more **Target Models**.
+_Avoid_: Model tag, LLM label, engine
+
+**Classification**:
+The combined **Target Agent** and **Target Model** assignments attached to a **Prompt** as public organizational metadata.
+_Avoid_: Category, taxonomy, preset group
+
+**Classification Badge**:
+A compact visual indicator on a **Prompt** row, card, or **Prompt Editor** identifying an assigned **Target Agent** or **Target Model**, folding overflow into a count marker.
+_Avoid_: Pill tag, chip label, status badge
+
+**Library Filter Bar**:
+The top-level filter controls in the **Active Library** for narrowing **Prompts** by **Target Agent** or **Target Model** (including unassigned **Prompts**), reflected as removable scope chips.
+_Avoid_: Filter dropdown, search filter header
+
+**Prompt Editor**:
+The modal workspace opened to create or edit an unlocked **Prompt**, presenting its title, **Classification**, content definition, and auxiliary authoring and **Revision** tabs.
+_Avoid_: Edit popup, prompt dialog, detail modal
