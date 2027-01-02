@@ -64,35 +64,54 @@ impl Form {
     pub(super) fn variables(self) -> View {
         let fields = self.draft.variables;
         let count = computed(move || fields.with(Vec::len));
-        let buttons = row()
-            .child(self.button("editor-discover", self.l.discover, move || {
-                let parts = PromptCopy {
-                    user_prompt: self.draft.body.get_untracked(),
-                    system_prompt: Some(self.draft.system.get_untracked()),
-                    messages: self.draft.messages.get_untracked(),
-                    unexpanded: vec![],
-                };
-                fields.update(|fields| complete_variables(&parts, fields));
+        let header = view()
+            .min_w(px(0.))
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(self.section_heading(self.l.variables))
+            .child(
+                row()
+                    .child(self.button("editor-discover", self.l.discover, move || {
+                        let parts = PromptCopy {
+                            user_prompt: self.draft.body.get_untracked(),
+                            system_prompt: Some(self.draft.system.get_untracked()),
+                            messages: self.draft.messages.get_untracked(),
+                            unexpanded: vec![],
+                        };
+                        fields.update(|fields| complete_variables(&parts, fields));
+                    }))
+                    .child(self.button("editor-add-variable", self.l.add, move || {
+                        fields.update(|fields| {
+                            fields.push(Variable {
+                                name: String::new(),
+                                r#type: "text".into(),
+                                default_value: None,
+                                label: None,
+                                options: None,
+                                required: true,
+                            })
+                        });
+                    })),
+            );
+        view()
+            .test_id("editor-variables-pane")
+            .min_w(px(0.))
+            .flex_col()
+            .gap_4()
+            .child(header)
+            .child(dynamic(move || {
+                let mut items = view().min_w(px(0.)).flex_col().gap_4();
+                for index in 0..count.get() {
+                    if index > 0 {
+                        items = items.child(self.divider());
+                    }
+                    items = items.child(self.variable(index));
+                }
+                items
             }))
-            .child(self.button("editor-add-variable", self.l.add, move || {
-                fields.update(|fields| {
-                    fields.push(Variable {
-                        name: String::new(),
-                        r#type: "text".into(),
-                        default_value: None,
-                        label: None,
-                        options: None,
-                        required: true,
-                    })
-                });
-            }));
-        column().child(buttons).child(dynamic(move || {
-            let mut items = column();
-            for index in 0..count.get() {
-                items = items.child(self.variable(index));
-            }
-            items
-        }))
     }
 
     fn variable(self, index: usize) -> View {
@@ -117,45 +136,63 @@ impl Form {
                 },
             )
         };
-        let mut kinds = row();
+        let mut kinds = self
+            .segmented_track()
+            .test_id(&format!("editor-variable-kind-group-{index}"));
         for (kind, caption) in [
             ("text", l.text_mode),
             ("textarea", l.multiline),
             ("number", l.number),
             ("select", l.select),
         ] {
-            kinds = kinds.child(self.choice(
+            kinds = kinds.child(self.segment(
                 &format!("editor-variable-{kind}-{index}"),
                 caption,
                 move || fields.with(|rows| rows.get(index).is_some_and(|f| f.r#type == kind)),
                 move || fields.update(|rows| rows[index].r#type = kind.into()),
             ));
         }
-        kinds = kinds
-            .child(self.choice(
-                &format!("editor-required-{index}"),
-                l.required,
-                move || fields.with(|rows| rows.get(index).is_some_and(|f| f.required)),
-                move || fields.update(|rows| rows[index].required = !rows[index].required),
-            ))
+        let controls = view()
+            .min_w(px(0.))
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(kinds)
             .child(
-                self.button(
-                    &format!("editor-remove-variable-{index}"),
-                    l.remove,
-                    move || {
-                        fields.update(|rows| {
-                            rows.remove(index);
-                        })
-                    },
-                )
-                .label(format!("{} {}", l.remove, index + 1)),
+                row()
+                    .child(self.chip_toggle(
+                        &format!("editor-required-{index}"),
+                        l.required,
+                        move || fields.with(|rows| rows.get(index).is_some_and(|f| f.required)),
+                        move || fields.update(|rows| rows[index].required = !rows[index].required),
+                    ))
+                    .child(
+                        self.quiet_action(
+                            &format!("editor-remove-variable-{index}"),
+                            l.remove,
+                            true,
+                            move || {
+                                fields.update(|rows| {
+                                    rows.remove(index);
+                                })
+                            },
+                        )
+                        .label(format!("{} {}", l.remove, index + 1)),
+                    ),
             );
         let select = computed(move || {
             fields.with(|rows| rows.get(index).is_some_and(|f| f.r#type == "select"))
         });
-        column()
+        view()
+            .min_w(px(0.))
+            .flex_col()
+            .gap_2()
             .child(
                 row()
+                    .items_start()
+                    .gap_3()
                     .child(
                         field(
                             "name",
@@ -165,7 +202,7 @@ impl Form {
                             |v, s| v.name = s.into(),
                         )
                         .flex_1()
-                        .min_w(px(160.)),
+                        .min_w(px(140.)),
                     )
                     .child(
                         field(
@@ -176,10 +213,10 @@ impl Form {
                             |v, s| v.label = (!s.is_empty()).then(|| s.into()),
                         )
                         .flex_1()
-                        .min_w(px(160.)),
+                        .min_w(px(140.)),
                     ),
             )
-            .child(kinds)
+            .child(controls)
             .child(dynamic(move || {
                 select.get().then(|| {
                     field(
@@ -206,7 +243,8 @@ impl Form {
         let loaded = editor.clone();
         let draft_note = dynamic(move || {
             let session = editor.session.borrow();
-            (session.existing.get() && session.dirty()).then(|| text(self.l.preview_note))
+            (session.existing.get() && session.dirty())
+                .then(|| self.muted_note(self.l.preview_note))
         });
         effect(move || {
             refresh.get();
@@ -244,23 +282,31 @@ impl Form {
             });
         });
         let controls = dynamic(move || {
-            let mut inputs = column();
-            for (i, variable) in pane.variables.get().into_iter().enumerate() {
+            let variables = pane.variables.get();
+            if variables.is_empty() {
+                return None;
+            }
+            let mut inputs = view().min_w(px(0.)).flex_col().gap_2();
+            for (i, variable) in variables.into_iter().enumerate() {
                 let name = variable.name;
                 let label = variable.label.unwrap_or_else(|| name.clone());
                 let key = name.clone();
                 let default = variable.default_value.unwrap_or_default();
                 let height = if variable.r#type == "textarea" {
-                    96.
+                    84.
                 } else {
                     0.
                 };
                 let input = self.input(
                     &format!("editor-value-{i}"),
                     label,
-                    move || {
-                        pane.values
-                            .with(|v| v.get(&key).unwrap_or(&default).clone())
+                    {
+                        let key = key.clone();
+                        let default = default.clone();
+                        move || {
+                            pane.values
+                                .with(|v| v.get(&key).unwrap_or(&default).clone())
+                        }
                     },
                     height,
                     {
@@ -268,39 +314,94 @@ impl Form {
                         move |s| pane.edit(&key, s)
                     },
                 );
-                inputs = inputs.child(input);
+                let mut group = view().min_w(px(0.)).flex_col().gap_1().child(input);
                 if let Some(options) = variable.options.filter(|_| variable.r#type == "select") {
                     let mut choices = row();
                     for (j, option) in options.into_iter().enumerate() {
                         let key = name.clone();
-                        choices = choices.child(self.button(
+                        let check_key = name.clone();
+                        let check_default = default.clone();
+                        let check_option = option.clone();
+                        choices = choices.child(self.chip_toggle(
                             &format!("editor-choice-{i}-{j}"),
                             option.clone(),
+                            move || {
+                                pane.values.with(|v| {
+                                    v.get(&check_key)
+                                        .map(String::as_str)
+                                        .unwrap_or(&check_default)
+                                        == check_option
+                                })
+                            },
                             move || {
                                 pane.edit(&key, &option);
                                 refresh.set(());
                             },
                         ));
                     }
-                    inputs = inputs.child(choices);
+                    group = group.child(choices);
                 }
+                inputs = inputs.child(group);
             }
-            inputs
+            Some(
+                scroll()
+                    .flex_shrink_1()
+                    .min_h(px(0.))
+                    .max_h(move || px(220. * self.design.get().scale))
+                    .child(inputs.flex_none().pr_1()),
+            )
         });
-        column()
-            .child(draft_note)
+        let header = view()
+            .flex_none()
+            .min_w(px(0.))
+            .flex_col()
+            .gap_2()
+            .child(
+                view()
+                    .min_w(px(0.))
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(self.section_heading(self.l.preview))
+                    .child(
+                        self.button("editor-refresh-preview", self.l.refresh, move || {
+                            pane.invalidate();
+                            refresh.set(())
+                        }),
+                    ),
+            )
+            .child(draft_note);
+        let output_well = self
+            .reading_well()
+            .test_id("editor-preview-well")
+            .flex_col()
+            .flex_1()
+            .min_h(move || px(140. * self.design.get().scale))
+            .child(
+                self.scroll_pane(view().flex_none().min_w(px(0.)).p_3().child(dynamic(
+                    move || {
+                        pane.rendered.get().map(|s| {
+                            text(s)
+                                .test_id("editor-preview-text")
+                                .max_w_full()
+                                .text_color(move || rgb(self.design.get().colors.ink))
+                        })
+                    },
+                ))),
+            );
+        view()
+            .test_id("editor-preview-pane")
+            .flex_col()
+            .flex_1()
+            .min_h(px(0.))
+            .min_w(px(0.))
+            .gap_3()
+            .p_1()
+            .child(header)
             .child(controls)
-            .child(row().child(
-                self.button("editor-refresh-preview", self.l.refresh, move || {
-                    pane.invalidate();
-                    refresh.set(())
-                }),
-            ))
-            .child(dynamic(move || {
-                pane.rendered
-                    .get()
-                    .map(|s| text(s).test_id("editor-preview-text"))
-            }))
+            .child(output_well)
     }
 }
 

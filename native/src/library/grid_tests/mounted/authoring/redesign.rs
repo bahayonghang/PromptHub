@@ -681,3 +681,813 @@ fn redesigned_editor_localizes_group_headers_disclosure_and_placeholder_in_all_s
         );
     }
 }
+
+fn assert_clean_styles_within(window: &Window, region: Bounds<Points>, context: &str) {
+    for (&tid, style) in &window.text_styles {
+        if in_editor_layer(window, tid)
+            && window
+                .core
+                .measure(tid)
+                .is_some_and(|m| Bounds::new(m.page, m.frame.size).is_contained_within(&region))
+        {
+            assert!(
+                !style.decoration.underline,
+                "{context}: legacy underline detected on text node {:?}",
+                window.text.get(&tid)
+            );
+            assert_ne!(
+                style.font_weight,
+                500,
+                "{context}: forbidden FontWeight::MEDIUM (500) on text node {:?}",
+                window.text.get(&tid)
+            );
+        }
+    }
+}
+
+#[test]
+fn variables_tab_uses_segmented_kinds_chips_gestalt_spacing_and_narrow_reflow() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let id = prompt_create(
+        PromptCreate {
+            title: "Variable parity".into(),
+            user_prompt: "Greet {{who}} in {{city}}".into(),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap()
+    .id;
+
+    let (sender, reading) = tokio::sync::watch::channel(Reading::default());
+    let mut window = Window::with_context(
+        state.state.clone(),
+        by_title(),
+        EngineContext::default().with(reading),
+    );
+    window.key(&format!("prompt-row-{id}"), "Enter");
+    window.until(|w| w.find("editor-body").is_some());
+    window.press("editor-variables");
+    window.until(|w| w.find("editor-discover").is_some());
+    window.press("editor-discover");
+    window.until(|w| w.find("editor-variable-kind-group-1").is_some());
+
+    // Segmented variable kind controls & Required chip toggles have zero underlines or MEDIUM weight.
+    let var_pane = rect(&window, "editor-variables-pane");
+    assert_clean_styles_within(&window, var_pane, "variables tab");
+
+    // Selecting "Choice" via segmented control reveals options input and updates pressed state.
+    window.press("editor-variable-select-0");
+    assert_eq!(
+        window.nodes[&window.id("editor-variable-select-0")]
+            .accessibility
+            .state
+            .pressed,
+        Some(Checked::True)
+    );
+    assert!(window.find("editor-options-0").is_some());
+
+    // Toggle Required chip cleanly without underlines.
+    assert_eq!(
+        window.nodes[&window.id("editor-required-0")]
+            .accessibility
+            .state
+            .pressed,
+        Some(Checked::True)
+    );
+    window.press("editor-required-0");
+    assert_eq!(
+        window.nodes[&window.id("editor-required-0")]
+            .accessibility
+            .state
+            .pressed,
+        Some(Checked::False)
+    );
+
+    // Gestalt spacing: intra-group gap within variable 0 < sibling gap before variable 1.
+    let name0 = rect(&window, "editor-name-0");
+    let kind0 = rect(&window, "editor-variable-kind-group-0");
+    let def0 = rect(&window, "editor-default-0");
+    let kind1 = rect(&window, "editor-variable-kind-group-1");
+    let intra = kind0.origin.y.0 - name0.bottom().0;
+    let sibling = kind1.origin.y.0 - def0.bottom().0;
+    assert!(
+        intra > 0. && sibling > intra,
+        "expected variables Gestalt hierarchy intra ({intra}) < sibling ({sibling})"
+    );
+
+    // Narrow 720x600 viewport and 150% text zoom reflow without horizontal clipping.
+    window.core.set_viewport(size(px(720.), px(600.)));
+    sender.send_replace(Reading {
+        percent: 150,
+        contrast: false,
+    });
+    window.render();
+    let modal = rect(&window, "prompt-editor");
+    for name in [
+        "editor-discover",
+        "editor-add-variable",
+        "editor-variable-text-0",
+        "editor-variable-select-0",
+        "editor-required-0",
+        "editor-remove-variable-0",
+        "editor-name-0",
+        "editor-label-0",
+    ] {
+        let item = rect(&window, name);
+        assert!(
+            item.origin.x >= modal.origin.x && item.right() <= modal.right(),
+            "720x600 @150%: {name} clipped horizontally ({item:?} vs {modal:?})"
+        );
+    }
+}
+
+#[test]
+fn preview_tab_uses_full_height_opaque_reading_well_and_respects_auth_revocation() {
+    use prompthub_core::commands::security::security_unlock;
+
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let password = "preview parity passphrase";
+    security_set_master_password(password.into(), &state).unwrap();
+    let id = prompt_create(
+        PromptCreate {
+            title: "Preview parity".into(),
+            user_prompt: "Hello {{who}}".into(),
+            is_private: Some(true),
+            variables: Some(vec![Variable {
+                name: "who".into(),
+                label: Some("Recipient".into()),
+                r#type: "select".into(),
+                required: true,
+                default_value: Some("Ada".into()),
+                options: Some(vec!["Ada".into(), "Grace".into()]),
+            }]),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap()
+    .id;
+
+    let mut window = Window::with_context(
+        state.state.clone(),
+        by_title(),
+        EngineContext::default()
+            .with(commands::WatchAccess)
+            .with(commands::Workbench(nsh_core::element::Environment {
+                os: nsh_core::platform::Os::Windows,
+                idiom: nsh_core::platform::Idiom::Desktop,
+                ..Default::default()
+            })),
+    );
+    window.key(&format!("prompt-row-{id}"), "Enter");
+    window.until(|w| w.find("editor-body").is_some());
+    window.type_value("editor-body", "Draft hello {{who}}!");
+    window.press("editor-preview");
+    window.until(|w| w.find("editor-preview-text").is_some());
+
+    // Draft substitution works without incrementing usage count.
+    assert_eq!(
+        window.text[&window.id("editor-preview-text")],
+        "Draft hello Ada!"
+    );
+    assert_eq!(prompt_get(id.clone(), &state).unwrap().usage_count, 0);
+
+    // Selecting choice chip updates rendered output and shows pressed state without underlines.
+    window.press("editor-choice-0-1");
+    window.until(|w| {
+        w.find("editor-preview-text")
+            .is_some_and(|n| w.text[&n] == "Draft hello Grace!")
+    });
+    assert_eq!(
+        window.nodes[&window.id("editor-choice-0-1")]
+            .accessibility
+            .state
+            .pressed,
+        Some(Checked::True)
+    );
+    assert_eq!(prompt_get(id.clone(), &state).unwrap().usage_count, 0);
+
+    // Generous full-height opaque reading well eliminates dead blank space at 1200x800 and 720x600.
+    for (width, height, min_well_height) in [(1200., 800., 260.), (720., 600., 140.)] {
+        window.core.set_viewport(size(px(width), px(height)));
+        window.render();
+        let pane = rect(&window, "editor-preview-pane");
+        let well = rect(&window, "editor-preview-well");
+        let modal = rect(&window, "prompt-editor");
+        assert!(
+            well.size.height.0 >= min_well_height,
+            "{width}x{height}: editor-preview-well height {} < {min_well_height}",
+            well.size.height.0
+        );
+        let dead_band = (pane.bottom().0 - well.bottom().0).abs();
+        assert!(
+            dead_band <= 12.,
+            "{width}x{height}: dead band {dead_band}px beneath editor-preview-well"
+        );
+        assert!(well.origin.x >= modal.origin.x && well.right() <= modal.right());
+        assert_clean_styles_within(&window, pane, "preview tab");
+    }
+
+    // Authorization revocation clears private preview immediately even after immediate unlock.
+    security_lock(&state).unwrap();
+    security_unlock(password.into(), &state).unwrap();
+    window.until(|w| w.find("editor-notice").is_some());
+    assert!(window.find("editor-preview-text").is_none());
+    assert!(
+        !window
+            .text
+            .values()
+            .any(|s| s.contains("Draft hello Grace"))
+    );
+}
+
+#[test]
+fn metadata_tab_groups_sections_cleanly_replaces_underlined_choices_and_reflows() {
+    use prompthub_core::commands::folder::folder_create;
+    use prompthub_core::services::folder::CreateFolderInput;
+
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let folder = folder_create(
+        CreateFolderInput {
+            name: "Engineering".into(),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap();
+    let id = prompt_create(
+        PromptCreate {
+            title: "Metadata parity".into(),
+            user_prompt: "Body".into(),
+            tags: Some(vec!["Rust".into(), "rust".into()]),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap()
+    .id;
+
+    let (sender, reading) = tokio::sync::watch::channel(Reading::default());
+    let mut window = Window::with_context(
+        state.state.clone(),
+        by_title(),
+        EngineContext::default().with(reading),
+    );
+    window.key(&format!("prompt-row-{id}"), "Enter");
+    window.until(|w| w.find("editor-body").is_some());
+    window.press("editor-metadata");
+    window.until(|w| w.find("editor-metadata-folder").is_some());
+
+    // All five logical Metadata groups exist with clean vertical separation and zero underlines.
+    let flags = rect(&window, "editor-metadata-flags");
+    let details = rect(&window, "editor-metadata-details");
+    let tags = rect(&window, "editor-metadata-tags");
+    let types = rect(&window, "editor-metadata-types");
+    let folder_sec = rect(&window, "editor-metadata-folder");
+    assert!(flags.bottom() < details.origin.y);
+    assert!(details.bottom() < tags.origin.y);
+    assert!(tags.bottom() < types.origin.y);
+    assert!(types.bottom() < folder_sec.origin.y);
+
+    // Toggle Pin/Favorite chips, built-in type segmented control, and folder chip cleanly.
+    window.press("editor-pin");
+    window.press("editor-favorite");
+    window.press("editor-type-image");
+    window.press(&format!("editor-folder-{}", folder.id));
+    assert_eq!(
+        window.nodes[&window.id("editor-pin")]
+            .accessibility
+            .state
+            .pressed,
+        Some(Checked::True)
+    );
+    assert_eq!(
+        window.nodes[&window.id("editor-type-image")]
+            .accessibility
+            .state
+            .pressed,
+        Some(Checked::True)
+    );
+    assert_eq!(
+        window.nodes[&window.id(&format!("editor-folder-{}", folder.id))]
+            .accessibility
+            .state
+            .pressed,
+        Some(Checked::True)
+    );
+    assert!(window.find("editor-type-segmented").is_some());
+    assert!(window.find("editor-base-segmented").is_some());
+    assert_clean_styles_within(
+        &window,
+        rect(&window, "editor-metadata-pane"),
+        "metadata tab",
+    );
+
+    // Exact case-sensitive tags remain distinct and removable.
+    assert!(window.find("editor-remove-tag-0").is_some());
+    assert!(window.find("editor-remove-tag-1").is_some());
+    window.type_value("editor-tag", "  Rust  ");
+    window.press("editor-add-tag");
+    assert!(window.find("editor-remove-tag-2").is_none());
+    window.type_value("editor-tag", "RUST");
+    window.press("editor-add-tag");
+    assert!(window.find("editor-remove-tag-2").is_some());
+
+    // Custom type creation preserves base-kind semantics.
+    window.press("editor-base-video");
+    window.type_value("editor-custom-name", "Storyboard");
+    window.press("editor-create-type");
+    window.until(|w| w.find("editor-custom-0").is_some());
+    assert_eq!(
+        window.nodes[&window.id("editor-custom-0")]
+            .accessibility
+            .state
+            .pressed,
+        Some(Checked::True)
+    );
+
+    // Narrow 720x600 @150% zoom reflows without horizontal clipping.
+    window.core.set_viewport(size(px(720.), px(600.)));
+    sender.send_replace(Reading {
+        percent: 150,
+        contrast: false,
+    });
+    window.render();
+    let modal = rect(&window, "prompt-editor");
+    for name in [
+        "editor-pin",
+        "editor-favorite",
+        "editor-description",
+        "editor-tag",
+        "editor-add-tag",
+        "editor-type-text",
+        "editor-custom-name",
+        "editor-create-type",
+        "editor-root",
+    ] {
+        let item = rect(&window, name);
+        assert!(
+            item.origin.x >= modal.origin.x && item.right() <= modal.right(),
+            "720x600 @150%: metadata {name} clipped horizontally ({item:?} vs {modal:?})"
+        );
+    }
+
+    // Save and verify exact case-sensitive tags, flags, folder, and custom type persisted.
+    window.press("editor-save");
+    window.until(|w| w.text.values().any(|s| s == "Saved"));
+    let saved = prompt_get(id.clone(), &state).unwrap();
+    assert!(saved.is_pinned && saved.is_favorite);
+    assert_eq!(saved.folder_id.as_deref(), Some(folder.id.as_str()));
+    assert_eq!(saved.tags, ["Rust", "rust", "RUST"]);
+    assert_eq!(saved.prompt_type, prompthub_core::models::PromptType::Video);
+    assert!(saved.type_definition_id.is_some());
+
+    // All 7 locales localize the new Metadata section headings cleanly.
+    for language in prompthub_native::locale::LANGUAGES {
+        let labels = crate::editor::words::Labels::for_tag(language);
+        assert!(!labels.flags.is_empty(), "{language}: empty flags heading");
+        assert!(
+            !labels.details.is_empty(),
+            "{language}: empty details heading"
+        );
+    }
+}
+
+#[test]
+fn media_and_references_tabs_align_controls_preserve_semantics_and_reflow_narrow() {
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let target = prompt_create(
+        PromptCreate {
+            title: "Referenced Target".into(),
+            user_prompt: "Target body".into(),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap()
+    .id;
+    let id = prompt_create(
+        PromptCreate {
+            title: "Media and Refs".into(),
+            user_prompt: "@@Referenced Target@@".into(),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap()
+    .id;
+
+    let (sender, reading) = tokio::sync::watch::channel(Reading::default());
+    let mut window = Window::with_context(
+        state.state.clone(),
+        by_title(),
+        EngineContext::default().with(reading),
+    );
+    window.key(&format!("prompt-row-{id}"), "Enter");
+    window.until(|w| w.find("editor-body").is_some());
+
+    // Media tab layout, style hygiene, permission/SSRF check, and narrow reflow.
+    window.press("editor-media");
+    window.until(|w| w.find("editor-media-pane").is_some());
+    assert_clean_styles_within(&window, rect(&window, "editor-media-pane"), "media tab");
+    window.type_value("editor-image", "shot.png");
+    window.press("editor-add-image");
+    assert!(window.find("editor-remove-image-0").is_some());
+    window.type_value("editor-image-url", "http://127.0.0.1/blocked.png");
+    window.press("editor-download");
+    window.until(|w| {
+        w.text
+            .values()
+            .any(|s| s.starts_with("Could not add that file."))
+    });
+
+    window.core.set_viewport(size(px(720.), px(600.)));
+    sender.send_replace(Reading {
+        percent: 150,
+        contrast: false,
+    });
+    window.render();
+    let modal = rect(&window, "prompt-editor");
+    for name in [
+        "editor-image",
+        "editor-add-image",
+        "editor-choose-image",
+        "editor-video",
+        "editor-choose-video",
+        "editor-image-url",
+        "editor-download",
+        "editor-check-files",
+    ] {
+        let item = rect(&window, name);
+        assert!(
+            item.origin.x >= modal.origin.x && item.right() <= modal.right(),
+            "720x600 @150%: media {name} clipped horizontally ({item:?} vs {modal:?})"
+        );
+    }
+
+    // References tab layout, style hygiene, narrow reflow, outgoing nav guard, and insertion.
+    window.press("editor-references");
+    let outgoing = format!("editor-outgoing-{target}");
+    window.until(|w| {
+        w.find("editor-references-pane").is_some()
+            && w.find(&outgoing).is_some()
+            && w.find(&format!("editor-insert-{target}")).is_some()
+    });
+    assert_clean_styles_within(
+        &window,
+        rect(&window, "editor-references-pane"),
+        "references tab",
+    );
+    for name in [
+        outgoing.as_str(),
+        "editor-reference-search",
+        "editor-find",
+        &format!("editor-insert-{target}"),
+    ] {
+        let item = rect(&window, name);
+        assert!(
+            item.origin.x >= modal.origin.x && item.right() <= modal.right(),
+            "720x600 @150%: references {name} clipped horizontally ({item:?} vs {modal:?})"
+        );
+    }
+    // Dirty draft + outgoing nav -> Cancel restores focus to outgoing link.
+    window.press(&outgoing);
+    window.until(|w| w.find("editor-cancel").is_some());
+    window.press("editor-cancel");
+    assert_eq!(window.focus, Some(window.id(&outgoing)));
+    // Inserting reference returns to Content with the token appended.
+    window.press(&format!("editor-insert-{target}"));
+    window.until(|w| w.find("editor-body").is_some());
+    assert!(
+        window.text[&window.id("editor-body")].contains("@@Referenced Target@@"),
+        "expected inserted reference in editor-body"
+    );
+}
+
+#[test]
+fn history_tab_uses_segmented_revisions_full_height_diff_well_and_reflows() {
+    use prompthub_core::commands::prompt::prompt_update;
+    use prompthub_core::commands::security::security_unlock;
+    use prompthub_core::services::prompt::PromptUpdate;
+
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let password = "history parity passphrase";
+    security_set_master_password(password.into(), &state).unwrap();
+    let id = prompt_create(
+        PromptCreate {
+            title: "History parity".into(),
+            user_prompt: "Initial draft body".into(),
+            is_private: Some(true),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap()
+    .id;
+    prompt_update(
+        id.clone(),
+        PromptUpdate {
+            user_prompt: Some("Updated private body".into()),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap();
+
+    let (sender, reading) = tokio::sync::watch::channel(Reading::default());
+    let mut window = Window::with_context(
+        state.state.clone(),
+        by_title(),
+        EngineContext::default()
+            .with(reading)
+            .with(commands::WatchAccess)
+            .with(commands::Workbench(nsh_core::element::Environment {
+                os: nsh_core::platform::Os::Windows,
+                idiom: nsh_core::platform::Idiom::Desktop,
+                ..Default::default()
+            })),
+    );
+    window.key(&format!("prompt-row-{id}"), "Enter");
+    window.until(|w| w.find("editor-body").is_some());
+    window.press("editor-history");
+    window.until(|w| w.find("history-diff-well").is_some() && w.find("history-added-0").is_some());
+
+    // Segmented revision selector supports keyboard navigation and has zero underlines/MEDIUM weights.
+    assert!(window.find("history-revisions").is_some());
+    assert_clean_styles_within(&window, rect(&window, "editor-history-pane"), "history tab");
+    window.key("history-v2", "ArrowLeft");
+    window.until(|w| w.focus == w.find("history-v1"));
+    assert_eq!(
+        window.nodes[&window.id("history-v1")]
+            .accessibility
+            .state
+            .pressed,
+        Some(Checked::True)
+    );
+    assert!(window.find("history-restore").is_some());
+    window.key("history-v1", "End");
+    window.until(|w| w.focus == w.find("history-v2"));
+
+    // Generous full-height opaque diff reading well eliminates dead blank space at 1200x800 and 720x600.
+    for (width, height, min_well_height) in [(1200., 800., 280.), (720., 600., 140.)] {
+        window.core.set_viewport(size(px(width), px(height)));
+        window.render();
+        let pane = rect(&window, "editor-history-pane");
+        let well = rect(&window, "history-diff-well");
+        let modal = rect(&window, "prompt-editor");
+        assert!(
+            well.size.height.0 >= min_well_height,
+            "{width}x{height}: history-diff-well height {} < {min_well_height}",
+            well.size.height.0
+        );
+        let dead_band = (pane.bottom().0 - well.bottom().0).abs();
+        assert!(
+            dead_band <= 12.,
+            "{width}x{height}: dead band {dead_band}px beneath history-diff-well"
+        );
+        assert!(well.origin.x >= modal.origin.x && well.right() <= modal.right());
+    }
+
+    // Zoomed narrow layout stacks removed/added cleanly without horizontal clipping.
+    sender.send_replace(Reading {
+        percent: 150,
+        contrast: false,
+    });
+    window.render();
+    let modal = rect(&window, "prompt-editor");
+    let removed = rect(&window, "history-removed-0");
+    let added = rect(&window, "history-added-0");
+    assert!(removed.bottom() <= added.origin.y);
+    assert!(added.origin.x >= modal.origin.x && added.right() <= modal.right());
+
+    // Authorization revocation immediately clears private revision diff content.
+    security_lock(&state).unwrap();
+    security_unlock(password.into(), &state).unwrap();
+    window.until(|w| w.find("editor-notice").is_some());
+    assert!(window.find("history-diff-well").is_none());
+    assert!(
+        !window
+            .text
+            .values()
+            .any(|s| s.contains("Updated private body"))
+    );
+}
+
+#[test]
+fn playground_tabs_controls_and_rows_honor_design_atlas_and_reflow_narrow() {
+    use prompthub_core::{
+        commands::evaluation as api,
+        models::{EvaluatorInput, ExecutionProfileInput, TestCaseInput, TestSetInput},
+    };
+    use serde_json::json;
+
+    let root = tempfile::tempdir().unwrap();
+    let state = startup::open(root.path()).unwrap();
+    let id = prompt_create(
+        PromptCreate {
+            title: "Playground parity".into(),
+            user_prompt: "Hello {{who}}".into(),
+            variables: Some(vec![Variable {
+                name: "who".into(),
+                label: Some("Person".into()),
+                r#type: "select".into(),
+                required: true,
+                default_value: Some("Ada".into()),
+                options: Some(vec!["Ada".into(), "Grace".into()]),
+            }]),
+            ..Default::default()
+        },
+        &state,
+    )
+    .unwrap()
+    .id;
+    api::profile_save(
+        ExecutionProfileInput {
+            profile_id: None,
+            name: "Local Echo".into(),
+            provider: "mock".into(),
+            endpoint: None,
+            model: "local".into(),
+            parameters: json!({}),
+            credential: None,
+        },
+        &state,
+    )
+    .unwrap();
+    api::test_set_save(
+        TestSetInput {
+            id: None,
+            name: "Greetings".into(),
+            cases: vec![TestCaseInput {
+                id: None,
+                name: "Ada".into(),
+                inputs: [("who".into(), "Ada".into())].into(),
+                expected_output: Some("Hello Ada".into()),
+                annotations: json!({}),
+            }],
+        },
+        &state,
+    )
+    .unwrap();
+    api::evaluator_create(
+        EvaluatorInput {
+            name: "Tone".into(),
+            kind: "manual".into(),
+            config: json!({}),
+        },
+        &state,
+    )
+    .unwrap();
+
+    let (sender, reading) = tokio::sync::watch::channel(Reading::default());
+    let mut window = Window::with_context(
+        state.state.clone(),
+        by_title(),
+        EngineContext::default().with(reading),
+    );
+    window.key(&format!("prompt-row-{id}"), "Enter");
+    window.until(|w| w.find("editor-playground").is_some());
+    window.press("editor-playground");
+    window.until(|w| w.find("play-setup").is_some());
+
+    // 1. Playground sub-tabs use Native Glass horizontal tab styling (no underlines, no MEDIUM)
+    // and preserve ArrowRight/Home/End keyboard navigation.
+    assert!(window.find("play-tabs").is_some());
+    assert_eq!(
+        rect(&window, "play-setup-marker").size.height,
+        px(2.),
+        "active horizontal tab must use a 2px bottom focus bar"
+    );
+    assert_clean_styles_within(
+        &window,
+        rect(&window, "editor-playground-pane"),
+        "play setup",
+    );
+    window.press("play-run");
+    window.until(|w| w.find("play-result").is_some());
+    assert_clean_styles_within(
+        &window,
+        rect(&window, "editor-playground-pane"),
+        "play setup result",
+    );
+
+    // 2. Profiles sub-tab: chip selector + segmented offline/remote switch, zero underlines.
+    window.key("play-setup", "ArrowRight");
+    assert_eq!(window.focus, Some(window.id("play-profiles")));
+    window.until(|w| w.find("play-provider-segmented").is_some());
+    assert_clean_styles_within(
+        &window,
+        rect(&window, "editor-playground-pane"),
+        "play profiles",
+    );
+
+    // 3. Run history sub-tab: segmented status filter + full-width list_option with 3px leading bar.
+    window.key("play-profiles", "ArrowRight");
+    assert_eq!(window.focus, Some(window.id("play-history")));
+    window.until(|w| w.find("play-record-0").is_some());
+    assert!(window.find("play-status-segmented").is_some());
+    window.press("play-record-0");
+    window.until(|w| w.find("play-result").is_some());
+    assert_eq!(
+        rect(&window, "play-record-0-marker").size.width,
+        px(3.),
+        "selected history row must use a 3px leading bar"
+    );
+    assert_eq!(
+        window.nodes[&window.id("play-record-0")]
+            .accessibility
+            .state
+            .pressed,
+        Some(Checked::True)
+    );
+    assert_clean_styles_within(
+        &window,
+        rect(&window, "editor-playground-pane"),
+        "play history",
+    );
+
+    // 4. Test sets sub-tab: evaluator disclosure + segmented kind/operator controls, zero underlines.
+    window.press("play-sets");
+    window.until(|w| w.find("sets-evaluator").is_some());
+    window.press("sets-evaluator");
+    window.until(|w| w.find("sets-kind-segmented").is_some());
+    window.press("sets-kind-numeric");
+    window.until(|w| w.find("sets-operator-segmented").is_some());
+    assert_clean_styles_within(
+        &window,
+        rect(&window, "editor-playground-pane"),
+        "play sets",
+    );
+
+    // 5. Matrix sub-tab: chip setup + full-width matrix-cell-0 with 3px leading bar + segmented review & manual decision.
+    window.press("play-matrix");
+    window.until(|w| w.find("matrix-set-0").is_some());
+    assert_clean_styles_within(
+        &window,
+        rect(&window, "editor-playground-pane"),
+        "play matrix setup",
+    );
+    for control in [
+        "matrix-set-0",
+        "matrix-revision-0",
+        "matrix-profile-0",
+        "matrix-evaluator-0",
+        "matrix-run",
+    ] {
+        window.press(control);
+    }
+    window.until(|w| w.find("matrix-cell-0").is_some());
+    window.key("matrix-cell-0", "Enter");
+    assert_eq!(
+        rect(&window, "matrix-cell-0-marker").size.width,
+        px(3.),
+        "picked matrix cell row must use a 3px leading bar"
+    );
+    assert!(window.find("review-mode-segmented").is_some());
+    assert!(window.find("review-decision-0").is_some());
+    assert_clean_styles_within(
+        &window,
+        rect(&window, "editor-playground-pane"),
+        "play matrix results",
+    );
+
+    // 6. Labels sub-tab: segmented evaluated version bar, keyboard nav, zero underlines.
+    window.press("play-labels");
+    window.until(|w| w.find("labels-revisions").is_some() && w.find("labels-v1").is_some());
+    assert_clean_styles_within(
+        &window,
+        rect(&window, "editor-playground-pane"),
+        "play labels",
+    );
+
+    // 7. Narrow 720x600 @150% zoom reflows Playground sub-tabs & controls without horizontal clipping.
+    window.core.set_viewport(size(px(720.), px(600.)));
+    sender.send_replace(Reading {
+        percent: 150,
+        contrast: false,
+    });
+    window.render();
+    let modal = rect(&window, "prompt-editor");
+    for name in [
+        "play-setup",
+        "play-profiles",
+        "play-history",
+        "play-sets",
+        "play-matrix",
+        "play-labels",
+        "labels-v1",
+        "labels-set-baseline",
+    ] {
+        let item = rect(&window, name);
+        assert!(
+            item.origin.x >= modal.origin.x && item.right() <= modal.right(),
+            "720x600 @150%: playground {name} clipped horizontally ({item:?} vs {modal:?})"
+        );
+    }
+}

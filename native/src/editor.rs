@@ -1,7 +1,7 @@
 mod form;
 mod mode;
 mod session;
-mod words;
+pub(crate) mod words;
 
 use std::{cell::RefCell, rc::Rc};
 

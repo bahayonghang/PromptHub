@@ -78,37 +78,16 @@ impl Cells {
     pub(super) fn switcher(self) -> View {
         let w = self.words;
         let play = self.matrix.play;
-        let mut bar = row().child(
-            text(move || {
-                let ids = self
-                    .picks
-                    .get()
-                    .into_iter()
-                    .flatten()
-                    .map(|i| (i + 1).to_string())
-                    .collect::<Vec<_>>();
-                format!(
-                    "{}: {}",
-                    w.selected,
-                    if ids.is_empty() {
-                        play.form.l.none.into()
-                    } else {
-                        ids.join(", ")
-                    }
-                )
-            })
-            .test_id("review-picked")
-            .accessibility_live_region(|| LiveRegion::Polite),
-        );
+        let mut mode_track = play.form.segmented_track().test_id("review-mode-segmented");
         for (id, caption, mode) in [
             ("review-cell", w.cell, Mode::Cell),
             ("review-outputs", w.outputs, Mode::Outputs),
             ("review-inputs", w.inputs, Mode::Inputs),
             ("review-checks", w.checks, Mode::Checks),
         ] {
-            bar = bar.child(
+            mode_track = mode_track.child(
                 play.form
-                    .choice(
+                    .segment(
                         id,
                         caption,
                         move || self.mode.get() == mode,
@@ -123,7 +102,32 @@ impl Cells {
                     }),
             );
         }
-        bar
+        row()
+            .child(
+                text(move || {
+                    let ids = self
+                        .picks
+                        .get()
+                        .into_iter()
+                        .flatten()
+                        .map(|i| (i + 1).to_string())
+                        .collect::<Vec<_>>();
+                    format!(
+                        "{}: {}",
+                        w.selected,
+                        if ids.is_empty() {
+                            play.form.l.none.into()
+                        } else {
+                            ids.join(", ")
+                        }
+                    )
+                })
+                .text_sm()
+                .tabular_nums()
+                .test_id("review-picked")
+                .accessibility_live_region(|| LiveRegion::Polite),
+            )
+            .child(mode_track)
     }
 
     pub(super) fn show(self, mode: Mode) {
@@ -202,7 +206,7 @@ impl Cells {
                 .disabled(self.matrix.play.busy);
             body = body.child(
                 form.lane().child(row().child(open)).child(
-                    view()
+                    form.reading_well()
                         .test_id(&format!("review-{prefix}-{index}"))
                         .accessible(true)
                         .role(AccessibilityRole::Text)
@@ -212,7 +216,7 @@ impl Cells {
                         .focus_visible(|s| {
                             s.outline(px(2.))
                                 .outline_offset(px(2.))
-                                .outline_color(move || rgb(form.design.get().colors.accent))
+                                .outline_color(move || rgb(form.design.get().colors.focus()))
                         })
                         .capture_keys(KeyCapture::keys(keys.into_iter().map(|key| Keystroke {
                             key,
@@ -232,7 +236,6 @@ impl Cells {
                             form.scroll.scroll_to(point(px(0.), px(next)), false);
                         })
                         .p_3()
-                        .bg(move || rgb(form.design.get().colors.well()))
                         .child(text(value).font_family(CODE_FONT).max_w_full()),
                 ),
             );

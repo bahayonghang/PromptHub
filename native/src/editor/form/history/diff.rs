@@ -71,6 +71,7 @@ pub(super) fn changes(
                 block = block.child(
                     form.lane()
                         .test_id(&format!("history-{id}-{}", fields.len()))
+                        .rounded(px(6.))
                         .bg(move || rgb(form.design.get().colors.well()))
                         .p_3()
                         .accessible(true)
@@ -81,7 +82,7 @@ pub(super) fn changes(
                         .focus_visible(|s| {
                             s.outline(px(2.))
                                 .outline_offset(px(2.))
-                                .outline_color(move || rgb(form.design.get().colors.accent))
+                                .outline_color(move || rgb(form.design.get().colors.focus()))
                         })
                         .capture_keys(KeyCapture::keys(keys.into_iter().map(|key| Keystroke {
                             key,
@@ -175,6 +176,8 @@ pub(super) fn changes(
             );
         }
     }
+    // Ordered list-valued fields. Wave 3 (#104) appends Target Agents and Target
+    // Models here without changing the diff well layout.
     let old_refs = before.map(references).unwrap_or_default();
     let new_refs = references(after);
     for (name, old, new) in [
@@ -255,11 +258,21 @@ pub(super) fn changes(
         Some(boolean(after.is_favorite)),
     );
     if fields.is_empty() {
-        return column().child(text(h.same));
+        return view()
+            .min_w(px(0.))
+            .flex_col()
+            .child(form.muted_note(h.same));
     }
-    fields
-        .into_iter()
-        .fold(column().test_id("history-diff"), |view, field| {
-            view.child(field)
-        })
+    let mut diff_list = view()
+        .test_id("history-diff")
+        .min_w(px(0.))
+        .flex_col()
+        .gap_3();
+    for (i, field) in fields.into_iter().enumerate() {
+        if i > 0 {
+            diff_list = diff_list.child(form.divider());
+        }
+        diff_list = diff_list.child(field);
+    }
+    diff_list
 }

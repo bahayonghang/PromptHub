@@ -9,8 +9,8 @@ use super::{
 };
 use crate::{
     controls::{
-        InputSizing, action, bind_multiline_tab_traversal, choice_feedback, dialog_button,
-        focus_ref, text_input,
+        InputSizing, bind_multiline_tab_traversal, choice_feedback, dialog_button, focus_ref,
+        text_input,
     },
     design::Design,
     workbench::rail,
@@ -189,13 +189,335 @@ impl Form {
         press: impl Fn() + 'static,
     ) -> View {
         let caption = caption.into();
-        action(caption.clone(), caption, self.design, move || {
-            if self.live() && !self.composing.get_untracked() {
-                press();
-            }
+        let design = self.design;
+        view()
+            .test_id(id)
+            .element_ref(&focus_ref())
+            .accessible(true)
+            .focusable(true)
+            .role(AccessibilityRole::Button)
+            .label(caption.clone())
+            .disabled(move || self.status.get().frozen())
+            .disabled_style(|s| {
+                s.bg(move || {
+                    let c = design.get().colors;
+                    rgb(if c.high_contrast() { c.sheet } else { c.well() })
+                })
+            })
+            .on_press(move || {
+                if self.live() && !self.composing.get_untracked() {
+                    press();
+                }
+            })
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .min_h(px(32.))
+            .max_w_full()
+            .px_3()
+            .py_1()
+            .rounded(px(6.))
+            .bg(move || {
+                let c = design.get().colors;
+                rgb(if c.high_contrast() {
+                    c.sheet
+                } else {
+                    c.control()
+                })
+            })
+            .map(|item| choice_feedback(item, design))
+            .border_color(move || {
+                let c = design.get().colors;
+                rgb(if c.high_contrast() { c.edge() } else { c.line })
+            })
+            .hover(|s| {
+                s.border_color(move || {
+                    let c = design.get().colors;
+                    rgb(if c.high_contrast() { c.edge() } else { c.line })
+                })
+            })
+            .child(
+                text(caption)
+                    .text_sm()
+                    .max_w_full()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(move || rgb(design.get().colors.ink)),
+            )
+    }
+
+    pub(super) fn primary_button(
+        self,
+        id: &str,
+        caption: impl Into<SharedString>,
+        press: impl Fn() + 'static,
+    ) -> View {
+        let caption = caption.into();
+        let design = self.design;
+        view()
+            .test_id(id)
+            .element_ref(&focus_ref())
+            .accessible(true)
+            .focusable(true)
+            .role(AccessibilityRole::Button)
+            .label(caption.clone())
+            .disabled(move || self.status.get().frozen())
+            .on_press(move || {
+                if self.live() && !self.composing.get_untracked() {
+                    press();
+                }
+            })
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .min_h(px(32.))
+            .max_w_full()
+            .px_3()
+            .py_1()
+            .rounded(px(6.))
+            .bg(move || rgb(design.get().colors.focus()))
+            .border_1()
+            .border_color(move || rgb(design.get().colors.focus()))
+            .text_color(move || rgb(design.get().colors.on_accent()))
+            .disabled_style(|s| {
+                s.bg(move || {
+                    let c = design.get().colors;
+                    rgb(if c.high_contrast() { c.sheet } else { c.well() })
+                })
+                .border_color(move || {
+                    let c = design.get().colors;
+                    rgb(if c.high_contrast() { c.edge() } else { c.line })
+                })
+                .text_color(move || {
+                    let c = design.get().colors;
+                    rgb(if c.high_contrast() {
+                        c.ink
+                    } else {
+                        c.panel_caption(c.muted)
+                    })
+                })
+            })
+            .active(|s| {
+                s.outline(px(1.))
+                    .outline_offset(px(-2.))
+                    .outline_color(move || rgb(design.get().colors.on_accent()))
+            })
+            .focus_visible(|s| {
+                s.outline(px(2.))
+                    .outline_offset(px(2.))
+                    .outline_color(move || rgb(design.get().colors.focus()))
+            })
+            .child(
+                text(caption)
+                    .text_sm()
+                    .max_w_full()
+                    .font_weight(FontWeight::SEMIBOLD),
+            )
+    }
+
+    pub(super) fn chip_toggle(
+        self,
+        id: &str,
+        caption: impl Into<SharedString>,
+        selected: impl Fn() -> bool + 'static,
+        press: impl Fn() + 'static,
+    ) -> View {
+        let caption = caption.into();
+        let selected = computed(selected);
+        let design = self.design;
+        view()
+            .test_id(id)
+            .element_ref(&focus_ref())
+            .accessible(true)
+            .focusable(true)
+            .role(AccessibilityRole::Button)
+            .label(caption.clone())
+            .accessibility_state(move || AccessibilityState {
+                pressed: Some(if selected.get() {
+                    Checked::True
+                } else {
+                    Checked::False
+                }),
+                ..Default::default()
+            })
+            .disabled(move || self.status.get().frozen())
+            .on_press(move || {
+                if self.live() && !self.composing.get_untracked() {
+                    press();
+                }
+            })
+            .relative()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .min_h(px(32.))
+            .max_w_full()
+            .px_3()
+            .py_1()
+            .rounded(px(6.))
+            .bg(move || {
+                let c = design.get().colors;
+                rgb(if selected.get() {
+                    c.rail
+                } else if c.high_contrast() {
+                    c.sheet
+                } else {
+                    c.well()
+                })
+            })
+            .map(|item| choice_feedback(item, design))
+            .border_color(move || {
+                let c = design.get().colors;
+                rgb(if selected.get() {
+                    c.focus()
+                } else if c.high_contrast() {
+                    c.edge()
+                } else {
+                    c.line
+                })
+            })
+            .hover(|s| {
+                s.border_color(move || {
+                    let c = design.get().colors;
+                    rgb(if selected.get() {
+                        c.focus()
+                    } else if c.high_contrast() {
+                        c.edge()
+                    } else {
+                        c.line
+                    })
+                })
+                .aria_pressed(|s| s.bg(move || rgb(design.get().colors.rail)))
+            })
+            .child(
+                view()
+                    .absolute()
+                    .bottom(px(1.))
+                    .left(px(8.))
+                    .right(px(8.))
+                    .h(px(2.))
+                    .rounded(px(1.))
+                    .style_when(selected, |s| s.bg(move || rgb(design.get().colors.focus()))),
+            )
+            .child(
+                text(caption)
+                    .text_sm()
+                    .max_w_full()
+                    .text_color(move || rgb(design.get().colors.ink))
+                    .style_when(selected, |s| s.font_weight(FontWeight::SEMIBOLD)),
+            )
+    }
+
+    pub(super) fn list_option(
+        self,
+        id: &str,
+        caption: impl Into<SharedString>,
+        selected: impl Fn() -> bool + 'static,
+        press: impl Fn() + 'static,
+    ) -> View {
+        let caption = caption.into();
+        let selected = computed(selected);
+        let design = self.design;
+        view()
+            .test_id(id)
+            .element_ref(&focus_ref())
+            .accessible(true)
+            .focusable(true)
+            .role(AccessibilityRole::Button)
+            .label(caption.clone())
+            .accessibility_state(move || AccessibilityState {
+                pressed: Some(if selected.get() {
+                    Checked::True
+                } else {
+                    Checked::False
+                }),
+                ..Default::default()
+            })
+            .disabled(move || self.status.get().frozen())
+            .on_press(move || {
+                if self.live() && !self.composing.get_untracked() {
+                    press();
+                }
+            })
+            .relative()
+            .w_full()
+            .max_w_full()
+            .flex_row()
+            .items_center()
+            .justify_start()
+            .min_h(px(36.))
+            .pl_3()
+            .pr_3()
+            .py_2()
+            .rounded(px(6.))
+            .bg(move || {
+                if selected.get() {
+                    rgb(design.get().colors.rail).into()
+                } else {
+                    AdaptiveColor::TRANSPARENT
+                }
+            })
+            .map(|item| choice_feedback(item, design))
+            .hover(|s| s.aria_pressed(|s| s.bg(move || rgb(design.get().colors.rail))))
+            .child(
+                view()
+                    .test_id(&format!("{id}-marker"))
+                    .absolute()
+                    .left(px(0.))
+                    .w(px(3.))
+                    .h(px(16.))
+                    .rounded(px(2.))
+                    .style_when(selected, |s| s.bg(move || rgb(design.get().colors.focus()))),
+            )
+            .child(
+                text(caption)
+                    .text_sm()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .max_w_full()
+                    .text_color(move || rgb(design.get().colors.ink))
+                    .style_when(selected, |s| s.font_weight(FontWeight::SEMIBOLD)),
+            )
+    }
+
+    pub(super) fn divider(self) -> View {
+        view()
+            .flex_none()
+            .w_full()
+            .h(px(1.))
+            .bg(move || rgb(self.design.get().colors.line))
+    }
+
+    pub(super) fn reading_well(self) -> View {
+        let design = self.design;
+        view()
+            .min_w(px(0.))
+            .rounded(px(6.))
+            .bg(move || rgb(design.get().colors.sheet))
+            .border_1()
+            .border_color(move || {
+                let c = design.get().colors;
+                rgb(if c.high_contrast() { c.edge() } else { c.line })
+            })
+    }
+
+    pub(super) fn muted_note(self, caption: impl IntoReactive<SharedString>) -> Text {
+        let design = self.design;
+        text(caption).text_sm().text_color(move || {
+            let c = design.get().colors;
+            rgb(c.panel_caption(c.muted))
         })
-        .test_id(id)
-        .disabled(move || self.status.get().frozen())
+    }
+
+    pub(super) fn scroll_pane(self, child: impl IntoElement) -> Scroll {
+        scroll()
+            .test_id("editor-scroll")
+            .element_ref(&self.scroll)
+            .on_scroll(move |event: &ScrollEvent| {
+                self.offset.replace(event.offset.y.0);
+            })
+            .min_h(px(0.))
+            .flex_1()
+            .child(child)
     }
 
     pub(super) fn navigation(
@@ -380,8 +702,10 @@ impl Form {
         let design = self.design;
         view()
             .flex_row()
+            .flex_wrap()
             .items_center()
             .flex_none()
+            .max_w_full()
             .gap_1()
             .p_1()
             .rounded(px(8.))
@@ -632,83 +956,6 @@ impl Form {
             .child(utilities)
     }
 
-    fn choice(
-        self,
-        id: &str,
-        caption: impl Into<SharedString>,
-        selected: impl Fn() -> bool + 'static,
-        press: impl Fn() + 'static,
-    ) -> View {
-        self.option(id, caption, AccessibilityRole::Button, selected, press)
-    }
-
-    fn option(
-        self,
-        id: &str,
-        caption: impl Into<SharedString>,
-        role: AccessibilityRole,
-        selected: impl Fn() -> bool + 'static,
-        press: impl Fn() + 'static,
-    ) -> View {
-        let caption = caption.into();
-        let selected = computed(selected);
-        let tab = role == AccessibilityRole::Tab;
-        let design = self.design;
-        view()
-            .test_id(id)
-            .element_ref(&focus_ref())
-            .accessible(true)
-            .focusable(true)
-            .role(role)
-            .label(caption.clone())
-            .accessibility_state(move || {
-                let current = selected.get();
-                AccessibilityState {
-                    selected: tab && current,
-                    pressed: (!tab).then_some(if current {
-                        Checked::True
-                    } else {
-                        Checked::False
-                    }),
-                    ..Default::default()
-                }
-            })
-            .disabled(move || self.status.get().frozen())
-            .on_press(move || {
-                if self.live() && !self.composing.get_untracked() {
-                    press();
-                }
-            })
-            .items_center()
-            .justify_center()
-            .max_w_full()
-            .px_2()
-            .py_2()
-            .rounded(px(6.))
-            .bg(move || {
-                let c = design.get().colors;
-                rgb(if selected.get() {
-                    c.rail
-                } else if tab {
-                    c.sheet
-                } else {
-                    c.control()
-                })
-            })
-            .map(|tab| choice_feedback(tab, design))
-            .hover(|s| s.aria_pressed(|s| s.bg(move || rgb(design.get().colors.rail))))
-            .child(
-                text(caption)
-                    .max_w_full()
-                    .text_center()
-                    .text_color(move || rgb(design.get().colors.ink))
-                    .style_when(selected, |s| {
-                        s.text_color(move || rgb(design.get().colors.accent))
-                            .underline()
-                    }),
-            )
-    }
-
     fn tabs<T: Copy + Eq + 'static, const N: usize>(
         self,
         list: View,
@@ -718,6 +965,7 @@ impl Form {
         busy: impl Fn() -> bool + Copy + 'static,
         select: impl Fn(T) + Copy + 'static,
     ) -> View {
+        let design = self.design;
         let stops = stored(entries.map(|(_, _, page)| (page, focus_ref())));
         let disabled = move || self.status.get().frozen() || busy();
         let activate = move |index: usize| {
@@ -739,32 +987,81 @@ impl Form {
                 Key::Home,
                 Key::End,
             ];
+            let selected = computed(move || current.get() == page);
             list = list.child(
-                self.option(
-                    id,
-                    name,
-                    AccessibilityRole::Tab,
-                    move || current.get() == page,
-                    move || activate(i),
-                )
-                .disabled(disabled)
-                .element_ref(&stops.with(|items| items[i].1))
-                .accessibility_controls(panel)
-                .capture_keys(KeyCapture::keys(keys.into_iter().map(|key| Keystroke {
-                    key,
-                    modifiers: Default::default(),
-                })))
-                .on_key_down(move |event: &KeyEvent| {
-                    if event.default_prevented && !event.is_composing {
-                        match event.key.as_str() {
-                            "ArrowLeft" | "ArrowUp" => activate((i + N - 1) % N),
-                            "ArrowRight" | "ArrowDown" => activate((i + 1) % N),
-                            "Home" => activate(0),
-                            "End" => activate(N - 1),
-                            _ => {}
+                view()
+                    .test_id(id)
+                    .element_ref(&stops.with(|items| items[i].1))
+                    .accessible(true)
+                    .focusable(true)
+                    .role(AccessibilityRole::Tab)
+                    .label(name)
+                    .accessibility_controls(panel)
+                    .accessibility_state(move || AccessibilityState {
+                        selected: selected.get(),
+                        ..Default::default()
+                    })
+                    .disabled(disabled)
+                    .on_press(move || activate(i))
+                    .capture_keys(KeyCapture::keys(keys.into_iter().map(|key| Keystroke {
+                        key,
+                        modifiers: Default::default(),
+                    })))
+                    .on_key_down(move |event: &KeyEvent| {
+                        if event.default_prevented && !event.is_composing {
+                            match event.key.as_str() {
+                                "ArrowLeft" | "ArrowUp" => activate((i + N - 1) % N),
+                                "ArrowRight" | "ArrowDown" => activate((i + 1) % N),
+                                "Home" => activate(0),
+                                "End" => activate(N - 1),
+                                _ => {}
+                            }
                         }
-                    }
-                }),
+                    })
+                    .relative()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .min_h(px(34.))
+                    .max_w_full()
+                    .px_3()
+                    .py_1()
+                    .rounded(px(6.))
+                    .bg(move || {
+                        if selected.get() {
+                            rgb(design.get().colors.rail).into()
+                        } else {
+                            AdaptiveColor::TRANSPARENT
+                        }
+                    })
+                    .map(|tab| choice_feedback(tab, design))
+                    .child(
+                        view()
+                            .test_id(&format!("{id}-marker"))
+                            .absolute()
+                            .bottom(px(0.))
+                            .left(px(6.))
+                            .right(px(6.))
+                            .h(px(2.))
+                            .rounded(px(1.))
+                            .style_when(selected, |s| {
+                                s.bg(move || rgb(design.get().colors.focus()))
+                            }),
+                    )
+                    .child(
+                        text(name)
+                            .text_sm()
+                            .max_w_full()
+                            .text_color(move || {
+                                let c = design.get().colors;
+                                rgb(if selected.get() {
+                                    c.ink
+                                } else {
+                                    c.panel_caption(c.muted)
+                                })
+                            })
+                            .style_when(selected, |s| s.font_weight(FontWeight::SEMIBOLD)),
+                    ),
             );
         }
         list
@@ -970,28 +1267,36 @@ impl Form {
             let drafts = playground::Drafts::new();
             let editor = editor.clone();
             dynamic(move || {
-                let pane = match self.page.get() {
-                    Page::Definition => return None,
-                    Page::Variables => self.variables(),
-                    Page::Metadata => self.metadata(editor.clone()),
-                    Page::Playground => self.playground(editor.clone(), drafts),
-                    Page::Media => self.media(editor.clone()),
-                    Page::References => self.references(editor.clone()),
-                    Page::Preview => self.preview(editor.clone()),
-                    Page::History => self.history(editor.clone(), history, selected),
-                };
                 self.offset.replace(0.);
-                Some(
-                    scroll()
-                        .test_id("editor-scroll")
-                        .element_ref(&self.scroll)
-                        .on_scroll(move |event: &ScrollEvent| {
-                            self.offset.replace(event.offset.y.0);
-                        })
-                        .min_h(px(0.))
-                        .flex_1()
-                        .child(pane.flex_none().p_1()),
-                )
+                let page = self.page.get();
+                match page {
+                    Page::Definition => None,
+                    Page::Preview => Some(self.preview(editor.clone()).into_element()),
+                    Page::History => Some(
+                        self.history(editor.clone(), history, selected)
+                            .into_element(),
+                    ),
+                    Page::Variables => Some(
+                        self.scroll_pane(self.variables().flex_none().p_1())
+                            .into_element(),
+                    ),
+                    Page::Metadata => Some(
+                        self.scroll_pane(self.metadata(editor.clone()).flex_none().p_1())
+                            .into_element(),
+                    ),
+                    Page::Playground => Some(
+                        self.scroll_pane(self.playground(editor.clone(), drafts).flex_none().p_1())
+                            .into_element(),
+                    ),
+                    Page::Media => Some(
+                        self.scroll_pane(self.media(editor.clone()).flex_none().p_1())
+                            .into_element(),
+                    ),
+                    Page::References => Some(
+                        self.scroll_pane(self.references(editor.clone()).flex_none().p_1())
+                            .into_element(),
+                    ),
+                }
             })
         });
         view()

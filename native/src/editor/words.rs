@@ -22,6 +22,8 @@ crate::catalog!(
     chat_required,
     pin,
     favorite,
+    flags,
+    details,
     folder,
     root,
     tags,

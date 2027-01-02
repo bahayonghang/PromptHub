@@ -166,7 +166,7 @@ impl Matrix {
     fn toggle(self, picks: Picks, index: usize, id: &str, caption: String) -> View {
         let play = self.play;
         play.form
-            .choice(
+            .chip_toggle(
                 id,
                 caption,
                 move || picks.with(|p| p.contains(&index)),
@@ -186,14 +186,18 @@ impl Matrix {
     fn setup(self) -> View {
         let play = self.play;
         let w = self.words;
-        let mut body = column().child(text(play.w.saved_only));
+        let mut body = view()
+            .min_w(px(0.))
+            .flex_col()
+            .gap_4()
+            .child(play.form.muted_note(play.w.saved_only));
         let catalog = self.catalog.with(|data| data.clone());
-        let mut sets = row().child(label(w.test_set));
+        let mut sets_row = row();
         for (i, set) in catalog.sets.iter().enumerate() {
             let empty = set.cases.is_empty();
-            sets = sets.child(
+            sets_row = sets_row.child(
                 play.form
-                    .choice(
+                    .chip_toggle(
                         &format!("matrix-set-{i}"),
                         format!("{} · {}: {}", set.name, w.cases, set.cases.len()),
                         move || self.set.get() == Some(i),
@@ -206,35 +210,55 @@ impl Matrix {
                     .disabled(move || empty || play.busy.get()),
             );
         }
-        let mut revisions = row().child(label(play.w.revision));
+        let sets = view()
+            .min_w(px(0.))
+            .flex_col()
+            .gap_2()
+            .child(play.form.section_heading(w.test_set))
+            .child(sets_row);
+        let mut revisions_row = row();
         for (i, r) in catalog.revisions.iter().enumerate() {
             if r.private && !play.access.is_unlocked() {
-                revisions = revisions.child(text(format!("v{} · {}", r.version, play.w.unlock)));
+                revisions_row = revisions_row.child(
+                    play.form
+                        .muted_note(format!("v{} · {}", r.version, play.w.unlock)),
+                );
                 continue;
             }
-            revisions = revisions.child(self.toggle(
+            revisions_row = revisions_row.child(self.toggle(
                 self.revisions,
                 i,
                 &format!("matrix-revision-{i}"),
                 format!("v{}", r.version),
             ));
         }
+        let revisions = view()
+            .min_w(px(0.))
+            .flex_col()
+            .gap_2()
+            .child(play.form.section_heading(play.w.revision))
+            .child(revisions_row);
         let profiles = play.profiles.with_untracked(|items| {
-            let mut profiles = row().child(label(play.w.profiles));
+            let mut profiles_row = row();
             for (i, p) in items.iter().enumerate() {
                 let destination = p.endpoint.as_deref().unwrap_or(play.w.offline);
-                profiles = profiles.child(self.toggle(
+                profiles_row = profiles_row.child(self.toggle(
                     self.profiles,
                     i,
                     &format!("matrix-profile-{i}"),
                     format!("{} v{} · {} · {destination}", p.name, p.revision, p.model),
                 ));
             }
-            profiles
+            view()
+                .min_w(px(0.))
+                .flex_col()
+                .gap_2()
+                .child(play.form.section_heading(play.w.profiles))
+                .child(profiles_row)
         });
-        let mut checks = row().child(label(w.checks));
+        let mut checks_row = row();
         for (i, evaluator) in catalog.evaluators.iter().enumerate() {
-            checks = checks.child(self.toggle(
+            checks_row = checks_row.child(self.toggle(
                 self.evaluators,
                 i,
                 &format!("matrix-evaluator-{i}"),
@@ -246,16 +270,23 @@ impl Matrix {
                 ),
             ));
         }
+        let checks = view()
+            .min_w(px(0.))
+            .flex_col()
+            .gap_2()
+            .child(play.form.section_heading(w.checks))
+            .child(checks_row);
         body = body
             .child(sets)
             .child(revisions)
             .child(profiles)
-            .child(checks);
+            .child(checks)
+            .child(play.form.divider());
         if catalog.sets.iter().all(|s| s.cases.is_empty())
             || catalog.evaluators.is_empty()
             || play.profiles.with_untracked(Vec::is_empty)
         {
-            body = body.child(text(w.missing));
+            body = body.child(play.form.muted_note(w.missing));
         } else {
             let count = computed(move || {
                 let Some(set) = self.set.get() else { return 0 };
@@ -270,44 +301,55 @@ impl Matrix {
                 row()
                     .child(
                         play.form
-                            .button("matrix-run", w.execute, move || {
+                            .primary_button("matrix-run", w.execute, move || {
                                 if count.get_untracked() > 0 {
                                     self.start(None, count.get_untracked());
                                 }
                             })
-                            .disabled(move || play.busy.get() || count.get() == 0)
-                            .bg(move || rgb(play.form.design.get().colors.rail)),
+                            .disabled(move || play.busy.get() || count.get() == 0),
                     )
-                    .child(text(move || {
-                        if count.get() == 0 {
-                            w.choose.to_owned()
-                        } else {
-                            format!("{}: {}", w.cells, count.get())
-                        }
-                    })),
+                    .child(
+                        text(move || {
+                            if count.get() == 0 {
+                                w.choose.to_owned()
+                            } else {
+                                format!("{}: {}", w.cells, count.get())
+                            }
+                        })
+                        .text_sm()
+                        .tabular_nums(),
+                    ),
             );
         }
         self.records.with(|records| {
             if !records.is_empty() {
-                body = body.child(label(w.history));
-            }
-            for (index, run) in records.iter().enumerate() {
-                let id = run.id.clone();
-                let caption = format!("{} · {} · {}", run.started_at, self.summary(run), run.id);
-                body = body.child(
-                    play.form
-                        .button(&format!("matrix-record-{index}"), caption, move || {
-                            let id = id.clone();
-                            play.task(
-                                move |state| api::matrix_get(id, state),
-                                move |record| {
-                                    self.source.replace(None);
-                                    self.detail.set(Some(Rc::new(record)));
-                                },
-                            );
-                        })
-                        .disabled(play.busy),
-                );
+                let mut history = view()
+                    .min_w(px(0.))
+                    .flex_col()
+                    .gap_2()
+                    .child(play.form.section_heading(w.history));
+                for (index, run) in records.iter().enumerate() {
+                    let id = run.id.clone();
+                    let caption =
+                        format!("{} · {} · {}", run.started_at, self.summary(run), run.id);
+                    history = history.child(
+                        play.form
+                            .button(&format!("matrix-record-{index}"), caption, move || {
+                                let id = id.clone();
+                                play.task(
+                                    move |state| api::matrix_get(id, state),
+                                    move |record| {
+                                        self.source.replace(None);
+                                        self.detail.set(Some(Rc::new(record)));
+                                    },
+                                );
+                            })
+                            .w_full()
+                            .justify_start()
+                            .disabled(play.busy),
+                    );
+                }
+                body = body.child(play.form.divider()).child(history);
             }
             body
         })

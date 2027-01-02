@@ -300,6 +300,7 @@ impl Play {
         let panel = element_ref();
         let sections = self.form.tabs(
             row()
+                .test_id("play-tabs")
                 .gap_1()
                 .pb_2()
                 .border_b_1()
@@ -320,7 +321,11 @@ impl Play {
                 self.section.set(section);
             },
         );
-        column()
+        view()
+            .test_id("editor-playground-pane")
+            .min_w(px(0.))
+            .flex_col()
+            .gap_3()
             .child(sections)
             .child(dynamic(move || {
                 self.stream.active.get().then(|| self.running())
@@ -402,11 +407,11 @@ impl Play {
 
     fn setup(self) -> View {
         let versions = self.revisions.with(|items| {
-            let mut versions = row().child(label(self.w.revision));
+            let mut track = self.form.segmented_track();
             for (i, revision) in items.iter().enumerate() {
-                versions = versions.child(
+                track = track.child(
                     self.form
-                        .choice(
+                        .segment(
                             &format!("play-revision-{i}"),
                             format!("v{}", revision.version),
                             move || self.selected.get() == i,
@@ -422,32 +427,39 @@ impl Play {
                         .disabled(self.busy),
                 );
             }
-            versions.child(
-                self.form
-                    .button("play-reload", self.w.refresh, move || {
-                        let id = self.prompt.with(|id| id.clone());
-                        self.task(
-                            move |state| saved_versions(id, state),
-                            move |revisions| {
-                                // Refresh the choices, not the user's pinned revision or inputs.
-                                let id = self.revisions.with_untracked(|old| {
-                                    old[self.selected.get_untracked()].id.clone()
-                                });
-                                if let Some(index) =
-                                    revisions.iter().position(|revision| revision.id == id)
-                                {
-                                    self.selected.set(index);
-                                } else {
-                                    self.clear();
-                                    self.inputs.set(BTreeMap::new());
-                                    self.selected.set(0);
-                                }
-                                self.revisions.set(revisions);
-                            },
-                        );
-                    })
-                    .disabled(self.busy),
-            )
+            view()
+                .min_w(px(0.))
+                .flex_col()
+                .gap_2()
+                .child(self.form.section_heading(self.w.revision))
+                .child(
+                    row().child(track).child(
+                        self.form
+                            .button("play-reload", self.w.refresh, move || {
+                                let id = self.prompt.with(|id| id.clone());
+                                self.task(
+                                    move |state| saved_versions(id, state),
+                                    move |revisions| {
+                                        // Refresh the choices, not the user's pinned revision or inputs.
+                                        let id = self.revisions.with_untracked(|old| {
+                                            old[self.selected.get_untracked()].id.clone()
+                                        });
+                                        if let Some(index) =
+                                            revisions.iter().position(|revision| revision.id == id)
+                                        {
+                                            self.selected.set(index);
+                                        } else {
+                                            self.clear();
+                                            self.inputs.set(BTreeMap::new());
+                                            self.selected.set(0);
+                                        }
+                                        self.revisions.set(revisions);
+                                    },
+                                );
+                            })
+                            .disabled(self.busy),
+                    ),
+                )
         });
         let mut controls = row().child(
             self.form
@@ -457,9 +469,8 @@ impl Play {
         if self.profile.get_untracked().is_some() {
             controls = controls.child(
                 self.form
-                    .button("play-run", self.w.run, move || self.submit(true))
-                    .disabled(self.busy)
-                    .bg(move || rgb(self.form.design.get().colors.rail)),
+                    .primary_button("play-run", self.w.run, move || self.submit(true))
+                    .disabled(self.busy),
             );
         } else {
             controls = controls.child(
@@ -475,10 +486,7 @@ impl Play {
         let setup = self
             .form
             .lane()
-            .child(text(self.w.saved_only).text_color(move || {
-                let colors = self.form.design.get().colors;
-                rgb(colors.panel_caption(colors.muted))
-            }))
+            .child(self.form.muted_note(self.w.saved_only))
             .child(versions)
             .child(self.profile_summary())
             .child(dynamic(move || {
@@ -541,10 +549,22 @@ impl Play {
                 let mut choices = row();
                 for (j, option) in options.iter().enumerate() {
                     let name = variable.name.clone();
+                    let check_key = variable.name.clone();
+                    let check_default = variable.default_value.clone().unwrap_or_default();
+                    let check_option = option.clone();
                     let value = option.clone();
-                    choices = choices.child(self.form.button(
+                    choices = choices.child(self.form.chip_toggle(
                         &format!("play-option-{i}-{j}"),
                         option.clone(),
+                        move || {
+                            self.inputs.with(|values| {
+                                values
+                                    .get(&check_key)
+                                    .map(String::as_str)
+                                    .unwrap_or(&check_default)
+                                    == check_option
+                            })
+                        },
                         move || self.change_input(&name, &value),
                     ));
                 }
@@ -614,7 +634,7 @@ impl Play {
     }
 
     fn messages(self, messages: &[PromptMessage]) -> View {
-        let mut list = column();
+        let mut list = view().min_w(px(0.)).flex_col().gap_3();
         for (i, message) in messages.iter().enumerate() {
             let role = match message.role.as_str() {
                 "system" => self.form.l.system_role,
@@ -623,15 +643,17 @@ impl Play {
             };
             list = list.child(
                 view()
+                    .min_w(px(0.))
                     .flex_col()
                     .gap_1()
-                    .child(label(format!("{}. {role}", i + 1)))
+                    .child(self.form.section_heading(format!("{}. {role}", i + 1)))
                     .child(
-                        text(message.content.clone())
-                            .test_id(&format!("play-message-{i}"))
-                            .max_w_full()
-                            .p_2()
-                            .bg(move || rgb(self.form.design.get().colors.well())),
+                        self.form.reading_well().p_3().child(
+                            text(message.content.clone())
+                                .test_id(&format!("play-message-{i}"))
+                                .max_w_full()
+                                .text_color(move || rgb(self.form.design.get().colors.ink)),
+                        ),
                     ),
             );
         }

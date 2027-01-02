@@ -46,6 +46,7 @@ impl Form {
     pub(super) fn metadata(self, editor: Rc<Editor>) -> View {
         let d = self.draft;
         let l = self.l;
+        let design = self.design;
         let words = crate::prompt_list::ListText::for_tag(editor.panel.language.get());
         let copy = editor.copy.clone();
         let session = editor.session.borrow();
@@ -57,7 +58,7 @@ impl Form {
             let usage = copy.count(&record.id, record.usage);
             Some(
                 text(format!(
-                    "{}: {}\n{}: {} · {}: {}",
+                    "{}: {} · {}: {} · {}: {}",
                     words.updated,
                     record.updated,
                     words.uses,
@@ -67,7 +68,11 @@ impl Form {
                 ))
                 .test_id("editor-record")
                 .tabular_nums()
-                .text_sm(),
+                .text_xs()
+                .text_color(move || {
+                    let c = design.get().colors;
+                    rgb(c.panel_caption(c.muted))
+                }),
             )
         });
         let mut flags = row();
@@ -75,13 +80,38 @@ impl Form {
             ("editor-pin", l.pin, d.pinned),
             ("editor-favorite", l.favorite, d.favorite),
         ] {
-            flags = flags.child(self.choice(
+            flags = flags.child(self.chip_toggle(
                 id,
                 name,
                 move || flag.get(),
                 move || flag.update(|v| *v = !*v),
             ));
         }
+        let flags_section = view()
+            .test_id("editor-metadata-flags")
+            .min_w(px(0.))
+            .flex_col()
+            .gap_2()
+            .child(self.section_heading(l.flags))
+            .child(receipt)
+            .child(flags);
+        let details_section = view()
+            .test_id("editor-metadata-details")
+            .min_w(px(0.))
+            .flex_col()
+            .gap_3()
+            .child(self.section_heading(l.details))
+            .child(self.field("editor-description", self.w.description, d.description, 72.))
+            .child(self.field("editor-notes", l.notes, d.notes, 100.))
+            .child(self.field("editor-source", l.source, d.source, 0.));
+        // Dedicated Tags section; Wave 3 (#104) mounts synchronized Target Agent
+        // and Target Model classification controls alongside this section.
+        let tags_section = view()
+            .test_id("editor-metadata-tags")
+            .min_w(px(0.))
+            .flex_col()
+            .gap_2()
+            .child(self.references_input("tag", l.tags, d.tags, true));
         let options = signal_with(None, SignalEquals::Never);
         self.run(
             &editor,
@@ -91,11 +121,21 @@ impl Form {
         let choices = dynamic(move || {
             options.with(|options| {
                 let (types, folders) = match options {
-                    None => return column().child(text(l.loading)),
-                    Some(Err(_)) => return column().child(text(l.failed)),
+                    None => {
+                        return view()
+                            .min_w(px(0.))
+                            .flex_col()
+                            .child(self.muted_note(l.loading));
+                    }
+                    Some(Err(_)) => {
+                        return view()
+                            .min_w(px(0.))
+                            .flex_col()
+                            .child(self.muted_note(l.failed));
+                    }
                     Some(Ok(data)) => data,
                 };
-                let mut list = row().child(self.choice(
+                let mut list = row().child(self.chip_toggle(
                     "editor-root",
                     l.root,
                     move || d.folder.with(Option::is_none),
@@ -116,7 +156,7 @@ impl Form {
                         parent = ancestor.parent_id.as_ref();
                     }
                     let check = stored(check);
-                    list = list.child(self.choice(
+                    list = list.child(self.chip_toggle(
                         &format!("editor-folder-{id}"),
                         title,
                         move || {
@@ -126,19 +166,33 @@ impl Form {
                         move || d.folder.set(Some(id.clone())),
                     ));
                 }
-                column()
+                let folder_section = view()
+                    .test_id("editor-metadata-folder")
+                    .min_w(px(0.))
+                    .flex_col()
+                    .gap_2()
+                    .child(self.section_heading(l.folder))
+                    .child(list);
+                view()
+                    .min_w(px(0.))
+                    .flex_col()
+                    .gap_4()
                     .child(self.types(editor.clone(), types.clone()))
-                    .child(label(l.folder))
-                    .child(list)
+                    .child(self.divider())
+                    .child(folder_section)
             })
         });
-        column()
-            .child(receipt)
-            .child(flags)
-            .child(self.field("editor-description", self.w.description, d.description, 72.))
-            .child(self.field("editor-notes", l.notes, d.notes, 100.))
-            .child(self.field("editor-source", l.source, d.source, 0.))
-            .child(self.references_input("tag", l.tags, d.tags))
+        view()
+            .test_id("editor-metadata-pane")
+            .min_w(px(0.))
+            .flex_col()
+            .gap_4()
+            .child(flags_section)
+            .child(self.divider())
+            .child(details_section)
+            .child(self.divider())
+            .child(tags_section)
+            .child(self.divider())
             .child(choices)
     }
 
@@ -150,11 +204,11 @@ impl Form {
         let base = signal(d.kind.get_untracked());
         let error = signal(None::<&'static str>);
         let pending = signal(false);
-        let mut builtins = row();
-        let mut bases = row().child(label(l.base));
+        let mut builtins = self.segmented_track().test_id("editor-type-segmented");
+        let mut bases_track = self.segmented_track().test_id("editor-base-segmented");
         for kind in [PromptType::Text, PromptType::Image, PromptType::Video] {
             let wire = kind_name(kind);
-            builtins = builtins.child(self.choice(
+            builtins = builtins.child(self.segment(
                 &format!("editor-type-{wire}"),
                 self.kind(kind),
                 move || d.kind.get() == kind && d.custom.with(Option::is_none),
@@ -163,7 +217,7 @@ impl Form {
                     d.custom.set(None);
                 },
             ));
-            bases = bases.child(self.choice(
+            bases_track = bases_track.child(self.segment(
                 &format!("editor-base-{wire}"),
                 self.kind(kind),
                 move || base.get() == kind,
@@ -171,10 +225,14 @@ impl Form {
             ));
         }
         let custom = dynamic(move || {
+            let items = types.get();
+            if items.is_empty() {
+                return None;
+            }
             let mut choices = row();
-            for (index, item) in types.get().into_iter().enumerate() {
+            for (index, item) in items.into_iter().enumerate() {
                 let id = stored(item.id);
-                choices = choices.child(self.choice(
+                choices = choices.child(self.chip_toggle(
                     &format!("editor-custom-{index}"),
                     format!("{} · {}", item.name, self.kind(item.base_kind)),
                     move || {
@@ -187,7 +245,7 @@ impl Form {
                     },
                 ));
             }
-            choices
+            Some(choices)
         });
         let create = self
             .button("editor-create-type", l.create_type, move || {
@@ -224,13 +282,28 @@ impl Form {
                 );
             })
             .disabled(move || pending.get() || self.status.get().writing());
-        column()
-            .child(label(l.kind))
-            .child(builtins)
-            .child(custom)
+        let create_group = view()
+            .min_w(px(0.))
+            .flex_col()
+            .gap_2()
+            .pt_2()
             .child(self.field("editor-custom-name", l.custom, name, 0.))
-            .child(bases.child(create))
-            .child(dynamic(move || error.get().map(crate::editor::announce)))
+            .child(
+                row()
+                    .child(self.section_heading(l.base))
+                    .child(bases_track)
+                    .child(create),
+            )
+            .child(dynamic(move || error.get().map(crate::editor::announce)));
+        view()
+            .test_id("editor-metadata-types")
+            .min_w(px(0.))
+            .flex_col()
+            .gap_2()
+            .child(self.section_heading(l.kind))
+            .child(row().child(builtins))
+            .child(custom)
+            .child(create_group)
     }
 
     fn references_input(
@@ -238,7 +311,9 @@ impl Form {
         prefix: &'static str,
         title: &'static str,
         values: Signal<Vec<String>>,
+        as_chips: bool,
     ) -> View {
+        let design = self.design;
         let entry = signal(String::new());
         let append = move || {
             entry.with_untracked(|s| {
@@ -250,18 +325,109 @@ impl Form {
             entry.set(String::new());
         };
         let list = dynamic(move || {
-            let mut list = column();
-            for (index, item) in values.get().into_iter().enumerate() {
-                list = list.child(
-                    row()
-                        .child(text(item.clone()).flex_1().min_w(px(0.)))
+            let items = values.get();
+            if items.is_empty() {
+                return None;
+            }
+            if as_chips {
+                let mut chips = view()
+                    .min_w(px(0.))
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_1();
+                for (index, item) in items.into_iter().enumerate() {
+                    let remove_name = format!("{}: {item}", self.l.remove);
+                    let chip = view()
+                        .flex_row()
+                        .items_center()
+                        .max_w_full()
+                        .gap_1()
+                        .pl_2()
+                        .pr_1()
+                        .py_1()
+                        .rounded(px(6.))
+                        .bg(move || {
+                            let c = design.get().colors;
+                            rgb(if c.high_contrast() { c.sheet } else { c.well() })
+                        })
+                        .border_1()
+                        .border_color(move || {
+                            let c = design.get().colors;
+                            rgb(if c.high_contrast() { c.edge() } else { c.line })
+                        })
                         .child(
-                            self.button(
+                            text(item)
+                                .text_xs()
+                                .max_w_full()
+                                .text_color(move || rgb(design.get().colors.ink)),
+                        )
+                        .child(
+                            view()
+                                .test_id(&format!("editor-remove-{prefix}-{index}"))
+                                .element_ref(&focus_ref())
+                                .accessible(true)
+                                .focusable(true)
+                                .role(AccessibilityRole::Button)
+                                .label(remove_name.clone())
+                                .tooltip(rail::tooltip(remove_name, design))
+                                .size(px(20.))
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(4.))
+                                .disabled(move || self.status.get().frozen())
+                                .on_press(move || {
+                                    if self.live() && !self.composing.get_untracked() {
+                                        values.update(|all| {
+                                            if index < all.len() {
+                                                all.remove(index);
+                                            }
+                                        });
+                                    }
+                                })
+                                .map(|btn| choice_feedback(btn, design))
+                                .child(dynamic(move || {
+                                    rail::Icon::Close.small(design.get().colors.muted)
+                                })),
+                        );
+                    chips = chips.child(chip);
+                }
+                return Some(chips);
+            }
+            let mut list = view().min_w(px(0.)).flex_col().gap_1();
+            for (index, item) in items.into_iter().enumerate() {
+                list = list.child(
+                    view()
+                        .min_w(px(0.))
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .px_2()
+                        .py_1()
+                        .rounded(px(6.))
+                        .bg(move || {
+                            let c = design.get().colors;
+                            rgb(if c.high_contrast() { c.sheet } else { c.well() })
+                        })
+                        .child(
+                            text(item.clone())
+                                .text_sm()
+                                .flex_1()
+                                .min_w(px(0.))
+                                .text_color(move || rgb(design.get().colors.ink)),
+                        )
+                        .child(
+                            self.quiet_action(
                                 &format!("editor-remove-{prefix}-{index}"),
                                 self.l.remove,
+                                true,
                                 move || {
                                     values.update(|all| {
-                                        all.remove(index);
+                                        if index < all.len() {
+                                            all.remove(index);
+                                        }
                                     })
                                 },
                             )
@@ -269,14 +435,26 @@ impl Form {
                         ),
                 );
             }
-            list
+            Some(list)
         });
-        column()
+        view()
+            .min_w(px(0.))
+            .flex_col()
+            .gap_2()
+            .child(self.section_heading(title))
             .child(
                 row()
                     .child(
-                        self.field(&format!("editor-{prefix}"), title, entry, 0.)
-                            .flex_1(),
+                        self.input_sized(
+                            &format!("editor-{prefix}"),
+                            title,
+                            entry,
+                            InputSizing::SingleLine,
+                            false,
+                            move |s| entry.set(s.to_owned()),
+                        )
+                        .flex_1()
+                        .min_w(px(140.)),
                     )
                     .child(self.button(
                         &format!("editor-add-{prefix}"),
@@ -292,11 +470,21 @@ impl Form {
         let l = self.l;
         let notice = signal(None::<String>);
         let pending = signal(false);
-        let mut controls = column();
-        for (video, id, title, values) in [
+        let mut sections = view()
+            .test_id("editor-media-pane")
+            .min_w(px(0.))
+            .flex_col()
+            .gap_4();
+        for (i, (video, id, title, values)) in [
             (false, "image", l.image, d.images),
             (true, "video", l.video, d.videos),
-        ] {
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if i > 0 {
+                sections = sections.child(self.divider());
+            }
             let pick = editor.clone();
             let load = self
                 .button(
@@ -342,9 +530,14 @@ impl Form {
                     },
                 )
                 .disabled(move || pending.get() || self.status.get().writing());
-            controls = controls
-                .child(self.references_input(id, title, values))
-                .child(row().child(load));
+            sections = sections.child(
+                view()
+                    .min_w(px(0.))
+                    .flex_col()
+                    .gap_2()
+                    .child(self.references_input(id, title, values, false))
+                    .child(row().child(load)),
+            );
         }
         let url = signal(String::new());
         let download = editor.clone();
@@ -413,16 +606,20 @@ impl Form {
                 );
             })
             .disabled(pending);
-        controls
+        let url_section = view()
+            .min_w(px(0.))
+            .flex_col()
+            .gap_2()
             .child(self.field("editor-image-url", "URL", url, 0.))
             .child(row().child(fetch).child(check))
             .child(dynamic(move || {
                 if pending.get() {
-                    Some(text(l.loading))
+                    Some(self.muted_note(l.loading))
                 } else {
-                    notice.get().map(text)
+                    notice.get().map(|msg| text(msg).text_sm())
                 }
-            }))
+            }));
+        sections.child(self.divider()).child(url_section)
     }
 }
 

@@ -75,7 +75,7 @@ impl History {
         );
     }
 
-    fn choice<T: Copy + PartialEq + 'static>(
+    fn chip<T: Copy + PartialEq + 'static>(
         self,
         id: &str,
         caption: impl Into<SharedString>,
@@ -84,7 +84,7 @@ impl History {
     ) -> View {
         self.play
             .form
-            .choice(
+            .chip_toggle(
                 id,
                 caption,
                 move || selection.get() == value,
@@ -98,27 +98,51 @@ impl History {
             .disabled(self.play.busy)
     }
 
+    fn status_segment(
+        self,
+        id: &str,
+        caption: impl Into<SharedString>,
+        value: Option<&'static str>,
+    ) -> View {
+        self.play
+            .form
+            .segment(
+                id,
+                caption,
+                move || self.status.get() == value,
+                move || {
+                    if self.active() && self.status.get_untracked() != value {
+                        self.go(0);
+                        self.status.set(value);
+                    }
+                },
+            )
+            .disabled(self.play.busy)
+    }
+
     fn filters(self, w: &'static FilterWords) -> View {
         let play = self.play;
-        let mut statuses =
-            row().child(self.choice("play-status-all", w.all_statuses, self.status, None));
+        let mut statuses = play
+            .form
+            .segmented_track()
+            .test_id("play-status-segmented")
+            .child(self.status_segment("play-status-all", w.all_statuses, None));
         for status in ["success", "error", "cancelled"] {
-            statuses = statuses.child(self.choice(
+            statuses = statuses.child(self.status_segment(
                 &format!("play-status-{status}"),
                 play.status(status),
-                self.status,
                 Some(status),
             ));
         }
         let profiles = play.profiles.with_untracked(|items| {
-            let mut choices = row().child(self.choice(
+            let mut choices = row().child(self.chip(
                 "play-filter-profile-all",
                 w.all_profiles,
                 self.profile,
                 None,
             ));
             for (i, p) in items.iter().enumerate() {
-                choices = choices.child(self.choice(
+                choices = choices.child(self.chip(
                     &format!("play-filter-profile-{i}"),
                     format!("{} v{}", p.name, p.revision),
                     self.profile,
@@ -128,14 +152,14 @@ impl History {
             choices
         });
         let versions = play.revisions.with_untracked(|items| {
-            let mut choices = row().child(self.choice(
+            let mut choices = row().child(self.chip(
                 "play-filter-revision-all",
                 w.all_versions,
                 self.version,
                 None,
             ));
             for (i, r) in items.iter().enumerate() {
-                choices = choices.child(self.choice(
+                choices = choices.child(self.chip(
                     &format!("play-filter-revision-{i}"),
                     format!("v{}", r.version),
                     self.version,
@@ -174,13 +198,16 @@ impl History {
             .form
             .button("play-refresh", play.w.refresh, move || self.refresh())
             .disabled(play.busy);
-        column()
-            .child(statuses)
+        view()
+            .min_w(px(0.))
+            .flex_col()
+            .gap_2()
+            .child(row().child(statuses))
             .child(profiles)
             .child(versions)
             .child(
                 row()
-                    .child(label(w.date))
+                    .child(play.form.section_heading(w.date))
                     .child(
                         date.w(move || px(152. * play.form.design.get().scale))
                             .max_w_full(),
@@ -212,7 +239,7 @@ impl History {
     fn rows(self, items: &[RunSummary], filter: RunFilter<'_>, w: &'static FilterWords) -> View {
         let play = self.play;
         let offset = self.offset.get();
-        let mut body = column();
+        let mut body = view().min_w(px(0.)).flex_col().gap_1();
         let mut nav = row();
         if offset > 0 {
             nav = nav.child(
@@ -227,7 +254,7 @@ impl History {
         }
         let mut runs = filter.page(items, offset).peekable();
         if runs.peek().is_none() {
-            return body.child(text(w.no_runs));
+            return body.child(play.form.muted_note(w.no_runs));
         }
         for (i, item) in runs.by_ref().take(PAGE).enumerate() {
             let title = format!(
@@ -240,7 +267,7 @@ impl History {
             let id = stored(item.id.clone());
             body = body.child(
                 play.form
-                    .choice(
+                    .list_option(
                         &format!("play-record-{i}"),
                         title,
                         move || {
@@ -332,8 +359,12 @@ impl Play {
             date: signal(String::new()),
         };
         history.refresh();
-        column()
+        view()
+            .min_w(px(0.))
+            .flex_col()
+            .gap_4()
             .child(history.filters(words))
+            .child(self.form.divider())
             .child(dynamic(move || history.list(words)))
             .child(self.detail())
     }
@@ -363,6 +394,7 @@ impl Play {
                 }
                 let mut body = column().test_id("play-result").child(
                     text(status)
+                        .tabular_nums()
                         .font_weight(FontWeight::SEMIBOLD)
                         .accessibility_live_region(|| LiveRegion::Polite),
                 );
@@ -428,27 +460,43 @@ impl Play {
             })
         };
         column()
-            .child(row().child(label(self.w.output)).child(dynamic(move || {
-                (count.get() > 1).then(|| {
-                    row()
-                        .child(
-                            self.form
-                                .button("play-output-prev", self.form.l.previous, move || {
-                                    page.set(Some(index.get_untracked().saturating_sub(1)))
-                                })
-                                .disabled(move || index.get() == 0),
-                        )
-                        .child(text(format!("{}/{}", index.get() + 1, count.get())))
-                        .child(
-                            self.form
-                                .button("play-output-next", self.form.l.next, move || {
-                                    let next = index.get_untracked() + 1;
-                                    page.set((next + 1 < count.get_untracked()).then_some(next));
-                                })
-                                .disabled(move || index.get() + 1 >= count.get()),
-                        )
-                })
-            })))
+            .child(
+                row()
+                    .child(self.form.section_heading(self.w.output))
+                    .child(dynamic(move || {
+                        (count.get() > 1).then(|| {
+                            row()
+                                .child(
+                                    self.form
+                                        .button(
+                                            "play-output-prev",
+                                            self.form.l.previous,
+                                            move || {
+                                                page.set(Some(
+                                                    index.get_untracked().saturating_sub(1),
+                                                ))
+                                            },
+                                        )
+                                        .disabled(move || index.get() == 0),
+                                )
+                                .child(
+                                    text(format!("{}/{}", index.get() + 1, count.get()))
+                                        .text_sm()
+                                        .tabular_nums(),
+                                )
+                                .child(
+                                    self.form
+                                        .button("play-output-next", self.form.l.next, move || {
+                                            let next = index.get_untracked() + 1;
+                                            page.set(
+                                                (next + 1 < count.get_untracked()).then_some(next),
+                                            );
+                                        })
+                                        .disabled(move || index.get() + 1 >= count.get()),
+                                )
+                        })
+                    })),
+            )
             .child(
                 text_input(self.w.output, self.form.design)
                     .test_id("play-output")
@@ -456,7 +504,7 @@ impl Play {
                     .multiline(true)
                     .value(value)
                     .font_family(CODE_FONT)
-                    .h(move || px(192. * self.form.design.get().scale)),
+                    .h(move || px(224. * self.form.design.get().scale)),
             )
     }
 }

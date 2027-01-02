@@ -50,7 +50,7 @@ impl Draft {
 
 impl Play {
     pub(super) fn profile_summary(self) -> View {
-        let mut line = row().child(label(self.w.profile));
+        let mut line = row().child(self.form.section_heading(self.w.profile));
         if let Some(i) = self.profile.get_untracked() {
             let description = self.profiles.with_untracked(|profiles| {
                 let p = &profiles[i];
@@ -65,7 +65,7 @@ impl Play {
                     p.name, p.revision, p.model
                 )
             });
-            line = line.child(text(description));
+            line = line.child(text(description).text_sm().tabular_nums());
         }
         line
     }
@@ -75,7 +75,7 @@ impl Play {
             self.profiles.with(|profiles| {
                 let mut items = row().child(
                     self.form
-                        .choice(
+                        .chip_toggle(
                             "play-new",
                             self.w.new_profile,
                             move || self.profile.get().is_none(),
@@ -86,7 +86,7 @@ impl Play {
                 for (i, profile) in profiles.iter().enumerate() {
                     items = items.child(
                         self.form
-                            .choice(
+                            .chip_toggle(
                                 &format!("play-profile-{i}"),
                                 format!("{} v{}", profile.name, profile.revision),
                                 move || self.profile.get() == Some(i),
@@ -95,15 +95,26 @@ impl Play {
                             .disabled(self.busy),
                     );
                 }
-                items
+                view()
+                    .min_w(px(0.))
+                    .flex_col()
+                    .gap_2()
+                    .child(self.form.section_heading(self.w.profiles))
+                    .child(items)
             })
         });
-        column().child(list).child(dynamic(move || {
-            // Remount on selection only, never on keystrokes or validation.
-            let selected = self.profile.get();
-            self.profiles
-                .with(|profiles| self.edit_profile(selected.map(|i| &profiles[i])))
-        }))
+        view()
+            .min_w(px(0.))
+            .flex_col()
+            .gap_4()
+            .child(list)
+            .child(self.form.divider())
+            .child(dynamic(move || {
+                // Remount on selection only, never on keystrokes or validation.
+                let selected = self.profile.get();
+                self.profiles
+                    .with(|profiles| self.edit_profile(selected.map(|i| &profiles[i])))
+            }))
     }
 
     fn select(self, index: Option<usize>) {
@@ -128,32 +139,33 @@ impl Play {
         let secret = signal(String::new());
         let clear = signal(false);
         let has_key = profile.is_some_and(|p| p.has_credential);
+        let provider_track = f
+            .segmented_track()
+            .test_id("play-provider-segmented")
+            .child(f.segment(
+                "play-offline",
+                w.offline,
+                move || !remote.get(),
+                move || {
+                    remote.set(false);
+                    secret.set(String::new());
+                },
+            ))
+            .child(f.segment(
+                "play-remote",
+                w.remote,
+                move || remote.get(),
+                move || remote.set(true),
+            ));
         let body = column()
             .child(f.field("play-name", w.profile_name, name, 0.))
-            .child(
-                row()
-                    .child(f.choice(
-                        "play-offline",
-                        w.offline,
-                        move || !remote.get(),
-                        move || {
-                            remote.set(false);
-                            secret.set(String::new());
-                        },
-                    ))
-                    .child(f.choice(
-                        "play-remote",
-                        w.remote,
-                        move || remote.get(),
-                        move || remote.set(true),
-                    )),
-            )
+            .child(row().child(provider_track))
             .child(dynamic(move || {
                 remote.get().then(|| {
                     let target = element_ref();
                     let mut group = column()
                         .child(f.field("play-endpoint", w.endpoint, endpoint, 0.))
-                        .child(text(if has_key { w.present } else { w.absent }));
+                        .child(f.muted_note(if has_key { w.present } else { w.absent }));
                     if self.access.is_unlocked() {
                         group = group.child(
                             view().flex_col().gap_1().child(label(w.key)).child(
@@ -180,7 +192,7 @@ impl Play {
                             ),
                         );
                         if has_key {
-                            group = group.child(row().child(f.choice(
+                            group = group.child(row().child(f.chip_toggle(
                                 "play-clear-key",
                                 w.clear_key,
                                 move || clear.get(),
@@ -191,7 +203,7 @@ impl Play {
                             )));
                         }
                     } else {
-                        group = group.child(text(w.unlock));
+                        group = group.child(f.muted_note(w.unlock));
                     }
                     group
                 })
@@ -200,7 +212,7 @@ impl Play {
             .child(f.field("play-parameters", w.parameters, parameters, 80.));
         let source = profile.map(|p| (p.profile_id.clone(), p.id.clone()));
         let save = f
-            .button("play-save", w.save_profile, move || {
+            .primary_button("play-save", w.save_profile, move || {
                 if self.busy.get_untracked() {
                     return;
                 }
