@@ -366,6 +366,12 @@ fn batch_classification_via_context_menu_and_toolbar_supports_add_replace_valida
         "Set Agents / Models for 2 prompts…"
     );
     assert!(
+        w.text
+            .values()
+            .any(|caption| caption == "Set Agents / Models for 2 prompts…"),
+        "batch toolbar button should show count visibly at default scale"
+    );
+    assert!(
         !w.nodes[&w.id("batch-classify")]
             .accessibility
             .state

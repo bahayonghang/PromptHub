@@ -17,12 +17,12 @@ use nsh_core::{
 };
 use prompthub_core::services::classification::{
     TARGET_AGENT_PRESETS, TARGET_MODEL_PRESETS, canonical_agent, canonical_model,
-    classification_key, merge_agents, merge_models, normalize_agents, normalize_models,
+    classification_key, normalize_agents, normalize_models,
 };
 
 use crate::{
     controls::{action, choice_feedback, focus_ref, text_input},
-    design::{Design, Palette},
+    design::{BadgeColors, Design, Palette},
     workbench::rail::{Icon, tooltip},
 };
 
@@ -89,14 +89,6 @@ impl ClassificationDimension {
         match self {
             Self::Agent => normalize_agents(values),
             Self::Model => normalize_models(values),
-        }
-    }
-
-    #[allow(dead_code)]
-    pub(crate) fn merge(self, existing: &[String], additions: &[String]) -> Vec<String> {
-        match self {
-            Self::Agent => merge_agents(existing, additions),
-            Self::Model => merge_models(existing, additions),
         }
     }
 
@@ -285,45 +277,14 @@ pub(crate) fn suggestion_items(
     }
 }
 
-fn composite_rgb(paper: u32, ink: u32, percent: u32) -> u32 {
-    let channel = |shift: u32| -> u32 {
-        let paper = (paper >> shift) & 255;
-        let ink = (ink >> shift) & 255;
-        ((paper * (100 - percent) + ink * percent + 50) / 100) << shift
-    };
-    channel(16) | channel(8) | channel(0)
-}
-
-/// Low-saturation dual-semantic chip surface tokens `(background, ink, icon)`
-/// maintaining WCAG AA (>= 4.5:1) contrast and distinct Agent vs Model tints
-/// across Native Glass, non-Native-Glass themes, and high-contrast/monochrome.
-pub(crate) fn chip_surface(dimension: ClassificationDimension, colors: Palette) -> (u32, u32, u32) {
-    if colors.high_contrast() {
-        return (colors.sheet, colors.ink, colors.ink);
-    }
+/// Low-saturation dual-semantic chip surface tokens unified with
+/// [`Palette::agent_badge`] and [`Palette::model_badge`]: WCAG AA (>= 4.5:1)
+/// contrast and distinct Agent vs Model tints across all theme families, with
+/// dropped fills and crisp `1px` `edge()` borders in high-contrast/monochrome.
+pub(crate) fn chip_surface(dimension: ClassificationDimension, colors: Palette) -> BadgeColors {
     match dimension {
-        ClassificationDimension::Agent => {
-            if colors.output() != colors.accent {
-                (colors.rail, colors.ink, colors.accent)
-            } else {
-                (
-                    composite_rgb(colors.sheet, colors.accent, 14),
-                    colors.ink,
-                    colors.accent,
-                )
-            }
-        }
-        ClassificationDimension::Model => {
-            if colors.output() != colors.accent {
-                (
-                    composite_rgb(colors.sheet, colors.output(), 14),
-                    colors.ink,
-                    colors.output(),
-                )
-            } else {
-                (colors.well(), colors.ink, colors.ink)
-            }
-        }
+        ClassificationDimension::Agent => colors.agent_badge(),
+        ClassificationDimension::Model => colors.model_badge(),
     }
 }
 
@@ -633,28 +594,23 @@ pub(crate) fn classification_picker(props: PickerProps) -> View {
                     .py_1()
                     .min_h(px(28.))
                     .rounded(px(6.))
-                    .bg(move || {
-                        let (bg, _, _) = chip_surface(dimension, design.get().colors);
-                        rgb(bg)
-                    })
+                    .bg(move || chip_surface(dimension, design.get().colors).bg())
                     .border_1()
-                    .border_color(move || {
-                        let c = design.get().colors;
-                        rgb(if c.high_contrast() { c.edge() } else { c.line })
-                    })
+                    .border_color(move || rgb(chip_surface(dimension, design.get().colors).border))
                     .focus_visible(|s| {
                         s.outline(px(2.))
                             .outline_offset(px(2.))
                             .outline_color(move || rgb(design.get().colors.focus()))
                     })
                     .child(dynamic(move || {
-                        let (_, _, icon_ink) = chip_surface(dimension, design.get().colors);
-                        dimension.icon().small(icon_ink)
+                        let surface = chip_surface(dimension, design.get().colors);
+                        dimension.icon().small(surface.ink)
                     }))
-                    .child(text(value.clone()).text_xs().text_color(move || {
-                        let (_, ink, _) = chip_surface(dimension, design.get().colors);
-                        rgb(ink)
-                    }))
+                    .child(
+                        text(value.clone()).text_xs().text_color(move || {
+                            rgb(chip_surface(dimension, design.get().colors).ink)
+                        }),
+                    )
                     .child(dynamic(move || {
                         Icon::Close.small(design.get().colors.muted)
                     }));
@@ -757,10 +713,9 @@ pub(crate) fn classification_picker(props: PickerProps) -> View {
                 .bg(move || {
                     let c = design.get().colors;
                     if is_selected.get() {
-                        let (bg, _, _) = chip_surface(dimension, c);
-                        rgb(bg)
+                        chip_surface(dimension, c).bg()
                     } else if c.high_contrast() {
-                        rgb(c.sheet)
+                        rgba(0)
                     } else {
                         rgb(c.well())
                     }
@@ -772,7 +727,7 @@ pub(crate) fn classification_picker(props: PickerProps) -> View {
                         rgb(if c.high_contrast() {
                             c.focus()
                         } else {
-                            c.edge()
+                            chip_surface(dimension, c).border
                         })
                     } else if c.high_contrast() {
                         rgb(c.edge())
@@ -781,15 +736,22 @@ pub(crate) fn classification_picker(props: PickerProps) -> View {
                     }
                 })
                 .child(dynamic(move || {
-                    is_selected
-                        .get()
-                        .then(|| Icon::Check.small(design.get().colors.accent))
+                    is_selected.get().then(|| {
+                        Icon::Check.small(chip_surface(dimension, design.get().colors).ink)
+                    })
                 }))
                 .child(
                     text(caption)
                         .text_xs()
                         .tabular_nums()
-                        .text_color(move || rgb(design.get().colors.ink))
+                        .text_color(move || {
+                            let c = design.get().colors;
+                            rgb(if is_selected.get() {
+                                chip_surface(dimension, c).ink
+                            } else {
+                                c.ink
+                            })
+                        })
                         .style_when(is_selected, |s| s.font_weight(FontWeight::SEMIBOLD)),
                 )
         }
@@ -984,16 +946,16 @@ mod tests {
                     ..Default::default()
                 };
                 let palette = Appearance::from_settings(&settings).palette(mode == "dark");
-                let (agent_bg, agent_ink, _) =
-                    chip_surface(ClassificationDimension::Agent, palette);
-                let (model_bg, model_ink, _) =
-                    chip_surface(ClassificationDimension::Model, palette);
+                let agent = chip_surface(ClassificationDimension::Agent, palette);
+                let model = chip_surface(ClassificationDimension::Model, palette);
+                let agent_bg = agent.fill.expect("standard theme agent fill");
+                let model_bg = model.fill.expect("standard theme model fill");
                 assert!(
-                    contrast_ratio(agent_bg, agent_ink) >= 4.5,
+                    contrast_ratio(agent_bg, agent.ink) >= 4.5,
                     "{family}/{mode} agent contrast"
                 );
                 assert!(
-                    contrast_ratio(model_bg, model_ink) >= 4.5,
+                    contrast_ratio(model_bg, model.ink) >= 4.5,
                     "{family}/{mode} model contrast"
                 );
                 assert_ne!(
@@ -1011,10 +973,14 @@ mod tests {
                 accent: ink,
                 line: ink,
             };
-            let (agent_bg, agent_ink, _) = chip_surface(ClassificationDimension::Agent, hc);
-            let (model_bg, model_ink, _) = chip_surface(ClassificationDimension::Model, hc);
-            assert!(contrast_ratio(agent_bg, agent_ink) >= 4.5);
-            assert!(contrast_ratio(model_bg, model_ink) >= 4.5);
+            let agent = chip_surface(ClassificationDimension::Agent, hc);
+            let model = chip_surface(ClassificationDimension::Model, hc);
+            assert!(agent.fill.is_none());
+            assert!(model.fill.is_none());
+            assert_eq!(agent.border, hc.edge());
+            assert_eq!(model.border, hc.edge());
+            assert!(contrast_ratio(hc.sheet, agent.ink) >= 4.5);
+            assert!(contrast_ratio(hc.sheet, model.ink) >= 4.5);
         }
     }
 

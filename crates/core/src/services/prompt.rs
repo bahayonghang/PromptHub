@@ -1688,6 +1688,21 @@ pub(crate) enum SearchScope {
     NonPrivate,
 }
 
+#[derive(Clone, Copy)]
+enum ClassificationColumn {
+    Agents,
+    Models,
+}
+
+impl ClassificationColumn {
+    const fn as_sql(self) -> &'static str {
+        match self {
+            Self::Agents => "agents",
+            Self::Models => "models",
+        }
+    }
+}
+
 /// Collects all distinct raw stored values in `prompts.<column>` (for active
 /// prompts) whose case-insensitive key matches `requested`. Runs inside the
 /// active read snapshot so Unicode case-insensitive OR filtering matches
@@ -1695,10 +1710,10 @@ pub(crate) enum SearchScope {
 /// functions.
 fn matching_classification_values(
     conn: &Transaction<'_>,
-    column: &str,
+    column: ClassificationColumn,
     requested: &[String],
 ) -> Result<Vec<String>, AppError> {
-    debug_assert!(matches!(column, "agents" | "models"));
+    let column = column.as_sql();
     let target_keys: std::collections::HashSet<String> = requested
         .iter()
         .map(|value| crate::services::classification::classification_key(value))
@@ -1786,7 +1801,7 @@ pub(crate) fn search_scoped(
                 .to_string(),
         );
     } else if !agents.is_empty() {
-        let matched = matching_classification_values(conn, "agents", &agents)?;
+        let matched = matching_classification_values(conn, ClassificationColumn::Agents, &agents)?;
         if matched.is_empty() {
             return Ok(PromptPage {
                 items: Vec::new(),
@@ -1810,7 +1825,7 @@ pub(crate) fn search_scoped(
                 .to_string(),
         );
     } else if !models.is_empty() {
-        let matched = matching_classification_values(conn, "models", &models)?;
+        let matched = matching_classification_values(conn, ClassificationColumn::Models, &models)?;
         if matched.is_empty() {
             return Ok(PromptPage {
                 items: Vec::new(),

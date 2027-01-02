@@ -488,6 +488,17 @@ impl Session {
         colors: Palette,
         press: impl Fn() + 'static,
     ) -> View {
+        self.batch_command_captioned(label, label, icon, colors, press)
+    }
+
+    fn batch_command_captioned(
+        &self,
+        caption: impl IntoReactive<SharedString>,
+        label: &'static str,
+        icon: Icon,
+        colors: Palette,
+        press: impl Fn() + 'static,
+    ) -> View {
         // Keep all five commands visible without displacing the first row
         // when translated captions grow to several lines at larger scales.
         if self.panel.design.get().enlarged {
@@ -495,7 +506,7 @@ impl Session {
                 .bg(rgb(colors.control()))
                 .on_press(press)
         } else {
-            action(label, label, colors, press)
+            action(caption, label, colors, press)
         }
     }
 
@@ -600,14 +611,23 @@ impl Session {
                         || saving.get()
                         || (needs_folders && !folders.with(|f| matches!(f, Load::Ready(_))))
                 });
-                let mut button = self
-                    .batch_command(label, icon, colors, move || {
+                let mut button = if is_classify {
+                    self.batch_command_captioned(
+                        move || classify_label.get(),
+                        label,
+                        icon,
+                        colors,
+                        move || live.begin_organization(goal.clone(), target),
+                    )
+                } else {
+                    self.batch_command(label, icon, colors, move || {
                         live.begin_organization(goal.clone(), target)
                     })
-                    .test_id(id)
-                    .element_ref(&target)
-                    .disabled(blocked)
-                    .disabled_style(|s| s.bg(rgb(colors.well())));
+                }
+                .test_id(id)
+                .element_ref(&target)
+                .disabled(blocked)
+                .disabled_style(|s| s.bg(rgb(colors.well())));
                 if is_classify {
                     button = button
                         .label(move || classify_label.get())

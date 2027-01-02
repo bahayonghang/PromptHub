@@ -29,6 +29,7 @@ use prompthub_core::{
     models::{PromptCounts, PromptMessage},
     state::AppState,
 };
+use prompthub_native::publication::LibraryView;
 use std::rc::Rc;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -104,6 +105,7 @@ pub(super) struct Form {
     design: Memo<Design>,
     language: Memo<&'static str>,
     counts: Signal<Option<PromptCounts>>,
+    counts_reads: Stored<LibraryView>,
     strip_picker: Signal<Option<StripPicker>>,
     w: &'static Words,
     l: &'static Labels,
@@ -177,6 +179,7 @@ impl Form {
             design,
             language,
             counts: signal(initial_counts),
+            counts_reads: stored(LibraryView::default()),
             strip_picker: signal(None),
             w,
             l,
@@ -452,15 +455,9 @@ impl Form {
                 })
                 .aria_pressed(|s| s.bg(move || rgb(design.get().colors.rail)))
             })
-            .child(
-                view()
-                    .absolute()
-                    .bottom(px(1.))
-                    .left(px(8.))
-                    .right(px(8.))
-                    .h(px(2.))
-                    .rounded(px(1.))
-                    .style_when(selected, |s| s.bg(move || rgb(design.get().colors.focus()))),
+            .style_when(
+                move || selected.get() && design.get().colors.high_contrast(),
+                |s| s.border_2(),
             )
             .child(
                 text(caption)
@@ -1322,14 +1319,45 @@ impl Form {
                 self.strip_picker.set(None);
             }
         });
-        // Keep live library classification counts synchronized with open and saved revisions.
+        // Keep live library classification counts synchronized with open and saved revisions,
+        // guarding delayed reads against superseded requests and authorization changes.
         let version = editor.session.borrow().version;
         let load_counts = editor.clone();
         effect(move || {
             version.get();
-            self.run(&load_counts, prompt_counts, move |result| {
-                if let Ok(fresh) = result {
-                    self.counts.set(Some(fresh));
+            let state = load_counts.panel.state.clone();
+            let Some(access) = load_counts.authorization.get_untracked() else {
+                self.counts_reads.with(LibraryView::invalidate);
+                return;
+            };
+            let Ok((read, _)) = self.counts_reads.with(|view| view.request(&state)) else {
+                return;
+            };
+            if read.authorization() != access {
+                return;
+            }
+            let worker = state.clone();
+            let task = blocking(move || {
+                if worker.authorization_snapshot()? != access {
+                    return Err(AppError::unauthorized("access changed"));
+                }
+                prompt_counts(&worker)
+            });
+            let pane = Owner::current();
+            load_counts.panel.submit(async move {
+                let result = task
+                    .await
+                    .unwrap_or_else(|_| Err(AppError::internal("editor worker stopped")));
+                if pane.is_live() && self.screen.get_untracked() == Screen::Form(self.serial) {
+                    pane.run(|| {
+                        batch(|| {
+                            let _ = read.publish(&state, || {
+                                if let Ok(fresh) = result {
+                                    self.counts.set(Some(fresh));
+                                }
+                            });
+                        });
+                    });
                 }
             });
         });
@@ -1875,10 +1903,9 @@ impl Form {
                         .bg(move || {
                             let c = design.get().colors;
                             if is_selected.get() {
-                                let (bg, _, _) = classification_picker::chip_surface(dimension, c);
-                                rgb(bg)
+                                classification_picker::chip_surface(dimension, c).bg()
                             } else if c.high_contrast() {
-                                rgb(c.sheet)
+                                rgba(0)
                             } else {
                                 rgb(c.well())
                             }
@@ -1890,7 +1917,7 @@ impl Form {
                                 if c.high_contrast() {
                                     c.focus()
                                 } else {
-                                    c.edge()
+                                    classification_picker::chip_surface(dimension, c).border
                                 }
                             } else if c.high_contrast() {
                                 c.edge()
@@ -1899,15 +1926,26 @@ impl Form {
                             })
                         })
                         .child(dynamic(move || {
-                            is_selected
-                                .get()
-                                .then(|| rail::Icon::Check.badge(design.get().colors.accent))
+                            is_selected.get().then(|| {
+                                let surface = classification_picker::chip_surface(
+                                    dimension,
+                                    design.get().colors,
+                                );
+                                rail::Icon::Check.badge(surface.ink)
+                            })
                         }))
                         .child(
                             text(caption)
                                 .text_xs()
                                 .tabular_nums()
-                                .text_color(move || rgb(design.get().colors.ink))
+                                .text_color(move || {
+                                    let c = design.get().colors;
+                                    rgb(if is_selected.get() {
+                                        classification_picker::chip_surface(dimension, c).ink
+                                    } else {
+                                        c.ink
+                                    })
+                                })
                                 .style_when(is_selected, |s| s.font_weight(FontWeight::SEMIBOLD)),
                         )
                 };
