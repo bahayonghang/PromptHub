@@ -26,6 +26,12 @@
           "userPrompt": "Draft a {{topic}} outline.",
           "tags": [
             "writing"
+          ],
+          "agents": [
+            "Codex"
+          ],
+          "models": [
+            "GPT-5.4"
           ]
         }
       },
@@ -37,6 +43,12 @@
           "currentVersion": 1,
           "tags": [
             "writing"
+          ],
+          "agents": [
+            "Codex"
+          ],
+          "models": [
+            "GPT-5.4"
           ]
         }
       }
@@ -49,6 +61,13 @@
           "keyword": "Writing",
           "tags": [
             "writing"
+          ],
+          "agents": [
+            "Codex",
+            "Claude Code"
+          ],
+          "models": [
+            "GPT-5.4"
           ],
           "limit": 50,
           "offset": 0
@@ -64,6 +83,12 @@
               "title": "Writing sample",
               "tags": [
                 "writing"
+              ],
+              "agents": [
+                "Codex"
+              ],
+              "models": [
+                "GPT-5.4"
               ],
               "currentVersion": 1
             }
@@ -96,6 +121,12 @@
           "tags": [
             "writing"
           ],
+          "agents": [
+            "Codex"
+          ],
+          "models": [
+            "GPT-5.4"
+          ],
           "currentVersion": 1
         }
       }
@@ -120,6 +151,12 @@
             "writing",
             "review"
           ],
+          "agents": [
+            "Codex"
+          ],
+          "models": [
+            "GPT-5.4"
+          ],
           "currentVersion": 2
         }
       }
@@ -140,7 +177,66 @@
         "data": {
           "id": "ed14893b-59ae-448e-a72c-ddf34eb10c77",
           "tags": [],
+          "agents": [
+            "Codex"
+          ],
+          "models": [
+            "GPT-5.4"
+          ],
           "currentVersion": 3
+        }
+      }
+    },
+    {
+      "request": {
+        "protocolVersion": 1,
+        "action": "classification.add",
+        "input": {
+          "id": "ed14893b-59ae-448e-a72c-ddf34eb10c77",
+          "agents": [
+            "Claude Code"
+          ]
+        }
+      },
+      "exitCode": 0,
+      "response": {
+        "ok": true,
+        "data": {
+          "id": "ed14893b-59ae-448e-a72c-ddf34eb10c77",
+          "tags": [],
+          "agents": [
+            "Codex",
+            "Claude Code"
+          ],
+          "models": [
+            "GPT-5.4"
+          ],
+          "currentVersion": 4
+        }
+      }
+    },
+    {
+      "request": {
+        "protocolVersion": 1,
+        "action": "classification.set",
+        "input": {
+          "id": "ed14893b-59ae-448e-a72c-ddf34eb10c77",
+          "models": [],
+          "expectedVersion": 4
+        }
+      },
+      "exitCode": 0,
+      "response": {
+        "ok": true,
+        "data": {
+          "id": "ed14893b-59ae-448e-a72c-ddf34eb10c77",
+          "tags": [],
+          "agents": [
+            "Codex",
+            "Claude Code"
+          ],
+          "models": [],
+          "currentVersion": 5
         }
       }
     }

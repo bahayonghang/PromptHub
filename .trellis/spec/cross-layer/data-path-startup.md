@@ -147,10 +147,16 @@ listeners before dropping the owner's last database handle.
 
 The console validates one UTF-8 JSON object before root access. Require
 `protocolVersion: 1`, an `action` and an `input` object. Reject unknown
-fields. The six actions are `status` (empty input), `create` (nonblank
-`title` and `userPrompt`, optional `systemPrompt` and `tags`), `search`
-(optional `keyword`, `tags`, `limit`, `offset`), `get` (`id`), `tags.add`
-(`id`, `tags`) and `tags.set` (`id`, `tags`, `expectedVersion`). Return
+fields. The eight actions are `status` (empty input), `create` (nonblank
+`title` and `userPrompt`, optional `systemPrompt`, `tags`, `agents` and
+`models`), `search` (optional `keyword`, `tags`, `agents`, `models`,
+`unassignedAgents`, `unassignedModels`, `limit`, `offset`, rejecting
+per-dimension `unassigned*` + non-empty values with `VALIDATION`), `get`
+(`id`), `tags.add` (`id`, `tags`), `tags.set` (`id`, `tags`,
+`expectedVersion`), `classification.add` (`id`, optional `agents` and/or
+`models`, rejecting `null` or omitting both) and `classification.set` (`id`,
+optional `agents` and/or `models`, `expectedVersion`, preserving omitted
+dimensions, clearing on `[]`, and rejecting `null` or omitting both). Return
 `{ok:true,data}` or `{ok:false,error}`. `status` includes `protocolVersion`,
 `helperVersion` and `mode` (`online` or `offline`).
 
@@ -178,20 +184,24 @@ First-run initialization, migration, FTS setup
 and evaluation recovery belong to desktop startup. Do not create a replacement
 database on a failed offline open.
 
-All three helper writes trim input tags, drop empty strings and keep the first
-occurrence of each exact tag in input order. A single-prompt tag edit takes a
-SQLite IMMEDIATE transaction before checking visibility, tags or version.
-Private and missing IDs return the same `NOT_FOUND` error. Append preserves
-existing tags and their order. Replace requires the just-confirmed
-`expectedVersion`, including for a clear or a no-op. A stale version returns
-`CONFLICT` and asks the caller to reread. A change in values or order updates
-the tag list and appends one immutable revision in that transaction. An exact
-match retains the current revision. The ID, version and actual tags in the
-receipt (`id`, `currentVersion`, `tags`) come from the transaction and are
-returned after commit. Both the console and the skill require a nonempty ID,
-a positive integer version and
-an array of strings. Tag receipts must identify the requested prompt. A
-malformed success receipt after dispatch is an unconfirmed write (exit 2).
+All five helper writes normalize tags (`trim`, drop empty, exact first-seen
+order) and Target Agents/Target Models (`trim`, drop empty, case-insensitive
+deduplication with canonical preset casing). Single-prompt tag and
+classification edits take a SQLite IMMEDIATE transaction before checking
+visibility, stored metadata or version.
+Private, trashed and missing IDs return the same `NOT_FOUND` error. Append
+preserves existing values and their order. Replace requires the just-confirmed
+`expectedVersion`, including for a clear or a no-op; `classification.set`
+preserves an omitted dimension untouched and clears a dimension only on an
+explicit `[]`. A stale version returns `CONFLICT` and asks the caller to
+reread. A change in values or order updates the record and appends one
+immutable revision in that transaction. An exact match retains the current
+revision. The ID, version and actual lists in the receipt (`id`,
+`currentVersion`, `tags`, `agents`, `models`) come from the transaction and
+are returned after commit. Both the console and the skill require a nonempty
+ID, a positive integer version and arrays of strings. Mutation receipts must
+identify the requested prompt. A malformed success receipt after dispatch is
+an unconfirmed write (exit 2).
 
 The editor omits unchanged tags from its update patch and takes the
 saved tag list from the response. Explicit replacements use `EditorGuard`;

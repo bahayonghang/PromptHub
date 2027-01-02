@@ -47,37 +47,75 @@ fn incompatible_peer_and_lost_write_acknowledgement_never_replay_after_owner_exi
         (
             Matching,
             "create",
-            Some(json!({"id":"", "tags":[], "currentVersion":1})),
+            Some(json!({"id":"some-id", "tags":[], "currentVersion":1})),
         ),
         (
             Matching,
             "create",
-            Some(json!({"id":"  ", "tags":[], "currentVersion":1})),
+            Some(json!({"id":"", "tags":[], "agents":[], "models":[], "currentVersion":1})),
         ),
         (
             Matching,
             "create",
-            Some(json!({"id":"some-id", "tags":[], "currentVersion":0})),
+            Some(json!({"id":"  ", "tags":[], "agents":[], "models":[], "currentVersion":1})),
         ),
         (
             Matching,
             "create",
-            Some(json!({"id":"some-id", "tags":[7], "currentVersion":1})),
+            Some(json!({"id":"some-id", "tags":[], "agents":[], "models":[], "currentVersion":0})),
         ),
         (
             Matching,
             "create",
-            Some(json!({"id":"some-id", "tags":[], "currentVersion":1, "body":"unexpected"})),
+            Some(json!({"id":"some-id", "tags":[7], "agents":[], "models":[], "currentVersion":1})),
+        ),
+        (
+            Matching,
+            "create",
+            Some(json!({"id":"some-id", "tags":[], "agents":[7], "models":[], "currentVersion":1})),
+        ),
+        (
+            Matching,
+            "create",
+            Some(json!({"id":"some-id", "tags":[], "agents":[], "models":[7], "currentVersion":1})),
+        ),
+        (
+            Matching,
+            "create",
+            Some(
+                json!({"id":"some-id", "tags":[], "agents":[], "models":[], "currentVersion":1, "body":"unexpected"}),
+            ),
         ),
         (
             Matching,
             "tags.add",
-            Some(json!({"id":"another-id", "tags":["tag"], "currentVersion":2})),
+            Some(
+                json!({"id":"another-id", "tags":["tag"], "agents":[], "models":[], "currentVersion":2}),
+            ),
         ),
         (
             Matching,
             "tags.set",
-            Some(json!({"id":"another-id", "tags":["tag"], "currentVersion":2})),
+            Some(
+                json!({"id":"another-id", "tags":["tag"], "agents":[], "models":[], "currentVersion":2}),
+            ),
+        ),
+        (OtherRelease, "classification.add", None),
+        (Matching, "classification.add", None),
+        (
+            Matching,
+            "classification.add",
+            Some(
+                json!({"id":"another-id", "tags":[], "agents":["Cursor"], "models":[], "currentVersion":2}),
+            ),
+        ),
+        (Matching, "classification.set", None),
+        (
+            Matching,
+            "classification.set",
+            Some(
+                json!({"id":"another-id", "tags":[], "agents":["Cursor"], "models":[], "currentVersion":2}),
+            ),
         ),
     ] {
         let compatible = peer_version == Matching;
@@ -91,15 +129,22 @@ fn incompatible_peer_and_lost_write_acknowledgement_never_replay_after_owner_exi
         let state = state_from_base(root);
         run_startup(&state).unwrap();
         let mut request = samples["actions"][1]["request"].clone();
+        let mut seeded_id = None;
         if action != "create" {
             let seed = execute_on_desktop(
                 &state,
                 protocol::read(request.to_string().as_bytes()).unwrap(),
             )
             .unwrap();
+            let id = seed["id"].as_str().unwrap().to_owned();
+            seeded_id = Some(id.clone());
             request["action"] = json!(action);
-            request["input"] = json!({"id": seed["id"], "tags":["tag"]});
-            if action == "tags.set" {
+            request["input"] = if action.starts_with("classification.") {
+                json!({"id": id, "agents": ["Cursor"]})
+            } else {
+                json!({"id": id, "tags": ["tag"]})
+            };
+            if action == "tags.set" || action == "classification.set" {
                 request["input"]["expectedVersion"] = json!(1);
             }
         }
@@ -189,7 +234,13 @@ fn incompatible_peer_and_lost_write_acknowledgement_never_replay_after_owner_exi
         assert_eq!(received["error"]["details"]["reason"], expected_reason);
         let db = rusqlite::Connection::open(root.join("data/prompthub.db")).unwrap();
         let page = prompt::search(&db, SearchQuery::default()).unwrap();
-        assert_eq!(page.total, u64::from(compatible));
+        if let Some(id) = seeded_id {
+            assert_eq!(page.total, 1);
+            let saved = prompt::get(&db, &id).unwrap();
+            assert_eq!(saved.current_version, if compatible { 2 } else { 1 });
+        } else {
+            assert_eq!(page.total, u64::from(compatible));
+        }
     }
 }
 

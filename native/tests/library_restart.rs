@@ -121,7 +121,13 @@ fn custom_library_survives_desktop_restarts() {
         let receipt = helper_request("tags.add", json!({"id": id, "tags": ["helper"]}));
         assert_eq!(
             receipt,
-            json!({"id": id, "currentVersion": 2, "tags": ["native", "helper"]})
+            json!({
+                "id": id,
+                "currentVersion": 2,
+                "tags": ["native", "helper"],
+                "agents": [],
+                "models": []
+            })
         );
         return;
     }

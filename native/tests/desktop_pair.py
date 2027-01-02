@@ -217,7 +217,9 @@ def main():
             assert [row['id'] for row in page['items']] == [created]
             assert invoke('search', {'limit': 1, 'offset': 1})['items'] == []
             for action, fields in [('get', {}), ('tags.add', {'tags': ['a']}),
-                                   ('tags.set', {'tags': [], 'expectedVersion': 1})]:
+                                   ('tags.set', {'tags': [], 'expectedVersion': 1}),
+                                   ('classification.add', {'agents': ['Cursor']}),
+                                   ('classification.set', {'models': [], 'expectedVersion': 1})]:
                 absent = invoke(action, dict(fields, id='absent'), 1)
                 assert absent['code'] == 'NOT_FOUND'
                 assert invoke(action, dict(fields, id=hidden), 1) == absent
@@ -238,15 +240,17 @@ def main():
 
         with ThreadPoolExecutor(2) as pool:
             receipts = list(pool.map(append, ['first', 'second']))
-        assert sorted(x['currentVersion'] for x in receipts) == [4, 5]
+        assert sorted(x['currentVersion'] for x in receipts) == [6, 7]
         current = invoke('get', {'id': created})
         assert sorted(current['tags']) == ['first', 'second']
-        update = {'id': created, 'tags': current['tags'], 'expectedVersion': 5}
-        assert invoke('tags.set', update)['currentVersion'] == 5
-        assert invoke('tags.set', dict(update, expectedVersion=4), 1)['code'] == 'CONFLICT'
+        update = {'id': created, 'tags': current['tags'], 'expectedVersion': 7}
+        assert invoke('tags.set', update)['currentVersion'] == 7
+        assert invoke('tags.set', dict(update, expectedVersion=6), 1)['code'] == 'CONFLICT'
         native.send('pending')
         native.expect('pending')
         assert invoke('tags.add', {'id': created, 'tags': ['denied']}, 1)['code'] == 'CONFLICT'
+        assert invoke('classification.add', {'id': created, 'agents': ['Cursor']}, 1)['code'] == 'CONFLICT'
+        assert invoke('classification.set', {'id': created, 'models': [], 'expectedVersion': 7}, 1)['code'] == 'CONFLICT'
         assert invoke('get', {'id': created}) == current
         native.send('disconnect')
         native.expect('disconnected')
@@ -262,14 +266,14 @@ def main():
         ordinary = start(ORDINARY)
         contend(ordinary, EXISTING)
         assert invoke('get', {'id': created}) == current
-        assert append('before-crash')['currentVersion'] == 6
+        assert append('before-crash')['currentVersion'] == 8
         ordinary.crash()
         recovered = start(EXISTING)
         recovered.send('browse')
         recovered.expect(f'visible:{created}:{hidden}:true')
         check_visibility()
         assert invoke('get', {'id': created}) == dict(
-            current, currentVersion=6, tags=current['tags'] + ['before-crash']
+            current, currentVersion=8, tags=current['tags'] + ['before-crash']
         )
 
         # Hold an admitted editor draft across an actual helper commit.
@@ -278,40 +282,40 @@ def main():
             recovered.send(created)
             recovered.expect(f'draft:{version}')
 
-        begin_edit(6)
-        assert append('while-editing')['currentVersion'] == 7
+        begin_edit(8)
+        assert append('while-editing')['currentVersion'] == 9
         recovered.send('save')
-        recovered.expect('saved:8')
+        recovered.expect('saved:10')
         merged = invoke('get', {'id': created})
         assert merged['userPrompt'] == current['userPrompt'] + ' edited'
         assert merged['tags'] == current['tags'] + ['before-crash', 'while-editing']
-        assert merged['currentVersion'] == 8
+        assert merged['currentVersion'] == 10
 
-        for attempt, receipt in [('unchanged', 'saved:8'), ('invalid', 'rejected')]:
-            begin_edit(8)
+        for attempt, receipt in [('unchanged', 'saved:10'), ('invalid', 'rejected')]:
+            begin_edit(10)
             recovered.send(attempt)
             recovered.expect(receipt)
             assert invoke('get', {'id': created}) == merged
 
         # Release both saves without depending on which writer reaches SQLite first.
-        begin_edit(8)
+        begin_edit(10)
         with ThreadPoolExecutor(1) as pool:
             adding = pool.submit(append, 'during-save')
             recovered.send('save')
             saved = recovered.lines.get(timeout=30)
             version = adding.result()['currentVersion']
-        assert (version, saved) in [(9, 'saved:10'), (10, 'saved:9')]
+        assert (version, saved) in [(11, 'saved:12'), (12, 'saved:11')]
         final = invoke('get', {'id': created})
-        assert final['currentVersion'] == 10
+        assert final['currentVersion'] == 12
         assert final['userPrompt'] == merged['userPrompt'] + ' edited'
         assert final['tags'] == merged['tags'] + ['during-save']
 
-        replace = {'id': created, 'tags': ['replacement'], 'expectedVersion': 8}
+        replace = {'id': created, 'tags': ['replacement'], 'expectedVersion': 10}
         assert invoke('tags.set', replace, 1)['code'] == 'CONFLICT'
         assert invoke('get', {'id': created}) == final
-        replace['expectedVersion'] = 10
-        assert invoke('tags.set', replace)['currentVersion'] == 11
-        expected = dict(final, tags=['replacement'], currentVersion=11)
+        replace['expectedVersion'] = 12
+        assert invoke('tags.set', replace)['currentVersion'] == 13
+        expected = dict(final, tags=['replacement'], currentVersion=13)
         assert invoke('get', {'id': created}) == expected
         recovered.stop()
         ordinary = start(ORDINARY)

@@ -89,7 +89,7 @@ class InvocationTests(unittest.TestCase):
                 run.assert_not_called()
 
     def test_compatible_helper_receives_original_utf8_once_via_stdin(self):
-        receipt = {"id": "a", "tags": ["写作"], "currentVersion": 1}
+        receipt = {"id": "a", "tags": ["写作"], "agents": [], "models": [], "currentVersion": 1}
         with mock.patch.object(launcher, "installed_helper", return_value=Path("installed helper")), \
              mock.patch.object(subprocess, "run", side_effect=[self.child(self.status), self.child(receipt)]) as run:
             code, response = self.invoke(self.request)
@@ -97,6 +97,52 @@ class InvocationTests(unittest.TestCase):
         self.assertEqual([c.args[0] for c in run.call_args_list], [[Path("installed helper")]] * 2)
         self.assertEqual([json.loads(c.kwargs["input"])["action"] for c in run.call_args_list], ["status", "create"])
         self.assertEqual(run.call_args.kwargs["input"], self.request)
+
+    def test_classification_and_search_validation_before_discovery(self):
+        invalid_cases = [
+            ("create", {"title": "Outline", "userPrompt": "Synthetic text", "agents": None}),
+            ("create", {"title": "Outline", "userPrompt": "Synthetic text", "models": [1]}),
+            ("search", {"agents": ["Codex"], "unassignedAgents": True}),
+            ("search", {"models": ["GPT-5.4"], "unassignedModels": True}),
+            ("search", {"unassignedAgents": 1}),
+            ("search", {"agents": [1]}),
+            ("classification.add", {"id": "target"}),
+            ("classification.add", {"id": "target", "agents": None}),
+            ("classification.add", {"id": "target", "agents": ["Codex"], "models": None}),
+            ("classification.add", {"id": "target", "agents": ["Codex"], "expectedVersion": 1}),
+            ("classification.set", {"id": "target", "expectedVersion": 1}),
+            ("classification.set", {"id": "target", "agents": None, "expectedVersion": 1}),
+            ("classification.set", {"id": "target", "agents": [], "models": None, "expectedVersion": 1}),
+            ("classification.set", {"id": "target", "agents": ["Codex"]}),
+            ("classification.set", {"id": "target", "models": [42], "expectedVersion": 1}),
+        ]
+        for action, payload in invalid_cases:
+            with self.subTest(action=action, payload=payload), \
+                 mock.patch.object(launcher, "installed_helper", side_effect=AssertionError("unexpected discovery")):
+                wire = {"protocolVersion": 1, "action": action, "input": payload}
+                code, result = self.invoke(json.dumps(wire).encode())
+                self.assertEqual((code, result["error"]["code"]), (1, "VALIDATION"))
+
+        valid_cases = [
+            ("search", {"agents": ["Codex"], "unassignedModels": True}),
+            ("search", {"agents": [], "unassignedAgents": True}),
+            ("search", {"agents": None, "unassignedAgents": None}),
+            ("classification.add", {"id": "target", "models": ["GPT-5.4"]}),
+            ("classification.set", {"id": "target", "agents": [], "expectedVersion": 1}),
+            ("classification.set", {"id": "target", "agents": ["Codex"], "models": ["GPT-5.4"], "expectedVersion": 1}),
+        ]
+        for action, payload in valid_cases:
+            reply_data = (
+                {"items": [], "total": 0, "limit": 50, "offset": 0, "hasMore": False}
+                if action == "search"
+                else {"id": "target", "currentVersion": 2, "tags": [], "agents": [], "models": []}
+            )
+            with self.subTest(valid_action=action, payload=payload), \
+                 mock.patch.object(launcher, "installed_helper", return_value=Path("installed")), \
+                 mock.patch.object(subprocess, "run", side_effect=[self.child(self.status), self.child(reply_data)]):
+                wire = {"protocolVersion": 1, "action": action, "input": payload}
+                code, result = self.invoke(json.dumps(wire).encode())
+                self.assertEqual((code, result["ok"]), (0, True))
 
     def test_out_of_scope_create_and_status_are_rejected_before_discovery(self):
         fields = {"title": "Outline", "userPrompt": "Synthetic text"}
@@ -130,8 +176,11 @@ class InvocationTests(unittest.TestCase):
         failed = [
             subprocess.CompletedProcess([], 0, b"{"),
             self.child({}),
-            self.child({"id": "  ", "currentVersion": 1, "tags": []}),
-            self.child({"id": "valid", "currentVersion": 2**63, "tags": []}),
+            self.child({"id": "valid", "currentVersion": 1, "tags": []}),
+            self.child({"id": "  ", "currentVersion": 1, "tags": [], "agents": [], "models": []}),
+            self.child({"id": "valid", "currentVersion": 2**63, "tags": [], "agents": [], "models": []}),
+            self.child({"id": "valid", "currentVersion": 1, "tags": [], "agents": [1], "models": []}),
+            self.child({"id": "valid", "currentVersion": 1, "tags": [], "agents": [], "models": None}),
             subprocess.TimeoutExpired("", 1),
         ]
         for result in failed:
@@ -143,29 +192,44 @@ class InvocationTests(unittest.TestCase):
                 self.assertEqual(run.call_count, 2)
 
     def test_broken_stdout_preserves_read_and_write_exit_semantics(self):
-        receipt = {"id": "target", "tags": [], "currentVersion": 1}
+        receipt = {"id": "target", "tags": [], "agents": [], "models": [], "currentVersion": 1}
         output = mock.Mock()
         output.flush.side_effect = OSError("closed")
-        for action in ("status", "create", "tags.add", "tags.set"):
+        for action in ("status", "search", "get", "create", "tags.add", "tags.set",
+                       "classification.add", "classification.set"):
             payload = {"id": "target", "tags": []}
+            reply = receipt
             if action == "status":
                 payload = {}
+                reply = self.status
+            elif action == "search":
+                payload = {"agents": ["Codex"]}
+                reply = {"items": [], "total": 0, "limit": 50, "offset": 0, "hasMore": False}
+            elif action == "get":
+                payload = {"id": "target"}
+                reply = {"id": "target", "title": "t", "promptType": "text", "systemPrompt": None,
+                         "userPrompt": "u", "messages": [], "tags": [], "agents": [], "models": [], "currentVersion": 1}
             elif action == "tags.set":
                 payload["expectedVersion"] = 1
             elif action == "create":
                 payload = {"title": "test", "userPrompt": "body"}
+            elif action == "classification.add":
+                payload = {"id": "target", "agents": ["Codex"]}
+            elif action == "classification.set":
+                payload = {"id": "target", "models": [], "expectedVersion": 1}
             wire = json.dumps({"protocolVersion": 1, "action": action, "input": payload}).encode()
+            responses = [self.child(self.status)] if action == "status" else [self.child(self.status), self.child(reply)]
             with self.subTest(action=action), mock.patch.object(launcher, "installed_helper", return_value=Path("installed")), \
-                 mock.patch.object(subprocess, "run", side_effect=[self.child(self.status), self.child(receipt)]):
-                self.assertEqual(launcher.run(wire, output), 1 if action == "status" else 2)
+                 mock.patch.object(subprocess, "run", side_effect=responses):
+                self.assertEqual(launcher.run(wire, output), 1 if action in ("status", "search", "get") else 2)
 
     def test_receipt_for_another_prompt_is_unknown(self):
-        for action in ("tags.add", "tags.set"):
-            payload = {"id": "target", "tags": []}
-            if action == "tags.set":
+        for action in ("tags.add", "tags.set", "classification.add", "classification.set"):
+            payload = {"id": "target", "tags": []} if action.startswith("tags.") else {"id": "target", "agents": []}
+            if action.endswith(".set"):
                 payload["expectedVersion"] = 1
             wire = json.dumps({"protocolVersion": 1, "action": action, "input": payload}).encode()
-            wrong = {"id": "another-id", "tags": [], "currentVersion": 1}
+            wrong = {"id": "another-id", "tags": [], "agents": [], "models": [], "currentVersion": 1}
             with self.subTest(action=action), mock.patch.object(launcher, "installed_helper", return_value=Path("installed")), \
                  mock.patch.object(subprocess, "run", side_effect=[self.child(self.status), self.child(wrong)]) as run:
                 code, response = self.invoke(wire)
@@ -340,7 +404,7 @@ if json.load(sys.stdin)["action"] == "status":
     os.unlink(os.environ["SYNTHETIC_HELPER"])
     data = {"protocolVersion": 1, "helperVersion": "1.0.0", "mode": "offline"}
 else:
-    data = {"id": "pinned", "currentVersion": 1, "tags": []}
+    data = {"id": "pinned", "currentVersion": 1, "tags": [], "agents": [], "models": []}
 print(json.dumps({"ok": True, "data": data}))
 ''', encoding="utf-8")
             helper.chmod(0o700)

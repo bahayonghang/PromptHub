@@ -15,15 +15,26 @@ HELPER_VERSION = "1.0.0"
 # Reject out-of-scope fields before probing the selected library.
 ACTION_FIELDS = {
     "status": set(),
-    "create": {"title", "userPrompt", "systemPrompt", "tags"},
-    "search": {"keyword", "tags", "limit", "offset"},
+    "create": {"title", "userPrompt", "systemPrompt", "tags", "agents", "models"},
+    "search": {
+        "keyword",
+        "tags",
+        "agents",
+        "models",
+        "unassignedAgents",
+        "unassignedModels",
+        "limit",
+        "offset",
+    },
     "get": {"id"},
     "tags.add": {"id", "tags"},
     "tags.set": {"id", "tags", "expectedVersion"},
+    "classification.add": {"id", "agents", "models"},
+    "classification.set": {"id", "agents", "models", "expectedVersion"},
 }
 
 
-MUTATIONS = {"create", "tags.add", "tags.set"}
+MUTATIONS = {"create", "tags.add", "tags.set", "classification.add", "classification.set"}
 
 
 class DiscoveryError(Exception):
@@ -200,6 +211,17 @@ def valid_fields(action, payload):
         valid = {"title", "userPrompt"} <= payload.keys() <= fields
     elif action == "search":
         valid = payload.keys() <= fields
+    elif action == "classification.add":
+        valid = (
+            "id" in payload
+            and payload.keys() <= fields
+            and bool(payload.keys() & {"agents", "models"})
+        )
+    elif action == "classification.set":
+        valid = (
+            {"id", "expectedVersion"} <= payload.keys() <= fields
+            and bool(payload.keys() & {"agents", "models"})
+        )
     else:
         valid = payload.keys() == fields
     for key, value in payload.items():
@@ -207,12 +229,19 @@ def valid_fields(action, payload):
             continue
         if key in ("id", "keyword", "title", "userPrompt", "systemPrompt"):
             valid = valid and isinstance(value, str)
-        elif key == "tags":
-            valid = valid and isinstance(value, list) and all(isinstance(tag, str) for tag in value)
+        elif key in ("tags", "agents", "models"):
+            valid = valid and isinstance(value, list) and all(isinstance(item, str) for item in value)
+        elif key in ("unassignedAgents", "unassignedModels"):
+            valid = valid and type(value) is bool
         elif key in ("limit", "offset"):
             valid = valid and type(value) is int and 0 <= value < 2**32
         elif key == "expectedVersion":
             valid = valid and type(value) is int and -(2**63) <= value < 2**63
+    if valid and action == "search":
+        if payload.get("unassignedAgents") is True and any(v.strip() for v in (payload.get("agents") or [])):
+            return False
+        if payload.get("unassignedModels") is True and any(v.strip() for v in (payload.get("models") or [])):
+            return False
     return valid
 
 
@@ -245,11 +274,15 @@ def run_helper(helper, request, action, target_id=None):
         if reply.get("ok") is True and reply.keys() == {"ok", "data"} and process.returncode == 0:
             data = reply["data"]
             if action in MUTATIONS:
-                if not (isinstance(data, dict) and set(data) == {"id", "currentVersion", "tags"}
+                if not (isinstance(data, dict)
+                        and set(data) == {"id", "currentVersion", "tags", "agents", "models"}
                         and isinstance(data["id"], str) and data["id"].strip()
                         and (target_id is None or data["id"] == target_id)
                         and type(data["currentVersion"]) is int and 0 < data["currentVersion"] < 2**63
-                        and isinstance(data["tags"], list) and all(isinstance(t, str) for t in data["tags"])):
+                        and all(
+                            isinstance(data[field], list) and all(isinstance(item, str) for item in data[field])
+                            for field in ("tags", "agents", "models")
+                        )):
                     return missing_receipt(action)
             return 0, reply
         error = reply.get("error")

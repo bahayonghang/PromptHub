@@ -13,13 +13,13 @@
       "PromptHub Desktop users working with Codex"
     ],
     "inputs": [
-      "User-authorized prompt text, title, tags or library query",
-      "Selected ID and current version for replacement"
+      "User-authorized prompt text, title, tags, Target Agents, Target Models or library query",
+      "Selected ID and current version for replacement or clear"
     ],
     "outputs": [
-      "Body-free search summaries",
+      "Body-free search summaries with tags, agents and models",
       "Explicit ID readback",
-      "Committed ID, version and actual tags or a known/uncertain outcome"
+      "Committed ID, version and actual tags, agents and models or a known/uncertain outcome"
     ],
     "exclusions": [
       "Private or bulk operations, deletion, body edits, sync and arbitrary storage paths"

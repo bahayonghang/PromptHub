@@ -67,10 +67,13 @@ removing active rows, revisions, folder assignments, or reference edges.
   Count and fetch use one SQLite read snapshot per page. A concurrent write
   appears on refresh, never between the count and the rows. Ordering uses
   prompt id ascending as a stable secondary key in both sort directions.
-- Helper `search` applies `is_private = 0` before counting, ordering and paging
-  the result. It reuses FTS and exact conjunctive tag filters and returns only
-  `id`, `title`, `tags` and `currentVersion` for each item. Desktop
-  `prompt_search` presents private cards according to the lock state.
+- Helper `search` applies `is_private = 0 AND deleted_at IS NULL` before
+  counting, ordering and paging the result. It reuses FTS, exact conjunctive
+  tag filters, within-dimension OR `agents`/`models` filters, cross-dimension
+  AND semantics, and mutually exclusive `unassignedAgents`/`unassignedModels`
+  filters (`VALIDATION` when paired with specific values), returning `id`,
+  `title`, `tags`, `agents`, `models` and `currentVersion` for each item.
+  Desktop `prompt_search` presents private cards according to the lock state.
   Invalidate superseded queries and return focus by identity, not row index.
   Batch changes act on an explicit nonempty map of IDs to captured versions,
   never on whatever a refreshed query happens to return.
@@ -107,9 +110,10 @@ removing active rows, revisions, folder assignments, or reference edges.
   and suppressed on authorization change. Confirmed Duplicate selects/focuses
   in-view results and leaves out-of-view queries untouched with a one-click
   `Open` notice.
-- Helper `get` uses the same non-private scope regardless of desktop lock state.
-  Private and absent IDs return the same `NOT_FOUND`. A successful read returns
-  the stored system/user text and ordered messages with literal references and
+- Helper `get` uses the same non-private active scope regardless of desktop
+  lock state. Private, trashed and absent IDs return the same `NOT_FOUND`. A
+  successful read returns the stored system/user text, ordered messages,
+  `tags`, `agents`, `models` and `currentVersion` with literal references and
   placeholders. Reads leave usage and revision history unchanged.
 - `PromptVersion` snapshots title, description, type, system/user prompts,
   ordered messages, variables, tags, folder, media references, favorite/pinned/private flags,

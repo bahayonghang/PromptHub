@@ -6,8 +6,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use crate::error::AppError;
+use crate::services::classification;
 
 pub const VERSION: u64 = 1;
+
+fn deserialize_non_null_string_vec<'de, D>(deserializer: D) -> Result<Option<Vec<String>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Vec::<String>::deserialize(deserializer).map(Some)
+}
 
 #[derive(Deserialize)]
 struct Envelope {
@@ -34,11 +42,23 @@ pub enum Action {
         system_prompt: Option<String>,
         #[serde(default)]
         tags: Vec<String>,
+        #[serde(default)]
+        agents: Vec<String>,
+        #[serde(default)]
+        models: Vec<String>,
     },
     #[serde(rename = "search")]
     Search {
         keyword: Option<String>,
         tags: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agents: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        models: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        unassigned_agents: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        unassigned_models: Option<bool>,
         limit: Option<u32>,
         offset: Option<u32>,
     },
@@ -52,13 +72,50 @@ pub enum Action {
         tags: Vec<String>,
         expected_version: i64,
     },
+    #[serde(rename = "classification.add")]
+    ClassificationAdd {
+        id: String,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "deserialize_non_null_string_vec"
+        )]
+        agents: Option<Vec<String>>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "deserialize_non_null_string_vec"
+        )]
+        models: Option<Vec<String>>,
+    },
+    #[serde(rename = "classification.set")]
+    ClassificationSet {
+        id: String,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "deserialize_non_null_string_vec"
+        )]
+        agents: Option<Vec<String>>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "deserialize_non_null_string_vec"
+        )]
+        models: Option<Vec<String>>,
+        expected_version: i64,
+    },
 }
 
 impl Action {
     pub(super) fn is_mutation(&self) -> bool {
         matches!(
             self,
-            Self::Create { .. } | Self::TagsAdd { .. } | Self::TagsSet { .. }
+            Self::Create { .. }
+                | Self::TagsAdd { .. }
+                | Self::TagsSet { .. }
+                | Self::ClassificationAdd { .. }
+                | Self::ClassificationSet { .. }
         )
     }
 }
@@ -88,15 +145,57 @@ pub fn read(input: impl Read) -> Result<Action, AppError> {
     let action = serde_json::from_value(Value::Object(envelope.operation)).map_err(|_| {
         AppError::validation("Unknown action or invalid input fields for protocol v1.")
     })?;
-    if let Action::Create {
-        title, user_prompt, ..
-    } = &action
-    {
-        if title.trim().is_empty() || user_prompt.trim().is_empty() {
+    match &action {
+        Action::Create {
+            title, user_prompt, ..
+        } => {
+            if title.trim().is_empty() || user_prompt.trim().is_empty() {
+                return Err(AppError::validation(
+                    "A non-empty title and userPrompt are required.",
+                ));
+            }
+        }
+        Action::Search {
+            agents,
+            models,
+            unassigned_agents,
+            unassigned_models,
+            ..
+        } => {
+            if *unassigned_agents == Some(true)
+                && agents
+                    .as_deref()
+                    .is_some_and(|values| !classification::normalize_agents(values).is_empty())
+            {
+                return Err(AppError::validation(
+                    "unassignedAgents cannot be combined with specific agents.",
+                ));
+            }
+            if *unassigned_models == Some(true)
+                && models
+                    .as_deref()
+                    .is_some_and(|values| !classification::normalize_models(values).is_empty())
+            {
+                return Err(AppError::validation(
+                    "unassignedModels cannot be combined with specific models.",
+                ));
+            }
+        }
+        Action::ClassificationAdd {
+            agents: None,
+            models: None,
+            ..
+        }
+        | Action::ClassificationSet {
+            agents: None,
+            models: None,
+            ..
+        } => {
             return Err(AppError::validation(
-                "A non-empty title and userPrompt are required.",
+                "At least one of agents or models is required.",
             ));
         }
+        _ => {}
     }
     Ok(action)
 }

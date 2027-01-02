@@ -183,6 +183,8 @@ fn online_writes_share_backup_restore_recovery_and_return_to_default_admission()
         for mut write in [
             samples["actions"][4]["request"].clone(),
             samples["actions"][5]["request"].clone(),
+            samples["actions"][6]["request"].clone(),
+            samples["actions"][7]["request"].clone(),
         ] {
             write["input"]["id"] = json!(id);
             assert_blocked(base, &write);
@@ -328,6 +330,8 @@ fn helper_hides_private_rows_online_unlocked_locked_and_after_exit() {
                 title: "Private fixture".into(),
                 user_prompt: "private-body".into(),
                 tags: Some(vec!["private-only".into()]),
+                agents: Some(vec!["Codex".into()]),
+                models: Some(vec!["GPT-5.4".into()]),
                 is_private: Some(true),
                 ..Default::default()
             },
@@ -336,7 +340,14 @@ fn helper_hides_private_rows_online_unlocked_locked_and_after_exit() {
     };
     let check = || {
         let request = |action: &str, input: Value| json!({"protocolVersion":1, "action":action, "input":input});
-        for filter in [json!({}), json!({"tags":["private-only"]})] {
+        for filter in [
+            json!({}),
+            json!({"tags":["private-only"]}),
+            json!({"agents":["Codex"]}),
+            json!({"models":["GPT-5.4"]}),
+            json!({"unassignedAgents":true}),
+            json!({"unassignedModels":true}),
+        ] {
             assert_eq!(
                 invoke(root.path(), &request("search", filter)),
                 (
@@ -353,6 +364,11 @@ fn helper_hides_private_rows_online_unlocked_locked_and_after_exit() {
             (
                 "tags.set",
                 json!({"tags":[],"expectedVersion":private.current_version}),
+            ),
+            ("classification.add", json!({"agents":["Cursor"]})),
+            (
+                "classification.set",
+                json!({"agents":[],"expectedVersion":private.current_version}),
             ),
         ] {
             let mut hidden = input.clone();
@@ -376,4 +392,157 @@ fn helper_hides_private_rows_online_unlocked_locked_and_after_exit() {
     drop(endpoint);
     drop(state);
     check();
+}
+
+#[test]
+fn online_classification_workflows_and_tri_state_validation_match_offline() {
+    let root = TempDir::new().unwrap();
+    let base = root.path();
+    let (state, _endpoint) = managed_desktop(base);
+    let req = |action: &str, input: Value| json!({"protocolVersion": 1, "action": action, "input": input});
+
+    // Legacy create omitting classification fields still works over IPC.
+    let (exit, legacy) = invoke(
+        base,
+        &req(
+            "create",
+            json!({"title": "Legacy Online", "userPrompt": "legacy"}),
+        ),
+    );
+    assert_eq!(exit, 0, "{legacy}");
+    let legacy_id = legacy["data"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(legacy["data"]["agents"], json!([]));
+    assert_eq!(legacy["data"]["models"], json!([]));
+
+    // Create with normalized agents/models over IPC.
+    let (exit, created) = invoke(
+        base,
+        &req(
+            "create",
+            json!({
+                "title": "Online Classified",
+                "userPrompt": "online body",
+                "agents": [" codex ", "CODEX"],
+                "models": ["gpt-5.4"]
+            }),
+        ),
+    );
+    assert_eq!(exit, 0, "{created}");
+    let id = created["data"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(created["data"]["agents"], json!(["Codex"]));
+    assert_eq!(created["data"]["models"], json!(["GPT-5.4"]));
+
+    // Search OR/AND/unassigned over IPC.
+    let (exit, found) = invoke(
+        base,
+        &req(
+            "search",
+            json!({"agents": ["CODEX", "Cursor"], "models": ["GPT-5.4"]}),
+        ),
+    );
+    assert_eq!(exit, 0, "{found}");
+    assert_eq!(found["data"]["total"], 1);
+    assert_eq!(found["data"]["items"][0]["id"], id);
+    assert_eq!(found["data"]["items"][0]["agents"], json!(["Codex"]));
+    assert_eq!(found["data"]["items"][0]["models"], json!(["GPT-5.4"]));
+
+    let (exit, unassigned) = invoke(base, &req("search", json!({"unassignedAgents": true})));
+    assert_eq!(exit, 0, "{unassigned}");
+    assert_eq!(unassigned["data"]["total"], 1);
+    assert_eq!(unassigned["data"]["items"][0]["id"], legacy_id);
+
+    // Mutual exclusion rejected with VALIDATION.
+    let (exit, bad_search) = invoke(
+        base,
+        &req(
+            "search",
+            json!({"agents": ["Codex"], "unassignedAgents": true}),
+        ),
+    );
+    assert_eq!(exit, 1);
+    assert_eq!(bad_search["error"]["code"], "VALIDATION");
+
+    // classification.add single-dimension + no-op skip over IPC.
+    let (exit, added) = invoke(
+        base,
+        &req(
+            "classification.add",
+            json!({"id": id, "agents": ["claude code"]}),
+        ),
+    );
+    assert_eq!(exit, 0, "{added}");
+    assert_eq!(added["data"]["currentVersion"], 2);
+    assert_eq!(added["data"]["agents"], json!(["Codex", "Claude Code"]));
+    assert_eq!(added["data"]["models"], json!(["GPT-5.4"]));
+
+    let (exit, noop) = invoke(
+        base,
+        &req("classification.add", json!({"id": id, "agents": ["CODEX"]})),
+    );
+    assert_eq!(exit, 0, "{noop}");
+    assert_eq!(noop["data"]["currentVersion"], 2);
+
+    // classification.set tri-state: partial clear models=[] preserves agents over IPC!
+    let (exit, cleared_models) = invoke(
+        base,
+        &req(
+            "classification.set",
+            json!({"id": id, "models": [], "expectedVersion": 2}),
+        ),
+    );
+    assert_eq!(exit, 0, "{cleared_models}");
+    assert_eq!(cleared_models["data"]["currentVersion"], 3);
+    assert_eq!(
+        cleared_models["data"]["agents"],
+        json!(["Codex", "Claude Code"])
+    );
+    assert_eq!(cleared_models["data"]["models"], json!([]));
+
+    // Stale expectedVersion -> CONFLICT; null/empty -> VALIDATION.
+    let (exit, conflict) = invoke(
+        base,
+        &req(
+            "classification.set",
+            json!({"id": id, "agents": [], "expectedVersion": 2}),
+        ),
+    );
+    assert_eq!(exit, 1);
+    assert_eq!(conflict["error"]["code"], "CONFLICT");
+
+    for bad in [
+        req("classification.add", json!({"id": id})),
+        req("classification.add", json!({"id": id, "agents": null})),
+        req(
+            "classification.set",
+            json!({"id": id, "expectedVersion": 3}),
+        ),
+        req(
+            "classification.set",
+            json!({"id": id, "agents": ["Codex"], "models": null, "expectedVersion": 3}),
+        ),
+    ] {
+        let (exit, err) = invoke(base, &bad);
+        assert_eq!(exit, 1, "{bad}: {err}");
+        assert_eq!(err["error"]["code"], "VALIDATION", "{bad}: {err}");
+    }
+
+    // Trashed prompt is rejected identically to absent over IPC.
+    prompthub_core::commands::prompt::prompt_trash_at(
+        legacy_id.clone(),
+        state.authorization_snapshot().unwrap(),
+        &state,
+    )
+    .unwrap();
+    for action in ["get", "classification.add", "classification.set"] {
+        let mut input = json!({"id": legacy_id});
+        if action != "get" {
+            input["agents"] = json!(["Cursor"]);
+        }
+        if action == "classification.set" {
+            input["expectedVersion"] = json!(1);
+        }
+        let (exit, err) = invoke(base, &req(action, input));
+        assert_eq!(exit, 1, "{action}: {err}");
+        assert_eq!(err["error"]["code"], "NOT_FOUND", "{action}: {err}");
+    }
 }
