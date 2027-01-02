@@ -541,8 +541,7 @@ impl Session {
         }
         let query = search.view.query();
         query.keyword.is_some()
-            || query.folder_id.is_some()
-            || query.tags.is_some()
-            || query.is_favorite.is_some()
+            || super::search::has_rail_filters(query)
+            || super::search::has_classification_filters(query)
     }
 }

@@ -14,7 +14,11 @@ use crate::{
     workbench::rail,
 };
 
-use super::{Change, Load, Screen, Session, Words, organize::Goal, search::Filter};
+use super::{
+    Change, Load, Screen, Session, Words,
+    organize::Goal,
+    search::{ClassificationKind, Filter},
+};
 
 #[derive(Clone)]
 enum Choice {
@@ -848,13 +852,38 @@ impl Session {
                 }
                 return row.into_element();
             }
-            let (favorite, folder_id, tags, keyword) = {
+            let (
+                favorite,
+                folder_id,
+                tags,
+                agents,
+                unassigned_agents,
+                models,
+                unassigned_models,
+                keyword,
+            ) = {
                 let search = live.search.borrow();
                 let query = search.view.query();
                 (
                     query.is_favorite == Some(true),
                     query.folder_id.clone(),
                     query.tags.clone().unwrap_or_default(),
+                    query
+                        .agents
+                        .clone()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter(|v| !v.trim().is_empty())
+                        .collect::<Vec<_>>(),
+                    query.unassigned_agents == Some(true),
+                    query
+                        .models
+                        .clone()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter(|v| !v.trim().is_empty())
+                        .collect::<Vec<_>>(),
+                    query.unassigned_models == Some(true),
                     committed_keyword(query).map(str::to_owned),
                 )
             };
@@ -877,6 +906,20 @@ impl Session {
             }
             for tag in &tags {
                 keys.push(ScopeKey::Tag(tag.clone()));
+            }
+            if unassigned_agents {
+                keys.push(ScopeKey::UnassignedAgent);
+            } else {
+                for agent in &agents {
+                    keys.push(ScopeKey::Agent(agent.clone()));
+                }
+            }
+            if unassigned_models {
+                keys.push(ScopeKey::UnassignedModel);
+            } else {
+                for model in &models {
+                    keys.push(ScopeKey::Model(model.clone()));
+                }
             }
             if keys.is_empty() && keyword.is_none() {
                 refs_for_items.borrow_mut().clear();
@@ -914,6 +957,22 @@ impl Session {
                         folder_name.clone().unwrap_or_default(),
                     ),
                     ScopeKey::Tag(tag) => (format!("remove-tag-{tag}"), tag.clone()),
+                    ScopeKey::Agent(agent) => (
+                        format!("remove-agent-{agent}"),
+                        format!("{}: {agent}", words.agent),
+                    ),
+                    ScopeKey::UnassignedAgent => (
+                        "remove-unassigned-agent".to_owned(),
+                        format!("{}: {}", words.agent, words.unassigned),
+                    ),
+                    ScopeKey::Model(model) => (
+                        format!("remove-model-{model}"),
+                        format!("{}: {model}", words.model),
+                    ),
+                    ScopeKey::UnassignedModel => (
+                        "remove-unassigned-model".to_owned(),
+                        format!("{}: {}", words.model, words.unassigned),
+                    ),
                 };
                 row = row.child(scope_chip(
                     words,
@@ -969,6 +1028,7 @@ impl Session {
                             .child(items),
                     ),
             )
+            .child(self.filter_bar_triggers(words, colors))
             .child(
                 view()
                     .flex_none()
@@ -1053,6 +1113,20 @@ impl Session {
             ScopeKey::Favorites => self.change(Change::Remove(Filter::Favorites)),
             ScopeKey::Folder(id) => self.change(Change::Remove(Filter::Folder(&id))),
             ScopeKey::Tag(tag) => self.change(Change::Remove(Filter::Tag(&tag))),
+            ScopeKey::Agent(agent) => self.change(Change::RemoveClassification(
+                ClassificationKind::Agent,
+                &agent,
+            )),
+            ScopeKey::UnassignedAgent => {
+                self.change(Change::RemoveUnassigned(ClassificationKind::Agent))
+            }
+            ScopeKey::Model(model) => self.change(Change::RemoveClassification(
+                ClassificationKind::Model,
+                &model,
+            )),
+            ScopeKey::UnassignedModel => {
+                self.change(Change::RemoveUnassigned(ClassificationKind::Model))
+            }
         }
         self.context_open.set(false);
         let search = self.search_field;
@@ -1077,6 +1151,10 @@ enum ScopeKey {
     Favorites,
     Folder(String),
     Tag(String),
+    Agent(String),
+    UnassignedAgent,
+    Model(String),
+    UnassignedModel,
 }
 
 fn committed_keyword(query: &SearchQuery) -> Option<&str> {

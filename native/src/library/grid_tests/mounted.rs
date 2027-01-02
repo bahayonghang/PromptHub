@@ -16,6 +16,7 @@ mod bundle;
 mod commands;
 mod context_menu;
 mod data;
+mod filter_bar;
 mod trash;
 mod trash_toast;
 
@@ -223,6 +224,9 @@ impl Component for Fixture {
                     if let Some(origin) = live.context_menu.set_viewport(bounds.size) {
                         live.restore_origin(origin);
                     }
+                    if let Some(target) = live.filter_bar.set_viewport(bounds.size) {
+                        live.restore_filter_trigger(target);
+                    }
                 }
             })
             .flex_row()
@@ -245,6 +249,7 @@ impl Component for Fixture {
                 move || live.trash_confirm_dialog()
             }))
             .child(live.context_menu_overlay())
+            .child(live.filter_popover_overlay())
             .child(live.copy.overlay())
             .child(live.editor.overlay())
             .into_element()

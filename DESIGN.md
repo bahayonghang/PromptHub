@@ -78,11 +78,22 @@ rather than library counts; keep them mounted when filters or a keyword match
 nothing, while a retained reset is pending, when Multi-select remains on with
 reviewed checks, or after a read fails. Without active filters or a committed
 keyword, show all prompts and the total (for example `All prompts · 25`);
-otherwise show each active filter (Favorites, folder, tags) with its own remove
-button (`remove-favorites`, `remove-folder`, `remove-tag-…`), then the
-committed keyword in quotes, never IME preedit. Keep all items mounted inside a
-horizontally scrolling area with long names truncated (full name in tooltip and
-accessible label) and focus revealing the target into view; omit the total
+otherwise show each active filter (Favorites, folder, tags, Target Agents,
+Target Models, and Unassigned classification filters) with its own remove
+button (`remove-favorites`, `remove-folder`, `remove-tag-…`, `remove-agent-…`,
+`remove-unassigned-agent`, `remove-model-…`, `remove-unassigned-model`), then
+the committed keyword in quotes, never IME preedit. Keep all items mounted
+inside a horizontally scrolling area with long names truncated (full name in
+tooltip and accessible label) and focus revealing the target into view; in the
+Active Library (hidden in Trash), pin compact `Agent` and `Model` **Library
+Filter Bar** triggers (`filter-agent-trigger`, `filter-model-trigger`) beside
+the total, each opening an opaque, viewport-clamped filter popover with an
+instant search box (respecting IME composition), a mutually exclusive
+`Unassigned` option with its live count, and library-used values only (sorted
+by count descending then name ascending with right-aligned tabular figures;
+built-in presets never appear as zero-count items). Toggling values inside one
+popover applies within-dimension OR immediately while cross-dimension filters
+combine as AND and reset to page one. Omit the total
 while a read is pending or failed, and keep the total and `Clear filters`
 (`search-reset`) fixed at the end. Mount exactly one `search-reset` at a time:
 in the scope line when results exist and there is something to clear, otherwise
@@ -96,16 +107,21 @@ announcements; authorization-change notices end Multi-select and may change the
 layout.
 
 For Favorites, folders and tags in the rail, a plain click (or Enter/Space)
-makes that row the only active filter, or clears all three filter kinds if it
-was already the only active filter. Ctrl-click (Command on macOS) or Ctrl+Enter
-(Command+Enter on macOS) adds or removes that filter while keeping the others,
-and Ctrl-clicking a second folder replaces the single active folder. Every
-transition keeps the keyword and sort and returns to page one. Clicking Prompt
-library inside the Library clears Favorites, folder and tags while keeping the
-keyword and sort (doing nothing—no read, remount or clearing notice—when no
-rail filter is active); from another destination it returns to the Library with
-its filters, position and focus. Mark only the current place: Prompt library is
-selected in the Library only while no rail filter is active, each combined
+makes that row the only active rail filter, or clears all three rail filter
+kinds if it was already the only active rail filter. Ctrl-click (Command on
+macOS) or Ctrl+Enter (Command+Enter on macOS) adds or removes that rail filter
+while keeping the others, and Ctrl-clicking a second folder replaces the single
+active folder. Both plain click and Ctrl/Cmd-click on sidebar rail filters
+preserve active **Library Filter Bar** (`Agent`/`Model`/`Unassigned`)
+selections alongside the keyword and sort, and return to page one. Clicking
+Prompt library inside the Active Library clears both rail filters (Favorites,
+folder, tags) and **Library Filter Bar** filters (`Agent`/`Model`/`Unassigned`)
+while keeping the keyword and sort, and acts as a no-op (no read, remount or
+Multi-select clearing notice) **only** when both rail filters and **Library
+Filter Bar** filters are empty; from another destination it returns to the
+Library with its filters, position and focus. Mark only the current place:
+Prompt library is selected in the Library only while both rail filters and
+**Library Filter Bar** filters are empty (and not in Trash), each combined
 filter row is marked, and in the compact rail `nav-context` is marked while a
 folder or tag is active. Remove Recent from the expanded and compact rail (a
 real recently used view is separate future work). State the combine gesture in
@@ -349,8 +365,9 @@ the total and off-page count in the toolbar and in Move, Add tags and Delete
 confirmations. Confirm only the reviewed IDs and versions. Do not collect
 IDs from an old, loading or missing page. Keep checks across sorting, paging,
 layout, resize and same-scope refresh. Compare the committed keyword, folder,
-tag set and Favorites, including the final scope after clearing rail filters
-or a command.
+tag set, Favorites, and **Library Filter Bar** classification filters (`Agent`,
+`Model`, `Unassigned`), including the final scope after clearing filters or a
+command.
 Clear a nonempty set with notice when that scope changes, never on preedit.
 Invalidate reviewed work on scope or authorization change.
 

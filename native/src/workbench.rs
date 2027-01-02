@@ -172,10 +172,13 @@ pub fn mount(surface: Surface) -> impl IntoElement {
         // Measure the unpartitioned client, never the remaining reading pane.
         .on_layout(move |bounds: &Bounds<Points>| {
             client_width.set(bounds.size.width.0);
-            if let Some(live) = surface.session.get_untracked()
-                && let Some(origin) = live.context_menu.set_viewport(bounds.size)
-            {
-                live.restore_origin(origin);
+            if let Some(live) = surface.session.get_untracked() {
+                if let Some(origin) = live.context_menu.set_viewport(bounds.size) {
+                    live.restore_origin(origin);
+                }
+                if let Some(target) = live.filter_bar.set_viewport(bounds.size) {
+                    live.restore_filter_trigger(target);
+                }
             }
         })
         .flex_col()
@@ -349,6 +352,12 @@ pub fn mount(surface: Surface) -> impl IntoElement {
                 .session
                 .get()
                 .map(|live| live.context_menu_overlay())
+        }))
+        .child(dynamic(move || {
+            surface
+                .session
+                .get()
+                .map(|live| live.filter_popover_overlay())
         }))
         .child(dynamic(move || {
             surface.session.get().map(|live| live.copy.overlay())
@@ -538,7 +547,11 @@ fn destination_link(
     let selected =
         if destination.location == Location::Library && current.location == Location::Library {
             let session = navigation.session;
-            computed(move || session.get().is_some_and(|s| !s.rail_filtered_reactive()))
+            computed(move || {
+                session
+                    .get()
+                    .is_some_and(|s| !s.library_filtered_reactive())
+            })
         } else {
             let flag = current.location == destination.location;
             computed(move || flag)

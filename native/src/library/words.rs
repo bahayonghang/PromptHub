@@ -30,6 +30,15 @@ crate::catalog!(
     short_created,
     short_usage,
     views,
+    agent,
+    model,
+    unassigned,
+    filter_by_agent,
+    filter_by_model,
+    search_agents,
+    search_models,
+    no_matching_filters,
+    classification_filters,
 );
 
 impl Words {
@@ -72,6 +81,15 @@ mod tests {
             assert_ne!(words.previous, words.next, "{language}");
             assert_ne!(words.ascending, words.descending, "{language}");
             assert_ne!(words.updated, words.created, "{language}");
+            assert_ne!(words.agent, words.model, "{language}");
+            assert_ne!(words.filter_by_agent, words.filter_by_model, "{language}");
+            assert_ne!(words.search_agents, words.search_models, "{language}");
+            assert!(!words.unassigned.trim().is_empty(), "{language}");
+            assert!(!words.no_matching_filters.trim().is_empty(), "{language}");
+            assert!(
+                !words.classification_filters.trim().is_empty(),
+                "{language}"
+            );
         }
     }
 }

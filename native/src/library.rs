@@ -2,6 +2,7 @@ mod commands;
 mod context;
 pub(crate) mod context_menu;
 mod favorite;
+mod filter_bar;
 pub(crate) mod filters;
 #[cfg(test)]
 mod grid_tests;
@@ -198,6 +199,7 @@ pub struct Session {
     favorites: Favorites,
     pub(crate) organize: organize::Organization,
     pub(crate) context_menu: context_menu::ContextMenuState,
+    pub(crate) filter_bar: filter_bar::FilterBarState,
     pub(crate) duplicate: context_menu::duplicate::DuplicateState,
     pub(crate) toast: toast::UndoToast,
     pub(crate) trash: trash::TrashState,
@@ -284,6 +286,7 @@ impl Session {
             favorites: Favorites::new(),
             organize: organize::Organization::new(),
             context_menu: context_menu::ContextMenuState::new(),
+            filter_bar: filter_bar::FilterBarState::new(),
             duplicate: context_menu::duplicate::DuplicateState::new(),
             toast: toast::UndoToast::new(),
             trash: trash::TrashState::new(),
@@ -527,6 +530,7 @@ impl Session {
         self.context.clear();
         self.origin.take();
         self.context_menu.dismiss_without_focus();
+        self.filter_bar.dismiss_without_focus();
         self.duplicate.dismiss_dialog();
         self.duplicate.dismiss_notice();
         self.toast.dismiss();
@@ -546,6 +550,7 @@ impl Session {
         self.context.invalidate();
         self.context_open.set(false);
         self.context_menu.dismiss_without_focus();
+        self.filter_bar.dismiss_without_focus();
         self.duplicate.dismiss_dialog();
         self.organize.dismiss();
         self.trash.dismiss();
@@ -555,7 +560,7 @@ impl Session {
     }
 
     pub fn composing(&self) -> bool {
-        self.composing.get()
+        self.composing.get() || self.filter_bar.composing()
     }
 
     fn settle_search(&self) {
@@ -591,9 +596,11 @@ impl Session {
         self.change(Change::EnterTrash);
     }
 
-    pub(crate) fn rail_filtered(&self) -> bool {
+    pub(crate) fn library_filtered(&self) -> bool {
         let search = self.search.borrow();
-        search.in_trash() || search::has_rail_filters(search.view.query())
+        search.in_trash()
+            || search::has_rail_filters(search.view.query())
+            || search::has_classification_filters(search.view.query())
     }
 
     fn empty_focus_target(&self) -> ElementRef {
@@ -604,16 +611,16 @@ impl Session {
         }
     }
 
-    pub(crate) fn rail_filtered_reactive(&self) -> bool {
+    pub(crate) fn library_filtered_reactive(&self) -> bool {
         self.scope_changed.get();
-        self.rail_filtered()
+        self.library_filtered()
     }
 
     pub(crate) fn clear_filters(&self) {
         if !self.visible.get()
             || self.panel.host.covers_content()
             || self.modal_active()
-            || !self.rail_filtered()
+            || !self.library_filtered()
         {
             return;
         }
@@ -706,6 +713,16 @@ impl Session {
         self.context_open.get() || self.task_modal_active()
     }
 
+    pub(super) fn blocking_modal_active(&self) -> bool {
+        self.context_open.get()
+            || self.details.get().is_some()
+            || self.copy.active()
+            || self.editor.active()
+            || self.organize.open()
+            || self.trash.open()
+            || self.duplicate.open()
+    }
+
     fn task_modal_active(&self) -> bool {
         self.details.get().is_some()
             || self.copy.active()
@@ -713,6 +730,7 @@ impl Session {
             || self.organize.open()
             || self.trash.open()
             || self.context_menu.open()
+            || self.filter_bar.open()
             || self.duplicate.open()
     }
 

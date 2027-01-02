@@ -17,7 +17,7 @@ mod icons;
 mod settings;
 
 impl Window {
-    fn binding(&self, key: &str, repeat: bool) -> Option<u32> {
+    pub(super) fn binding(&self, key: &str, repeat: bool) -> Option<u32> {
         self.bindings
             .find(Keystroke::parse_with(key, false).unwrap(), true, repeat)
             .fired()
