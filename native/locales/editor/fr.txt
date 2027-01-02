@@ -1,9 +1,13 @@
 new=Nouveau prompt
 edit=Modifier le prompt
 title=Titre
+title_placeholder=Titre du prompt
 description=Description
 system=Prompt système
+add_system=Ajouter un prompt système
 body=Prompt utilisateur
+group_authoring=Rédaction
+group_organization=Organisation
 private=Privé
 save=Enregistrer
 close=Fermer

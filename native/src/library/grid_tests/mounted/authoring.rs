@@ -89,6 +89,8 @@ fn draft_survives_composition_tab_navigation_and_cancel() {
     let committed = format!("{body}中");
     window.type_value("editor-body", &committed);
     window.key("editor-definition", "ArrowRight");
+    assert_eq!(window.focus, Some(window.id("editor-preview")));
+    window.key("editor-preview", "ArrowRight");
     assert_eq!(window.focus, Some(window.id("editor-variables")));
     assert!(window.find("editor-discover").is_some());
     window.key("editor-variables", "Home");
@@ -455,6 +457,7 @@ fn list_grid_and_editor_share_exact_clipboard_decisions_and_usage() {
 }
 
 mod history;
+mod redesign;
 
 #[cfg(windows)]
 mod frost;

@@ -32,9 +32,13 @@ crate::catalog!(
     new,
     edit,
     title,
+    title_placeholder,
     description,
     system,
+    add_system,
     body,
+    group_authoring,
+    group_organization,
     private,
     save,
     close,
@@ -549,105 +553,162 @@ impl Editor {
         let session = self.session.borrow();
         let status = session.status;
         let existing = session.existing;
+        let version = session.version;
+        let record = session.record;
         let private = session.private;
         let title = session.title;
         let draft = session.draft;
         let chat = session.chat;
         let labels = words::Labels::for_tag(self.panel.language.get());
+        let list_words = crate::prompt_list::ListText::for_tag(self.panel.language.get());
         let form = form::Form::new(&session, design, composing, serial, w, labels, exposed);
         drop(session);
         let writing = move || status.get().writing();
         let name = move || if existing.get() { w.edit } else { w.new };
         let editor = self.clone();
         let lock = self.clone();
+        let meta_copy = self.copy.clone();
+        let header_meta = dynamic(move || {
+            if !existing.get() {
+                return None;
+            }
+            let rec = record.get()?;
+            let usage = meta_copy.count(&rec.id, rec.usage);
+            let ver = version.get();
+            Some(
+                text(format!("v{ver} · {}: {usage}", list_words.uses))
+                    .test_id("editor-header-meta")
+                    .tabular_nums()
+                    .text_xs()
+                    .flex_none()
+                    .label(format!(
+                        "{}: {ver} · {}: {usage}",
+                        list_words.revision, list_words.uses
+                    ))
+                    .text_color(move || {
+                        let c = design.get().colors;
+                        rgb(c.panel_caption(c.muted))
+                    }),
+            )
+        });
+        let private_switch = quiet(
+            move || {
+                SharedString::from(if private.get() {
+                    w.private
+                } else {
+                    words.public
+                })
+            },
+            w.private,
+            design,
+            move || editor.act(Action::TogglePrivate),
+        )
+        .test_id("editor-private")
+        .flex_row()
+        .gap_2()
+        .child(dynamic(move || switch_track(design, private.get())))
+        .role(AccessibilityRole::Switch)
+        .hint(move || {
+            SharedString::from(if !unlocked() {
+                words.unlock_hint
+            } else if private.get() {
+                words.metadata
+            } else {
+                ""
+            })
+        })
+        .tooltip(crate::workbench::rail::tooltip(
+            move || {
+                SharedString::from(if !unlocked() {
+                    words.unlock_hint
+                } else if private.get() {
+                    words.metadata
+                } else {
+                    w.private
+                })
+            },
+            design,
+        ))
+        .accessibility_state(move || AccessibilityState {
+            checked: Some(if private.get() {
+                Checked::True
+            } else {
+                Checked::False
+            }),
+            disabled: !unlocked() || writing(),
+            ..Default::default()
+        })
+        .disabled(move || !unlocked() || writing())
+        .disabled_style(|s| s.bg(move || rgb(design.get().colors.well())));
+        let header_controls = view()
+            .flex_row()
+            .flex_wrap()
+            .flex_none()
+            .items_center()
+            .gap_2()
+            .child(header_meta)
+            .child(private_switch)
+            .child(dynamic(move || {
+                unlocked().then(|| {
+                    form.header_navigation(
+                        lock.clone(),
+                        "editor-lock",
+                        words.lock,
+                        crate::workbench::rail::Icon::Locked,
+                        Intent::Lock,
+                    )
+                })
+            }));
         let header = view()
+            .test_id("editor-header")
             .flex_row()
             .flex_wrap()
             .flex_none()
             .items_center()
             .gap_2()
             .px_1()
-            .child(dynamic(move || heading_text(name())))
-            .child(form.field("editor-title", w.title, title, 0.).flex_1())
-            .child(
-                quiet(
-                    move || {
-                        SharedString::from(if private.get() {
-                            w.private
-                        } else {
-                            words.public
-                        })
-                    },
-                    w.private,
-                    design,
-                    move || editor.act(Action::TogglePrivate),
-                )
-                .test_id("editor-private")
-                .flex_row()
-                .gap_2()
-                .child(dynamic(move || switch_track(design, private.get())))
-                .role(AccessibilityRole::Switch)
-                .accessibility_state(move || AccessibilityState {
-                    checked: Some(if private.get() {
-                        Checked::True
-                    } else {
-                        Checked::False
-                    }),
-                    disabled: !unlocked() || writing(),
-                    ..Default::default()
-                })
-                .disabled(move || !unlocked() || writing())
-                .disabled_style(|s| s.bg(move || rgb(design.get().colors.well()))),
-            )
-            .child(dynamic(move || {
-                unlocked()
-                    .then(|| form.navigation(lock.clone(), "editor-lock", words.lock, Intent::Lock))
-            }));
-        let editor = self.clone();
-        let utilities = view()
-            .flex_col()
-            .gap_2()
-            .pt_3()
-            .border_t_1()
+            .pb_3()
+            .border_b_1()
             .border_color(move || rgb(design.get().colors.line))
-            .child(dynamic(move || {
-                existing.get().then(|| {
-                    view()
-                        .flex_col()
-                        .gap_1()
-                        .child(
-                            form.navigation(
-                                editor.clone(),
-                                "editor-duplicate",
-                                w.duplicate,
-                                Intent::Duplicate,
-                            )
-                            .disabled(writing),
+            .child(form.title_input(title))
+            .child(header_controls);
+        let editor = self.clone();
+        let utilities = dynamic(move || {
+            existing.get().then(|| {
+                view()
+                    .test_id("editor-utilities")
+                    .flex_col()
+                    .flex_none()
+                    .gap_1()
+                    .pt_2()
+                    .px_1()
+                    .pb_1()
+                    .border_t_1()
+                    .border_color(move || rgb(design.get().colors.line))
+                    .child(
+                        form.rail_utility(
+                            editor.clone(),
+                            "editor-duplicate",
+                            w.duplicate,
+                            crate::workbench::rail::Icon::Copy,
+                            false,
+                            Intent::Duplicate,
                         )
-                        .child(
-                            form.navigation(
-                                editor.clone(),
-                                "editor-delete",
-                                w.delete,
-                                Intent::Delete,
-                            )
-                            .disabled(writing),
+                        .disabled(writing),
+                    )
+                    .child(
+                        form.rail_utility(
+                            editor.clone(),
+                            "editor-delete",
+                            w.delete,
+                            crate::workbench::rail::Icon::Delete,
+                            true,
+                            Intent::Delete,
                         )
-                })
-            }))
-            .child(dynamic(move || {
-                let note = if !unlocked() {
-                    words.unlock_hint
-                } else if private.get() {
-                    words.metadata
-                } else {
-                    return None;
-                };
-                Some(text(note).text_color(move || {
-                    let colors = design.get().colors;
-                    rgb(colors.panel_caption(colors.muted))
-                }))
-            }));
+                        .disabled(writing),
+                    )
+            })
+        });
         let editor = self.clone();
         // Keep the live region stable while typing more into a dirty draft.
         let save_feedback = computed(move || {
@@ -759,11 +820,11 @@ impl Editor {
         sheet(design)
             .test_id("prompt-editor")
             .label(move || SharedString::from(name()))
-            .max_w(px(1040.))
+            .max_w(px(1120.))
             .h_full()
-            .max_h(px(880.))
+            .max_h(px(860.))
             .child(header)
-            .child(form.fields(self.clone(), utilities))
+            .child(form.fields(self.clone(), utilities.into_element()))
             .child(dynamic(move || {
                 existing.get();
                 let session = feedback.session.borrow();

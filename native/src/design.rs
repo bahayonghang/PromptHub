@@ -145,6 +145,18 @@ impl Palette {
         }
     }
 
+    /// Destructive action ink keeping WCAG AA (>= 4.5:1) contrast on sheet,
+    /// hover and rail surfaces across all theme families and high contrast.
+    pub fn danger(self) -> u32 {
+        if self.high_contrast() {
+            self.ink
+        } else if self.sheet < self.ink {
+            0xff99a4
+        } else {
+            0xb12018
+        }
+    }
+
     fn monochrome(dark: bool) -> Self {
         let (sheet, ink) = if dark { (0, 0xffffff) } else { (0xffffff, 0) };
         Self {
@@ -643,6 +655,50 @@ mod tests {
             Appearance::from_settings(&saved).palette(false).accent,
             0xa6412b
         );
+    }
+
+    #[test]
+    fn danger_ink_meets_wcag_aa_contrast_across_all_palettes_and_surfaces() {
+        let contrast = |a: u32, b: u32| {
+            let la = luminance(a);
+            let lb = luminance(b);
+            (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+        };
+        let variants = [
+            ("airy-glass", "light", "mocha"),
+            ("airy-glass", "dark", "mocha"),
+            ("prompthub", "light", "mocha"),
+            ("prompthub", "dark", "mocha"),
+            ("claude", "light", "mocha"),
+            ("claude", "dark", "mocha"),
+            ("catppuccin", "light", "mocha"),
+            ("catppuccin", "dark", "frappe"),
+            ("catppuccin", "dark", "macchiato"),
+            ("catppuccin", "dark", "mocha"),
+        ];
+        for (family, mode, variant) in variants {
+            let settings = Settings {
+                theme: mode.into(),
+                theme_family: Some(family.into()),
+                catppuccin_dark_variant: Some(variant.into()),
+                ..Default::default()
+            };
+            let p = Appearance::from_settings(&settings).palette(mode == "dark");
+            for (surface_name, surface) in
+                [("sheet", p.sheet), ("hover", p.hover()), ("rail", p.rail)]
+            {
+                let ratio = contrast(p.danger(), surface);
+                assert!(
+                    ratio >= 4.5,
+                    "{family}/{mode}/{variant} danger on {surface_name} contrast {ratio:.2} < 4.5"
+                );
+            }
+        }
+        for dark in [false, true] {
+            let hc = Palette::monochrome(dark);
+            assert_eq!(hc.danger(), hc.ink);
+            assert!(contrast(hc.danger(), hc.sheet) >= 4.5);
+        }
     }
 
     #[test]

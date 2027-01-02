@@ -71,6 +71,14 @@ pub(crate) enum Icon {
     Backdrop,
     TextSize,
     Spacing,
+    Content,
+    Preview,
+    Variables,
+    Playground,
+    Metadata,
+    References,
+    Media,
+    ChevronRight,
     Destination(Location),
 }
 
@@ -128,6 +136,14 @@ impl Icon {
             Self::Backdrop => line::layers(),
             Self::TextSize => line::text_size(),
             Self::Spacing => line::align_vertical_space_between(),
+            Self::Content => line::file_text(),
+            Self::Preview => line::eye(),
+            Self::Variables => line::braces(),
+            Self::Playground => line::beaker(),
+            Self::Metadata => line::sliders(),
+            Self::References => line::link(),
+            Self::Media => line::image(),
+            Self::ChevronRight => line::chevron_right(),
         }
     }
 

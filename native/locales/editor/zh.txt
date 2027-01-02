@@ -1,9 +1,13 @@
 new=新建提示词
 edit=编辑提示词
 title=标题
+title_placeholder=提示词标题
 description=描述
 system=系统提示词
+add_system=添加系统提示词
 body=用户提示词
+group_authoring=创作
+group_organization=组织
 private=私密
 save=保存
 close=关闭

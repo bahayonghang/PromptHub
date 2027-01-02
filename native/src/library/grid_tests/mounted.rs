@@ -280,6 +280,8 @@ struct Window {
     fills: HashMap<NodeId, u32>,
     styles: HashMap<NodeId, nsh_core::ViewStyle>,
     text_styles: HashMap<NodeId, nsh_core::ResolvedTextStyle>,
+    inputs: HashMap<NodeId, Box<nsh_core::InputConfig>>,
+    input_content: HashMap<NodeId, Bounds<Points>>,
     drawings: Option<HashMap<NodeId, Arc<nsh_core::canvas::Drawing>>>,
     wake: mpsc::Receiver<()>,
     _runtime: tokio::runtime::Runtime,
@@ -327,6 +329,8 @@ impl Window {
             fills: HashMap::new(),
             styles: HashMap::new(),
             text_styles: HashMap::new(),
+            inputs: HashMap::new(),
+            input_content: HashMap::new(),
             drawings: engine_context::<commands::ObserveIcons>().map(|_| HashMap::new()),
             wake,
             _runtime: runtime,
@@ -362,6 +366,12 @@ impl Window {
                 match item {
                     MountItem::TreeOrder(ids) => self.order = ids,
                     MountItem::Keymap(map) => self.bindings = map,
+                    MountItem::Input { id, config } => {
+                        self.inputs.insert(id, config);
+                    }
+                    MountItem::InputContent { id, content } => {
+                        self.input_content.insert(id, content);
+                    }
                     MountItem::InputValue { id, text, .. } => {
                         self.text.insert(id, text);
                     }
@@ -406,6 +416,8 @@ impl Window {
                         self.fills.remove(&id);
                         self.styles.remove(&id);
                         self.text_styles.remove(&id);
+                        self.inputs.remove(&id);
+                        self.input_content.remove(&id);
                         if let Some(drawings) = &mut self.drawings {
                             drawings.remove(&id);
                         }

@@ -1,9 +1,13 @@
 new=新規プロンプト
 edit=プロンプトを編集
 title=タイトル
+title_placeholder=プロンプトのタイトル
 description=説明
 system=システムプロンプト
+add_system=システムプロンプトを追加
 body=ユーザープロンプト
+group_authoring=作成
+group_organization=整理
 private=非公開
 save=保存
 close=閉じる
