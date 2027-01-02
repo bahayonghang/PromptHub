@@ -1,9 +1,13 @@
 new=新增提示詞
 edit=編輯提示詞
 title=標題
+title_placeholder=提示詞標題
 description=描述
 system=系統提示詞
+add_system=新增系統提示詞
 body=使用者提示詞
+group_authoring=創作
+group_organization=組織
 private=私人
 save=儲存
 close=關閉

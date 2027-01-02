@@ -157,6 +157,7 @@ fn list_and_grid_menus_anchor_clamp_and_expose_exact_items_and_roles() {
             "context-menu-duplicate",
             "context-menu-move",
             "context-menu-tags",
+            "context-menu-classification",
             "context-menu-trash",
         ]
     );
@@ -273,6 +274,7 @@ fn locked_private_menu_keeps_only_view_info_enabled_and_skips_disabled_items() {
         "context-menu-duplicate",
         "context-menu-move",
         "context-menu-tags",
+        "context-menu-classification",
         "context-menu-trash",
     ] {
         assert!(
@@ -799,6 +801,7 @@ fn active_multiselect_checked_menu_handles_batch_and_locked_private_atomically()
         vec![
             "context-menu-batch-move",
             "context-menu-batch-tags",
+            "context-menu-batch-classification",
             "context-menu-batch-trash",
         ]
     );
@@ -808,12 +811,17 @@ fn active_multiselect_checked_menu_handles_batch_and_locked_private_atomically()
     );
     assert_eq!(w.label("context-menu-batch-tags"), "Add tags to 2 prompts…");
     assert_eq!(
+        w.label("context-menu-batch-classification"),
+        "Set Agents / Models for 2 prompts…"
+    );
+    assert_eq!(
         w.label("context-menu-batch-trash"),
         "Move 2 prompts to Trash"
     );
     for id in [
         "context-menu-batch-move",
         "context-menu-batch-tags",
+        "context-menu-batch-classification",
         "context-menu-batch-trash",
     ] {
         assert!(!w.nodes[&w.id(id)].accessibility.state.disabled, "{id}");
@@ -965,6 +973,7 @@ fn active_multiselect_unchecked_locked_prompt_keeps_only_view_info_and_preserves
         "context-menu-duplicate",
         "context-menu-move",
         "context-menu-tags",
+        "context-menu-classification",
         "context-menu-trash",
     ] {
         assert!(

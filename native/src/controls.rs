@@ -317,6 +317,42 @@ pub fn field(label: impl Into<SharedString>, value: Signal<String>, colors: impl
         .on_change(move |new: &str| value.set(new.to_owned()))
 }
 
+/// Sizing mode for text inputs. Decouples multiline behavior and Tab/Shift+Tab
+/// focus traversal from fixed pixel height so flex-fill inputs stay multiline.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum InputSizing {
+    SingleLine,
+    MultilineFixed(f32),
+    MultilineFlex { min_height: f32 },
+}
+
+impl InputSizing {
+    pub(crate) fn is_multiline(self) -> bool {
+        !matches!(self, Self::SingleLine)
+    }
+}
+
+/// Bind Tab and Shift+Tab focus traversal on a focused multiline input without
+/// coupling traversal to a fixed pixel height.
+pub(crate) fn bind_multiline_tab_traversal(
+    target: ElementRef,
+    active: Signal<bool>,
+    exposed: Memo<bool>,
+    composing: Signal<bool>,
+) {
+    use nsh_core::element::on_key_with;
+    use prompthub_native::routes::modal_keys;
+
+    effect(move || {
+        if active.get() && exposed.get() && !composing.get() {
+            on_key_with("tab", modal_keys(), move |_| target.focus_past(None, true));
+            on_key_with("shift+tab", modal_keys(), move |_| {
+                target.focus_past(None, false)
+            });
+        }
+    });
+}
+
 pub fn text_input(label: impl Into<SharedString>, colors: impl Colors) -> Input {
     input()
         .accessible(true)

@@ -630,6 +630,8 @@ fn retained_rows_pager_and_batch_ignore_actions_while_filters_and_scope_clear_st
     assert!(w.find("organize-dialog").is_none());
     w.press("batch-add");
     assert!(w.find("organize-dialog").is_none());
+    w.press("batch-classify");
+    assert!(w.find("organize-dialog").is_none());
     w.press("batch-delete");
     assert!(w.find("organize-dialog").is_none());
     w.press("page-next");

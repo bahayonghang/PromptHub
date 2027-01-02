@@ -1,0 +1,6 @@
+agent_label=対象エージェント
+model_label=対象モデル
+agents_label=対象エージェント
+models_label=対象モデル
+classification_label=分類
+overflow_label=他 {n} 件の分類バッジ

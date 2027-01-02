@@ -78,11 +78,22 @@ rather than library counts; keep them mounted when filters or a keyword match
 nothing, while a retained reset is pending, when Multi-select remains on with
 reviewed checks, or after a read fails. Without active filters or a committed
 keyword, show all prompts and the total (for example `All prompts · 25`);
-otherwise show each active filter (Favorites, folder, tags) with its own remove
-button (`remove-favorites`, `remove-folder`, `remove-tag-…`), then the
-committed keyword in quotes, never IME preedit. Keep all items mounted inside a
-horizontally scrolling area with long names truncated (full name in tooltip and
-accessible label) and focus revealing the target into view; omit the total
+otherwise show each active filter (Favorites, folder, tags, Target Agents,
+Target Models, and Unassigned classification filters) with its own remove
+button (`remove-favorites`, `remove-folder`, `remove-tag-…`, `remove-agent-…`,
+`remove-unassigned-agent`, `remove-model-…`, `remove-unassigned-model`), then
+the committed keyword in quotes, never IME preedit. Keep all items mounted
+inside a horizontally scrolling area with long names truncated (full name in
+tooltip and accessible label) and focus revealing the target into view; in the
+Active Library (hidden in Trash), pin compact `Agent` and `Model` **Library
+Filter Bar** triggers (`filter-agent-trigger`, `filter-model-trigger`) beside
+the total, each opening an opaque, viewport-clamped filter popover with an
+instant search box (respecting IME composition), a mutually exclusive
+`Unassigned` option with its live count, and library-used values only (sorted
+by count descending then name ascending with right-aligned tabular figures;
+built-in presets never appear as zero-count items). Toggling values inside one
+popover applies within-dimension OR immediately while cross-dimension filters
+combine as AND and reset to page one. Omit the total
 while a read is pending or failed, and keep the total and `Clear filters`
 (`search-reset`) fixed at the end. Mount exactly one `search-reset` at a time:
 in the scope line when results exist and there is something to clear, otherwise
@@ -96,16 +107,21 @@ announcements; authorization-change notices end Multi-select and may change the
 layout.
 
 For Favorites, folders and tags in the rail, a plain click (or Enter/Space)
-makes that row the only active filter, or clears all three filter kinds if it
-was already the only active filter. Ctrl-click (Command on macOS) or Ctrl+Enter
-(Command+Enter on macOS) adds or removes that filter while keeping the others,
-and Ctrl-clicking a second folder replaces the single active folder. Every
-transition keeps the keyword and sort and returns to page one. Clicking Prompt
-library inside the Library clears Favorites, folder and tags while keeping the
-keyword and sort (doing nothing—no read, remount or clearing notice—when no
-rail filter is active); from another destination it returns to the Library with
-its filters, position and focus. Mark only the current place: Prompt library is
-selected in the Library only while no rail filter is active, each combined
+makes that row the only active rail filter, or clears all three rail filter
+kinds if it was already the only active rail filter. Ctrl-click (Command on
+macOS) or Ctrl+Enter (Command+Enter on macOS) adds or removes that rail filter
+while keeping the others, and Ctrl-clicking a second folder replaces the single
+active folder. Both plain click and Ctrl/Cmd-click on sidebar rail filters
+preserve active **Library Filter Bar** (`Agent`/`Model`/`Unassigned`)
+selections alongside the keyword and sort, and return to page one. Clicking
+Prompt library inside the Active Library clears both rail filters (Favorites,
+folder, tags) and **Library Filter Bar** filters (`Agent`/`Model`/`Unassigned`)
+while keeping the keyword and sort, and acts as a no-op (no read, remount or
+Multi-select clearing notice) **only** when both rail filters and **Library
+Filter Bar** filters are empty; from another destination it returns to the
+Library with its filters, position and focus. Mark only the current place:
+Prompt library is selected in the Library only while both rail filters and
+**Library Filter Bar** filters are empty (and not in Trash), each combined
 filter row is marked, and in the compact rail `nav-context` is marked while a
 folder or tag is active. Remove Recent from the expanded and compact rail (a
 real recently used view is separate future work). State the combine gesture in
@@ -134,12 +150,53 @@ under the rounded panel before drawing its contents. Apply the current sheet
 tint at 86% in light mode and 89% in dark mode. Dim the exterior without
 softening it. Blend secondary text on the sheet toward the primary ink
 by 60% to maintain contrast even over very dark or bright content.
-The editor keeps its original layout, solid input wells, focus and
-composition. Revoke the sample on access changes or disposal.
+The editor keeps solid opaque input and reading wells, focus restoration and
+IME composition guards inside its redesigned Native Glass shell. Revoke the
+sample on access changes or disposal.
 Use a solid panel on other hosts, in high contrast, when inactive or when
 effects are disabled. Report rendering failures on the active panel.
 In the editor, keep draft and save messages first and show any rendering
 failure in a separate, accessible status on the same panel.
+
+The **Prompt Editor** ([spec #96](https://github.com/bahayonghang/PromptHub/issues/96))
+follows `style:native-glass`, the 4-unit Gestalt spacing hierarchy, the Windows
+GPUI two-weight rule (`NORMAL` 400 and `SEMIBOLD` 600 only, never `MEDIUM`
+500), and static Kubai Line marks. Size the modal adaptively up to `1120×860`
+logical units, scaling cleanly down to `720×600` client bounds without
+clipping controls (while leaving locked Info, Trash read-only details, and
+Multi-select body toggling untouched). Replace cramped title prefixes with a
+clean primary title input (`editor-title`, localized placeholder and accessible
+label) paired on the right with compact tabular metadata (`vN` · usage count on
+saved prompts), the Public/Private switch (carrying concise unlock guidance
+inline as its tooltip and accessible hint when locked rather than a sidebar
+paragraph), and the Lock button when unlocked. Use a left-aligned Native Glass
+navigation rail (`editor-navigation`, 3-unit leading focus bar, static Kubai
+Line icons, at least 36-unit target height, zero active underlines) grouped
+under calm sentence-case body-face headings (`Authoring`: Content, Preview,
+Variables, Playground; `Organization`: Metadata, References, Media, History)
+with `Duplicate` and visually differentiated `Move to Trash` pinned at the
+bottom beneath a hairline rule. On the Content tab, switch between `Text` and
+`Chat` via a recessed segmented control (no active underline), mount a compact
+inline **Classification** strip (`editor-classification-strip`) directly above
+the prompt definition displaying live removable **Target Agent**, **Target
+Model**, and neutral tag chips with inline `+` pickers (curated presets, live
+library-used counts, and free-form entry with trim + case-insensitive dedup
+strictly scoped to Agents/Models while keeping `tags` trim-only and exact
+case-sensitive), collapse an empty System Prompt to a single `+ Add system
+prompt` disclosure row (auto-expanded when non-empty), and let `editor-body`
+flex-fill all remaining modal height inside an opaque scrollable well
+(decoupling multiline behavior and `Tab`/`Shift+Tab` focus traversal from fixed
+pixel height to eliminate dead empty bands). Apply the same non-underlined
+segmented/chip controls, calm section headers, opaque reading/input wells, and
+narrow `720×600` @150% reflow across Chat cards and all seven auxiliary tabs:
+synchronize `Metadata` (`editor-metadata-classification` and
+`editor-metadata-tags`) live with Content's shared draft signals, and surface
+set-aware added and removed **Target Agents** and **Target Models** cleanly in
+`History` (`history-diff-well`). Live Windows 11 system backdrop, panel-local
+D3D11 blur, and presented-frame visual verification for the redesigned editor,
+Classification Badges, and Library Filter Bar popovers remain explicitly
+`unverified` until manually replayed in the foreground on Windows (see
+[Classification and Prompt Editor replay](native/README.md#classification-badges-library-filter-bar-and-redesigned-prompt-editor-96104)).
 
 Input ownership determines the material. Create and Edit, locked Info,
 copy variable entry, organization and batch dialogs, blocking filter choosers,
@@ -349,8 +406,9 @@ the total and off-page count in the toolbar and in Move, Add tags and Delete
 confirmations. Confirm only the reviewed IDs and versions. Do not collect
 IDs from an old, loading or missing page. Keep checks across sorting, paging,
 layout, resize and same-scope refresh. Compare the committed keyword, folder,
-tag set and Favorites, including the final scope after clearing rail filters
-or a command.
+tag set, Favorites, and **Library Filter Bar** classification filters (`Agent`,
+`Model`, `Unassigned`), including the final scope after clearing filters or a
+command.
 Clear a nonempty set with notice when that scope changes, never on preedit.
 Invalidate reviewed work on scope or authorization change.
 
@@ -362,17 +420,24 @@ change, viewport resize, window deactivation, or authorization revocation.
 Dismissal restores focus to the invoking row or card (or a surviving neighbor).
 In Active Library normal mode or on an **unchecked** prompt during Active
 Multi-select, show `Open` (`View info` when locked), `Copy prompt`,
-`Favorite`/`Unfavorite`, `Duplicate…`, `Move to folder…`, `Add tags…`, and
-`Move to Trash`. On locked private prompts, keep only `View info` enabled.
-`Move to folder…` and `Add tags…` target only that prompt via an independent
-single-target dialog without changing or clearing Multi-select checks
-(including off-page checks) across confirmation, success, or cancellation.
+`Favorite`/`Unfavorite`, `Duplicate…`, `Move to folder…`, `Add tags…`,
+`Set Agents / Models…`, and `Move to Trash`. On locked private prompts, keep
+only `View info` enabled.
+`Move to folder…`, `Add tags…`, and `Set Agents / Models…` target only that
+prompt via an independent single-target dialog without changing or clearing
+Multi-select checks (including off-page checks) across confirmation, success,
+or cancellation; post-confirmation focus returns to the invoking prompt ID if
+still visible, otherwise to the nearest surviving neighbor or the search field
+when empty (never a recycled row).
 When Active Multi-select is active, opening the menu on any **checked** prompt
 (including a checked locked private prompt) opens the count-labeled batch menu
 (`Move {count} prompts to folder…`, `Add tags to {count} prompts…`,
-`Move {count} prompts to Trash`) wired to the version-checked atomic batch
-dialogs; any on-page or off-page locked private member rejects atomically with
-`UNAUTHORIZED` unlock guidance and keeps every checked ID.
+`Set Agents / Models for {count} prompts…`, `Move {count} prompts to Trash`)
+matching the Multi-select batch toolbar (`batch-classify`) and wired to the
+version-checked atomic batch dialogs (supporting per-dimension `Add` and
+`Replace` modes with curated presets, live library-used values, and free-form
+custom entry); any on-page or off-page locked private member rejects atomically
+with `UNAUTHORIZED` unlock guidance and keeps every checked ID.
 
 `Duplicate…` opens a confirmation dialog pre-filled with a localized copy
 title, rejects blank or whitespace-only input inline, and clones with outgoing
@@ -386,10 +451,11 @@ restores the prompt and counts without leaving the current view.
 
 **Trash** lives in the sidebar with its live count and switches List/Grid to
 soft-deleted prompts searched by non-FTS case-insensitive substring matching
-over title, unlocked description, and tags (locked descriptions redacted
-before matching). Clicking a Trash row/card or choosing `View details` opens a
-read-only detail dialog with deletion date, surviving folder name, and
-redacted unlock guidance when locked. `Empty Trash` binds to the global Trash
+over title, unlocked description, tags, and public Target Agents and Target
+Models (locked descriptions redacted before matching). Clicking a Trash
+row/card or choosing `View details` opens a read-only detail dialog with
+deletion date, surviving folder name, full public **Classification Badges**
+(`trash-detail-badges`), and redacted unlock guidance when locked. `Empty Trash` binds to the global Trash
 count (hidden when zero) and refuses atomically with unlock guidance if any
 trashed prompt is private while locked. Single-item Trash menus (normal mode
 or **unchecked** prompts in Trash Multi-select) offer `View details`,
@@ -443,6 +509,28 @@ catalog (falling back to the built-in rules until ready or on failure). Keep
 private text out of locked cards and their accessible names. Preserve the
 visible prompt and scroll fraction across column, text scale and layout
 changes.
+
+Render public **Classification Badges** (Schema v10 `agents` and `models`) with
+low-saturation dual-semantic fills, `FontWeight::NORMAL`, static Kubai Line
+`Agent` and `Model` icons, and `>= 4.5:1` foreground contrast across light,
+dark, Acrylic/Mica/Mica Alt reading-surface composite envelopes, and opaque
+fallbacks. Target Agent badges use a subtle accent-tinted wash; Target Model
+badges use a distinct secondary/output-tinted wash, deriving an explicit
+distinct secondary or neutral-well + fine-border Model wash on non-Native-Glass
+theme families (`PromptHub`, `Claude`, `Catppuccin`) where `output` aliases
+`accent` so Agent and Model badges stay visibly differentiated on every theme
+family, variant, and accent. In high contrast and monochrome reading modes,
+drop fills in favor of 1-unit `edge()` borders, distinct icons, and semantic
+accessible labels so meaning never relies on color alone. In List view, place
+up to `1` Agent + `1` Model + a `+N` overflow badge beside the truncated title
+(reflowing cleanly to the start of the summary line at narrow widths) with a
+full tooltip and accessible summary while keeping at least 10 complete rows at
+`1200×800` and 6 at `800×600`. In Grid view, reserve a dedicated compact badge
+row beneath the title (up to 2 balanced badges + `+N` overflow + full tooltip)
+within card band sizing so descriptions and footer actions never clip. Render
+full wrapping public badge groups in locked private Info dialogs
+(`prompt-info-badges-<id>`) and Trash read-only detail dialogs
+(`trash-detail-badges`) without leaking private content.
 
 At default density, check for at least 10 complete list rows at 1200×800
 and 6 at 800×600 logical client size. For each ID verify the whole row,

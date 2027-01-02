@@ -2,6 +2,7 @@ mod commands;
 mod context;
 pub(crate) mod context_menu;
 mod favorite;
+mod filter_bar;
 pub(crate) mod filters;
 #[cfg(test)]
 mod grid_tests;
@@ -38,7 +39,7 @@ use crate::{
     design::{Design, Palette, Reading, system_design},
     editor::{Editor, Finish},
     prompt_list,
-    return_point::{Invoker, Viewport, nearest, nearest_by},
+    return_point::{Invoker, Viewport, nearest, nearest_by, nearest_surviving},
     window, workbench,
 };
 
@@ -157,6 +158,10 @@ pub(crate) struct Origin {
 
 enum FocusGoal {
     Origin(Origin),
+    OriginStrict(Origin),
+    BatchToolbar {
+        fallback: ElementRef,
+    },
     Restored(String),
     Duplicated {
         id: String,
@@ -198,6 +203,7 @@ pub struct Session {
     favorites: Favorites,
     pub(crate) organize: organize::Organization,
     pub(crate) context_menu: context_menu::ContextMenuState,
+    pub(crate) filter_bar: filter_bar::FilterBarState,
     pub(crate) duplicate: context_menu::duplicate::DuplicateState,
     pub(crate) toast: toast::UndoToast,
     pub(crate) trash: trash::TrashState,
@@ -239,8 +245,16 @@ impl Session {
                 live.search.borrow_mut().view.select(surface.selected.get());
             }
         });
+        let context = Context::new();
+        let initial_counts = context.counts.value;
         let editor = Editor::new(
             panel.clone(),
+            Rc::new(move || {
+                initial_counts.with_untracked(|counts| match counts {
+                    Load::Ready(counts) => Some(counts.clone()),
+                    _ => None,
+                })
+            }),
             Rc::new(move |finish| {
                 if let Some(live) = session.get_untracked() {
                     live.finish_edit(finish);
@@ -284,6 +298,7 @@ impl Session {
             favorites: Favorites::new(),
             organize: organize::Organization::new(),
             context_menu: context_menu::ContextMenuState::new(),
+            filter_bar: filter_bar::FilterBarState::new(),
             duplicate: context_menu::duplicate::DuplicateState::new(),
             toast: toast::UndoToast::new(),
             trash: trash::TrashState::new(),
@@ -294,7 +309,7 @@ impl Session {
             rows_focused: track_focus(rows),
             search_focused: track_focus(search_field),
             panel,
-            context: Context::new(),
+            context,
             context_open: signal(false),
             context_toggle: focus_ref(),
             context_close: focus_ref(),
@@ -527,6 +542,7 @@ impl Session {
         self.context.clear();
         self.origin.take();
         self.context_menu.dismiss_without_focus();
+        self.filter_bar.dismiss_without_focus();
         self.duplicate.dismiss_dialog();
         self.duplicate.dismiss_notice();
         self.toast.dismiss();
@@ -546,6 +562,7 @@ impl Session {
         self.context.invalidate();
         self.context_open.set(false);
         self.context_menu.dismiss_without_focus();
+        self.filter_bar.dismiss_without_focus();
         self.duplicate.dismiss_dialog();
         self.organize.dismiss();
         self.trash.dismiss();
@@ -555,7 +572,7 @@ impl Session {
     }
 
     pub fn composing(&self) -> bool {
-        self.composing.get()
+        self.composing.get() || self.filter_bar.composing()
     }
 
     fn settle_search(&self) {
@@ -591,9 +608,11 @@ impl Session {
         self.change(Change::EnterTrash);
     }
 
-    pub(crate) fn rail_filtered(&self) -> bool {
+    pub(crate) fn library_filtered(&self) -> bool {
         let search = self.search.borrow();
-        search.in_trash() || search::has_rail_filters(search.view.query())
+        search.in_trash()
+            || search::has_rail_filters(search.view.query())
+            || search::has_classification_filters(search.view.query())
     }
 
     fn empty_focus_target(&self) -> ElementRef {
@@ -604,16 +623,16 @@ impl Session {
         }
     }
 
-    pub(crate) fn rail_filtered_reactive(&self) -> bool {
+    pub(crate) fn library_filtered_reactive(&self) -> bool {
         self.scope_changed.get();
-        self.rail_filtered()
+        self.library_filtered()
     }
 
     pub(crate) fn clear_filters(&self) {
         if !self.visible.get()
             || self.panel.host.covers_content()
             || self.modal_active()
-            || !self.rail_filtered()
+            || !self.library_filtered()
         {
             return;
         }
@@ -706,6 +725,16 @@ impl Session {
         self.context_open.get() || self.task_modal_active()
     }
 
+    pub(super) fn blocking_modal_active(&self) -> bool {
+        self.context_open.get()
+            || self.details.get().is_some()
+            || self.copy.active()
+            || self.editor.active()
+            || self.organize.open()
+            || self.trash.open()
+            || self.duplicate.open()
+    }
+
     fn task_modal_active(&self) -> bool {
         self.details.get().is_some()
             || self.copy.active()
@@ -713,6 +742,7 @@ impl Session {
             || self.organize.open()
             || self.trash.open()
             || self.context_menu.open()
+            || self.filter_bar.open()
             || self.duplicate.open()
     }
 
@@ -808,6 +838,19 @@ impl Session {
 
     fn reload(&self, user_action: bool, origin: Option<Origin>) {
         self.read_page_with(user_action, origin.map(FocusGoal::Origin), None, None);
+    }
+
+    pub(super) fn reload_strict_origin(&self, origin: Origin) {
+        self.read_page_with(false, Some(FocusGoal::OriginStrict(origin)), None, None);
+    }
+
+    pub(super) fn reload_batch_toolbar(&self, fallback: ElementRef) {
+        self.read_page_with(
+            false,
+            Some(FocusGoal::BatchToolbar { fallback }),
+            None,
+            None,
+        );
     }
 
     fn reload_restored(&self, id: String, restore_focus: bool) {
@@ -1042,6 +1085,50 @@ impl Session {
                                             index: index.filter(|_| restore),
                                             viewport: origin.viewport,
                                         }));
+                                    }
+                                }
+                                FocusGoal::OriginStrict(origin) => {
+                                    let index = origin.row.and_then(|(index, ids)| {
+                                        nearest_surviving(
+                                            &ids,
+                                            index,
+                                            page.items.iter().map(|item| item.id.as_str()),
+                                        )
+                                    });
+                                    let restore = live.can_restore(memory);
+                                    if let Some(index) = index {
+                                        selected.set(Some(page.items[index].id.clone()));
+                                        resume.replace(Some(Resume {
+                                            index: restore.then_some(index),
+                                            viewport: origin.viewport,
+                                        }));
+                                    } else {
+                                        if restore {
+                                            live.restore_target(live.empty_focus_target());
+                                        }
+                                        if !page.items.is_empty() {
+                                            resume.replace(Some(Resume {
+                                                index: None,
+                                                viewport: origin.viewport,
+                                            }));
+                                        }
+                                    }
+                                }
+                                FocusGoal::BatchToolbar { fallback } => {
+                                    let restore = live.can_restore(memory);
+                                    if !page.items.is_empty() {
+                                        resume.replace(Some(Resume {
+                                            index: None,
+                                            viewport: live.viewport.get(),
+                                        }));
+                                    }
+                                    if restore {
+                                        let target = if page.items.is_empty() {
+                                            live.empty_focus_target()
+                                        } else {
+                                            fallback
+                                        };
+                                        live.restore_target(target);
                                     }
                                 }
                                 FocusGoal::Restored(id) => {

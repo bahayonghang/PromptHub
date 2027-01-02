@@ -116,6 +116,8 @@ mod tests {
                 required: true,
             }],
             tags: vec!["a".into()],
+            agents: vec!["Claude Code".into()],
+            models: vec!["GPT-5.4".into()],
             folder_id: None,
             images: vec![],
             videos: vec![],
@@ -137,6 +139,8 @@ mod tests {
             "promptType",
             "systemPrompt",
             "userPrompt",
+            "agents",
+            "models",
             "folderId",
             "isFavorite",
             "isPinned",
@@ -166,6 +170,8 @@ mod tests {
             prompt_type: PromptType::Text,
             type_definition_id: None,
             tags: vec!["a".into()],
+            agents: vec!["Codex".into()],
+            models: vec!["Claude Opus 4.6".into()],
             folder_id: None,
             is_favorite: false,
             is_pinned: false,
@@ -191,6 +197,10 @@ mod tests {
         let value = json!({
             "keyword": "hi",
             "tags": ["x"],
+            "agents": ["Codex"],
+            "models": ["GPT-5.4"],
+            "unassignedAgents": false,
+            "unassignedModels": false,
             "folderId": "f1",
             "isFavorite": true,
             "sortBy": "usageCount",
@@ -199,6 +209,10 @@ mod tests {
             "offset": 5
         });
         let q: SearchQuery = serde_json::from_value(value).unwrap();
+        assert_eq!(q.agents, Some(vec!["Codex".to_string()]));
+        assert_eq!(q.models, Some(vec!["GPT-5.4".to_string()]));
+        assert_eq!(q.unassigned_agents, Some(false));
+        assert_eq!(q.unassigned_models, Some(false));
         assert_eq!(q.folder_id.as_deref(), Some("f1"));
         assert_eq!(q.sort_by, Some(SortField::UsageCount));
         assert_eq!(q.sort_order, Some(SortOrder::Asc));

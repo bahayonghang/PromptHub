@@ -16,7 +16,7 @@ use super::{finish_helper, helper, initialize, invoke, request};
 fn receipt(id: &str, version: i64, tags: &[&str]) -> (i32, Value) {
     (
         0,
-        json!({"ok":true, "data":{"id":id, "currentVersion":version, "tags":tags}}),
+        json!({"ok":true, "data":{"id":id, "currentVersion":version, "tags":tags, "agents":[], "models":[]}}),
     )
 }
 
@@ -363,4 +363,66 @@ fn agent_waiting_on_a_desktop_privacy_change_observes_the_private_scope() {
     assert_eq!(saved.user_prompt, "private-body-fixture");
     assert_eq!(saved.tags, ["private-tag-fixture"]);
     assert_eq!(version::list(&db, &id).unwrap().len(), 2);
+}
+
+#[test]
+fn racing_classification_edits_with_desktop_body_and_privacy_changes() {
+    let root = TempDir::new().unwrap();
+    initialize(root.path());
+    let path = root.path().join("data").join(data_path::DATABASE_FILE_NAME);
+    let db = Connection::open(&path).unwrap();
+    let id = seed(&db);
+
+    // Concurrent classification.add and desktop body edit both survive.
+    let saved = interleave(
+        &path,
+        |db| {
+            agent_tags::add_classification(db, &id, Some(&["codex".into()]), None).unwrap();
+        },
+        |db| {
+            prompt::update_secure(
+                db,
+                &Mutex::new(EncryptionState::default()),
+                &id,
+                prompt::PromptUpdate {
+                    user_prompt: Some("Desktop body update".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+        },
+    );
+    assert_eq!(saved.agents, ["Codex"]);
+    assert_eq!(saved.user_prompt, "Desktop body update");
+    assert_eq!(saved.current_version, 3);
+
+    // classification.set waiting on a desktop privacy change observes private scope (NOT_FOUND).
+    let unlocked = Mutex::new(EncryptionState::default());
+    prompthub_core::services::security::set_initial_master_password(
+        &db,
+        &unlocked,
+        "fixture-password",
+    )
+    .unwrap();
+    let rejected = interleave(
+        &path,
+        |db| {
+            prompt::update_secure(
+                db,
+                &unlocked,
+                &id,
+                prompt::PromptUpdate {
+                    is_private: Some(true),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        },
+        |db| agent_tags::set_classification(db, &id, Some(&[]), None, 3).unwrap_err(),
+    );
+    assert_eq!(rejected.code_str(), "NOT_FOUND");
+    assert_eq!(
+        prompt::get_secure(&db, &unlocked, &id).unwrap().agents,
+        ["Codex"]
+    );
 }

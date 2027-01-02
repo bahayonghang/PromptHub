@@ -1064,12 +1064,15 @@ fn insert_prompt(
     folder_id: Option<&str>,
     type_definition_id: Option<&str>,
 ) -> Result<(), AppError> {
+    let agents = crate::services::classification::normalize_agents(&prompt.agents);
+    let models = crate::services::classification::normalize_models(&prompt.models);
     tx.execute(
-        "INSERT INTO prompts (id,title,description,prompt_type,type_definition_id,system_prompt,user_prompt,messages,variables,tags,folder_id,images,videos,is_favorite,is_pinned,is_private,current_version,usage_count,source,notes,last_ai_response,created_at,updated_at) \
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23)",
+        "INSERT INTO prompts (id,title,description,prompt_type,type_definition_id,system_prompt,user_prompt,messages,variables,tags,agents,models,folder_id,images,videos,is_favorite,is_pinned,is_private,current_version,usage_count,source,notes,last_ai_response,created_at,updated_at) \
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25)",
         params![
             id, prompt.title, prompt.description, enum_wire(&prompt.prompt_type)?,
             type_definition_id, prompt.system_prompt, prompt.user_prompt, json(&prompt.messages)?, json(&prompt.variables)?, json(&prompt.tags)?,
+            json(&agents)?, json(&models)?,
             folder_id, json(&prompt.images)?, json(&prompt.videos)?, prompt.is_favorite,
             prompt.is_pinned, prompt.is_private, prompt.current_version, prompt.usage_count,
             prompt.source, prompt.notes, prompt.last_ai_response,
@@ -1089,16 +1092,18 @@ fn insert_revision(
     type_definition_id: Option<&str>,
     folder_id: Option<&str>,
 ) -> Result<(), AppError> {
+    let agents = crate::services::classification::normalize_agents(&revision.agents);
+    let models = crate::services::classification::normalize_models(&revision.models);
     tx.execute(
-        "INSERT INTO prompt_versions (id,prompt_id,version,system_prompt,user_prompt,messages,variables,title,description,prompt_type,type_definition_id,type_definition_name,type_definition_base_kind,tags,folder_id,images,videos,is_favorite,is_pinned,is_private,source,notes,note,ai_response,source_action,parent_revision_id,created_at) \
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27)",
+        "INSERT INTO prompt_versions (id,prompt_id,version,system_prompt,user_prompt,messages,variables,title,description,prompt_type,type_definition_id,type_definition_name,type_definition_base_kind,tags,agents,models,folder_id,images,videos,is_favorite,is_pinned,is_private,source,notes,note,ai_response,source_action,parent_revision_id,created_at) \
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29)",
         params![
             id, prompt_id, revision.version, revision.system_prompt, revision.user_prompt, json(&revision.messages)?,
             json(&revision.variables)?, revision.title, revision.description,
             enum_wire(&revision.prompt_type)?, type_definition_id,
             revision.type_definition.as_ref().map(|definition| &definition.name),
             revision.type_definition.as_ref().map(|definition| enum_wire(&definition.base_kind)).transpose()?,
-            json(&revision.tags)?, folder_id,
+            json(&revision.tags)?, json(&agents)?, json(&models)?, folder_id,
             json(&revision.images)?, json(&revision.videos)?, revision.is_favorite,
             revision.is_pinned, revision.is_private, revision.source, revision.notes,
             revision.note, revision.ai_response, enum_wire(&revision.source_action)?,
@@ -1114,12 +1119,14 @@ fn replace_prompt(
     incoming: &Prompt,
     type_definition_id: Option<&str>,
 ) -> Result<(), AppError> {
+    let agents = crate::services::classification::normalize_agents(&incoming.agents);
+    let models = crate::services::classification::normalize_models(&incoming.models);
     tx.execute(
-        "UPDATE prompts SET title=?1,description=?2,prompt_type=?3,type_definition_id=?4,system_prompt=?5,user_prompt=?6,messages=?7,variables=?8,tags=?9,folder_id=?10,images=?11,videos=?12,is_favorite=?13,is_pinned=?14,is_private=?15,source=?16,notes=?17,last_ai_response=?18,updated_at=?19,deleted_at=NULL WHERE id=?20",
+        "UPDATE prompts SET title=?1,description=?2,prompt_type=?3,type_definition_id=?4,system_prompt=?5,user_prompt=?6,messages=?7,variables=?8,tags=?9,agents=?10,models=?11,folder_id=?12,images=?13,videos=?14,is_favorite=?15,is_pinned=?16,is_private=?17,source=?18,notes=?19,last_ai_response=?20,updated_at=?21,deleted_at=NULL WHERE id=?22",
         params![
             incoming.title, incoming.description, enum_wire(&incoming.prompt_type)?,
             type_definition_id, incoming.system_prompt, incoming.user_prompt, json(&incoming.messages)?, json(&incoming.variables)?,
-            json(&incoming.tags)?, incoming.folder_id, json(&incoming.images)?,
+            json(&incoming.tags)?, json(&agents)?, json(&models)?, incoming.folder_id, json(&incoming.images)?,
             json(&incoming.videos)?, incoming.is_favorite, incoming.is_pinned,
             incoming.is_private, incoming.source, incoming.notes, incoming.last_ai_response,
             now_millis(), incoming.id,
@@ -3229,5 +3236,240 @@ mod tests {
         assert_eq!(prompt::counts(&fresh).unwrap().total, 2);
         let replaced = prompt::get(&fresh, &active.id).unwrap();
         assert_eq!(replaced.current_version, active.current_version + 1);
+    }
+
+    #[test]
+    fn v2_bundle_round_trips_classification_across_prompts_revisions_and_replace() {
+        let source_pool = create_memory_pool().unwrap();
+        let source = source_pool.get().unwrap();
+        init_schema(&source).unwrap();
+        let encryption = std::sync::Mutex::new(crate::state::EncryptionState::default());
+        crate::services::security::set_initial_master_password(
+            &source,
+            &encryption,
+            "portable-classification-passphrase",
+        )
+        .unwrap();
+
+        let public = prompt::create(
+            &source,
+            PromptCreate {
+                title: "Classified Public".into(),
+                user_prompt: "v1 body".into(),
+                agents: Some(vec!["claude code".into(), "CustomTool".into()]),
+                models: Some(vec!["gpt-5.4".into()]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        prompt::update(
+            &source,
+            &public.id,
+            prompt::PromptUpdate {
+                user_prompt: Some("v2 body".into()),
+                agents: Some(vec!["codex".into()]),
+                models: Some(vec!["claude opus 4.6".into()]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let secret = prompt::create_secure(
+            &source,
+            &encryption,
+            PromptCreate {
+                title: "Classified Private".into(),
+                user_prompt: "secret body".into(),
+                agents: Some(vec!["cursor".into()]),
+                models: Some(vec!["deepseek r1".into()]),
+                is_private: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        let root = tempfile::tempdir().unwrap();
+        let media = root.path().join("media");
+        fs::create_dir_all(&media).unwrap();
+        let bundle_path = root.path().join("classified-v2.prompthub");
+        export_bundle(&source, &media, &bundle_path).unwrap();
+
+        // Fresh target import (Skip policy): round-trips prompts and every revision losslessly.
+        let target_pool = create_memory_pool().unwrap();
+        let target = target_pool.get().unwrap();
+        init_schema(&target).unwrap();
+        let key = crate::services::security::unlocked_key(&encryption)
+            .unwrap()
+            .unwrap();
+        let data = root.path().join("data");
+        let backup = root.path().join("backup");
+        let target_media = root.path().join("target-media");
+        fs::create_dir_all(&data).unwrap();
+        fs::create_dir_all(&backup).unwrap();
+        fs::create_dir_all(&target_media).unwrap();
+
+        let imported = import_bundle(
+            &target,
+            &bundle_path,
+            ImportConflictPolicy::Skip,
+            &data,
+            &backup,
+            &target_media,
+            Some(key.as_slice()),
+        )
+        .unwrap();
+        assert_eq!(imported.added, 2);
+
+        let got_pub = prompt::get(&target, &public.id).unwrap();
+        assert_eq!(got_pub.agents, vec!["Codex"]);
+        assert_eq!(got_pub.models, vec!["Claude Opus 4.6"]);
+        let revs = crate::services::version::list(&target, &public.id).unwrap();
+        assert_eq!(revs.len(), 2);
+        assert_eq!(revs[0].agents, vec!["Claude Code", "CustomTool"]);
+        assert_eq!(revs[0].models, vec!["GPT-5.4"]);
+        assert_eq!(revs[1].agents, vec!["Codex"]);
+        assert_eq!(revs[1].models, vec!["Claude Opus 4.6"]);
+
+        let locked_secret =
+            prompt::present_prompt(prompt::get(&target, &secret.id).unwrap(), None).unwrap();
+        assert!(locked_secret.is_locked);
+        assert_eq!(locked_secret.agents, vec!["Cursor"]);
+        assert_eq!(locked_secret.models, vec!["DeepSeek R1"]);
+
+        // Replace policy overwrites local classification changes and appends a Replace revision.
+        prompt::update(
+            &target,
+            &public.id,
+            prompt::PromptUpdate {
+                agents: Some(vec!["Windsurf".into()]),
+                models: Some(vec![]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let replaced = import_bundle(
+            &target,
+            &bundle_path,
+            ImportConflictPolicy::Replace,
+            &data,
+            &backup,
+            &target_media,
+            Some(key.as_slice()),
+        )
+        .unwrap();
+        assert_eq!(replaced.replaced, 2);
+        let after_replace = prompt::get(&target, &public.id).unwrap();
+        assert_eq!(after_replace.agents, vec!["Codex"]);
+        assert_eq!(after_replace.models, vec!["Claude Opus 4.6"]);
+        let replace_rev = crate::services::version::list(&target, &public.id)
+            .unwrap()
+            .pop()
+            .unwrap();
+        assert_eq!(replace_rev.source_action, PromptRevisionSource::Replace);
+        assert_eq!(replace_rev.agents, vec!["Codex"]);
+        assert_eq!(replace_rev.models, vec!["Claude Opus 4.6"]);
+
+        // Duplicate policy clones prompts and revisions with classification intact.
+        let duplicated = import_bundle(
+            &target,
+            &bundle_path,
+            ImportConflictPolicy::Duplicate,
+            &data,
+            &backup,
+            &target_media,
+            Some(key.as_slice()),
+        )
+        .unwrap();
+        assert_eq!(duplicated.added, 2);
+        let dup_pub = prompt::list(&target)
+            .unwrap()
+            .into_iter()
+            .find(|p| p.title == "Classified Public" && p.id != public.id)
+            .unwrap();
+        assert_eq!(dup_pub.agents, vec!["Codex"]);
+        assert_eq!(dup_pub.models, vec!["Claude Opus 4.6"]);
+    }
+
+    #[test]
+    fn legacy_v1_and_older_v2_manifests_without_agents_models_import_with_empty_arrays() {
+        let source_pool = create_memory_pool().unwrap();
+        let source = source_pool.get().unwrap();
+        init_schema(&source).unwrap();
+        let created = prompt::create(
+            &source,
+            PromptCreate {
+                title: "Pre-v10 Prompt".into(),
+                user_prompt: "body".into(),
+                tags: Some(vec!["legacy".into()]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let BundleData {
+            prompts,
+            revisions,
+            folders,
+            ..
+        } = load_all(&source).unwrap();
+
+        for format_version in [1u32, 2u32] {
+            let mut value = serde_json::to_value(PromptBundleManifest {
+                format_version,
+                exported_at: "2025-01-01T00:00:00.000Z".into(),
+                prompts: prompts.clone(),
+                revisions: revisions.clone(),
+                folders: folders.clone(),
+                type_definitions: Vec::new(),
+                references: Vec::new(),
+                media_files: Vec::new(),
+            })
+            .unwrap();
+            for key in ["prompts", "revisions"] {
+                for entry in value[key].as_array_mut().unwrap() {
+                    let obj = entry.as_object_mut().unwrap();
+                    obj.remove("agents");
+                    obj.remove("models");
+                }
+            }
+
+            let root = tempfile::tempdir().unwrap();
+            let path = root
+                .path()
+                .join(format!("legacy-v{format_version}.prompthub"));
+            let file = fs::File::create(&path).unwrap();
+            let mut zip = ZipWriter::new(file);
+            zip.start_file(
+                MANIFEST_NAME,
+                SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
+            )
+            .unwrap();
+            zip.write_all(&serde_json::to_vec_pretty(&value).unwrap())
+                .unwrap();
+            zip.finish().unwrap();
+
+            let target_pool = create_memory_pool().unwrap();
+            let target = target_pool.get().unwrap();
+            init_schema(&target).unwrap();
+            let data = root.path().join("data");
+            fs::create_dir_all(&data).unwrap();
+            let res = import_bundle(
+                &target,
+                &path,
+                ImportConflictPolicy::Skip,
+                &data,
+                &root.path().join("backups"),
+                &root.path().join("media"),
+                None,
+            )
+            .unwrap();
+            assert_eq!(res.added, 1);
+            let imported = prompt::get(&target, &created.id).unwrap();
+            assert_eq!(imported.tags, vec!["legacy"]);
+            assert!(imported.agents.is_empty());
+            assert!(imported.models.is_empty());
+            let imported_revs = crate::services::version::list(&target, &created.id).unwrap();
+            assert_eq!(imported_revs.len(), 1);
+            assert!(imported_revs[0].agents.is_empty());
+            assert!(imported_revs[0].models.is_empty());
+        }
     }
 }

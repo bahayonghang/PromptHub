@@ -31,16 +31,24 @@ impl Matrix {
         let play = self.play;
         let run = &detail.run;
         let w = self.words;
-        let mut body = column()
+        let mut body = view()
+            .min_w(px(0.))
+            .flex_col()
+            .gap_3()
             .child(
                 label(self.summary(run))
+                    .tabular_nums()
                     .test_id("matrix-summary")
                     .accessibility_live_region(|| LiveRegion::Polite),
             )
-            .child(text(format!(
-                "{} · {} · {}",
-                run.started_at, run.id, run.runtime_version
-            )));
+            .child(
+                play.form
+                    .muted_note(format!(
+                        "{} · {} · {}",
+                        run.started_at, run.id, run.runtime_version
+                    ))
+                    .tabular_nums(),
+            );
         if let Some(id) = self.source.with(|source| source.clone()) {
             body = body.child(text(format!("{}: {id}", w.retry_of)).test_id("matrix-source"));
         }
@@ -122,9 +130,14 @@ impl Matrix {
             page: computed(move || selected.get() / PAGE),
             last,
         };
-        body.child(cells.pending())
-            .child(text(format!("{} {}", w.navigate, cells.words.pick)))
+        body.child(play.form.divider())
+            .child(cells.pending())
+            .child(
+                play.form
+                    .muted_note(format!("{} {}", w.navigate, cells.words.pick)),
+            )
             .child(dynamic(move || cells.rows()))
+            .child(play.form.divider())
             .child(cells.switcher())
             .child(dynamic(move || match cells.mode.get() {
                 Mode::Cell => cells.evidence(),
@@ -267,7 +280,7 @@ impl Cells {
                 .with(|data| self.matrix.caption(&data.run, &data.cells[i]));
             body = body.child(
                 play.form
-                    .choice(
+                    .list_option(
                         &format!("matrix-cell-{i}"),
                         caption,
                         move || self.picks.get().contains(&Some(i)),

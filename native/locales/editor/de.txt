@@ -1,9 +1,13 @@
 new=Neuer Prompt
 edit=Prompt bearbeiten
 title=Titel
+title_placeholder=Prompt-Titel
 description=Beschreibung
 system=Systemprompt
+add_system=Systemprompt hinzufügen
 body=Benutzerprompt
+group_authoring=Erstellung
+group_organization=Organisation
 private=Privat
 save=Speichern
 close=Schließen

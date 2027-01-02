@@ -1,0 +1,6 @@
+agent_label=Agent cible
+model_label=Modèle cible
+agents_label=Agents cibles
+models_label=Modèles cibles
+classification_label=Classification
+overflow_label={n} autres badges de classification

@@ -1,9 +1,13 @@
 new=New prompt
 edit=Edit prompt
 title=Title
+title_placeholder=Prompt title
 description=Description
 system=System prompt
+add_system=Add system prompt
 body=User prompt
+group_authoring=Authoring
+group_organization=Organization
 private=Private
 save=Save
 close=Close

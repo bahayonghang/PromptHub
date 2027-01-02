@@ -257,19 +257,80 @@ mod tests {
         assert!(!state.config_path.exists());
     }
 
-    fn has_deleted_at(conn: &rusqlite::Connection) -> bool {
-        let mut stmt = conn.prepare("PRAGMA table_info(prompts)").unwrap();
+    fn has_column(conn: &rusqlite::Connection, table: &str, col: &str) -> bool {
+        let mut stmt = conn
+            .prepare(&format!("PRAGMA table_info({table})"))
+            .unwrap();
         let names: Vec<String> = stmt
             .query_map([], |row| row.get::<_, String>(1))
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap();
-        names.iter().any(|name| name == "deleted_at")
+        names.iter().any(|name| name == col)
+    }
+
+    fn has_deleted_at(conn: &rusqlite::Connection) -> bool {
+        has_column(conn, "prompts", "deleted_at")
+    }
+
+    fn seed_v9_five_col_fts(conn: &rusqlite::Connection) {
+        conn.execute_batch(
+            r#"
+            CREATE VIRTUAL TABLE prompts_fts USING fts5(
+              title, description, system_prompt, user_prompt, tags,
+              content='prompts', content_rowid='rowid'
+            );
+            CREATE TRIGGER prompts_ai AFTER INSERT ON prompts BEGIN
+              INSERT INTO prompts_fts(rowid, title, description, system_prompt, user_prompt, tags)
+              SELECT NEW.rowid, NEW.title, NEW.description, NEW.system_prompt, NEW.user_prompt, NEW.tags
+              WHERE NEW.is_private = 0 AND NEW.deleted_at IS NULL;
+            END;
+            CREATE TRIGGER prompts_ad AFTER DELETE ON prompts BEGIN
+              INSERT INTO prompts_fts(prompts_fts, rowid, title, description, system_prompt, user_prompt, tags)
+              SELECT 'delete', OLD.rowid, OLD.title, OLD.description, OLD.system_prompt, OLD.user_prompt, OLD.tags
+              WHERE OLD.is_private = 0 AND OLD.deleted_at IS NULL;
+            END;
+            CREATE TRIGGER prompts_au AFTER UPDATE ON prompts
+            WHEN NEW.title IS NOT OLD.title
+              OR NEW.description IS NOT OLD.description
+              OR NEW.system_prompt IS NOT OLD.system_prompt
+              OR NEW.user_prompt IS NOT OLD.user_prompt
+              OR NEW.tags IS NOT OLD.tags
+              OR NEW.is_private IS NOT OLD.is_private
+              OR NEW.deleted_at IS NOT OLD.deleted_at
+            BEGIN
+              INSERT INTO prompts_fts(prompts_fts, rowid, title, description, system_prompt, user_prompt, tags)
+              SELECT 'delete', OLD.rowid, OLD.title, OLD.description, OLD.system_prompt, OLD.user_prompt, OLD.tags
+              WHERE OLD.is_private = 0 AND OLD.deleted_at IS NULL;
+              INSERT INTO prompts_fts(rowid, title, description, system_prompt, user_prompt, tags)
+              SELECT NEW.rowid, NEW.title, NEW.description, NEW.system_prompt, NEW.user_prompt, NEW.tags
+              WHERE NEW.is_private = 0 AND NEW.deleted_at IS NULL;
+            END;
+            INSERT INTO prompts_fts(rowid, title, description, system_prompt, user_prompt, tags)
+            SELECT rowid, title, description, system_prompt, user_prompt, tags
+            FROM prompts
+            WHERE is_private = 0 AND deleted_at IS NULL;
+            "#,
+        )
+        .unwrap();
     }
 
     fn seed_library_version(db: &std::path::Path, version: u32) {
         let conn = rusqlite::Connection::open(db).unwrap();
         storage::init_schema(&conn).unwrap();
+        if version <= 9 {
+            conn.execute_batch(
+                "ALTER TABLE prompts DROP COLUMN agents;
+                 ALTER TABLE prompts DROP COLUMN models;
+                 ALTER TABLE prompt_versions DROP COLUMN agents;
+                 ALTER TABLE prompt_versions DROP COLUMN models;",
+            )
+            .unwrap();
+            assert!(!has_column(&conn, "prompts", "agents"));
+            assert!(!has_column(&conn, "prompts", "models"));
+            assert!(!has_column(&conn, "prompt_versions", "agents"));
+            assert!(!has_column(&conn, "prompt_versions", "models"));
+        }
         if version <= 8 {
             conn.execute_batch(
                 "DROP INDEX IF EXISTS idx_prompts_deleted_at;
@@ -286,6 +347,8 @@ mod tests {
                 .unwrap();
         } else if version == 8 {
             conn.execute_batch("PRAGMA user_version = 8;").unwrap();
+        } else if version == 9 {
+            conn.execute_batch("PRAGMA user_version = 9;").unwrap();
         }
     }
 
@@ -585,17 +648,145 @@ mod tests {
     }
 
     #[test]
-    fn live_launch_rolls_back_failed_v9_migration_and_preserves_v8_library() {
+    fn live_launch_upgrades_populated_v9_with_synced_five_col_fts_and_passes_offline_preflight() {
         let root = TempDir::new().unwrap();
-        let state = live_fixture_version(root.path(), true, 8);
+        let state = live_fixture_version(root.path(), true, 9);
+        let db = database_path(&state.paths);
+        {
+            let conn = rusqlite::Connection::open(&db).unwrap();
+            conn.execute_batch(
+                "INSERT INTO prompts (id, title, description, system_prompt, user_prompt, tags, is_private, created_at, updated_at, deleted_at) VALUES
+                 ('v9-pub', 'Populated V9 Active', 'searchable desc', 'sys', 'existing term', '[\"OrigTag\"]', 0, 1, 2, NULL),
+                 ('v9-priv', 'Populated V9 Private', 'secret', 'sys', 'secret body', '[\"PrivTag\"]', 1, 1, 2, NULL),
+                 ('v9-trash', 'Populated V9 Trashed', 'trashed', 'sys', 'trashed body', '[\"TrashTag\"]', 0, 1, 2, 100);
+                 INSERT INTO prompt_versions (id, prompt_id, version, user_prompt, created_at)
+                 VALUES ('v9-rev1', 'v9-pub', 1, 'existing term', 1);",
+            )
+            .unwrap();
+            seed_v9_five_col_fts(&conn);
+            let docsize_before: i64 = conn
+                .query_row("SELECT COUNT(*) FROM prompts_fts_docsize", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(docsize_before, 1);
+        }
+
+        run_startup(&state).unwrap();
+        assert!(state.is_ready());
+
+        // Safety backup precondition: v9 snapshot preserved before upgrade.
+        let backups = sync::backup_list(&state.paths.backup).unwrap();
+        assert_eq!(backups.len(), 1);
+        let snapshot = state
+            .paths
+            .backup
+            .join(&backups[0].id)
+            .join("data/prompthub.db");
+        {
+            let reader = rusqlite::Connection::open_with_flags(
+                &snapshot,
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+            )
+            .unwrap();
+            assert_eq!(storage::schema_version(&reader).unwrap(), 9);
+            assert!(!has_column(&reader, "prompts", "agents"));
+            assert!(!has_column(&reader, "prompt_versions", "agents"));
+            assert!(!storage::fts::has_expected_columns(&reader).unwrap());
+        }
+
+        {
+            let pool = state.pool.lock().unwrap();
+            let conn = pool.as_ref().unwrap().get().unwrap();
+            assert_eq!(
+                storage::schema_version(&conn).unwrap(),
+                storage::CURRENT_SCHEMA_VERSION
+            );
+            assert!(has_column(&conn, "prompts", "agents"));
+            assert!(has_column(&conn, "prompts", "models"));
+            assert!(has_column(&conn, "prompt_versions", "agents"));
+            assert!(has_column(&conn, "prompt_versions", "models"));
+            assert!(storage::fts::has_expected_columns(&conn).unwrap());
+            assert!(storage::fts::has_sync_triggers(&conn).unwrap());
+
+            let kept: (String, String, String, String) = conn
+                .query_row(
+                    "SELECT title, tags, agents, models FROM prompts WHERE id = 'v9-pub'",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                )
+                .unwrap();
+            assert_eq!(
+                kept,
+                (
+                    "Populated V9 Active".to_string(),
+                    r#"["OrigTag"]"#.to_string(),
+                    "[]".to_string(),
+                    "[]".to_string(),
+                )
+            );
+            let rev_kept: (String, String) = conn
+                .query_row(
+                    "SELECT agents, models FROM prompt_versions WHERE id = 'v9-rev1'",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .unwrap();
+            assert_eq!(rev_kept, ("[]".to_string(), "[]".to_string()));
+
+            let count_match = |term: &str| -> i64 {
+                conn.query_row(
+                    "SELECT COUNT(*) FROM prompts_fts WHERE prompts_fts MATCH ?1",
+                    [term],
+                    |row| row.get(0),
+                )
+                .unwrap()
+            };
+            assert_eq!(count_match("Populated"), 1);
+            assert_eq!(count_match("OrigTag"), 1);
+            assert_eq!(count_match("Private"), 0);
+            assert_eq!(count_match("Trashed"), 0);
+
+            // Classification-only add and removal must reindex immediately.
+            conn.execute(
+                "UPDATE prompts SET agents = '[\"Claude Code\"]', models = '[\"GPT-5.4\"]' WHERE id = 'v9-pub'",
+                [],
+            )
+            .unwrap();
+            assert_eq!(count_match("Claude"), 1);
+            assert_eq!(count_match("\"GPT-5.4\""), 1);
+
+            conn.execute(
+                "UPDATE prompts SET agents = '[]', models = '[]' WHERE id = 'v9-pub'",
+                [],
+            )
+            .unwrap();
+            assert_eq!(count_match("Claude"), 0);
+            assert_eq!(count_match("\"GPT-5.4\""), 0);
+            assert_eq!(count_match("Populated"), 1);
+        }
+
+        // Release desktop ownership and confirm offline helper preflight accepts the upgraded DB.
+        drop(state);
+        let (inspected_db, reader) = crate::helper::offline::inspect(root.path(), false).unwrap();
+        assert_eq!(inspected_db, db);
+        assert_eq!(
+            storage::schema_version(&reader).unwrap(),
+            storage::CURRENT_SCHEMA_VERSION
+        );
+    }
+
+    #[test]
+    fn live_launch_rolls_back_failed_v10_migration_and_preserves_v9_library() {
+        let root = TempDir::new().unwrap();
+        let state = live_fixture_version(root.path(), true, 9);
         let db = database_path(&state.paths);
         {
             let conn = rusqlite::Connection::open(&db).unwrap();
             conn.execute(
-                "INSERT INTO prompts (id, title, user_prompt, created_at, updated_at) VALUES ('v8p', 'Kept', 'body', 1, 2)",
+                "INSERT INTO prompts (id, title, user_prompt, tags, created_at, updated_at) VALUES ('v9p', 'KeptV9', 'body', '[\"Tag9\"]', 1, 2)",
                 [],
             )
             .unwrap();
+            seed_v9_five_col_fts(&conn);
         }
         let selected = state.selected_database.as_ref().unwrap();
         let backup =
@@ -604,16 +795,33 @@ mod tests {
                 .unwrap();
         let err = storage::upgrade_existing_with_injected_failure_for_test(&db, selected, backup)
             .unwrap_err();
-        assert!(err.message.contains("failed to apply schema migration 9"));
+        assert!(err.message.contains("failed to apply schema migration 10"));
         let conn = rusqlite::Connection::open(&db).unwrap();
-        assert_eq!(storage::schema_version(&conn).unwrap(), 8);
-        assert!(!has_deleted_at(&conn));
-        let title: String = conn
-            .query_row("SELECT title FROM prompts WHERE id = 'v8p'", [], |row| {
-                row.get(0)
-            })
+        assert_eq!(storage::schema_version(&conn).unwrap(), 9);
+        assert!(!has_column(&conn, "prompts", "agents"));
+        assert!(!has_column(&conn, "prompts", "models"));
+        assert!(!has_column(&conn, "prompt_versions", "agents"));
+        assert!(!has_column(&conn, "prompt_versions", "models"));
+        assert!(!storage::fts::has_expected_columns(&conn).unwrap());
+        let title_and_tags: (String, String) = conn
+            .query_row(
+                "SELECT title, tags FROM prompts WHERE id = 'v9p'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
             .unwrap();
-        assert_eq!(title, "Kept");
+        assert_eq!(
+            title_and_tags,
+            ("KeptV9".to_string(), r#"["Tag9"]"#.to_string())
+        );
+        let fts_hits: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM prompts_fts WHERE prompts_fts MATCH 'KeptV9'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(fts_hits, 1);
         assert_eq!(sync::backup_list(&state.paths.backup).unwrap().len(), 1);
     }
 

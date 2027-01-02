@@ -210,16 +210,30 @@ impl Labels {
                     .disabled(move || play.busy.get() || Some(self.selected.get()) == index),
             );
         }
-        let mut body = column().child(status);
+        let mut body = view().min_w(px(0.)).flex_col().gap_4().child(status);
         if data.targets.is_empty() {
-            body = body.child(text(w.empty));
+            body = body.child(play.form.muted_note(w.empty));
         } else {
-            body = body.child(self.picker(data)).child(actions);
+            body = body.child(
+                view()
+                    .min_w(px(0.))
+                    .flex_col()
+                    .gap_2()
+                    .child(self.picker(data))
+                    .child(actions),
+            );
         }
-        body.child(label(w.history)).child(dynamic(move || {
-            self.data
-                .with(|data| data.as_ref().map(|data| self.history(data)))
-        }))
+        body.child(play.form.divider()).child(
+            view()
+                .min_w(px(0.))
+                .flex_col()
+                .gap_2()
+                .child(play.form.section_heading(w.history))
+                .child(dynamic(move || {
+                    self.data
+                        .with(|data| data.as_ref().map(|data| self.history(data)))
+                })),
+        )
     }
 
     fn picker(self, data: &Snapshot) -> View {
@@ -244,15 +258,15 @@ impl Labels {
                     modifiers: Default::default(),
                 }),
         );
-        let mut choices = row().child(label(self.w.evaluated));
+        let mut track = play.form.segmented_track().test_id("labels-revisions");
         for (i, (_, version)) in data.targets.iter().enumerate() {
             let target = targets.with(|items| items[i]);
             if self.selected.get_untracked() == i {
                 after_render(move || target.focus());
             }
-            choices = choices.child(
+            track = track.child(
                 play.form
-                    .choice(
+                    .segment(
                         &format!("labels-v{version}"),
                         format!("v{version}"),
                         move || self.selected.get() == i,
@@ -274,7 +288,9 @@ impl Labels {
                     }),
             );
         }
-        choices
+        row()
+            .child(play.form.section_heading(self.w.evaluated))
+            .child(track)
     }
 
     fn history(self, data: &Snapshot) -> View {

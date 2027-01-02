@@ -670,6 +670,71 @@ verify **checked** prompts open `Restore {count} prompts` and
 guidance when locked, while **unchecked** prompts open the single Trash menu
 without altering checked IDs.
 
+### Classification badges, Library Filter Bar, and redesigned Prompt Editor (#96–#104)
+
+**Evidence boundary.** Automated mounted tests (`filter_bar`, `browsing::badges`,
+`classification`, `authoring::redesign`, `authoring::classification_e2e`) and
+`just ci` exercise Schema v10 persistence, FTS, contrast math, accessibility
+roles/states, focus restoration, IME guards, and cross-surface updates on
+disposable roots only. Live Windows 11 system backdrop (`Acrylic` / `Mica` /
+`Mica Alt`), panel-local D3D11 blur, and presented-frame visual checks for
+Classification Badges, Library Filter Bar popovers, and the redesigned Prompt
+Editor remain explicitly **`unverified`** until manually replayed in the
+foreground on Windows and recorded in a private replay log outside Git.
+
+Stage a clean Release pair from `just ci` on a fresh disposable synthetic root
+(`PROMPTHUB_TEST_APP_DATA_ROOT`, never `just dev`) containing prompts with
+mixed Target Agents, Target Models, unassigned items, case-distinct tags
+(for example `Review` and `review`), and one encrypted locked private prompt
+with public Agents/Models:
+
+1. **Classification Badges across themes and surfaces.** Inspect List and Grid
+   views at `1200×800` and `800×600` (100% and 150% DPI) across Native Glass
+   (`Acrylic`, `Mica`, `Mica Alt`, `Solid`), non-Native-Glass families
+   (`PromptHub`, `Claude`, `Catppuccin`), light/dark, and high-contrast /
+   monochrome reading mode. Confirm Target Agent and Target Model badges remain
+   visibly distinct (dual tints + static Kubai `Agent`/`Model` icons in normal
+   modes; 1-unit `edge()` borders + icons with no fills in high contrast and
+   monochrome), `+N` overflow exposes the full summary tooltip, List reflows
+   badges cleanly at narrow widths while preserving `>= 10` complete rows at
+   `1200×800` and `>= 6` at `800×600`, and Grid cards never clip descriptions
+   or footer actions. Open a locked private prompt (`View info`) and a trashed
+   prompt (`Trash` → `View details`) and verify full public Classification
+   Badges render cleanly with private text redacted.
+2. **Library Filter Bar popovers and single/batch assignment.** Open the
+   compact opaque `Agent` and `Model` triggers in `library-scope` (verify both
+   hide in Trash). Confirm popovers stay viewport-clamped, list only
+   library-used values with right-aligned tabular counts plus a top mutually
+   exclusive `Unassigned` option, and respect IME composition in the instant
+   search box. Toggle multiple values within one dimension (OR) and combine
+   with the other dimension, Favorites, folder, or tag clicks (plain and
+   Ctrl/Cmd-click) to verify orthogonal retention, individual removable scope
+   chips, and `Prompt library` combined clear vs no-op. Apply
+   `Set Agents / Models…` from a single Prompt Context Menu (normal mode and on
+   an unchecked Multi-select item) and from the checked Multi-select context
+   menu and batch toolbar (`Set Agents / Models for {count} prompts…`),
+   confirming List/Grid badges and Filter Bar counts update visibly and focus
+   recovers safely without focusing a recycled row.
+3. **Redesigned Prompt Editor foreground replay.** Open an unlocked prompt in
+   normal mode at `1200×800` and `720×600` (plus `1440×1000` to observe the
+   `1120×860` cap). Verify panel-local D3D11 blur over the workbench (or solid
+   fallback where ineligible) with sharp opaque input/reading wells and zero
+   dead empty space beneath `editor-body`. Check the uncluttered header
+   (`editor-title`, tabular `vN` · uses, disabled Private switch tooltip/hint
+   when locked, Lock button when unlocked) and left-aligned Native Glass rail
+   (`Authoring` / `Organization` groups, 3-unit leading marker, static Kubai
+   icons, pinned `Duplicate` and `Move to Trash` footer, zero active
+   underlines). Exercise inline `+ Agent`, `+ Model`, and `+ Tag` pickers on
+   Content and verify live two-way sync with `Metadata` (case-insensitive
+   Agent/Model deduplication vs exact case-sensitive `Review`/`review` tags,
+   no-op save leaving revision count unchanged, and `Escape` closing an open
+   inline picker before dismissing the editor). Verify collapsible empty System
+   Prompt, `Tab`/`Shift+Tab` out of flex `editor-body`, segmented `Text | Chat`
+   and Chat message cards, auxiliary tab parity across all seven remaining
+   tabs, and `History` set-aware added/removed Agent/Model diffs and rollback.
+   Record any unexecuted visual, backdrop, or D3D11 blur step explicitly as
+   `unverified`.
+
 ### Reading and focus replay (#43)
 
 Use the [paired recorder](capture/) for Windows timings. A layout screenshot,

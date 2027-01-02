@@ -102,6 +102,8 @@ pub fn prompt_update_fields_at(
     state: &AppState,
 ) -> Result<Prompt, AppError> {
     if guard.previous_tags.is_some() != patch.tags.is_some()
+        || guard.previous_agents.is_some() != patch.agents.is_some()
+        || guard.previous_models.is_some() != patch.models.is_some()
         || (guard.clear_folder && patch.folder_id.is_some())
     {
         return Err(AppError::validation("inconsistent editor patch"));
@@ -211,6 +213,13 @@ pub fn prompt_batch_at(
 ) -> Result<(), AppError> {
     if selected.is_empty() {
         return Err(AppError::validation("select at least one prompt"));
+    }
+    if let prompt::BatchChange::SetClassification(spec) = change {
+        if spec.agents.is_none() && spec.models.is_none() {
+            return Err(AppError::validation(
+                "specify at least one agent or model change",
+            ));
+        }
     }
     let connection = conn(state)?;
     state.with_admitted_key(submitted, |key| {

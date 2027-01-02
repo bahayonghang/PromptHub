@@ -87,14 +87,14 @@ fn offline_search_pages_only_visible_rows_and_get_returns_the_exact_stored_body(
     assert_eq!(
         first,
         json!({"items":[
-        {"id":ids[0],"title":"Duplicate","tags":["写作","审校"],"currentVersion":1},
-        {"id":ids[2],"title":"Duplicate","tags":["写作"],"currentVersion":1}
+        {"id":ids[0],"title":"Duplicate","tags":["写作","审校"],"agents":[],"models":[],"currentVersion":1},
+        {"id":ids[2],"title":"Duplicate","tags":["写作"],"agents":[],"models":[],"currentVersion":1}
     ],"total":3,"limit":2,"offset":0,"hasMore":true})
     );
     assert_eq!(
         second,
         json!({"items":[
-        {"id":ids[4],"title":"Target","tags":["写作","审校细则"],"currentVersion":1}
+        {"id":ids[4],"title":"Target","tags":["写作","审校细则"],"agents":[],"models":[],"currentVersion":1}
     ],"total":3,"limit":2,"offset":2,"hasMore":false})
     );
     let intersection = search(json!({"keyword":"readfixture","tags":["写作","审校"],"limit":101}));
@@ -131,7 +131,8 @@ fn offline_search_pages_only_visible_rows_and_get_returns_the_exact_stored_body(
                 0,
                 json!({"ok":true,"data":{
                     "id":ids[i],"title":"Duplicate","promptType":"text","systemPrompt":"  System\n{{topic}}  ",
-                    "userPrompt":body,"messages":stored_messages,"tags":first["items"][i / 2]["tags"],"currentVersion":1
+                    "userPrompt":body,"messages":stored_messages,"tags":first["items"][i / 2]["tags"],
+                    "agents":[],"models":[],"currentVersion":1
                 }})
             )
         );

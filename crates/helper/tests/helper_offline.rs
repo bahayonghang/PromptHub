@@ -12,6 +12,8 @@ use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
 use tempfile::TempDir;
 
+#[path = "helper_offline/classification_edits.rs"]
+mod classification_edits;
 #[path = "helper_offline/contract_examples.rs"]
 mod contract_examples;
 #[path = "helper_offline/reads.rs"]
@@ -336,7 +338,8 @@ fn offline_create_is_visible_in_the_selected_desktop_store_with_history_referenc
         assert_eq!(
             receipt,
             json!({"ok": true, "data": {
-                "id": id, "currentVersion": 1, "tags": ["写作","审校","审"]
+                "id": id, "currentVersion": 1, "tags": ["写作","审校","审"],
+                "agents": [], "models": []
             }})
         );
         let db = read_store(&paths.data);
@@ -668,8 +671,8 @@ fn offline_helper_isolates_trashed_prompts_and_checks_active_docsize() {
     // A stale docsize row counting the trashed prompt must fail preflight.
     let conn = Connection::open(&db).unwrap();
     conn.execute_batch(
-        "INSERT INTO prompts_fts(rowid, title, description, system_prompt, user_prompt, tags)
-         SELECT rowid, title, description, system_prompt, user_prompt, tags
+        "INSERT INTO prompts_fts(rowid, title, description, system_prompt, user_prompt, tags, agents, models)
+         SELECT rowid, title, description, system_prompt, user_prompt, tags, agents, models
          FROM prompts WHERE deleted_at IS NOT NULL;",
     )
     .unwrap();

@@ -1,7 +1,7 @@
 //! Versioned, one-request console entry point for the local agent skill.
 
 pub mod ipc;
-mod offline;
+pub(crate) mod offline;
 pub mod protocol;
 pub(crate) mod reads;
 
@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use crate::error::{AppError, CommandResult};
 use crate::models::SearchQuery;
 use crate::ownership;
-use crate::services::{agent_tags, prompt};
+use crate::services::{agent_tags, classification, prompt};
 use protocol::Action;
 
 /// The receipt contains only data read inside the committed mutation.
@@ -40,6 +40,8 @@ fn execute_on_connection(conn: &Connection, action: Action, mode: &str) -> Resul
             user_prompt,
             system_prompt,
             tags,
+            agents,
+            models,
         } => create(
             conn,
             prompt::PromptCreate {
@@ -47,6 +49,8 @@ fn execute_on_connection(conn: &Connection, action: Action, mode: &str) -> Resul
                 user_prompt,
                 system_prompt,
                 tags: Some(agent_tags::normalize_tags(&tags)),
+                agents: Some(classification::normalize_agents(&agents)),
+                models: Some(classification::normalize_models(&models)),
                 ..Default::default()
             },
         ),
@@ -56,9 +60,28 @@ fn execute_on_connection(conn: &Connection, action: Action, mode: &str) -> Resul
             tags,
             expected_version,
         } => Ok(json!(agent_tags::set(conn, &id, &tags, expected_version)?)),
+        Action::ClassificationAdd { id, agents, models } => Ok(json!(
+            agent_tags::add_classification(conn, &id, agents.as_deref(), models.as_deref())?
+        )),
+        Action::ClassificationSet {
+            id,
+            agents,
+            models,
+            expected_version,
+        } => Ok(json!(agent_tags::set_classification(
+            conn,
+            &id,
+            agents.as_deref(),
+            models.as_deref(),
+            expected_version,
+        )?)),
         Action::Search {
             keyword,
             tags,
+            agents,
+            models,
+            unassigned_agents,
+            unassigned_models,
             limit,
             offset,
         } => reads::search(
@@ -66,6 +89,10 @@ fn execute_on_connection(conn: &Connection, action: Action, mode: &str) -> Resul
             SearchQuery {
                 keyword,
                 tags,
+                agents,
+                models,
+                unassigned_agents,
+                unassigned_models,
                 limit,
                 offset,
                 ..Default::default()

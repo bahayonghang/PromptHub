@@ -13,9 +13,11 @@ use prompthub_core::{
 
 mod browsing;
 mod bundle;
+mod classification;
 mod commands;
 mod context_menu;
 mod data;
+mod filter_bar;
 mod trash;
 mod trash_toast;
 
@@ -223,6 +225,9 @@ impl Component for Fixture {
                     if let Some(origin) = live.context_menu.set_viewport(bounds.size) {
                         live.restore_origin(origin);
                     }
+                    if let Some(target) = live.filter_bar.set_viewport(bounds.size) {
+                        live.restore_filter_trigger(target);
+                    }
                 }
             })
             .flex_row()
@@ -245,6 +250,7 @@ impl Component for Fixture {
                 move || live.trash_confirm_dialog()
             }))
             .child(live.context_menu_overlay())
+            .child(live.filter_popover_overlay())
             .child(live.copy.overlay())
             .child(live.editor.overlay())
             .into_element()
@@ -280,6 +286,8 @@ struct Window {
     fills: HashMap<NodeId, u32>,
     styles: HashMap<NodeId, nsh_core::ViewStyle>,
     text_styles: HashMap<NodeId, nsh_core::ResolvedTextStyle>,
+    inputs: HashMap<NodeId, Box<nsh_core::InputConfig>>,
+    input_content: HashMap<NodeId, Bounds<Points>>,
     drawings: Option<HashMap<NodeId, Arc<nsh_core::canvas::Drawing>>>,
     wake: mpsc::Receiver<()>,
     _runtime: tokio::runtime::Runtime,
@@ -327,6 +335,8 @@ impl Window {
             fills: HashMap::new(),
             styles: HashMap::new(),
             text_styles: HashMap::new(),
+            inputs: HashMap::new(),
+            input_content: HashMap::new(),
             drawings: engine_context::<commands::ObserveIcons>().map(|_| HashMap::new()),
             wake,
             _runtime: runtime,
@@ -362,6 +372,12 @@ impl Window {
                 match item {
                     MountItem::TreeOrder(ids) => self.order = ids,
                     MountItem::Keymap(map) => self.bindings = map,
+                    MountItem::Input { id, config } => {
+                        self.inputs.insert(id, config);
+                    }
+                    MountItem::InputContent { id, content } => {
+                        self.input_content.insert(id, content);
+                    }
                     MountItem::InputValue { id, text, .. } => {
                         self.text.insert(id, text);
                     }
@@ -406,6 +422,8 @@ impl Window {
                         self.fills.remove(&id);
                         self.styles.remove(&id);
                         self.text_styles.remove(&id);
+                        self.inputs.remove(&id);
+                        self.input_content.remove(&id);
                         if let Some(drawings) = &mut self.drawings {
                             drawings.remove(&id);
                         }

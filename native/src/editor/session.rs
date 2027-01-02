@@ -118,6 +118,7 @@ pub enum Status {
     RequiredVariable,
     ModeConflict,
     TagConflict,
+    ClassificationConflict,
     Saving,
     Saved,
     SaveFailed,
@@ -745,16 +746,20 @@ impl Session {
         let status = self.status.get_untracked();
         let prompt = match result {
             Err(error) => {
-                let tags_conflict = status == Status::Saving
-                    && error.code_str() == "CONFLICT"
-                    && error
-                        .details
-                        .as_ref()
-                        .and_then(|details| details.get("field"))
-                        .is_some_and(|value| value == "tags");
+                let conflict_field = (status == Status::Saving && error.code_str() == "CONFLICT")
+                    .then(|| {
+                        error
+                            .details
+                            .as_ref()
+                            .and_then(|details| details.get("field"))
+                            .and_then(|value| value.as_str())
+                    })
+                    .flatten();
                 self.failure(status);
-                if tags_conflict {
+                if conflict_field == Some("tags") {
                     self.status.set(Status::TagConflict);
+                } else if matches!(conflict_field, Some("agents" | "models")) {
+                    self.status.set(Status::ClassificationConflict);
                 } else if matches!(status, Status::Restoring | Status::Snapshotting)
                     && matches!(error.code_str(), "CONFLICT" | "NOT_FOUND")
                 {
@@ -801,6 +806,8 @@ impl Session {
                     prompt_type: prompt.prompt_type,
                     type_definition_id: prompt.type_definition_id,
                     tags: prompt.tags,
+                    agents: prompt.agents,
+                    models: prompt.models,
                     folder_id: prompt.folder_id,
                     is_favorite: prompt.is_favorite,
                     is_pinned: prompt.is_pinned,

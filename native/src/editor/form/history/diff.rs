@@ -1,9 +1,9 @@
 use super::*;
 use prompthub_core::{
     models::{PromptType, Variable},
-    services::reference::extract_tokens,
+    services::{classification::classification_key, reference::extract_tokens},
 };
-use std::fmt::Write;
+use std::{collections::HashSet, fmt::Write};
 
 // Preserve line endings and never split a codepoint. Strip only complete,
 // identical lines at the edges, so even a single long line stays readable.
@@ -34,6 +34,40 @@ fn references(r: &PromptVersion) -> Vec<String> {
         .chain(r.messages.iter().map(|m| &m.content))
         .flat_map(|body| extract_tokens(body))
         .collect()
+}
+
+/// Computes a set-aware added/removed summary for normalized classification
+/// dimensions (`agents` and `models`), preserving order and falling back to
+/// full before/after lists if only ordering or casing changed.
+fn diff_classification(
+    before: &[String],
+    after: &[String],
+) -> Option<(Option<String>, Option<String>)> {
+    if before == after {
+        return None;
+    }
+    let before_keys: HashSet<String> = before.iter().map(|s| classification_key(s)).collect();
+    let after_keys: HashSet<String> = after.iter().map(|s| classification_key(s)).collect();
+    let removed: Vec<&str> = before
+        .iter()
+        .filter(|s| !after_keys.contains(&classification_key(s)))
+        .map(String::as_str)
+        .collect();
+    let added: Vec<&str> = after
+        .iter()
+        .filter(|s| !before_keys.contains(&classification_key(s)))
+        .map(String::as_str)
+        .collect();
+    if removed.is_empty() && added.is_empty() {
+        return Some((
+            (!before.is_empty()).then(|| before.join(", ")),
+            (!after.is_empty()).then(|| after.join(", ")),
+        ));
+    }
+    Some((
+        (!removed.is_empty()).then(|| removed.join(", ")),
+        (!added.is_empty()).then(|| added.join(", ")),
+    ))
 }
 
 pub(super) fn changes(
@@ -71,6 +105,7 @@ pub(super) fn changes(
                 block = block.child(
                     form.lane()
                         .test_id(&format!("history-{id}-{}", fields.len()))
+                        .rounded(px(6.))
                         .bg(move || rgb(form.design.get().colors.well()))
                         .p_3()
                         .accessible(true)
@@ -81,7 +116,7 @@ pub(super) fn changes(
                         .focus_visible(|s| {
                             s.outline(px(2.))
                                 .outline_offset(px(2.))
-                                .outline_color(move || rgb(form.design.get().colors.accent))
+                                .outline_color(move || rgb(form.design.get().colors.focus()))
                         })
                         .capture_keys(KeyCapture::keys(keys.into_iter().map(|key| Keystroke {
                             key,
@@ -175,6 +210,25 @@ pub(super) fn changes(
             );
         }
     }
+    // Classification dimensions: show exact added and removed Target Agents and
+    // Target Models cleanly without spurious index-shift noise.
+    for (name, old, new) in [
+        (
+            form.classification.agents_label,
+            before.map_or(&[][..], |r| r.agents.as_slice()),
+            after.agents.as_slice(),
+        ),
+        (
+            form.classification.models_label,
+            before.map_or(&[][..], |r| r.models.as_slice()),
+            after.models.as_slice(),
+        ),
+    ] {
+        if let Some((removed, added)) = diff_classification(old, new) {
+            field(name, removed.as_deref(), added.as_deref());
+        }
+    }
+    // Ordered list-valued fields.
     let old_refs = before.map(references).unwrap_or_default();
     let new_refs = references(after);
     for (name, old, new) in [
@@ -255,11 +309,21 @@ pub(super) fn changes(
         Some(boolean(after.is_favorite)),
     );
     if fields.is_empty() {
-        return column().child(text(h.same));
+        return view()
+            .min_w(px(0.))
+            .flex_col()
+            .child(form.muted_note(h.same));
     }
-    fields
-        .into_iter()
-        .fold(column().test_id("history-diff"), |view, field| {
-            view.child(field)
-        })
+    let mut diff_list = view()
+        .test_id("history-diff")
+        .min_w(px(0.))
+        .flex_col()
+        .gap_3();
+    for (i, field) in fields.into_iter().enumerate() {
+        if i > 0 {
+            diff_list = diff_list.child(form.divider());
+        }
+        diff_list = diff_list.child(field);
+    }
+    diff_list
 }

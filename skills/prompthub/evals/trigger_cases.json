@@ -5,7 +5,8 @@
     "save",
     "find",
     "read",
-    "tags"
+    "tags",
+    "classification"
   ],
   "positive_concepts": {
     "library": [
@@ -45,6 +46,20 @@
       "加标签",
       "标签",
       "打上"
+    ],
+    "classification": [
+      "agent",
+      "agents",
+      "model",
+      "models",
+      "classification",
+      "unassigned",
+      "适用代理",
+      "适用模型",
+      "代理",
+      "模型",
+      "分类",
+      "未分配"
     ]
   },
   "negative_patterns": [
@@ -105,6 +120,22 @@
     {
       "family": "clear",
       "text": "清空这条 PromptHub 提示词的标签。"
+    },
+    {
+      "family": "save-classification-zh",
+      "text": "把这段代码审查提示词存进 PromptHub，适用代理设为 Codex 和 Claude Code，适用模型设为 GPT-5.4。"
+    },
+    {
+      "family": "search-classification-en",
+      "text": "Find PromptHub prompts for Codex or Claude Code that have no target model assigned."
+    },
+    {
+      "family": "classification-add-zh",
+      "text": "给 PromptHub 里这条提示词补充适用代理 Cursor 和适用模型 Claude Sonnet 4.6。"
+    },
+    {
+      "family": "classification-set-en",
+      "text": "Clear the target models on this PromptHub prompt while keeping its target agents."
     }
   ],
   "near_neighbor": [
@@ -149,6 +180,14 @@
     {
       "family": "body",
       "text": "Find this PromptHub prompt and edit its body."
+    },
+    {
+      "family": "private-classification",
+      "text": "Update the target model on my private PromptHub prompt."
+    },
+    {
+      "family": "delete-classification",
+      "text": "Delete all PromptHub prompts assigned to GPT-5.4."
     }
   ]
 }

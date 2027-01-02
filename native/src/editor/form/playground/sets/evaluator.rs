@@ -44,7 +44,7 @@ impl Sets {
             open,
         } = self.evaluator.with(|draft| *draft);
         let toggle = f
-            .choice(
+            .chip_toggle(
                 "sets-evaluator",
                 w.evaluator,
                 move || open.get(),
@@ -55,7 +55,7 @@ impl Sets {
             )
             .disabled(self.play.busy);
         let form = move || {
-            let mut kinds = row();
+            let mut kinds = f.segmented_track().test_id("sets-kind-segmented");
             for (key, caption) in [
                 ("manual", w.manual),
                 ("exact", w.exact),
@@ -64,7 +64,7 @@ impl Sets {
                 ("numeric", w.numeric),
             ] {
                 kinds = kinds.child(
-                    f.choice(
+                    f.segment(
                         &format!("sets-kind-{key}"),
                         caption,
                         move || kind.get() == key,
@@ -75,7 +75,7 @@ impl Sets {
             }
             let settings = dynamic(move || match kind.get() {
                 "exact" | "contains" => column()
-                    .child(row().child(f.choice(
+                    .child(row().child(f.chip_toggle(
                         "sets-use-expected",
                         w.use_expected,
                         move || use_expected.get(),
@@ -86,7 +86,7 @@ impl Sets {
                     })),
                 "regex" => f.field("sets-pattern", w.pattern, pattern, 72.),
                 "numeric" => {
-                    let mut operations = row().child(label(w.operator));
+                    let mut operations = f.segmented_track().test_id("sets-operator-segmented");
                     for (key, sign) in [
                         ("gt", ">"),
                         ("gte", "≥"),
@@ -94,24 +94,21 @@ impl Sets {
                         ("lte", "≤"),
                         ("lt", "<"),
                     ] {
-                        operations = operations.child(f.choice(
+                        operations = operations.child(f.segment(
                             &format!("sets-operator-{key}"),
                             sign,
                             move || operator.get() == key,
                             move || operator.set(key),
                         ));
                     }
-                    column().child(operations).child(f.field(
-                        "sets-threshold",
-                        w.threshold,
-                        threshold,
-                        0.,
-                    ))
+                    column()
+                        .child(row().child(f.section_heading(w.operator)).child(operations))
+                        .child(f.field("sets-threshold", w.threshold, threshold, 0.))
                 }
                 _ => column(),
             });
             let create = f
-                .button("sets-create", w.create, move || {
+                .primary_button("sets-create", w.create, move || {
                     let name = name.get_untracked();
                     if name.trim().is_empty() {
                         return self
@@ -155,7 +152,7 @@ impl Sets {
                 .disabled(self.play.busy);
             column()
                 .child(f.field("sets-eval-name", w.eval_name, name, 0.))
-                .child(kinds)
+                .child(row().child(kinds))
                 .child(settings)
                 .child(row().child(create))
         };

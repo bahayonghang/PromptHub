@@ -25,7 +25,7 @@
 | [Dashboard Stats](./dashboard-stats.md) | `dashboard_stats`, `prompt_usage_events` (schema v8), shared day basis, remainder-bucket discriminators | Filled |
 | [Harness Contracts](./harness-contracts.md) | Five-tool instructions, context, argv, model and evidence boundaries | Filled |
 | [Data Directory Startup and Handoff](./data-path-startup.md) | Stable pointer, operation admission, consistent snapshot, rollback and read-only restart interval | Filled |
-| [Local Desktop Helper](./data-path-startup.md#local-desktop-helper) | Six actions, online/offline ownership and write receipts. The [installed skill](../../../skills/prompthub/SKILL.md) routes user intent. [Native evidence](../../../skills/prompthub/reports/native-acceptance.md) records Codex, desktop and tray coverage. | Filled |
+| [Local Desktop Helper](./data-path-startup.md#local-desktop-helper) | Eight actions, online/offline ownership and write receipts. The [installed skill](../../../skills/prompthub/SKILL.md) routes user intent. [Native evidence](../../../skills/prompthub/reports/native-acceptance.md) records Codex, desktop and tray coverage. | Filled |
 
 ## Quality Check
 

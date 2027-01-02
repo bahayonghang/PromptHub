@@ -110,7 +110,10 @@ enum Reply {
 
 fn checked_data(action: &Action, data: Value) -> Result<Value, AppError> {
     let target = match action {
-        Action::TagsAdd { id, .. } | Action::TagsSet { id, .. } => Some(id),
+        Action::TagsAdd { id, .. }
+        | Action::TagsSet { id, .. }
+        | Action::ClassificationAdd { id, .. }
+        | Action::ClassificationSet { id, .. } => Some(id),
         Action::Create { .. } => None,
         _ => return Ok(data),
     };

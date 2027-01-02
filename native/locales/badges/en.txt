@@ -1,0 +1,6 @@
+agent_label=Target Agent
+model_label=Target Model
+agents_label=Target Agents
+models_label=Target Models
+classification_label=Classification
+overflow_label={n} more classification badges

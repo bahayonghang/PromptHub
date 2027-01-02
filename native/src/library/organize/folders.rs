@@ -125,7 +125,7 @@ impl Session {
         }
         let Some(mut request) = self.request_organization(
             Goal::Folder(Some(source.to_owned())),
-            TargetScope::Batch,
+            TargetScope::Batch { origin: None },
             self.search_field,
         ) else {
             return;

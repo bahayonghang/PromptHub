@@ -71,6 +71,17 @@ pub(crate) enum Icon {
     Backdrop,
     TextSize,
     Spacing,
+    Content,
+    Preview,
+    Variables,
+    Playground,
+    Metadata,
+    References,
+    Media,
+    ChevronRight,
+    Agent,
+    Model,
+    Classify,
     Destination(Location),
 }
 
@@ -128,6 +139,17 @@ impl Icon {
             Self::Backdrop => line::layers(),
             Self::TextSize => line::text_size(),
             Self::Spacing => line::align_vertical_space_between(),
+            Self::Content => line::file_text(),
+            Self::Preview => line::eye(),
+            Self::Variables => line::braces(),
+            Self::Playground => line::beaker(),
+            Self::Metadata => line::sliders(),
+            Self::References => line::link(),
+            Self::Media => line::image(),
+            Self::ChevronRight => line::chevron_right(),
+            Self::Agent => line::terminal(),
+            Self::Model => line::cpu(),
+            Self::Classify => line::sparkles(),
         }
     }
 
@@ -149,6 +171,10 @@ impl Icon {
 
     pub(crate) fn small(self, ink: u32) -> impl IntoElement {
         self.mark(ink, 16., LineVariant::Outline)
+    }
+
+    pub(crate) fn badge(self, ink: u32) -> impl IntoElement {
+        self.mark(ink, 12., LineVariant::Outline)
     }
 
     pub(crate) fn favorite(ink: u32, starred: bool) -> impl IntoElement {

@@ -38,13 +38,15 @@ impl Cells {
                 .unwrap_or(&result.evaluator_id);
             format!("{} · {name}", cell.sort_order + 1)
         });
-        let mut controls = row();
+        let mut decision_track = form
+            .segmented_track()
+            .test_id(&format!("review-decision-{index}"));
         for (id, caption, passed) in [
             ("pass", self.words.pass, true),
             ("fail", self.words.fail, false),
         ] {
-            controls = controls.child(
-                form.choice(
+            decision_track = decision_track.child(
+                form.segment(
                     &format!("review-{id}-{index}"),
                     caption,
                     move || decision.get() == Some(passed),
@@ -61,9 +63,10 @@ impl Cells {
         let cell_id = cell.id.clone();
         let evaluator = result.evaluator_id.clone();
         let disabled = move || play.busy.get() || decision.get().is_none();
-        controls
+        row()
+            .child(decision_track)
             .child(
-                form.button(&format!("review-save-{index}"), form.w.save, move || {
+                form.primary_button(&format!("review-save-{index}"), form.w.save, move || {
                     if let Some(passed) = decision.get_untracked()
                         && !play.busy.get_untracked()
                     {

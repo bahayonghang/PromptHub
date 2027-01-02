@@ -179,29 +179,39 @@ impl Draft {
 impl Sets {
     fn view(self) -> View {
         let f = self.play.form;
-        column()
+        view()
+            .min_w(px(0.))
+            .flex_col()
+            .gap_4()
             .child(self.evaluator())
-            .child(self.picker())
+            .child(f.divider())
             .child(
-                f.input("sets-name", self.w.set_name, self.name, 0., move |value| {
-                    self.name.set(value.to_owned());
-                    self.changed();
-                }),
+                view()
+                    .min_w(px(0.))
+                    .flex_col()
+                    .gap_3()
+                    .child(self.picker())
+                    .child(
+                        f.input("sets-name", self.w.set_name, self.name, 0., move |value| {
+                            self.name.set(value.to_owned());
+                            self.changed();
+                        }),
+                    )
+                    .child(self.navigation())
+                    .child(self.fields())
+                    .child(dynamic(move || {
+                        (!matches!(self.pending.get(), Pending::Select(_)))
+                            .then(|| row().child(self.save_button()))
+                    })),
             )
-            .child(self.navigation())
-            .child(self.fields())
-            .child(dynamic(move || {
-                (!matches!(self.pending.get(), Pending::Select(_)))
-                    .then(|| row().child(self.save_button()))
-            }))
+            .child(f.divider())
             .child(self.exchange())
     }
 
     fn save_button(self) -> View {
         let f = self.play.form;
-        f.button("sets-save", self.w.save, move || self.save())
+        f.primary_button("sets-save", self.w.save, move || self.save())
             .disabled(self.play.busy)
-            .bg(move || rgb(f.design.get().colors.rail))
     }
 
     fn changed(self) {
@@ -241,7 +251,7 @@ impl Sets {
             }
             self.list.with(|items| {
                 let mut choices = row().child(
-                    f.choice(
+                    f.chip_toggle(
                         "sets-new",
                         self.w.new_set,
                         move || self.selected.get().is_none(),
@@ -251,7 +261,7 @@ impl Sets {
                 );
                 for (i, item) in items.iter().enumerate() {
                     choices = choices.child(
-                        f.choice(
+                        f.chip_toggle(
                             &format!("sets-select-{i}"),
                             format!("{} ({})", item.name, item.cases.len()),
                             move || self.selected.get() == Some(i),
@@ -289,6 +299,9 @@ impl Sets {
         let mut buttons = row().child(
             text(move || format!("{} {} / {}", self.w.case, current.get() + 1, len.get()))
                 .test_id("sets-position")
+                .text_sm()
+                .tabular_nums()
+                .font_weight(FontWeight::SEMIBOLD)
                 .accessibility_live_region(|| LiveRegion::Polite),
         );
         for (id, caption, forward, reorder) in [
@@ -338,7 +351,7 @@ impl Sets {
                 .disabled(self.play.busy),
             )
             .child(
-                f.button("sets-remove", f.l.remove, move || {
+                f.quiet_action("sets-remove", f.l.remove, true, move || {
                     let index = current.get_untracked();
                     if self.play.busy.get_untracked() || len.get() == 1 {
                         return;
@@ -404,7 +417,7 @@ impl Sets {
                             .is_none_or(str::is_empty)
                     })
                     .then(|| {
-                        row().child(f.choice(
+                        row().child(f.chip_toggle(
                             "sets-empty",
                             w.empty,
                             move || {

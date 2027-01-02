@@ -13,6 +13,7 @@ pub(super) struct Geometry {
     pub columns: usize,
     pub height: f32,
     pub stacked: bool,
+    pub has_badges: bool,
     pub lines: (u32, u32),
 }
 
@@ -42,16 +43,24 @@ fn list_row(design: Design, stacked: bool) -> f32 {
 
 pub(super) const GRID_GUTTER: f32 = 16.;
 
-fn grid_band(design: Design, (title, preview): (u32, u32)) -> f32 {
+fn grid_band(design: Design, (title, preview): (u32, u32), has_badges: bool) -> f32 {
     // Reserve the same lines we let NSH draw and a four-unit gap.
+    // When any prompt on the page carries Classification Badges, reserve one
+    // compact badge row plus its four-unit gap so descriptions and aligned
+    // usage/action footers never clip across columns or text scales.
     // The outer 16 units leave an eight-unit inset on each side of the band.
-    let preview = line_block(title as f32 * 24. + preview as f32 * 20., design) + 4.;
+    let badges = if has_badges {
+        line_block(20., design) + 4.
+    } else {
+        0.
+    };
+    let preview = line_block(title as f32 * 24. + preview as f32 * 20., design) + 4. + badges;
     let footer = line_block(20., design).max(super::actions::BUTTON);
     preview + footer + density_padding(design) + 12. + GRID_GUTTER
 }
 
 impl Geometry {
-    pub fn new(layout: Layout, design: Design, width: f32) -> Self {
+    pub fn new(layout: Layout, design: Design, width: f32, has_badges: bool) -> Self {
         match layout {
             Layout::List => {
                 let stacked = width > 0. && width < 400. * design.scale;
@@ -60,6 +69,7 @@ impl Geometry {
                     columns: 1,
                     height: list_row(design, stacked),
                     stacked,
+                    has_badges,
                     lines: (1, 1),
                 }
             }
@@ -67,9 +77,10 @@ impl Geometry {
                 layout,
                 columns: ((width / (256. * design.scale + GRID_GUTTER)).floor() as usize)
                     .clamp(1, 4),
-                height: grid_band(design, (2, 3)),
+                height: grid_band(design, (2, 3), has_badges),
                 lines: (2, 3),
                 stacked: true,
+                has_badges,
             },
         }
     }
@@ -83,7 +94,7 @@ impl Geometry {
                     break;
                 }
                 self.lines = lines;
-                self.height = grid_band(design, lines);
+                self.height = grid_band(design, lines, self.has_badges);
             }
         }
         self
@@ -200,8 +211,8 @@ fn enlarging_a_narrow_list_reserves_the_action_band_without_changing_arrow_keys(
         comfortable: false,
         reduced_motion: true,
     };
-    let wide = Geometry::new(Layout::List, design, 936.);
-    let narrow = Geometry::new(Layout::List, design, 536.);
+    let wide = Geometry::new(Layout::List, design, 936., false);
+    let narrow = Geometry::new(Layout::List, design, 536., false);
     assert!(narrow.height > wide.height);
     assert_eq!(narrow.destination("ArrowRight", 4, 24, (3, 5)), None);
     assert_eq!(narrow.destination("ArrowDown", 4, 24, (3, 5)), Some(5));

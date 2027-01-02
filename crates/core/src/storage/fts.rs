@@ -67,11 +67,69 @@ pub fn init_fts(conn: &Connection) -> Result<(), AppError> {
 
 fn install_fts_schema(conn: &Connection) -> rusqlite::Result<()> {
     let tx = conn.unchecked_transaction()?;
+    let exists: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='prompts_fts')",
+        [],
+        |row| row.get(0),
+    )?;
+    if exists && !has_expected_columns(&tx)? {
+        tx.execute_batch(
+            "DROP TRIGGER IF EXISTS prompts_ai;
+             DROP TRIGGER IF EXISTS prompts_ad;
+             DROP TRIGGER IF EXISTS prompts_au;
+             DROP TABLE IF EXISTS prompts_fts;",
+        )?;
+    }
     tx.execute_batch(FTS_SETUP)?;
     for trigger in SYNC_TRIGGERS {
         tx.execute(trigger, [])?;
     }
     tx.commit()
+}
+
+/// Explicitly drops and recreates the 7-column external-content FTS5 table,
+/// installs all sync triggers, and unconditionally repopulates active public
+/// prompts inside an active migration transaction.
+pub(crate) fn recreate_fts_in_tx(tx: &rusqlite::Transaction<'_>) -> Result<(), AppError> {
+    tx.execute_batch(
+        "DROP TRIGGER IF EXISTS prompts_ai;
+         DROP TRIGGER IF EXISTS prompts_ad;
+         DROP TRIGGER IF EXISTS prompts_au;
+         DROP TABLE IF EXISTS prompts_fts;",
+    )
+    .map_err(|e| AppError::internal(format!("failed to drop legacy FTS index: {e}")))?;
+    tx.execute_batch(FTS_SETUP)
+        .map_err(|e| AppError::internal(format!("failed to create 7-column FTS index: {e}")))?;
+    for trigger in SYNC_TRIGGERS {
+        tx.execute(trigger, [])
+            .map_err(|e| AppError::internal(format!("failed to install FTS sync trigger: {e}")))?;
+    }
+    tx.execute_batch(REPOPULATE_FTS_SQL)
+        .map_err(|e| AppError::internal(format!("failed to repopulate FTS index: {e}")))?;
+    Ok(())
+}
+
+const EXPECTED_FTS_COLUMNS: [&str; 7] = [
+    "title",
+    "description",
+    "system_prompt",
+    "user_prompt",
+    "tags",
+    "agents",
+    "models",
+];
+
+/// Verify that `prompts_fts` exposes all 7 indexed columns in canonical order.
+pub(crate) fn has_expected_columns(conn: &Connection) -> rusqlite::Result<bool> {
+    let mut stmt = conn.prepare("PRAGMA table_info(prompts_fts)")?;
+    let columns = stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(columns.len() == EXPECTED_FTS_COLUMNS.len()
+        && columns
+            .iter()
+            .zip(EXPECTED_FTS_COLUMNS.iter())
+            .all(|(actual, expected)| actual == expected))
 }
 
 /// Verify that the desktop's actual trigger programs will maintain this index.
@@ -115,25 +173,25 @@ fn rebuild_fts_if_stale(conn: &Connection) -> Result<(), AppError> {
     let tx = conn
         .unchecked_transaction()
         .map_err(|e| AppError::internal(format!("failed to start FTS rebuild: {e}")))?;
-    tx.execute_batch(
-        r#"
-INSERT INTO prompts_fts(prompts_fts) VALUES('delete-all');
-INSERT INTO prompts_fts(rowid, title, description, system_prompt, user_prompt, tags)
-SELECT rowid, title, description, system_prompt, user_prompt, tags
-FROM prompts
-WHERE is_private = 0 AND deleted_at IS NULL;
-"#,
-    )
-    .map_err(|e| AppError::internal(format!("failed to rebuild FTS index: {e}")))?;
+    tx.execute_batch(REPOPULATE_FTS_SQL)
+        .map_err(|e| AppError::internal(format!("failed to rebuild FTS index: {e}")))?;
     tx.commit()
         .map_err(|e| AppError::internal(format!("failed to commit FTS rebuild: {e}")))?;
     Ok(())
 }
 
+const REPOPULATE_FTS_SQL: &str = r#"
+INSERT INTO prompts_fts(prompts_fts) VALUES('delete-all');
+INSERT INTO prompts_fts(rowid, title, description, system_prompt, user_prompt, tags, agents, models)
+SELECT rowid, title, description, system_prompt, user_prompt, tags, agents, models
+FROM prompts
+WHERE is_private = 0 AND deleted_at IS NULL;
+"#;
+
 const FTS_SETUP: &str = r#"
 -- FTS5 mirror of prompts (external content), kept in sync by the triggers below.
 CREATE VIRTUAL TABLE IF NOT EXISTS prompts_fts USING fts5(
-  title, description, system_prompt, user_prompt, tags,
+  title, description, system_prompt, user_prompt, tags, agents, models,
   content='prompts', content_rowid='rowid'
 );
 
@@ -146,14 +204,14 @@ DROP TRIGGER IF EXISTS prompts_au;
 // (no trailing semicolon), so preflight checks the same programs we install.
 const SYNC_TRIGGERS: [&str; 3] = [
     r#"CREATE TRIGGER prompts_ai AFTER INSERT ON prompts BEGIN
-  INSERT INTO prompts_fts(rowid, title, description, system_prompt, user_prompt, tags)
-  SELECT NEW.rowid, NEW.title, NEW.description, NEW.system_prompt, NEW.user_prompt, NEW.tags
+  INSERT INTO prompts_fts(rowid, title, description, system_prompt, user_prompt, tags, agents, models)
+  SELECT NEW.rowid, NEW.title, NEW.description, NEW.system_prompt, NEW.user_prompt, NEW.tags, NEW.agents, NEW.models
   WHERE NEW.is_private = 0 AND NEW.deleted_at IS NULL;
 END"#,
     // External-content FTS5 needs the old values to remove a document.
     r#"CREATE TRIGGER prompts_ad AFTER DELETE ON prompts BEGIN
-  INSERT INTO prompts_fts(prompts_fts, rowid, title, description, system_prompt, user_prompt, tags)
-  SELECT 'delete', OLD.rowid, OLD.title, OLD.description, OLD.system_prompt, OLD.user_prompt, OLD.tags
+  INSERT INTO prompts_fts(prompts_fts, rowid, title, description, system_prompt, user_prompt, tags, agents, models)
+  SELECT 'delete', OLD.rowid, OLD.title, OLD.description, OLD.system_prompt, OLD.user_prompt, OLD.tags, OLD.agents, OLD.models
   WHERE OLD.is_private = 0 AND OLD.deleted_at IS NULL;
 END"#,
     // Skip the rewrite for usage-count-only updates (copy tracking).
@@ -163,14 +221,16 @@ WHEN NEW.title IS NOT OLD.title
   OR NEW.system_prompt IS NOT OLD.system_prompt
   OR NEW.user_prompt IS NOT OLD.user_prompt
   OR NEW.tags IS NOT OLD.tags
+  OR NEW.agents IS NOT OLD.agents
+  OR NEW.models IS NOT OLD.models
   OR NEW.is_private IS NOT OLD.is_private
   OR NEW.deleted_at IS NOT OLD.deleted_at
 BEGIN
-  INSERT INTO prompts_fts(prompts_fts, rowid, title, description, system_prompt, user_prompt, tags)
-  SELECT 'delete', OLD.rowid, OLD.title, OLD.description, OLD.system_prompt, OLD.user_prompt, OLD.tags
+  INSERT INTO prompts_fts(prompts_fts, rowid, title, description, system_prompt, user_prompt, tags, agents, models)
+  SELECT 'delete', OLD.rowid, OLD.title, OLD.description, OLD.system_prompt, OLD.user_prompt, OLD.tags, OLD.agents, OLD.models
   WHERE OLD.is_private = 0 AND OLD.deleted_at IS NULL;
-  INSERT INTO prompts_fts(rowid, title, description, system_prompt, user_prompt, tags)
-  SELECT NEW.rowid, NEW.title, NEW.description, NEW.system_prompt, NEW.user_prompt, NEW.tags
+  INSERT INTO prompts_fts(rowid, title, description, system_prompt, user_prompt, tags, agents, models)
+  SELECT NEW.rowid, NEW.title, NEW.description, NEW.system_prompt, NEW.user_prompt, NEW.tags, NEW.agents, NEW.models
   WHERE NEW.is_private = 0 AND NEW.deleted_at IS NULL;
 END"#,
 ];
@@ -487,5 +547,59 @@ mod tests {
         conn.execute("DELETE FROM prompts WHERE id = 'pub-trashed'", [])
             .unwrap();
         assert_eq!(docsize(&conn), 1);
+    }
+
+    #[test]
+    fn seven_column_fts_indexes_and_reindexes_agents_and_models_only() {
+        let conn = setup();
+        let cols: Vec<String> = conn
+            .prepare("PRAGMA table_info(prompts_fts)")
+            .unwrap()
+            .query_map([], |row| row.get::<_, String>(1))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            cols,
+            vec![
+                "title",
+                "description",
+                "system_prompt",
+                "user_prompt",
+                "tags",
+                "agents",
+                "models",
+            ]
+        );
+
+        conn.execute(
+            "INSERT INTO prompts (id, title, user_prompt, tags, agents, models, created_at, updated_at) \
+             VALUES ('p1', 'BaseTitle', 'body', '[]', '[\"Claude Code\"]', '[\"GPT-5.4\"]', 0, 0)",
+            [],
+        )
+        .unwrap();
+        assert_eq!(match_count(&conn, "Claude"), 1);
+        assert_eq!(match_count(&conn, "\"GPT-5.4\""), 1);
+
+        // Classification-only update (add/replace) must reindex via prompts_au WHEN guard.
+        conn.execute(
+            "UPDATE prompts SET agents = '[\"Antigravity\"]', models = '[\"DeepSeek R1\"]' WHERE id = 'p1'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(match_count(&conn, "Claude"), 0);
+        assert_eq!(match_count(&conn, "\"GPT-5.4\""), 0);
+        assert_eq!(match_count(&conn, "Antigravity"), 1);
+        assert_eq!(match_count(&conn, "DeepSeek"), 1);
+
+        // Classification-only removal must clear removed classification tokens.
+        conn.execute(
+            "UPDATE prompts SET agents = '[]', models = '[]' WHERE id = 'p1'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(match_count(&conn, "Antigravity"), 0);
+        assert_eq!(match_count(&conn, "DeepSeek"), 0);
+        assert_eq!(match_count(&conn, "BaseTitle"), 1);
     }
 }

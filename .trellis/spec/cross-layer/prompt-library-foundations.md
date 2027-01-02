@@ -15,6 +15,7 @@ The desktop calls `crates/core/src/commands/` directly. These signatures
 show the success type; failures are `AppError`.
 
 ```text
+prompt_counts(&AppState) -> PromptCounts
 prompt_search(SearchQuery, &AppState) -> PromptPage
 prompt_update_fields_at(&str, PromptUpdate, EditorGuard, AuthorizationSnapshot, &AppState) -> Prompt
 prompt_duplicate_at(String, Option<String>, AuthorizationSnapshot, &AppState) -> Prompt
@@ -57,63 +58,117 @@ relationships for labels, prompt runs, matrices and cells. Version 8 adds
 Version 9 adds nullable `prompts.deleted_at INTEGER` and
 `idx_prompts_deleted_at` to support soft-delete Trash lifecycle without
 removing active rows, revisions, folder assignments, or reference edges.
+Version 10 adds public `agents TEXT NOT NULL DEFAULT '[]'` and
+`models TEXT NOT NULL DEFAULT '[]'` JSON-array columns to both `prompts` and
+`prompt_versions`, explicitly drops and recreates the 7-column external-content
+FTS5 virtual table (`prompts_fts`: `title`, `description`, `system_prompt`,
+`user_prompt`, `tags`, `agents`, `models`) with updated `INSERT`/`UPDATE`/
+`DELETE` sync triggers (extending `UPDATE`'s `WHEN` guard to include `agents`
+and `models`), and unconditionally repopulates active non-private rows during
+the transactional v9-to-v10 migration (after the mandatory startup safety
+backup) so populated v9 databases whose 5-column docsize already matched active
+public row counts never retain a stale virtual table.
 
 ### 3. Contracts
 
-- `SearchQuery` defaults to latest update first, limit 50, offset 0.
-  Cards omit system, user and message bodies. Keep filtered no-match results
-  distinct from an empty library and offer a way to clear filters.
+- `SearchQuery` defaults to latest update first, limit 50, offset 0, and
+  supports optional `agents`, `models`, `unassigned_agents`, and
+  `unassigned_models` classification filters. Multiple values within `agents`
+  or within `models` evaluate as case-insensitive disjunctive OR, while
+  different dimensions (keyword, Favorites, folder, tags, agents, models)
+  combine as conjunctive AND. Pairing `unassigned_agents = Some(true)` with
+  non-empty `agents` (or `unassigned_models = Some(true)` with non-empty
+  `models`) fails with `VALIDATION`. Cards omit system, user and message
+  bodies while exposing public `tags`, `agents`, and `models`. Keep filtered
+  no-match results distinct from an empty library and offer a way to clear
+  filters.
+- `crates/core/src/services/classification.rs` owns the single shared
+  normalization policy for **Target Agents** and **Target Models** across
+  prompt write paths, counts, search, batch updates, and helper mutations:
+  trim whitespace, drop empty entries, and deduplicate case-insensitively while
+  preserving canonical preset casing (`TARGET_AGENT_PRESETS`,
+  `TARGET_MODEL_PRESETS`) or first-seen casing. Free-form `tags` strictly
+  remain trim-only and exact case-sensitive across storage, search, helper, and
+  both desktop editor tabs (`Content` and `Metadata`).
+- `PromptCounts` aggregates live frequency maps (`agents`, `models`) over
+  active non-deleted prompts using case-insensitive canonical keys alongside
+  `unassigned_agents` and `unassigned_models` totals.
 - `PromptPage` contains `items`, `total`, `limit`, `offset`, and `has_more`.
   Count and fetch use one SQLite read snapshot per page. A concurrent write
   appears on refresh, never between the count and the rows. Ordering uses
   prompt id ascending as a stable secondary key in both sort directions.
-- Helper `search` applies `is_private = 0` before counting, ordering and paging
-  the result. It reuses FTS and exact conjunctive tag filters and returns only
-  `id`, `title`, `tags` and `currentVersion` for each item. Desktop
-  `prompt_search` presents private cards according to the lock state.
+- Helper `protocolVersion: 1` stays backward-compatible across `create`,
+  `search`, `get`, `tags.add`, `tags.set`, `classification.add`, and
+  `classification.set`. Helper `search` applies
+  `is_private = 0 AND deleted_at IS NULL` before counting, ordering and paging
+  the result; it reuses 7-column FTS, exact conjunctive tag filters,
+  within-dimension OR `agents`/`models` filters, cross-dimension AND semantics,
+  and mutually exclusive `unassignedAgents`/`unassignedModels` filters
+  (`VALIDATION` when paired with specific values), returning `id`, `title`,
+  `tags`, `agents`, `models` and `currentVersion` for each item. Helper
+  `classification.add` and `classification.set` are registered in mutation
+  admission (single-writer lock / offline-writer selection and exit code `2` /
+  `outcomeUnknown` if writing the output receipt fails after a committed write):
+  `classification.set` uses strict tri-state semantics per dimension (omitted
+  key preserves existing values, `[]` clears, non-empty array replaces with
+  normalized values; explicit JSON `null` or omitting both dimensions returns
+  `VALIDATION`, requires `expectedVersion` optimistic concurrency, and appends
+  one revision only on meaningful change); `classification.add` likewise
+  rejects `null` or neither dimension with `VALIDATION`.
+  Desktop `prompt_search` presents private cards according to the lock state.
   Invalidate superseded queries and return focus by identity, not row index.
   Batch changes act on an explicit nonempty map of IDs to captured versions,
   never on whatever a refreshed query happens to return.
 - Active rows satisfy `deleted_at IS NULL`; trashed rows satisfy
-  `deleted_at IS NOT NULL`. FTS rebuild and sync triggers include only
-  `is_private = 0 AND deleted_at IS NULL`, removing trashed prompts on soft
-  delete and re-indexing public prompts on restore.
+  `deleted_at IS NOT NULL`. 7-column FTS rebuild and sync triggers include only
+  `is_private = 0 AND deleted_at IS NULL`, indexing `title`, `description`,
+  `system_prompt`, `user_prompt`, `tags`, `agents`, and `models`, removing
+  trashed prompts on soft delete, and re-indexing public prompts on restore or
+  classification-only updates.
 - `prompt_trash_search` runs under one SQLite read snapshot with
   `deleted_at IS NOT NULL`, sorting by `deleted_at`/title/updated/created with
   `id ASC` tie-breaking. Keyword filtering uses non-FTS case-insensitive
-  substring matching over title, unlocked description, and tags; locked private
-  descriptions are redacted before matching so ciphertext or plaintext is never
-  probed.
+  substring matching over title, unlocked description, tags, and public
+  `agents` and `models`; locked private descriptions are redacted before
+  matching so ciphertext or plaintext is never probed.
 - `prompt_trash_get_at` returns read-only `TrashPromptDetail` with
-  `deleted_at`, surviving `folder_name`, and locked-state redaction.
+  `deleted_at`, surviving `folder_name`, public `agents` and `models`, and
+  locked-state redaction.
   `prompt_trash_at`, `prompt_restore_at`, `prompt_delete_permanent_at`,
-  `prompt_empty_trash_at`, and `prompt_batch_at` (`Move`, `AddTags`, `Trash`,
-  `Restore`, `PermanentDelete`) run in `IMMEDIATE` transactions and reject any
-  locked private member atomically with `UNAUTHORIZED` without partial writes
-  or silently dropping IDs. `prompt_empty_trash_at` checks every trashed row
-  globally (never just the filtered page) and deletes all revision history
-  only when unlocked or free of private rows.
+  `prompt_empty_trash_at`, and `prompt_batch_at` (`Move`, `AddTags`,
+  `SetClassification`, `Trash`, `Restore`, `PermanentDelete`) run in
+  `IMMEDIATE` transactions and reject any locked private member atomically with
+  `UNAUTHORIZED` without partial writes or silently dropping IDs.
+  `BatchChange::SetClassification` supports per-dimension `Add` or `Replace`
+  mutations with normalization and rejects empty/no-op requests with
+  `VALIDATION`. `prompt_empty_trash_at` checks every trashed row globally
+  (never just the filtered page) and deletes all revision history only when
+  unlocked or free of private rows.
 - `prompt_duplicate_at` accepts an optional custom title, trims it, rejects
-  blank titles with `VALIDATION`, preserves private ciphertext and outgoing
-  reference edges by target ID, and starts a new revision history.
+  blank titles with `VALIDATION`, preserves public `tags`/`agents`/`models`,
+  private ciphertext, and outgoing reference edges by target ID, and starts a
+  new revision history.
 - In the desktop, Prompt Context Menus cover Active Library and Trash across
   List and Grid: single menus on normal mode and **unchecked** Multi-select
   items (preserving batch selections, including off-page checks, via
-  `TargetScope::Single` for Active `Move`/`AddTags` and single Trash
-  `Restore`/`Permanent Delete`), and count-labeled batch menus on **checked**
-  Multi-select items (even when opened on a checked locked private prompt)
-  routed to version-checked atomic `prompt_batch_at`. Single Trash from the
-  editor or context menu issues a `TrashReceipt`-bound Undo toast dismissed
+  `TargetScope::Single` for Active `Move`/`AddTags`/`SetClassification` and
+  single Trash `Restore`/`Permanent Delete`), and count-labeled batch menus on
+  **checked** Multi-select items (even when opened on a checked locked private
+  prompt) routed to version-checked atomic `prompt_batch_at`. Single Trash from
+  the editor or context menu issues a `TrashReceipt`-bound Undo toast dismissed
   and suppressed on authorization change. Confirmed Duplicate selects/focuses
   in-view results and leaves out-of-view queries untouched with a one-click
   `Open` notice.
-- Helper `get` uses the same non-private scope regardless of desktop lock state.
-  Private and absent IDs return the same `NOT_FOUND`. A successful read returns
-  the stored system/user text and ordered messages with literal references and
+- Helper `get` uses the same non-private active scope regardless of desktop
+  lock state. Private, trashed and absent IDs return the same `NOT_FOUND`. A
+  successful read returns the stored system/user text, ordered messages,
+  `tags`, `agents`, `models` and `currentVersion` with literal references and
   placeholders. Reads leave usage and revision history unchanged.
 - `PromptVersion` snapshots title, description, type, system/user prompts,
-  ordered messages, variables, tags, folder, media references, favorite/pinned/private flags,
-  source, notes, AI response, provenance, parent revision, and timestamp.
+  ordered messages, variables, tags, agents, models, folder, media references,
+  favorite/pinned/private flags, source, notes, AI response, provenance, parent
+  revision, and timestamp; `diff_revisions` computes structured field diffs
+  including `agents` and `models`, and rollback restores them faithfully.
 - Custom prompt types are organizational metadata only. `prompt_type` remains
   the authoritative execution format; a referenced definition must have the
   same `base_kind`. Built-in Text/Image/Video choices use a null definition id.
@@ -129,8 +184,10 @@ removing active rows, revisions, folder assignments, or reference edges.
   never rewrites or deletes history.
 - A prompt bundle is a ZIP with exactly one `manifest.json`, format version 2,
   and optional `media/<safe-relative-path>` entries. The manifest contains
-  prompts, revisions, folders, referenced type definitions, and the declared
-  media path list. Import still accepts version 1 bundles with no definitions.
+  prompts, revisions (with additive defaulted `agents` and `models` arrays on
+  prompts and revisions so v1 and earlier v2 bundles remain fully importable),
+  folders, referenced type definitions, and the declared media path list.
+  Import still accepts version 1 bundles with no definitions.
 - Bundle preview reports custom-type additions and normalized-name/base
   conflicts. Import reuses a same-name/same-base target definition and remaps
   references to its id. A same-name/different-base definition returns
@@ -162,7 +219,10 @@ removing active rows, revisions, folder assignments, or reference edges.
   `prompt_update_fields_at`, `prompt_duplicate_at` and `prompt_delete_at`.
   Check it after acquiring the connection and before writing. A later
   unlock cannot authorize a queued private edit, even a title-only change.
-  `EditorGuard.previous_tags` accompanies only explicit tag replacements.
+  `EditorGuard.previous_tags`, `previous_agents`, and `previous_models`
+  accompany only explicit tag or classification replacements, rejecting
+  concurrent external edits on those dimensions with `CONFLICT`
+  (`field: "tags" | "agents" | "models"`).
   Use `clear_folder` for removal, not alongside a destination folder ID.
   Omitted fields preserve concurrent changes; retain edits made during save
   when merging the receipt. See `native/tests/editor.rs` and
@@ -199,7 +259,11 @@ removing active rows, revisions, folder assignments, or reference edges.
 | Custom duplicate title is empty or whitespace | `VALIDATION`; clone nothing |
 | Move/AddTags targets a trashed prompt | `NOT_FOUND`; rollback batch |
 | Trash target is already trashed, or Restore/PermanentDelete targets an active prompt | `CONFLICT`; rollback transaction |
-| Batch Move/AddTags/Trash/Restore/PermanentDelete or Empty Trash hits a locked private prompt | `UNAUTHORIZED`; rollback transaction and keep all checked IDs |
+| Batch Move/AddTags/SetClassification/Trash/Restore/PermanentDelete or Empty Trash hits a locked private prompt | `UNAUTHORIZED`; rollback transaction and keep all checked IDs |
+| Search pairs `unassignedAgents=true` with non-empty `agents` (or same for models) | `VALIDATION`; run no query |
+| Helper `classification.add`/`classification.set` omits both dimensions or passes JSON `null` | `VALIDATION`; write nothing |
+| Helper `classification.set` receives stale `expectedVersion`, or editor saves stale modified `agents`/`models` | `CONFLICT`; write nothing |
+| Helper mutation commits but output receipt write fails | Exit code `2` (`outcomeUnknown`); do not retry blindly |
 
 ### 5. Good / Base / Bad Cases
 
@@ -216,13 +280,24 @@ removing active rows, revisions, folder assignments, or reference edges.
 
 ### 6. Tests Required
 
-- Storage: current-schema upgrade, repeated startup, backup precondition, and
+- Storage: current-schema upgrade (including populated v9-to-v10 with an
+  already-synchronized 5-column FTS5 docsize asserting 7-column FTS recreate
+  and sync triggers), repeated startup, backup precondition, and
   injected migration failure asserting data plus `user_version` are preserved;
   v4 to v5 must leave legacy Prompt/Revision values unchanged and refs null.
-- Search: a 250-row fixture asserting total, window boundaries, unique ids, and
-  reachability after create/update/delete.
-- Revisions: full-field round trip, no-op save, monotonic numbering, structured
-  diff, stale-head conflict and append-only rollback with provenance.
+- Search & Classification: a 250-row fixture asserting total, window
+  boundaries, unique ids, and reachability after create/update/delete; shared
+  trim + case-insensitive Agent/Model normalization vs exact case-sensitive
+  `tags`; within-dimension OR + cross-dimension AND + mutually exclusive
+  `Unassigned` queries; live `PromptCounts` aggregation; 7-column FTS sync on
+  classification-only updates; Trash public substring search over agents/models;
+  `BatchChange::SetClassification` atomicity and locked-private rejection; and
+  helper protocol v1 `create`/`search`/`get`/`classification.add`/
+  `classification.set` over both IPC and offline execution (including exit code
+  `2` on receipt-write failure after committed write).
+- Revisions: full-field round trip (including `agents` and `models`), no-op
+  save, monotonic numbering, structured diff, stale-head conflict and
+  append-only rollback with provenance.
 - Type definitions: trim/case uniqueness, all three base kinds, empty/overlong/
   unknown-base validation, missing-id and mismatch atomicity, duplicate/batch/
   private-lock metadata preservation, and evaluation rendering regression.
@@ -238,16 +313,26 @@ removing active rows, revisions, folder assignments, or reference edges.
   atomic password re-key for prompts plus revisions, second
   `security_set_master_password` leaving the verifier unchanged, and locked
   create/update writing nothing.
-- Desktop: delayed results after lock/unlock, concurrent helper tag writes,
-  versioned multi-selection, and confirmation after archive replacement or
-  authorization change. Also cover Schema v9 FTS soft-delete/restore sync,
-  Trash non-FTS substring redaction, global `empty_trash` locked-private
-  refusal, `TrashReceipt` Undo toast revocation, confirmed Duplicate in-view
-  vs out-of-view behavior, and Prompt Context Menus across Active/Trash
-  single and Multi-select (checked locked private atomic rejection, unchecked
-  selection preservation, keyboard trigger, focus return, and revocation).
+- Desktop: delayed results after lock/unlock, concurrent helper tag and
+  classification writes (`EditorGuard`), versioned multi-selection, and
+  confirmation after archive replacement or authorization change. Also cover
+  Schema v9/v10 FTS soft-delete/restore and 7-column sync, Trash non-FTS
+  substring redaction over public classification, global `empty_trash`
+  locked-private refusal, `TrashReceipt` Undo toast revocation, confirmed
+  Duplicate in-view vs out-of-view behavior, Prompt Context Menus across
+  Active/Trash single and Multi-select (including `Set Agents / Models…`
+  cross-surface visibility, checked locked private atomic rejection, unchecked
+  selection preservation, keyboard trigger, focus return, and revocation),
+  Library Filter Bar popovers and orthogonal coexistence (`filter_bar.rs`),
+  dual-semantic Classification Badges across themes/modes (`browsing/badges.rs`),
+  and the redesigned Prompt Editor shell, flex-fill `editor-body`, inline
+  Classification strip synced with Metadata (preserving exact case-sensitive
+  tags), History Agent/Model diffs, and E2E journeys
+  (`authoring/redesign.rs`, `authoring/classification_e2e.rs`).
   Run `just ci`; exercise export, preview and import separately with isolated
-  data before claiming desktop coverage.
+  data before claiming desktop coverage, and keep live Windows foreground
+  system backdrop, D3D11 blur, and presented-frame checks marked `unverified`
+  until manually replayed.
 
 ### 7. Wrong vs Correct
 

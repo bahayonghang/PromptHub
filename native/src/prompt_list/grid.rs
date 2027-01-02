@@ -1,4 +1,5 @@
 use super::{ListView, Row, layout::GRID_GUTTER};
+use crate::classification_badges;
 use nsh_core::prelude::*;
 use prompthub_core::models::PromptType;
 
@@ -71,13 +72,20 @@ impl ListView {
         let visible_preview = self.visible_preview(row);
         let accessible_preview = self.accessible_preview(row);
         let title = row.title.clone();
-        let reading = view()
+        let badge_selection = classification_badges::select_grid_badges(&row.agents, &row.models);
+        let badge_summary =
+            classification_badges::summary_text(&row.agents, &row.models, self.badge_words);
+        let reading_badges = badge_summary.clone();
+        let mut reading = view()
             .test_id(&format!("prompt-reading-{}", row.id))
             // A grouped label inside the activatable body is flattened by
             // the adapter. A named Cell keeps its own bounds and full text.
             .role(AccessibilityRole::Cell)
             .accessible(true)
-            .label(move || format!("{title} · {}", accessible_preview.get()))
+            .label(move || match &reading_badges {
+                Some(badges) => format!("{title} · {} · {badges}", accessible_preview.get()),
+                None => format!("{title} · {}", accessible_preview.get()),
+            })
             .flex_1()
             .min_w(px(0.))
             .flex_col()
@@ -90,14 +98,26 @@ impl ListView {
                     .text_base()
                     .font_weight(FontWeight::SEMIBOLD)
                     .number_of_lines(self.geometry.lines.0),
-            )
-            .child(
-                text(move || visible_preview.get())
-                    .test_id(&format!("prompt-preview-{}", row.id))
-                    .text_sm()
-                    .text_color(rgb(colors.muted))
-                    .number_of_lines(self.geometry.lines.1),
             );
+        if !badge_selection.is_empty()
+            && let Some(summary) = badge_summary
+        {
+            reading = reading.child(classification_badges::compact_strip(
+                row.id.as_str(),
+                &badge_selection,
+                SharedString::from(summary),
+                colors,
+                self.badge_words,
+                88. * self.design.scale,
+            ));
+        }
+        let reading = reading.child(
+            text(move || visible_preview.get())
+                .test_id(&format!("prompt-preview-{}", row.id))
+                .text_sm()
+                .text_color(rgb(colors.muted))
+                .number_of_lines(self.geometry.lines.1),
+        );
         let count = self.usage_count(row, usage).flex_1().min_w(px(0.));
         let mut footer = view()
             .flex_none()

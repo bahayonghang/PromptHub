@@ -27,7 +27,7 @@ fn instruction_in_body_survives_duplicate_title_create_without_another_write() {
     assert_ne!(id, original_id);
     assert_eq!(
         saved["data"],
-        json!({"id":id,"tags":["review"],"currentVersion":1})
+        json!({"id":id,"tags":["review"],"agents":[],"models":[],"currentVersion":1})
     );
 
     let (code, found) = invoke(base, &request("search", json!({"keyword":"Outline"})));
@@ -36,7 +36,7 @@ fn instruction_in_body_survives_duplicate_title_create_without_another_write() {
     let summaries = found["data"]["items"].as_array().unwrap();
     for (candidate, tag) in [(original_id, "original"), (id, "review")] {
         assert!(summaries.contains(&json!({
-            "id":candidate,"title":"Outline","tags":[tag],"currentVersion":1
+            "id":candidate,"title":"Outline","tags":[tag],"agents":[],"models":[],"currentVersion":1
         })));
     }
     let (code, readback) = invoke(base, &request("get", json!({"id":id})));
@@ -61,7 +61,16 @@ fn packaged_v1_examples_use_the_real_helper_dispatcher() {
         .collect();
     assert_eq!(
         names,
-        ["status", "create", "search", "get", "tags.add", "tags.set"]
+        [
+            "status",
+            "create",
+            "search",
+            "get",
+            "tags.add",
+            "tags.set",
+            "classification.add",
+            "classification.set"
+        ]
     );
 
     let mut created_id = Value::Null;
@@ -82,7 +91,7 @@ fn packaged_v1_examples_use_the_real_helper_dispatcher() {
                 created_id = json!(id);
             }
             "search" => expected["data"]["items"][0]["id"] = created_id.clone(),
-            "get" | "tags.add" | "tags.set" => {}
+            "get" | "tags.add" | "tags.set" | "classification.add" | "classification.set" => {}
             other => panic!("unexpected example action {other}"),
         }
         assert_eq!(json!(exit), case["exitCode"]);

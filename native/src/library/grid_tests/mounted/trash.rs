@@ -695,7 +695,7 @@ fn trash_restore_single_permanent_delete_and_batch_with_off_page() {
     w.press("batch-toggle");
     assert!(w.find("batch-restore").is_some());
     assert!(w.find("batch-delete-permanent").is_some());
-    for absent in ["batch-move", "batch-add", "batch-delete"] {
+    for absent in ["batch-move", "batch-add", "batch-classify", "batch-delete"] {
         assert!(w.find(absent).is_none(), "{absent}");
     }
 

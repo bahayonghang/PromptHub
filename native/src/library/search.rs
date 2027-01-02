@@ -2,6 +2,7 @@ use prompthub_core::{
     commands::prompt::{prompt_search, prompt_trash_search},
     error::AppError,
     models::{PromptPage, SearchQuery, SortField, SortOrder, TrashSearchQuery, TrashSortField},
+    services::classification::{canonical_agent, canonical_model, classification_key},
     state::AppState,
 };
 use prompthub_native::publication::{LibraryView, Read};
@@ -81,12 +82,36 @@ fn same_trash_query(a: &TrashSearchQuery, b: &TrashSearchQuery) -> bool {
         && a.offset.unwrap_or_default() == b.offset.unwrap_or_default()
 }
 
+fn same_classification(a: Option<&[String]>, b: Option<&[String]>) -> bool {
+    let a = a.unwrap_or_default();
+    let b = b.unwrap_or_default();
+    if a.is_empty() && b.is_empty() {
+        return true;
+    }
+    let a_keys: Vec<String> = a
+        .iter()
+        .map(|value| classification_key(value))
+        .filter(|key| !key.is_empty())
+        .collect();
+    let b_keys: Vec<String> = b
+        .iter()
+        .map(|value| classification_key(value))
+        .filter(|key| !key.is_empty())
+        .collect();
+    a_keys.iter().all(|key| b_keys.contains(key)) && b_keys.iter().all(|key| a_keys.contains(key))
+}
+
 fn same_scope(a: &SearchQuery, b: &SearchQuery) -> bool {
     let a_tags = a.tags.as_deref().unwrap_or_default();
     let b_tags = b.tags.as_deref().unwrap_or_default();
     // FTS splits on whitespace. Tags are exact conjuncts, not an ordered list.
+    // Classification filters are case-insensitive unordered disjunctive sets.
     a.folder_id == b.folder_id
         && a.is_favorite == b.is_favorite
+        && (a.unassigned_agents == Some(true)) == (b.unassigned_agents == Some(true))
+        && (a.unassigned_models == Some(true)) == (b.unassigned_models == Some(true))
+        && same_classification(a.agents.as_deref(), b.agents.as_deref())
+        && same_classification(a.models.as_deref(), b.models.as_deref())
         && same_keyword(
             a.keyword.as_deref().unwrap_or_default(),
             b.keyword.as_deref().unwrap_or_default(),
@@ -120,6 +145,31 @@ pub(super) fn same_library_query(a: &LibraryQuery, b: &LibraryQuery) -> bool {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ClassificationKind {
+    Agent,
+    Model,
+}
+
+impl ClassificationKind {
+    pub(super) fn canonical(self, raw: &str) -> Option<String> {
+        match self {
+            Self::Agent => canonical_agent(raw),
+            Self::Model => canonical_model(raw),
+        }
+    }
+
+    pub(super) fn fields(
+        self,
+        query: &mut SearchQuery,
+    ) -> (&mut Option<Vec<String>>, &mut Option<bool>) {
+        match self {
+            Self::Agent => (&mut query.agents, &mut query.unassigned_agents),
+            Self::Model => (&mut query.models, &mut query.unassigned_models),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum Filter<'a> {
     Favorites,
@@ -131,6 +181,19 @@ pub(super) fn has_rail_filters(query: &SearchQuery) -> bool {
     query.is_favorite == Some(true)
         || query.folder_id.is_some()
         || query.tags.as_deref().is_some_and(|tags| !tags.is_empty())
+}
+
+pub(super) fn has_classification_filters(query: &SearchQuery) -> bool {
+    query.unassigned_agents == Some(true)
+        || query.unassigned_models == Some(true)
+        || query
+            .agents
+            .as_deref()
+            .is_some_and(|agents| agents.iter().any(|value| !value.trim().is_empty()))
+        || query
+            .models
+            .as_deref()
+            .is_some_and(|models| models.iter().any(|value| !value.trim().is_empty()))
 }
 
 fn is_only_filter(filter: Filter<'_>, query: &SearchQuery) -> bool {
@@ -163,6 +226,10 @@ pub(super) enum Change<'a> {
     Select(Filter<'a>),
     Combine(Filter<'a>),
     Remove(Filter<'a>),
+    ToggleClassification(ClassificationKind, &'a str),
+    ToggleUnassigned(ClassificationKind),
+    RemoveClassification(ClassificationKind, &'a str),
+    RemoveUnassigned(ClassificationKind),
     ClearFilters,
     ShowFavorites,
     EnterTrash,
@@ -336,6 +403,10 @@ impl Search {
                     query.is_favorite = None;
                     query.folder_id = None;
                     query.tags = None;
+                    query.agents = None;
+                    query.models = None;
+                    query.unassigned_agents = None;
+                    query.unassigned_models = None;
                     query.keyword = None;
                     query.offset = None;
                 }
@@ -403,12 +474,71 @@ impl Search {
                     }
                 }
             }
+            Change::ToggleClassification(kind, raw) => {
+                if self.scope == ScopeKind::Active
+                    && let Some(canonical) = kind.canonical(raw)
+                {
+                    let key = classification_key(&canonical);
+                    let query = self.view.edit_query();
+                    let (values, unassigned) = kind.fields(query);
+                    let existing = values
+                        .as_deref()
+                        .is_some_and(|list| list.iter().any(|v| classification_key(v) == key));
+                    if existing {
+                        if let Some(list) = values {
+                            list.retain(|v| classification_key(v) != key);
+                            if list.is_empty() {
+                                *values = None;
+                            }
+                        }
+                    } else {
+                        *unassigned = None;
+                        values.get_or_insert_default().push(canonical);
+                    }
+                }
+            }
+            Change::ToggleUnassigned(kind) => {
+                if self.scope == ScopeKind::Active {
+                    let query = self.view.edit_query();
+                    let (values, unassigned) = kind.fields(query);
+                    if *unassigned == Some(true) {
+                        *unassigned = None;
+                    } else {
+                        *unassigned = Some(true);
+                        *values = None;
+                    }
+                }
+            }
+            Change::RemoveClassification(kind, raw) => {
+                if self.scope == ScopeKind::Active {
+                    let key = classification_key(raw);
+                    let query = self.view.edit_query();
+                    let (values, _) = kind.fields(query);
+                    if let Some(list) = values {
+                        list.retain(|v| classification_key(v) != key);
+                        if list.is_empty() {
+                            *values = None;
+                        }
+                    }
+                }
+            }
+            Change::RemoveUnassigned(kind) => {
+                if self.scope == ScopeKind::Active {
+                    let query = self.view.edit_query();
+                    let (_, unassigned) = kind.fields(query);
+                    *unassigned = None;
+                }
+            }
             Change::ClearFilters => {
                 self.exit_trash();
                 let query = self.view.edit_query();
                 query.is_favorite = None;
                 query.folder_id = None;
                 query.tags = None;
+                query.agents = None;
+                query.models = None;
+                query.unassigned_agents = None;
+                query.unassigned_models = None;
                 query.offset = None;
             }
             Change::ShowFavorites => {
@@ -935,5 +1065,179 @@ mod tests {
         search.change(Change::ShowFavorites);
         assert!(!search.in_trash());
         assert_eq!(search.view.query().is_favorite, Some(true));
+    }
+
+    #[test]
+    fn classification_filters_coexist_orthogonally_with_rail_and_enforce_unassigned_exclusivity() {
+        let mut search = Search::default();
+        search.change(Change::Text("atlas"));
+        search.change(Change::Sort(SortField::Title));
+        search.change(Change::Page(50));
+
+        // Toggling specific agents normalizes canonically, resets page, and keeps keyword/sort.
+        search.change(Change::ToggleClassification(
+            ClassificationKind::Agent,
+            "codex",
+        ));
+        search.change(Change::ToggleClassification(
+            ClassificationKind::Agent,
+            "Claude Code",
+        ));
+        let query = search.view.query();
+        assert_eq!(query.offset.unwrap_or_default(), 0);
+        assert_eq!(
+            query.agents.as_deref(),
+            Some(&["Codex".into(), "Claude Code".into()][..])
+        );
+        assert_eq!(query.unassigned_agents, None);
+        assert!(has_classification_filters(query));
+        assert!(!has_rail_filters(query));
+
+        // Toggling an already-selected agent with different casing removes it.
+        search.change(Change::ToggleClassification(
+            ClassificationKind::Agent,
+            "CODEX",
+        ));
+        assert_eq!(
+            search.view.query().agents.as_deref(),
+            Some(&["Claude Code".into()][..])
+        );
+
+        // Toggling Unassigned clears specific values on the same dimension only.
+        search.change(Change::ToggleClassification(
+            ClassificationKind::Model,
+            "gpt-5.4",
+        ));
+        assert_eq!(
+            search.view.query().models.as_deref(),
+            Some(&["GPT-5.4".into()][..])
+        );
+        search.change(Change::ToggleUnassigned(ClassificationKind::Agent));
+        assert_eq!(search.view.query().agents, None);
+        assert_eq!(search.view.query().unassigned_agents, Some(true));
+        assert_eq!(
+            search.view.query().models.as_deref(),
+            Some(&["GPT-5.4".into()][..])
+        );
+
+        // Selecting a specific value clears Unassigned on that dimension only.
+        search.change(Change::ToggleClassification(
+            ClassificationKind::Agent,
+            "Cursor",
+        ));
+        assert_eq!(search.view.query().unassigned_agents, None);
+        assert_eq!(
+            search.view.query().agents.as_deref(),
+            Some(&["Cursor".into()][..])
+        );
+        search.change(Change::ToggleUnassigned(ClassificationKind::Model));
+        assert_eq!(search.view.query().models, None);
+        assert_eq!(search.view.query().unassigned_models, Some(true));
+
+        // Plain rail select and Ctrl/Cmd rail combine preserve classification, keyword, and sort.
+        search.change(Change::Page(50));
+        search.change(Change::Select(Filter::Favorites));
+        let query = search.view.query();
+        assert_eq!(query.offset.unwrap_or_default(), 0);
+        assert_eq!(query.is_favorite, Some(true));
+        assert_eq!(query.agents.as_deref(), Some(&["Cursor".into()][..]));
+        assert_eq!(query.unassigned_models, Some(true));
+        assert_eq!(query.keyword.as_deref(), Some("atlas"));
+        assert_eq!(query.sort_by, Some(SortField::Title));
+
+        // Plain-clicking the sole active rail filter clears rail filters while keeping classification.
+        search.change(Change::Select(Filter::Favorites));
+        let query = search.view.query();
+        assert!(!has_rail_filters(query));
+        assert_eq!(query.agents.as_deref(), Some(&["Cursor".into()][..]));
+        assert_eq!(query.unassigned_models, Some(true));
+        assert_eq!(query.keyword.as_deref(), Some("atlas"));
+
+        // Combine adds rail filters while preserving classification.
+        search.change(Change::Combine(Filter::Folder("Studio")));
+        search.change(Change::Combine(Filter::Tag("rust")));
+        let query = search.view.query();
+        assert_eq!(query.folder_id.as_deref(), Some("Studio"));
+        assert_eq!(query.tags.as_deref(), Some(&["rust".into()][..]));
+        assert_eq!(query.agents.as_deref(), Some(&["Cursor".into()][..]));
+        assert_eq!(query.unassigned_models, Some(true));
+
+        // Independent removals are idempotent and preserve everything else.
+        search.change(Change::RemoveClassification(
+            ClassificationKind::Agent,
+            "cursor",
+        ));
+        search.change(Change::RemoveClassification(
+            ClassificationKind::Agent,
+            "cursor",
+        ));
+        assert_eq!(search.view.query().agents, None);
+        assert_eq!(search.view.query().unassigned_models, Some(true));
+        search.change(Change::RemoveUnassigned(ClassificationKind::Model));
+        assert_eq!(search.view.query().unassigned_models, None);
+        assert!(!has_classification_filters(search.view.query()));
+        assert!(has_rail_filters(search.view.query()));
+
+        // ClearFilters clears BOTH rail and classification filters while keeping keyword and sort.
+        search.change(Change::ToggleClassification(
+            ClassificationKind::Agent,
+            "Codex",
+        ));
+        search.change(Change::ToggleUnassigned(ClassificationKind::Model));
+        let (_, changed) = search.change_with_batch(Change::ClearFilters, true);
+        assert!(changed);
+        let query = search.view.query();
+        assert!(!has_rail_filters(query));
+        assert!(!has_classification_filters(query));
+        assert_eq!(query.keyword.as_deref(), Some("atlas"));
+        assert_eq!(query.sort_by, Some(SortField::Title));
+
+        // EnterTrash clears classification filters too.
+        search.change(Change::ToggleClassification(
+            ClassificationKind::Agent,
+            "Codex",
+        ));
+        search.change(Change::ToggleUnassigned(ClassificationKind::Model));
+        search.change(Change::EnterTrash);
+        assert!(!has_classification_filters(search.view.query()));
+    }
+
+    #[test]
+    fn same_scope_compares_classification_case_insensitively_and_order_independently() {
+        let a = SearchQuery {
+            agents: Some(vec!["Claude Code".into(), "Codex".into()]),
+            models: Some(vec!["GPT-5.4".into()]),
+            unassigned_agents: Some(false),
+            unassigned_models: None,
+            ..Default::default()
+        };
+        let b = SearchQuery {
+            agents: Some(vec!["codex".into(), "claude code".into()]),
+            models: Some(vec!["gpt-5.4".into()]),
+            unassigned_agents: None,
+            unassigned_models: Some(false),
+            ..Default::default()
+        };
+        assert!(same_scope(&a, &b));
+        assert!(same_query(&a, &b));
+
+        let unassigned = SearchQuery {
+            unassigned_agents: Some(true),
+            models: Some(vec!["GPT-5.4".into()]),
+            ..Default::default()
+        };
+        assert!(!same_scope(&a, &unassigned));
+
+        let mut search = Search::default();
+        let (_, changed) = search.change_with_batch(
+            Change::ToggleClassification(ClassificationKind::Agent, "Codex"),
+            true,
+        );
+        assert!(changed);
+        let (_, unchanged) = search.change_with_batch(
+            Change::RemoveClassification(ClassificationKind::Model, "nonexistent"),
+            true,
+        );
+        assert!(!unchanged);
     }
 }

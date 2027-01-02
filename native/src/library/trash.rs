@@ -637,8 +637,9 @@ impl Session {
     pub(crate) fn trash_detail_dialog(self: &Rc<Self>) -> Option<Dialog> {
         let req = self.trash.detail.get()?;
         let words = self.trash_words();
-        let list_words = prompt_list::detail_labels(self.panel.language.get());
         let language = self.panel.language.get();
+        let list_words = prompt_list::detail_labels(language);
+        let badge_words = crate::classification_badges::BadgeWords::for_tag(language);
         let design = self.panel.design;
         let host = self.panel.host;
         let trash = self.trash.detail;
@@ -756,6 +757,26 @@ impl Session {
                             list_words.tags,
                             prompt.tags.join(", ")
                         )));
+                    }
+                    if let Some(badges) = crate::classification_badges::full_group(
+                        "trash-detail-badges",
+                        &prompt.agents,
+                        &prompt.models,
+                        design,
+                        badge_words,
+                    ) {
+                        metadata = metadata.child(
+                            view()
+                                .flex_col()
+                                .gap_1()
+                                .pt_1()
+                                .child(
+                                    text(badge_words.classification_label)
+                                        .text_xs()
+                                        .text_color(move || rgb(design.get().colors.muted)),
+                                )
+                                .child(badges),
+                        );
                     }
                     if !statuses.is_empty() {
                         metadata = metadata.child(text(statuses.join(" · ")));

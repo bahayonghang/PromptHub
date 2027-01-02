@@ -45,7 +45,8 @@ fields! {
     title: String, description: String, body: String, system: String,
     messages: Vec<PromptMessage>, variables: Vec<Variable>,
     kind: PromptType, custom: Option<String>, folder: Option<String>,
-    tags: Vec<String>, images: Vec<String>, videos: Vec<String>,
+    tags: Vec<String>, agents: Vec<String>, models: Vec<String>,
+    images: Vec<String>, videos: Vec<String>,
     notes: String, source: String,
 }
 
@@ -65,6 +66,8 @@ impl From<Prompt> for Snapshot {
             custom: p.type_definition_id,
             folder: p.folder_id,
             tags: p.tags,
+            agents: p.agents,
+            models: p.models,
             images: p.images,
             videos: p.videos,
             notes: p.notes.unwrap_or_default(),
@@ -137,6 +140,8 @@ impl Snapshot {
             type_definition_id: self.custom.clone(),
             folder_id: self.folder.clone(),
             tags: Some(self.tags.clone()),
+            agents: Some(self.agents.clone()),
+            models: Some(self.models.clone()),
             images: Some(self.images.clone()),
             videos: Some(self.videos.clone()),
             notes: optional(&self.notes),
@@ -150,6 +155,8 @@ impl Snapshot {
         let (system, user) = self.legacy_slots(Some(old));
         let guard = EditorGuard {
             previous_tags: changed(&old.tags, &self.tags),
+            previous_agents: changed(&old.agents, &self.agents),
+            previous_models: changed(&old.models, &self.models),
             clear_folder: self.folder.is_none() && old.folder.is_some(),
         };
         let patch = PromptUpdate {
@@ -166,6 +173,8 @@ impl Snapshot {
             type_definition_id: type_changed.then(|| self.custom.clone()),
             folder_id: changed(&self.folder, &old.folder).flatten(),
             tags: changed(&self.tags, &old.tags),
+            agents: changed(&self.agents, &old.agents),
+            models: changed(&self.models, &old.models),
             images: changed(&self.images, &old.images),
             videos: changed(&self.videos, &old.videos),
             notes: changed(&self.notes, &old.notes),

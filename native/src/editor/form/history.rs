@@ -104,7 +104,14 @@ impl Form {
         });
         let existing = editor.session.borrow().existing;
         let Some(access) = editor.authorization.get_untracked() else {
-            return column().child(notice("history-failed", h.failed));
+            return view()
+                .test_id("editor-history-pane")
+                .flex_col()
+                .flex_1()
+                .min_h(px(0.))
+                .min_w(px(0.))
+                .p_1()
+                .child(notice("history-failed", h.failed));
         };
         let unlocked = access.is_unlocked();
         let check = editor.clone();
@@ -121,7 +128,13 @@ impl Form {
                 return None;
             }
             if dirty.get() {
-                return Some(column().child(notice("history-dirty", h.save_first)));
+                return Some(
+                    view()
+                        .flex_none()
+                        .min_w(px(0.))
+                        .flex_col()
+                        .child(notice("history-dirty", h.save_first)),
+                );
             }
             let head = result.with(|result| {
                 result
@@ -130,7 +143,13 @@ impl Form {
                     .map(|rows| rows.last().map_or(0, |r| r.version))
             })?;
             if conflict.get() || head != version.get() {
-                return Some(column().child(notice("history-conflict", h.conflict)));
+                return Some(
+                    view()
+                        .flex_none()
+                        .min_w(px(0.))
+                        .flex_col()
+                        .child(notice("history-conflict", h.conflict)),
+                );
             }
             let target = create.clone();
             let caption = if head == 0 {
@@ -139,62 +158,113 @@ impl Form {
                 SharedString::from(format!("{} · {} v{head}", h.create, h.current))
             };
             Some(
-                column()
-                    .child(self.input("history-note", h.name, note, 0., move |name| {
-                        invalid.set(false);
-                        note.set(name.to_owned());
-                    }))
+                view()
+                    .flex_none()
+                    .min_w(px(0.))
+                    .flex_col()
+                    .gap_1()
+                    .child(self.section_heading(h.name))
+                    .child(
+                        row()
+                            .child(
+                                self.input_sized(
+                                    "history-note",
+                                    h.name,
+                                    note,
+                                    InputSizing::SingleLine,
+                                    false,
+                                    move |name| {
+                                        invalid.set(false);
+                                        note.set(name.to_owned());
+                                    },
+                                )
+                                .flex_1()
+                                .min_w(px(160.)),
+                            )
+                            .child(
+                                self.button("history-create", caption, move || {
+                                    if note.with_untracked(|s| {
+                                        s.trim().is_empty() || s.chars().count() > MAX_NOTE_CHARS
+                                    }) {
+                                        invalid.set(true);
+                                        return;
+                                    }
+                                    target.act(Action::Snapshot(note.get_untracked(), access));
+                                })
+                                .disabled(move || self.status.get().writing()),
+                            ),
+                    )
                     .child(dynamic(move || {
                         invalid.get().then(|| notice("history-invalid", h.invalid))
-                    }))
-                    .child(
-                        row().child(
-                            self.button("history-create", caption, move || {
-                                if note.with_untracked(|s| {
-                                    s.trim().is_empty() || s.chars().count() > MAX_NOTE_CHARS
-                                }) {
-                                    invalid.set(true);
-                                    return;
-                                }
-                                target.act(Action::Snapshot(note.get_untracked(), access));
-                            })
-                            .disabled(move || self.status.get().writing()),
-                        ),
-                    ),
+                    })),
             )
         });
-        column()
+        view()
+            .test_id("editor-history-pane")
+            .flex_col()
+            .flex_1()
+            .min_h(px(0.))
+            .min_w(px(0.))
+            .gap_3()
+            .p_1()
             .child(controls)
             .child(dynamic(move || {
                 (self.status.get() == Status::HistoryFailed)
-                    .then(|| notice("history-write-failed", h.write_failed))
+                    .then(|| notice("history-write-failed", h.write_failed).flex_none())
             }))
             .child(dynamic(move || {
                 if !existing.get() {
-                    return column().child(notice("history-new", h.save_first));
+                    return view()
+                        .flex_col()
+                        .flex_1()
+                        .min_h(px(0.))
+                        .min_w(px(0.))
+                        .child(notice("history-new", h.save_first));
                 }
                 result.with(|result| {
                     let rows = match result {
-                        None => return column().child(notice("history-loading", self.l.loading)),
+                        None => {
+                            return view()
+                                .flex_col()
+                                .flex_1()
+                                .min_h(px(0.))
+                                .min_w(px(0.))
+                                .child(notice("history-loading", self.l.loading));
+                        }
                         Some(Err(e)) if e.code_str() == "NOT_FOUND" => {
-                            return column().child(notice("history-missing", h.missing));
+                            return view()
+                                .flex_col()
+                                .flex_1()
+                                .min_h(px(0.))
+                                .min_w(px(0.))
+                                .child(notice("history-missing", h.missing));
                         }
                         Some(Err(_)) => {
-                            return column().child(notice("history-failed", h.failed)).child(
-                                row().child(self.button(
+                            return view()
+                                .flex_col()
+                                .flex_1()
+                                .min_h(px(0.))
+                                .min_w(px(0.))
+                                .gap_2()
+                                .child(notice("history-failed", h.failed))
+                                .child(row().child(self.button(
                                     "history-retry",
                                     self.w.retry,
                                     move || reload.set(()),
-                                )),
-                            );
+                                )));
                         }
                         Some(Ok(rows)) => rows,
                     };
                     let Some(latest) = rows.last() else {
-                        return column().child(notice("history-empty", h.empty));
+                        return view()
+                            .flex_col()
+                            .flex_1()
+                            .min_h(px(0.))
+                            .min_w(px(0.))
+                            .child(notice("history-empty", h.empty));
                     };
                     if latest.version != version.get() || conflict.get() {
-                        return column();
+                        return view().flex_col().flex_1().min_h(px(0.)).min_w(px(0.));
                     }
                     let start = selected
                         .get_untracked()
@@ -224,23 +294,36 @@ impl Form {
                             }
                         });
                         Some(
-                            row().child(
-                                self.button(
-                                    "history-restore",
-                                    format!("{} v{version}", h.restore),
-                                    move || {
-                                        target.act(Action::Restore(version, private, access));
-                                    },
-                                )
-                                .element_ref(&origin)
-                                .disabled(move || self.status.get().writing()),
-                            ),
+                            self.button(
+                                "history-restore",
+                                format!("{} v{version}", h.restore),
+                                move || {
+                                    target.act(Action::Restore(version, private, access));
+                                },
+                            )
+                            .element_ref(&origin)
+                            .disabled(move || self.status.get().writing()),
                         )
                     });
-                    let rows = rows.clone();
-                    column()
+                    let toolbar = view()
+                        .flex_none()
+                        .min_w(px(0.))
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
                         .child(picker)
-                        .child(restore)
+                        .child(restore);
+                    let rows = rows.clone();
+                    view()
+                        .flex_col()
+                        .flex_1()
+                        .min_h(px(0.))
+                        .min_w(px(0.))
+                        .gap_3()
+                        .child(self.divider())
+                        .child(toolbar)
                         .child(dynamic(move || {
                             result_view(self, h, unlocked, current, index.get(), &rows)
                         }))
@@ -262,7 +345,7 @@ impl Form {
                 .collect::<Vec<_>>(),
         );
         let count = rows.len();
-        let mut list = row();
+        let mut list = self.segmented_track().test_id("history-revisions");
         for (i, revision) in rows.iter().enumerate() {
             let version = revision.version;
             let name = if revision.is_private && !unlocked {
@@ -282,7 +365,7 @@ impl Form {
             };
             let keys = [Key::Left, Key::Right, Key::Home, Key::End];
             list = list.child(
-                self.choice(
+                self.segment(
                     &format!("history-v{version}"),
                     name,
                     move || index.get() == i,
@@ -321,7 +404,12 @@ fn result_view(
     let selected = &rows[index];
     let locked = |r: &PromptVersion| r.is_private && !unlocked;
     if locked(selected) {
-        return column().child(notice("history-locked", h.locked));
+        return view()
+            .flex_col()
+            .flex_1()
+            .min_h(px(0.))
+            .min_w(px(0.))
+            .child(notice("history-locked", h.locked));
     }
     let mut title = format!(
         "v{} · {} · {}",
@@ -334,13 +422,16 @@ fn result_view(
     {
         title.push_str(&format!(" · {} v{}", h.parent, parent.version));
     }
-    let mut panel = column().child(
-        label(title)
+    let mut meta = view().flex_none().min_w(px(0.)).flex_col().gap_1().child(
+        text(title)
+            .text_sm()
+            .font_weight(FontWeight::SEMIBOLD)
+            .tabular_nums()
             .test_id("history-origin")
             .accessibility_live_region(|| LiveRegion::Polite),
     );
     if let Some(name) = &selected.note {
-        panel = panel.child(text(name.clone()).test_id("history-name"));
+        meta = meta.child(form.muted_note(name.clone()).test_id("history-name"));
     }
     let before = if selected.version == current {
         index.checked_sub(1).map(|i| &rows[i])
@@ -349,7 +440,24 @@ fn result_view(
     }
     .filter(|r| !locked(r));
     if let Some(old) = before {
-        panel = panel.child(label(format!("v{} → v{}", old.version, selected.version)));
+        meta = meta.child(
+            form.section_heading(format!("v{} → v{}", old.version, selected.version))
+                .tabular_nums(),
+        );
     }
-    panel.child(diff::changes(form, h, before, selected))
+    let diff_well = form
+        .reading_well()
+        .test_id("history-diff-well")
+        .flex_col()
+        .flex_1()
+        .min_h(move || px(140. * form.design.get().scale))
+        .child(form.scroll_pane(diff::changes(form, h, before, selected).flex_none().p_3()));
+    view()
+        .flex_col()
+        .flex_1()
+        .min_h(px(0.))
+        .min_w(px(0.))
+        .gap_2()
+        .child(meta)
+        .child(diff_well)
 }
