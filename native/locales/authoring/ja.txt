@@ -25,6 +25,7 @@ folder=フォルダー
 root=なし
 tags=タグ
 tag_conflict=タグが別の場所で更新されました。再度開いて確認してください。
+classification_conflict=対象エージェントまたはモデルが別の場所で更新されました。再度開いて確認してください。
 source=出典
 notes=メモ
 kind=プロンプトの種類

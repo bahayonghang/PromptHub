@@ -28,6 +28,7 @@ crate::catalog!(
     root,
     tags,
     tag_conflict,
+    classification_conflict,
     source,
     notes,
     kind,

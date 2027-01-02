@@ -10,7 +10,7 @@ use nsh_core::{
     element::{after_render, key_label, modal, on_key_with},
     prelude::*,
 };
-use prompthub_core::{error::AppError, state::AuthorizationSnapshot};
+use prompthub_core::{error::AppError, models::PromptCounts, state::AuthorizationSnapshot};
 
 use crate::{
     controls::{
@@ -87,6 +87,8 @@ pub struct Editor {
     pub copy: Rc<CopyFlow>,
     copy_origin: ElementRef,
     decision_origin: Stored<Option<(FocusStop, ElementRef)>>,
+    strip_close: RefCell<Option<Rc<dyn Fn() -> bool>>>,
+    counts: Rc<dyn Fn() -> Option<PromptCounts>>,
     mode: mode::Preference,
     pub authorization: Signal<Option<AuthorizationSnapshot>>,
     panel: Panel,
@@ -95,7 +97,11 @@ pub struct Editor {
 }
 
 impl Editor {
-    pub fn new(panel: Panel, finish: Rc<dyn Fn(Finish)>) -> Rc<Self> {
+    pub fn new(
+        panel: Panel,
+        counts: Rc<dyn Fn() -> Option<PromptCounts>>,
+        finish: Rc<dyn Fn(Finish)>,
+    ) -> Rc<Self> {
         let authorization = panel.host.authorization;
         authorization.set(panel.state.authorization_snapshot().ok());
         let editor = Rc::new(Self {
@@ -103,6 +109,8 @@ impl Editor {
             copy: CopyFlow::new(panel.clone()),
             copy_origin: focus_ref(),
             decision_origin: stored(None),
+            strip_close: RefCell::new(None),
+            counts,
             authorization,
             panel,
             session: RefCell::new(Session::new()),
@@ -110,6 +118,14 @@ impl Editor {
         });
         editor.load_mode();
         editor
+    }
+
+    pub(crate) fn initial_counts(&self) -> Option<PromptCounts> {
+        (self.counts)()
+    }
+
+    pub(crate) fn register_strip_close(&self, handler: Option<Rc<dyn Fn() -> bool>>) {
+        *self.strip_close.borrow_mut() = handler;
     }
 
     pub fn open(self: &Rc<Self>, id: String) {
@@ -180,11 +196,15 @@ impl Editor {
                 return;
             }
         }
-        if matches!(action, Action::Escape)
-            && self.session.borrow().layer.get_untracked() != Layer::None
-            && let Some((origin, panel)) = self.decision_origin.replace(None)
-        {
-            origin.return_from(panel);
+        if matches!(action, Action::Escape) {
+            if self.session.borrow().layer.get_untracked() == Layer::None {
+                let close = self.strip_close.borrow().clone();
+                if close.is_some_and(|handler| handler()) {
+                    return;
+                }
+            } else if let Some((origin, panel)) = self.decision_origin.replace(None) {
+                origin.return_from(panel);
+            }
         }
         let effect = batch(|| {
             let result = self.session.borrow_mut().act(action, &self.panel.state);
@@ -251,7 +271,11 @@ impl Editor {
         dynamic(move || {
             let current = screen.get();
             if current == Screen::Closed {
+                editor.register_strip_close(None);
                 return None;
+            }
+            if !matches!(current, Screen::Form(_)) {
+                editor.register_strip_close(None);
             }
             if current == Screen::Locked {
                 let close = stored(editor.clone());
@@ -559,9 +583,24 @@ impl Editor {
         let title = session.title;
         let draft = session.draft;
         let chat = session.chat;
-        let labels = words::Labels::for_tag(self.panel.language.get());
-        let list_words = crate::prompt_list::ListText::for_tag(self.panel.language.get());
-        let form = form::Form::new(&session, design, composing, serial, w, labels, exposed);
+        let language = self.panel.language.get();
+        let labels = words::Labels::for_tag(language);
+        let list_words = crate::prompt_list::ListText::for_tag(language);
+        let badges = crate::classification_badges::BadgeWords::for_tag(language);
+        let classification = crate::classification_picker::ClassificationWords::for_tag(language);
+        let form = form::Form::new(
+            &session,
+            design,
+            self.panel.language,
+            composing,
+            serial,
+            w,
+            labels,
+            badges,
+            classification,
+            self.initial_counts(),
+            exposed,
+        );
         drop(session);
         let writing = move || status.get().writing();
         let name = move || if existing.get() { w.edit } else { w.new };
@@ -725,6 +764,7 @@ impl Editor {
                 Status::RequiredVariable if !draft.valid_variables() => labels.variable_error,
                 Status::ModeConflict => labels.mode_conflict,
                 Status::TagConflict => labels.tag_conflict,
+                Status::ClassificationConflict => labels.classification_conflict,
                 Status::Saving | Status::Snapshotting | Status::Restoring => w.saving,
                 Status::SaveFailed => w.save_failed,
                 Status::LockFailed => words.failed,

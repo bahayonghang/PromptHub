@@ -25,8 +25,8 @@ use prompthub_native::routes::modal_keys;
 use super::{Load, Origin, Session};
 use crate::{
     classification_picker::{
-        ClassificationDimension, ClassificationMode, PickerProps, classification_picker,
-        commit_draft_input,
+        ClassificationDimension, ClassificationMode, LibraryCounts, PickerProps,
+        classification_picker, commit_draft_input,
     },
     controls::{action, focus_ref, text_input, track_focus},
     design::Palette,
@@ -1161,6 +1161,7 @@ impl Session {
                             error.set(None);
                         }
                     });
+                    let disabled = computed(move || busy.get());
                     fields = fields
                         .child(classification_picker(PickerProps {
                             dimension: ClassificationDimension::Agent,
@@ -1170,8 +1171,10 @@ impl Session {
                             selected: selected_agents,
                             draft_input: agent_draft,
                             mode: agent_mode,
-                            library_counts: Some(request.agent_counts.clone()),
-                            disabled: busy,
+                            library_counts: Some(LibraryCounts::Static(
+                                request.agent_counts.clone(),
+                            )),
+                            disabled,
                             composing,
                             input_ref: agent_input,
                             on_change: Some(clear_validation.clone()),
@@ -1184,8 +1187,10 @@ impl Session {
                             selected: selected_models,
                             draft_input: model_draft,
                             mode: model_mode,
-                            library_counts: Some(request.model_counts.clone()),
-                            disabled: busy,
+                            library_counts: Some(LibraryCounts::Static(
+                                request.model_counts.clone(),
+                            )),
+                            disabled,
                             composing,
                             input_ref: model_input,
                             on_change: Some(clear_validation),

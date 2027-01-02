@@ -8,6 +8,8 @@ use super::{
     Action, Editor, Intent, Layer, Screen, Session, Status, Words, session::Draft, words::Labels,
 };
 use crate::{
+    classification_badges::{self, BadgeKind, BadgeWords},
+    classification_picker::{self, ClassificationDimension, ClassificationWords, SuggestionItem},
     controls::{
         InputSizing, bind_multiline_tab_traversal, choice_feedback, dialog_button, focus_ref,
         text_input,
@@ -21,8 +23,55 @@ use nsh_core::{
     keymap::{Key, Keystroke},
     prelude::*,
 };
-use prompthub_core::{error::AppError, models::PromptMessage, state::AppState};
+use prompthub_core::{
+    commands::prompt::prompt_counts,
+    error::AppError,
+    models::{PromptCounts, PromptMessage},
+    state::AppState,
+};
 use std::rc::Rc;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StripPicker {
+    Agent,
+    Model,
+    Tag,
+}
+
+/// Exact trim-only, case-sensitive tag insertion shared by Content's inline
+/// Classification strip and the Metadata tab so the two surfaces never diverge.
+pub(super) fn add_exact_tag(tags: Signal<Vec<String>>, raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let mut added = false;
+    tags.update(|all| {
+        if !all.iter().any(|item| item == trimmed) {
+            all.push(trimmed.to_owned());
+            added = true;
+        }
+    });
+    added
+}
+
+/// Exact trim-only, case-sensitive tag toggle for inline tag suggestions.
+fn toggle_exact_tag(tags: Signal<Vec<String>>, tag: &str) -> bool {
+    let trimmed = tag.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let mut selected = false;
+    tags.update(|all| {
+        if let Some(pos) = all.iter().position(|item| item == trimmed) {
+            all.remove(pos);
+        } else {
+            all.push(trimmed.to_owned());
+            selected = true;
+        }
+    });
+    selected
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -53,8 +102,13 @@ pub(super) struct Form {
     pub(super) scroll: ElementRef,
     pub(super) offset: Stored<f32>,
     design: Memo<Design>,
+    language: Memo<&'static str>,
+    counts: Signal<Option<PromptCounts>>,
+    strip_picker: Signal<Option<StripPicker>>,
     w: &'static Words,
     l: &'static Labels,
+    badges: &'static BadgeWords,
+    classification: &'static ClassificationWords,
 }
 
 const CODE_FONT: &str = "Consolas, Menlo, monospace";
@@ -83,13 +137,18 @@ struct RailTab {
 }
 
 impl Form {
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
         session: &Session,
         design: Memo<Design>,
+        language: Memo<&'static str>,
         composing: Signal<bool>,
         serial: u64,
         w: &'static Words,
         l: &'static Labels,
+        badges: &'static BadgeWords,
+        classification: &'static ClassificationWords,
+        initial_counts: Option<PromptCounts>,
         exposed: Memo<bool>,
     ) -> Self {
         let system_expanded = signal(!session.draft.system.with_untracked(String::is_empty));
@@ -116,8 +175,13 @@ impl Form {
             composing,
             serial,
             design,
+            language,
+            counts: signal(initial_counts),
+            strip_picker: signal(None),
             w,
             l,
+            badges,
+            classification,
             page: signal(Page::Definition),
             scroll: element_ref(),
             offset: stored(0.),
@@ -1253,6 +1317,22 @@ impl Form {
             Status::RequiredVariable => self.page.set(Page::Variables),
             _ => {}
         });
+        effect(move || {
+            if self.page.get() != Page::Definition && self.strip_picker.get_untracked().is_some() {
+                self.strip_picker.set(None);
+            }
+        });
+        // Keep live library classification counts synchronized with open and saved revisions.
+        let version = editor.session.borrow().version;
+        let load_counts = editor.clone();
+        effect(move || {
+            version.get();
+            self.run(&load_counts, prompt_counts, move |result| {
+                if let Ok(fresh) = result {
+                    self.counts.set(Some(fresh));
+                }
+            });
+        });
         // Keep the adapter's text editor (selection, caret, undo and viewport)
         // alive without locking Content inside a flex_none scroll wrapper.
         let draft = view()
@@ -1320,85 +1400,705 @@ impl Form {
             )
     }
 
-    /// Inline Classification strip slot at the top of Content. Shows current
-    /// tags immediately and reserves the container for Target Agents/Models.
-    fn classification_strip(self) -> View {
+    /// Inline Classification strip at the top of Content: displays live Target
+    /// Agent, Target Model, and exact case-sensitive tag chips with per-chip
+    /// removal and compact inline `+` pickers bound to the shared draft signals.
+    fn classification_strip(self, editor: Rc<Editor>) -> View {
+        let agents = self.draft.agents;
+        let models = self.draft.models;
         let tags = self.draft.tags;
         let design = self.design;
         let remove_label = self.l.remove;
+        let badges = self.badges;
+        let cw = self.classification;
+        let strip_picker = self.strip_picker;
+        let frozen = computed(move || self.status.get().frozen());
+
+        let agent_trigger = focus_ref();
+        let model_trigger = focus_ref();
+        let tag_trigger = focus_ref();
+
+        editor.register_strip_close(Some(Rc::new(move || {
+            let Some(open) = strip_picker.get_untracked() else {
+                return false;
+            };
+            strip_picker.set(None);
+            let return_to = match open {
+                StripPicker::Agent => agent_trigger,
+                StripPicker::Model => model_trigger,
+                StripPicker::Tag => tag_trigger,
+            };
+            after_render(move || return_to.focus());
+            true
+        })));
+
+        let trigger_button = move |mode: StripPicker,
+                                   id: &'static str,
+                                   short_caption: &'static str,
+                                   full_label: &'static str,
+                                   target_ref: ElementRef| {
+            let active = computed(move || strip_picker.get() == Some(mode));
+            view()
+                .test_id(id)
+                .element_ref(&target_ref)
+                .accessible(true)
+                .focusable(true)
+                .role(AccessibilityRole::Button)
+                .label(full_label)
+                .tooltip(rail::tooltip(full_label, design))
+                .accessibility_state(move || AccessibilityState {
+                    expanded: Some(active.get()),
+                    disabled: frozen.get(),
+                    ..Default::default()
+                })
+                .disabled(frozen)
+                .on_press(move || {
+                    if self.live() && !self.composing.get_untracked() {
+                        let next = if strip_picker.get_untracked() == Some(mode) {
+                            None
+                        } else {
+                            Some(mode)
+                        };
+                        strip_picker.set(next);
+                    }
+                })
+                .flex_none()
+                .flex_row()
+                .items_center()
+                .gap_1()
+                .min_h(px(24.))
+                .px_2()
+                .py(px(1.))
+                .rounded(px(4.))
+                .bg(move || {
+                    let c = design.get().colors;
+                    if active.get() {
+                        rgb(c.rail).into()
+                    } else if c.high_contrast() {
+                        rgb(c.sheet).into()
+                    } else {
+                        AdaptiveColor::TRANSPARENT
+                    }
+                })
+                .map(|btn| choice_feedback(btn, design))
+                .border_color(move || {
+                    let c = design.get().colors;
+                    rgb(if active.get() {
+                        c.focus()
+                    } else if c.high_contrast() {
+                        c.edge()
+                    } else {
+                        c.line
+                    })
+                })
+                .child(dynamic(move || {
+                    let c = design.get().colors;
+                    rail::Icon::Create.badge(if active.get() {
+                        c.ink
+                    } else {
+                        c.panel_caption(c.muted)
+                    })
+                }))
+                .child(
+                    text(short_caption)
+                        .text_xs()
+                        .font_weight(FontWeight::NORMAL)
+                        .text_color(move || {
+                            let c = design.get().colors;
+                            rgb(if active.get() {
+                                c.ink
+                            } else {
+                                c.panel_caption(c.muted)
+                            })
+                        }),
+                )
+        };
+
+        let chips_row = dynamic(move || {
+            let current_agents = agents.get();
+            let current_models = models.get();
+            let current_tags = tags.get();
+            let mut strip = view()
+                .min_w(px(0.))
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_1()
+                .pt_2();
+
+            for (index, agent) in current_agents.into_iter().enumerate() {
+                strip = strip.child(classification_badges::removable_badge(
+                    BadgeKind::Agent,
+                    agent,
+                    remove_label,
+                    &format!("editor-strip-agent-{index}"),
+                    &format!("editor-strip-remove-agent-{index}"),
+                    frozen,
+                    design,
+                    badges,
+                    move || {
+                        if self.live() && !self.composing.get_untracked() {
+                            agents.update(|all| {
+                                if index < all.len() {
+                                    all.remove(index);
+                                }
+                            });
+                        }
+                    },
+                ));
+            }
+
+            for (index, model) in current_models.into_iter().enumerate() {
+                strip = strip.child(classification_badges::removable_badge(
+                    BadgeKind::Model,
+                    model,
+                    remove_label,
+                    &format!("editor-strip-model-{index}"),
+                    &format!("editor-strip-remove-model-{index}"),
+                    frozen,
+                    design,
+                    badges,
+                    move || {
+                        if self.live() && !self.composing.get_untracked() {
+                            models.update(|all| {
+                                if index < all.len() {
+                                    all.remove(index);
+                                }
+                            });
+                        }
+                    },
+                ));
+            }
+
+            for (index, tag) in current_tags.into_iter().enumerate() {
+                let remove_name = format!("{remove_label}: {tag}");
+                let chip = view()
+                    .test_id(&format!("editor-strip-tag-{index}"))
+                    .flex_none()
+                    .flex_row()
+                    .items_center()
+                    .max_w_full()
+                    .gap_1()
+                    .pl(px(6.))
+                    .pr(px(2.))
+                    .py(px(1.))
+                    .rounded(px(4.))
+                    .bg(move || {
+                        let c = design.get().colors;
+                        rgb(if c.high_contrast() { c.sheet } else { c.well() })
+                    })
+                    .border_1()
+                    .border_color(move || {
+                        let c = design.get().colors;
+                        rgb(if c.high_contrast() { c.edge() } else { c.line })
+                    })
+                    .child(dynamic(move || {
+                        rail::Icon::AddTags.badge(design.get().colors.muted)
+                    }))
+                    .child(
+                        text(tag)
+                            .text_xs()
+                            .font_weight(FontWeight::NORMAL)
+                            .min_w(px(0.))
+                            .truncate()
+                            .text_color(move || rgb(design.get().colors.ink)),
+                    )
+                    .child(
+                        view()
+                            .test_id(&format!("editor-strip-remove-tag-{index}"))
+                            .element_ref(&focus_ref())
+                            .accessible(true)
+                            .focusable(true)
+                            .role(AccessibilityRole::Button)
+                            .label(remove_name.clone())
+                            .tooltip(rail::tooltip(remove_name, design))
+                            .size(px(20.))
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(4.))
+                            .disabled(frozen)
+                            .on_press(move || {
+                                if self.live() && !self.composing.get_untracked() {
+                                    tags.update(|all| {
+                                        if index < all.len() {
+                                            all.remove(index);
+                                        }
+                                    });
+                                }
+                            })
+                            .map(|btn| choice_feedback(btn, design))
+                            .child(dynamic(move || {
+                                rail::Icon::Close.badge(design.get().colors.muted)
+                            })),
+                    );
+                strip = strip.child(chip);
+            }
+
+            strip
+                .child(trigger_button(
+                    StripPicker::Agent,
+                    "editor-strip-add-agent",
+                    cw.agent_short,
+                    cw.add_agent,
+                    agent_trigger,
+                ))
+                .child(trigger_button(
+                    StripPicker::Model,
+                    "editor-strip-add-model",
+                    cw.model_short,
+                    cw.add_model,
+                    model_trigger,
+                ))
+                .child(trigger_button(
+                    StripPicker::Tag,
+                    "editor-strip-add-tag",
+                    cw.tag_short,
+                    cw.add_tag,
+                    tag_trigger,
+                ))
+        });
+
+        let picker_drawer = dynamic(move || {
+            let mode = strip_picker.get()?;
+            let return_trigger = match mode {
+                StripPicker::Agent => agent_trigger,
+                StripPicker::Model => model_trigger,
+                StripPicker::Tag => tag_trigger,
+            };
+            Some(self.inline_strip_picker(mode, return_trigger))
+        });
+
         view()
             .test_id("editor-classification-strip")
+            .min_w(px(0.))
+            .flex_col()
             .flex_none()
-            .child(dynamic(move || {
-                let items = tags.get();
-                if items.is_empty() {
-                    return None;
+            .child(chips_row)
+            .child(picker_drawer)
+    }
+
+    fn inline_strip_picker(self, mode: StripPicker, return_trigger: ElementRef) -> View {
+        let design = self.design;
+        let cw = self.classification;
+        let strip_picker = self.strip_picker;
+        let frozen = computed(move || self.status.get().frozen());
+        let entry = signal(String::new());
+        let input_ref = element_ref();
+        crate::controls::remember_focus(input_ref);
+        after_render(move || input_ref.focus());
+
+        let (id_part, heading, placeholder, icon) = match mode {
+            StripPicker::Agent => (
+                "agent",
+                cw.agents_label,
+                cw.agent_placeholder,
+                rail::Icon::Agent,
+            ),
+            StripPicker::Model => (
+                "model",
+                cw.models_label,
+                cw.model_placeholder,
+                rail::Icon::Model,
+            ),
+            StripPicker::Tag => ("tag", self.l.tags, cw.tag_placeholder, rail::Icon::AddTags),
+        };
+
+        let commit = Rc::new(move || {
+            if !self.live() || self.composing.get_untracked() {
+                return;
+            }
+            let raw = entry.get_untracked();
+            if raw.trim().is_empty() {
+                return;
+            }
+            match mode {
+                StripPicker::Agent => {
+                    self.draft.agents.update(|values| {
+                        classification_picker::add_values_from_input(
+                            values,
+                            &raw,
+                            ClassificationDimension::Agent,
+                        );
+                    });
                 }
-                let mut strip = view()
+                StripPicker::Model => {
+                    self.draft.models.update(|values| {
+                        classification_picker::add_values_from_input(
+                            values,
+                            &raw,
+                            ClassificationDimension::Model,
+                        );
+                    });
+                }
+                StripPicker::Tag => {
+                    add_exact_tag(self.draft.tags, &raw);
+                }
+            }
+            entry.set(String::new());
+        });
+
+        let header = view()
+            .min_w(px(0.))
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(
+                view()
                     .flex_row()
-                    .flex_wrap()
                     .items_center()
                     .gap_1()
-                    .pt_2()
-                    .child(dynamic(move || {
-                        rail::Icon::AddTags.small(design.get().colors.muted)
-                    }));
-                for (index, tag) in items.into_iter().enumerate() {
-                    let remove_name = format!("{remove_label}: {tag}");
-                    let chip = view()
+                    .child(dynamic(move || icon.small(design.get().colors.muted)))
+                    .child(
+                        text(heading)
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(move || rgb(design.get().colors.ink)),
+                    ),
+            )
+            .child(
+                self.quiet_action("editor-strip-picker-close", cw.done, false, move || {
+                    strip_picker.set(None);
+                    after_render(move || return_trigger.focus());
+                })
+                .min_h(px(24.)),
+            );
+
+        let commit_enter = commit.clone();
+        let commit_btn = commit.clone();
+        let submit_disabled = computed(move || {
+            frozen.get() || self.composing.get() || entry.with(|raw| raw.trim().is_empty())
+        });
+        let entry_row = view()
+            .min_w(px(0.))
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .child(
+                text_input(placeholder, design)
+                    .test_id(&format!("editor-strip-{id_part}-input"))
+                    .element_ref(&input_ref)
+                    .flex_1()
+                    .min_w(px(140.))
+                    .placeholder(placeholder)
+                    .placeholder_color(move || rgb(design.get().colors.muted))
+                    .value(entry)
+                    .readonly(frozen)
+                    .on_change(move |raw: &str| {
+                        if self.live() && input_ref.node().is_some() {
+                            entry.set(raw.to_owned());
+                        }
+                    })
+                    .on_composition_change(move |event: &Composition| {
+                        self.composing.set(event.composing);
+                    })
+                    .on_blur(move || self.composing.set(false))
+                    .on_submit(move |_: &str| commit_enter()),
+            )
+            .child(
+                self.button(
+                    &format!("editor-strip-{id_part}-submit"),
+                    cw.add,
+                    move || commit_btn(),
+                )
+                .disabled(submit_disabled),
+            );
+
+        let suggestions = dynamic(move || match mode {
+            StripPicker::Agent | StripPicker::Model => {
+                let dimension = match mode {
+                    StripPicker::Agent => ClassificationDimension::Agent,
+                    StripPicker::Model => ClassificationDimension::Model,
+                    StripPicker::Tag => unreachable!(),
+                };
+                let target = match mode {
+                    StripPicker::Agent => self.draft.agents,
+                    StripPicker::Model => self.draft.models,
+                    StripPicker::Tag => unreachable!(),
+                };
+                let lists = self.counts.with(|counts| {
+                    let map = counts.as_ref().map(|c| match dimension {
+                        ClassificationDimension::Agent => &c.agents,
+                        ClassificationDimension::Model => &c.models,
+                    });
+                    classification_picker::suggestion_items(dimension, map, "")
+                });
+                let pill = move |item: SuggestionItem, group: &'static str| {
+                    let check = item.label.clone();
+                    let toggle = item.label.clone();
+                    let is_selected = computed(move || {
+                        target.with(|v| classification_picker::contains_value(v, &check))
+                    });
+                    let caption = match item.count {
+                        Some(count) if group == "used" => format!("{} · {count}", item.label),
+                        _ => item.label.clone(),
+                    };
+                    let accessible_label = match item.count {
+                        Some(count) => format!("{} · {count}", item.label),
+                        None => item.label.clone(),
+                    };
+                    view()
+                        .key(format!("strip-{id_part}-{group}-{}", item.label))
+                        .test_id(&format!("editor-strip-{id_part}-{group}-{}", item.label))
+                        .element_ref(&focus_ref())
+                        .accessible(true)
+                        .focusable(true)
+                        .role(AccessibilityRole::Button)
+                        .label(accessible_label)
+                        .accessibility_state(move || AccessibilityState {
+                            pressed: Some(if is_selected.get() {
+                                Checked::True
+                            } else {
+                                Checked::False
+                            }),
+                            disabled: frozen.get(),
+                            ..Default::default()
+                        })
+                        .disabled(frozen)
+                        .on_press(move || {
+                            if self.live() && !self.composing.get_untracked() {
+                                target.update(|items| {
+                                    classification_picker::toggle_value(items, &toggle, dimension);
+                                });
+                            }
+                        })
+                        .flex_none()
                         .flex_row()
                         .items_center()
                         .gap_1()
-                        .pl_2()
-                        .pr_1()
-                        .py_1()
+                        .px_2()
+                        .py(px(2.))
+                        .min_h(px(26.))
                         .rounded(px(6.))
                         .bg(move || {
                             let c = design.get().colors;
-                            rgb(if c.high_contrast() { c.sheet } else { c.well() })
+                            if is_selected.get() {
+                                let (bg, _, _) = classification_picker::chip_surface(dimension, c);
+                                rgb(bg)
+                            } else if c.high_contrast() {
+                                rgb(c.sheet)
+                            } else {
+                                rgb(c.well())
+                            }
                         })
-                        .border_1()
+                        .map(|node| choice_feedback(node, design))
                         .border_color(move || {
                             let c = design.get().colors;
-                            rgb(if c.high_contrast() { c.edge() } else { c.line })
+                            rgb(if is_selected.get() {
+                                if c.high_contrast() {
+                                    c.focus()
+                                } else {
+                                    c.edge()
+                                }
+                            } else if c.high_contrast() {
+                                c.edge()
+                            } else {
+                                c.line
+                            })
                         })
+                        .child(dynamic(move || {
+                            is_selected
+                                .get()
+                                .then(|| rail::Icon::Check.badge(design.get().colors.accent))
+                        }))
                         .child(
-                            text(tag)
+                            text(caption)
                                 .text_xs()
-                                .text_color(move || rgb(design.get().colors.ink)),
+                                .tabular_nums()
+                                .text_color(move || rgb(design.get().colors.ink))
+                                .style_when(is_selected, |s| s.font_weight(FontWeight::SEMIBOLD)),
                         )
-                        .child(
-                            view()
-                                .test_id(&format!("editor-strip-remove-tag-{index}"))
-                                .element_ref(&focus_ref())
-                                .accessible(true)
-                                .focusable(true)
-                                .role(AccessibilityRole::Button)
-                                .label(remove_name.clone())
-                                .tooltip(rail::tooltip(remove_name, design))
-                                .size(px(20.))
-                                .items_center()
-                                .justify_center()
-                                .rounded(px(4.))
-                                .disabled(move || self.status.get().frozen())
-                                .on_press(move || {
-                                    if self.live() && !self.composing.get_untracked() {
-                                        tags.update(|all| {
-                                            if index < all.len() {
-                                                all.remove(index);
-                                            }
-                                        });
-                                    }
-                                })
-                                .map(|btn| choice_feedback(btn, design))
-                                .child(dynamic(move || {
-                                    rail::Icon::Close.small(design.get().colors.muted)
-                                })),
-                        );
-                    strip = strip.child(chip);
+                };
+
+                let mut presets_row = view()
+                    .test_id(&format!("editor-strip-{id_part}-presets"))
+                    .min_w(px(0.))
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_1();
+                for item in lists.presets {
+                    presets_row = presets_row.child(pill(item, "preset"));
                 }
-                Some(strip)
-            }))
+
+                let mut groups = view().min_w(px(0.)).flex_col().gap_2().child(
+                    view()
+                        .min_w(px(0.))
+                        .flex_col()
+                        .gap_1()
+                        .child(
+                            text(cw.presets)
+                                .text_xs()
+                                .text_color(move || rgb(design.get().colors.muted)),
+                        )
+                        .child(presets_row),
+                );
+                if !lists.library_used.is_empty() {
+                    let mut used_row = view()
+                        .test_id(&format!("editor-strip-{id_part}-library"))
+                        .min_w(px(0.))
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_1();
+                    for item in lists.library_used {
+                        used_row = used_row.child(pill(item, "used"));
+                    }
+                    groups = groups.child(
+                        view()
+                            .min_w(px(0.))
+                            .flex_col()
+                            .gap_1()
+                            .child(
+                                text(cw.library_used)
+                                    .text_xs()
+                                    .text_color(move || rgb(design.get().colors.muted)),
+                            )
+                            .child(used_row),
+                    );
+                }
+                Some(groups)
+            }
+            StripPicker::Tag => {
+                // Tags use exact case-sensitive identity with no curated presets.
+                let mut used: Vec<(String, u64)> = self.counts.with(|counts| {
+                    counts
+                        .as_ref()
+                        .map(|c| {
+                            c.tags
+                                .iter()
+                                .filter(|(_, count)| **count > 0)
+                                .map(|(tag, count)| (tag.clone(), *count))
+                                .collect()
+                        })
+                        .unwrap_or_default()
+                });
+                if used.is_empty() {
+                    return None;
+                }
+                used.sort_by(|a, b| {
+                    b.1.cmp(&a.1)
+                        .then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase()))
+                        .then_with(|| a.0.cmp(&b.0))
+                });
+                let tags = self.draft.tags;
+                let mut used_row = view()
+                    .test_id("editor-strip-tag-library")
+                    .min_w(px(0.))
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_1();
+                for (tag, count) in used {
+                    let check = tag.clone();
+                    let toggle = tag.clone();
+                    let is_selected =
+                        computed(move || tags.with(|all| all.iter().any(|item| item == &check)));
+                    let caption = format!("{tag} · {count}");
+                    used_row = used_row.child(
+                        view()
+                            .key(format!("strip-tag-used-{tag}"))
+                            .test_id(&format!("editor-strip-tag-used-{tag}"))
+                            .element_ref(&focus_ref())
+                            .accessible(true)
+                            .focusable(true)
+                            .role(AccessibilityRole::Button)
+                            .label(caption.clone())
+                            .accessibility_state(move || AccessibilityState {
+                                pressed: Some(if is_selected.get() {
+                                    Checked::True
+                                } else {
+                                    Checked::False
+                                }),
+                                disabled: frozen.get(),
+                                ..Default::default()
+                            })
+                            .disabled(frozen)
+                            .on_press(move || {
+                                if self.live() && !self.composing.get_untracked() {
+                                    toggle_exact_tag(tags, &toggle);
+                                }
+                            })
+                            .flex_none()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .px_2()
+                            .py(px(2.))
+                            .min_h(px(26.))
+                            .rounded(px(6.))
+                            .bg(move || {
+                                let c = design.get().colors;
+                                rgb(if is_selected.get() {
+                                    c.rail
+                                } else if c.high_contrast() {
+                                    c.sheet
+                                } else {
+                                    c.well()
+                                })
+                            })
+                            .map(|node| choice_feedback(node, design))
+                            .border_color(move || {
+                                let c = design.get().colors;
+                                rgb(if is_selected.get() {
+                                    c.focus()
+                                } else if c.high_contrast() {
+                                    c.edge()
+                                } else {
+                                    c.line
+                                })
+                            })
+                            .child(dynamic(move || {
+                                is_selected
+                                    .get()
+                                    .then(|| rail::Icon::Check.badge(design.get().colors.accent))
+                            }))
+                            .child(
+                                text(caption)
+                                    .text_xs()
+                                    .tabular_nums()
+                                    .text_color(move || rgb(design.get().colors.ink))
+                                    .style_when(is_selected, |s| {
+                                        s.font_weight(FontWeight::SEMIBOLD)
+                                    }),
+                            ),
+                    );
+                }
+                Some(
+                    view()
+                        .min_w(px(0.))
+                        .flex_col()
+                        .gap_1()
+                        .child(
+                            text(cw.library_used)
+                                .text_xs()
+                                .text_color(move || rgb(design.get().colors.muted)),
+                        )
+                        .child(used_row),
+                )
+            }
+        });
+
+        view()
+            .test_id("editor-strip-picker")
+            .min_w(px(0.))
+            .max_w_full()
+            .mt_2()
+            .p_2()
+            .flex_col()
+            .gap_2()
+            .rounded(px(8.))
+            .bg(move || rgb(design.get().colors.sheet))
+            .border_1()
+            .border_color(move || {
+                let c = design.get().colors;
+                rgb(if c.high_contrast() { c.edge() } else { c.line })
+            })
+            .child(header)
+            .child(entry_row)
+            .child(suggestions)
     }
 
     fn system_section(self) -> View {
@@ -1524,7 +2224,7 @@ impl Form {
                     })
                 })
             })))
-            .child(self.classification_strip());
+            .child(self.classification_strip(editor));
         view()
             .flex_col()
             .flex_1()

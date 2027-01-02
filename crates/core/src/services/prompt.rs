@@ -401,11 +401,13 @@ pub fn update(conn: &Connection, id: &str, patch: PromptUpdate) -> Result<Prompt
     update_checked(conn, id, patch, scan, EditorGuard::default())
 }
 
-/// Compare tags against the editor's original selection and distinguish an
-/// explicit folder removal from a patch that leaves the folder unchanged.
+/// Compare tags and classification against the editor's original selection and
+/// distinguish an explicit folder removal from a patch that leaves the folder unchanged.
 #[derive(Default)]
 pub struct EditorGuard {
     pub previous_tags: Option<Vec<String>>,
+    pub previous_agents: Option<Vec<String>>,
+    pub previous_models: Option<Vec<String>>,
     pub clear_folder: bool,
 }
 
@@ -465,16 +467,40 @@ fn update_checked(
             .with_details(serde_json::json!({ "field": "tags" })));
     }
     let tags = patch.tags.unwrap_or_else(|| existing.tags.clone());
-    let agents = patch
+    let normalized_agents = patch
         .agents
         .as_deref()
-        .map(crate::services::classification::normalize_agents)
-        .unwrap_or_else(|| existing.agents.clone());
-    let models = patch
+        .map(crate::services::classification::normalize_agents);
+    if guard
+        .previous_agents
+        .as_deref()
+        .zip(normalized_agents.as_deref())
+        .is_some_and(|(before, after)| {
+            let before = crate::services::classification::normalize_agents(before);
+            before != existing.agents && after != existing.agents.as_slice()
+        })
+    {
+        return Err(AppError::conflict("agents changed during editing")
+            .with_details(serde_json::json!({ "field": "agents" })));
+    }
+    let agents = normalized_agents.unwrap_or_else(|| existing.agents.clone());
+    let normalized_models = patch
         .models
         .as_deref()
-        .map(crate::services::classification::normalize_models)
-        .unwrap_or_else(|| existing.models.clone());
+        .map(crate::services::classification::normalize_models);
+    if guard
+        .previous_models
+        .as_deref()
+        .zip(normalized_models.as_deref())
+        .is_some_and(|(before, after)| {
+            let before = crate::services::classification::normalize_models(before);
+            before != existing.models && after != existing.models.as_slice()
+        })
+    {
+        return Err(AppError::conflict("models changed during editing")
+            .with_details(serde_json::json!({ "field": "models" })));
+    }
+    let models = normalized_models.unwrap_or_else(|| existing.models.clone());
     let folder_id = if guard.clear_folder {
         None
     } else {
@@ -4745,5 +4771,118 @@ mod tests {
         assert!(locked_trash_detail.prompt.user_prompt.is_empty());
         assert_eq!(locked_trash_detail.prompt.agents, vec!["Claude Code"]);
         assert_eq!(locked_trash_detail.prompt.models, vec!["Claude Opus 4.6"]);
+    }
+
+    #[test]
+    fn editor_guard_detects_concurrent_classification_conflicts_and_preserves_untouched_fields() {
+        let pool = schema_pool();
+        let conn = pool.get().unwrap();
+        let created = create(
+            &conn,
+            PromptCreate {
+                title: "Concurrent".into(),
+                user_prompt: "initial".into(),
+                agents: Some(vec!["Codex".into()]),
+                models: Some(vec!["GPT-5.4".into()]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        // External writer adds Cursor and Claude Opus 4.6 while editor is open.
+        update(
+            &conn,
+            &created.id,
+            PromptUpdate {
+                agents: Some(vec!["Codex".into(), "Cursor".into()]),
+                models: Some(vec!["GPT-5.4".into(), "Claude Opus 4.6".into()]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        // 1. Editor saves only body (agents/models omitted) -> external classification preserved.
+        let preserved = update_guarded(
+            &conn,
+            None,
+            &created.id,
+            PromptUpdate {
+                user_prompt: Some("updated body".into()),
+                ..Default::default()
+            },
+            EditorGuard::default(),
+        )
+        .unwrap();
+        assert_eq!(preserved.agents, vec!["Codex", "Cursor"]);
+        assert_eq!(preserved.models, vec!["GPT-5.4", "Claude Opus 4.6"]);
+
+        // 2. Editor tries to save conflicting agents edit -> CONFLICT with field="agents".
+        let agent_err = update_guarded(
+            &conn,
+            None,
+            &created.id,
+            PromptUpdate {
+                agents: Some(vec!["Codex".into(), "Windsurf".into()]),
+                ..Default::default()
+            },
+            EditorGuard {
+                previous_agents: Some(vec!["Codex".into()]),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(agent_err.code_str(), "CONFLICT");
+        assert_eq!(
+            agent_err
+                .details
+                .as_ref()
+                .and_then(|d| d.get("field"))
+                .and_then(|v| v.as_str()),
+            Some("agents")
+        );
+
+        // 3. Editor tries to save conflicting models edit -> CONFLICT with field="models".
+        let model_err = update_guarded(
+            &conn,
+            None,
+            &created.id,
+            PromptUpdate {
+                models: Some(vec!["GPT-5.4".into(), "DeepSeek R1".into()]),
+                ..Default::default()
+            },
+            EditorGuard {
+                previous_models: Some(vec!["GPT-5.4".into()]),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(model_err.code_str(), "CONFLICT");
+        assert_eq!(
+            model_err
+                .details
+                .as_ref()
+                .and_then(|d| d.get("field"))
+                .and_then(|v| v.as_str()),
+            Some("models")
+        );
+
+        // 4. Convergent edit (normalized match with DB state) succeeds without spurious conflict or revision.
+        let before_version = get(&conn, &created.id).unwrap().current_version;
+        let convergent = update_guarded(
+            &conn,
+            None,
+            &created.id,
+            PromptUpdate {
+                agents: Some(vec!["codex".into(), "CURSOR".into()]),
+                ..Default::default()
+            },
+            EditorGuard {
+                previous_agents: Some(vec!["Codex".into()]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(convergent.current_version, before_version);
+        assert_eq!(convergent.agents, vec!["Codex", "Cursor"]);
     }
 }

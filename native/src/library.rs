@@ -245,8 +245,16 @@ impl Session {
                 live.search.borrow_mut().view.select(surface.selected.get());
             }
         });
+        let context = Context::new();
+        let initial_counts = context.counts.value;
         let editor = Editor::new(
             panel.clone(),
+            Rc::new(move || {
+                initial_counts.with_untracked(|counts| match counts {
+                    Load::Ready(counts) => Some(counts.clone()),
+                    _ => None,
+                })
+            }),
             Rc::new(move |finish| {
                 if let Some(live) = session.get_untracked() {
                     live.finish_edit(finish);
@@ -301,7 +309,7 @@ impl Session {
             rows_focused: track_focus(rows),
             search_focused: track_focus(search_field),
             panel,
-            context: Context::new(),
+            context,
             context_open: signal(false),
             context_toggle: focus_ref(),
             context_close: focus_ref(),

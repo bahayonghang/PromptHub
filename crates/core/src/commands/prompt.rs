@@ -102,6 +102,8 @@ pub fn prompt_update_fields_at(
     state: &AppState,
 ) -> Result<Prompt, AppError> {
     if guard.previous_tags.is_some() != patch.tags.is_some()
+        || guard.previous_agents.is_some() != patch.agents.is_some()
+        || guard.previous_models.is_some() != patch.models.is_some()
         || (guard.clear_folder && patch.folder_id.is_some())
     {
         return Err(AppError::validation("inconsistent editor patch"));

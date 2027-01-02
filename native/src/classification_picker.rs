@@ -43,6 +43,14 @@ crate::catalog!(
     agents_mode,
     models_mode,
     replace_empty_hint,
+    add_agent,
+    add_model,
+    add_tag,
+    agent_short,
+    model_short,
+    tag_short,
+    tag_placeholder,
+    done,
 );
 
 fn valid_value(template: &str) -> bool {
@@ -346,7 +354,7 @@ pub(crate) fn segment_button(
     id: impl Into<SharedString>,
     caption: &'static str,
     selected: Memo<bool>,
-    disabled: Signal<bool>,
+    disabled: Memo<bool>,
     composing: Signal<bool>,
     design: Memo<Design>,
     press: impl Fn() + 'static,
@@ -406,6 +414,14 @@ pub(crate) fn segment_button(
         )
 }
 
+/// Library usage count map passed to a [`classification_picker`], either as a
+/// fixed dialog snapshot or a live reactive memo inside the Prompt Editor.
+#[derive(Clone)]
+pub(crate) enum LibraryCounts {
+    Static(BTreeMap<String, u64>),
+    Reactive(Memo<BTreeMap<String, u64>>),
+}
+
 /// Configuration for mounting a reusable [`classification_picker`] control.
 pub(crate) struct PickerProps {
     pub dimension: ClassificationDimension,
@@ -415,8 +431,8 @@ pub(crate) struct PickerProps {
     pub selected: Signal<Vec<String>>,
     pub draft_input: Signal<String>,
     pub mode: Option<Signal<ClassificationMode>>,
-    pub library_counts: Option<BTreeMap<String, u64>>,
-    pub disabled: Signal<bool>,
+    pub library_counts: Option<LibraryCounts>,
+    pub disabled: Memo<bool>,
     pub composing: Signal<bool>,
     pub input_ref: ElementRef,
     pub on_change: Option<Rc<dyn Fn()>>,
@@ -496,6 +512,7 @@ pub(crate) fn classification_picker(props: PickerProps) -> View {
     };
 
     let mut header = view()
+        .min_w(px(0.))
         .flex_row()
         .flex_wrap()
         .items_center()
@@ -566,6 +583,7 @@ pub(crate) fn classification_picker(props: PickerProps) -> View {
                 };
                 return view()
                     .test_id(&format!("{id_prefix}-selected"))
+                    .min_w(px(0.))
                     .flex_row()
                     .flex_wrap()
                     .items_center()
@@ -578,6 +596,7 @@ pub(crate) fn classification_picker(props: PickerProps) -> View {
             }
             let mut row = view()
                 .test_id(&format!("{id_prefix}-selected"))
+                .min_w(px(0.))
                 .flex_row()
                 .flex_wrap()
                 .items_center()
@@ -652,7 +671,9 @@ pub(crate) fn classification_picker(props: PickerProps) -> View {
     let add_disabled = computed(move || disabled.get() || composing.get() || input_empty.get());
 
     let entry_row = view()
+        .min_w(px(0.))
         .flex_row()
+        .flex_wrap()
         .items_center()
         .gap_2()
         .child(
@@ -660,6 +681,7 @@ pub(crate) fn classification_picker(props: PickerProps) -> View {
                 .test_id(&format!("{id_prefix}-input"))
                 .element_ref(&input_ref)
                 .flex_1()
+                .min_w(px(120.))
                 .placeholder(placeholder)
                 .placeholder_color(move || rgb(design.get().colors.muted))
                 .value(draft_input)
@@ -681,9 +703,7 @@ pub(crate) fn classification_picker(props: PickerProps) -> View {
                 .disabled_style(|s| s.bg(move || rgb(design.get().colors.well()))),
         );
 
-    let suggestions = suggestion_items(dimension, library_counts.as_ref(), "");
-
-    let make_suggestion_pill = {
+    let make_suggestion_pill = Rc::new({
         let notify = notify.clone();
         move |item: SuggestionItem, group_tag: &'static str| {
             let label = item.label.clone();
@@ -773,20 +793,72 @@ pub(crate) fn classification_picker(props: PickerProps) -> View {
                         .style_when(is_selected, |s| s.font_weight(FontWeight::SEMIBOLD)),
                 )
         }
-    };
+    });
 
-    let mut presets_row = view()
-        .test_id(&format!("{id_prefix}-presets"))
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .gap_1();
-    for item in suggestions.presets {
-        presets_row = presets_row.child(make_suggestion_pill(item, "preset"));
-    }
+    let suggestions_view = dynamic(move || {
+        let suggestions = match &library_counts {
+            Some(LibraryCounts::Static(counts)) => suggestion_items(dimension, Some(counts), ""),
+            Some(LibraryCounts::Reactive(memo)) => {
+                memo.with(|counts| suggestion_items(dimension, Some(counts), ""))
+            }
+            None => suggestion_items(dimension, None, ""),
+        };
 
-    let mut container = view()
+        let mut presets_row = view()
+            .test_id(&format!("{id_prefix}-presets"))
+            .min_w(px(0.))
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap_1();
+        for item in suggestions.presets {
+            presets_row = presets_row.child(make_suggestion_pill(item, "preset"));
+        }
+
+        let mut groups = view().min_w(px(0.)).flex_col().gap_2().child(
+            view()
+                .min_w(px(0.))
+                .flex_col()
+                .gap_1()
+                .child(
+                    text(words.presets)
+                        .text_xs()
+                        .text_color(move || rgb(design.get().colors.muted)),
+                )
+                .child(presets_row),
+        );
+
+        if !suggestions.library_used.is_empty() {
+            let mut used_row = view()
+                .test_id(&format!("{id_prefix}-library"))
+                .min_w(px(0.))
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_1();
+            for item in suggestions.library_used {
+                used_row = used_row.child(make_suggestion_pill(item, "used"));
+            }
+            groups = groups.child(
+                view()
+                    .min_w(px(0.))
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        text(words.library_used)
+                            .text_xs()
+                            .text_color(move || rgb(design.get().colors.muted)),
+                    )
+                    .child(used_row),
+            );
+        }
+        groups
+    });
+
+    view()
         .test_id(&format!("{id_prefix}-picker"))
+        .min_w(px(0.))
+        .max_w_full()
         .flex_col()
         .gap_2()
         .p_3()
@@ -800,42 +872,7 @@ pub(crate) fn classification_picker(props: PickerProps) -> View {
         .child(header)
         .child(selected_chips)
         .child(entry_row)
-        .child(
-            view()
-                .flex_col()
-                .gap_1()
-                .child(
-                    text(words.presets)
-                        .text_xs()
-                        .text_color(move || rgb(design.get().colors.muted)),
-                )
-                .child(presets_row),
-        );
-
-    if !suggestions.library_used.is_empty() {
-        let mut used_row = view()
-            .test_id(&format!("{id_prefix}-library"))
-            .flex_row()
-            .flex_wrap()
-            .items_center()
-            .gap_1();
-        for item in suggestions.library_used {
-            used_row = used_row.child(make_suggestion_pill(item, "used"));
-        }
-        container = container.child(
-            view()
-                .flex_col()
-                .gap_1()
-                .child(
-                    text(words.library_used)
-                        .text_xs()
-                        .text_color(move || rgb(design.get().colors.muted)),
-                )
-                .child(used_row),
-        );
-    }
-
-    container
+        .child(suggestions_view)
 }
 
 #[cfg(test)]

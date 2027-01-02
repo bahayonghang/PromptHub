@@ -331,14 +331,15 @@ pub(crate) fn full_group(
     Some(row)
 }
 
-/// Reusable removable Classification Badge for the Prompt Editor inline strip
-/// and Metadata tab (wired in #104).
-#[allow(dead_code)]
+/// Reusable removable Classification Badge for the Prompt Editor inline strip.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn removable_badge(
     kind: BadgeKind,
     value: impl Into<SharedString>,
     remove_prefix: &str,
+    chip_test_id: &str,
     remove_test_id: &str,
+    disabled: Memo<bool>,
     theme: impl Colors,
     words: &'static BadgeWords,
     on_remove: impl Fn() + 'static,
@@ -347,9 +348,11 @@ pub(crate) fn removable_badge(
     let accessible = SharedString::from(words.badge_label(kind, value.as_ref()));
     let remove_name = SharedString::from(format!("{remove_prefix}: {value}"));
     view()
+        .test_id(chip_test_id)
         .flex_none()
         .flex_row()
         .items_center()
+        .max_w_full()
         .gap_1()
         .pl(px(6.))
         .pr(px(2.))
@@ -368,6 +371,8 @@ pub(crate) fn removable_badge(
                 .label(accessible)
                 .text_xs()
                 .font_weight(FontWeight::NORMAL)
+                .min_w(px(0.))
+                .truncate()
                 .text_color(move || rgb(kind.colors(theme.colors()).ink)),
         )
         .child(
@@ -379,6 +384,7 @@ pub(crate) fn removable_badge(
                 .role(AccessibilityRole::Button)
                 .label(remove_name.clone())
                 .tooltip(rail::tooltip(remove_name, theme))
+                .disabled(disabled)
                 .size(px(20.))
                 .items_center()
                 .justify_center()
@@ -388,7 +394,11 @@ pub(crate) fn removable_badge(
                         .outline_offset(px(1.))
                         .outline_color(rgb(theme.colors().focus()))
                 })
-                .on_press(on_remove)
+                .on_press(move || {
+                    if !disabled.get_untracked() {
+                        on_remove();
+                    }
+                })
                 .child(dynamic(move || {
                     Icon::Close.badge(kind.colors(theme.colors()).ink)
                 })),

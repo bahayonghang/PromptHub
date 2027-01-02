@@ -1,9 +1,9 @@
 use super::*;
 use prompthub_core::{
     models::{PromptType, Variable},
-    services::reference::extract_tokens,
+    services::{classification::classification_key, reference::extract_tokens},
 };
-use std::fmt::Write;
+use std::{collections::HashSet, fmt::Write};
 
 // Preserve line endings and never split a codepoint. Strip only complete,
 // identical lines at the edges, so even a single long line stays readable.
@@ -34,6 +34,40 @@ fn references(r: &PromptVersion) -> Vec<String> {
         .chain(r.messages.iter().map(|m| &m.content))
         .flat_map(|body| extract_tokens(body))
         .collect()
+}
+
+/// Computes a set-aware added/removed summary for normalized classification
+/// dimensions (`agents` and `models`), preserving order and falling back to
+/// full before/after lists if only ordering or casing changed.
+fn diff_classification(
+    before: &[String],
+    after: &[String],
+) -> Option<(Option<String>, Option<String>)> {
+    if before == after {
+        return None;
+    }
+    let before_keys: HashSet<String> = before.iter().map(|s| classification_key(s)).collect();
+    let after_keys: HashSet<String> = after.iter().map(|s| classification_key(s)).collect();
+    let removed: Vec<&str> = before
+        .iter()
+        .filter(|s| !after_keys.contains(&classification_key(s)))
+        .map(String::as_str)
+        .collect();
+    let added: Vec<&str> = after
+        .iter()
+        .filter(|s| !before_keys.contains(&classification_key(s)))
+        .map(String::as_str)
+        .collect();
+    if removed.is_empty() && added.is_empty() {
+        return Some((
+            (!before.is_empty()).then(|| before.join(", ")),
+            (!after.is_empty()).then(|| after.join(", ")),
+        ));
+    }
+    Some((
+        (!removed.is_empty()).then(|| removed.join(", ")),
+        (!added.is_empty()).then(|| added.join(", ")),
+    ))
 }
 
 pub(super) fn changes(
@@ -176,8 +210,25 @@ pub(super) fn changes(
             );
         }
     }
-    // Ordered list-valued fields. Wave 3 (#104) appends Target Agents and Target
-    // Models here without changing the diff well layout.
+    // Classification dimensions: show exact added and removed Target Agents and
+    // Target Models cleanly without spurious index-shift noise.
+    for (name, old, new) in [
+        (
+            form.classification.agents_label,
+            before.map_or(&[][..], |r| r.agents.as_slice()),
+            after.agents.as_slice(),
+        ),
+        (
+            form.classification.models_label,
+            before.map_or(&[][..], |r| r.models.as_slice()),
+            after.models.as_slice(),
+        ),
+    ] {
+        if let Some((removed, added)) = diff_classification(old, new) {
+            field(name, removed.as_deref(), added.as_deref());
+        }
+    }
+    // Ordered list-valued fields.
     let old_refs = before.map(references).unwrap_or_default();
     let new_refs = references(after);
     for (name, old, new) in [

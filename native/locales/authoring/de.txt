@@ -25,6 +25,7 @@ folder=Ordner
 root=Kein Ordner
 tags=Tags
 tag_conflict=Tags wurden extern geändert. Vor dem Ersetzen erneut öffnen und prüfen.
+classification_conflict=Ziel-Agents oder -Modelle wurden extern geändert. Vor dem Ersetzen erneut öffnen und prüfen.
 source=Quelle
 notes=Notizen
 kind=Prompt-Typ

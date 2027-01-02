@@ -25,6 +25,7 @@ folder=Folder
 root=No folder
 tags=Tags
 tag_conflict=Tags changed elsewhere. Reopen the prompt to review them before replacing them.
+classification_conflict=Target Agents or Models changed elsewhere. Reopen the prompt to review them before replacing them.
 source=Source
 notes=Notes
 kind=Prompt type

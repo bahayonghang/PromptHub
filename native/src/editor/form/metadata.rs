@@ -1,5 +1,10 @@
 use super::*;
-use crate::editor::session::kind_name;
+use crate::{
+    classification_picker::{
+        ClassificationDimension, LibraryCounts, PickerProps, classification_picker,
+    },
+    editor::session::kind_name,
+};
 use prompthub_core::{
     commands::{
         CommandRuntimeState,
@@ -104,8 +109,60 @@ impl Form {
             .child(self.field("editor-description", self.w.description, d.description, 72.))
             .child(self.field("editor-notes", l.notes, d.notes, 100.))
             .child(self.field("editor-source", l.source, d.source, 0.));
-        // Dedicated Tags section; Wave 3 (#104) mounts synchronized Target Agent
-        // and Target Model classification controls alongside this section.
+        let frozen = computed(move || self.status.get().frozen());
+        let agent_counts = computed(move || {
+            self.counts
+                .with(|c| c.as_ref().map(|c| c.agents.clone()).unwrap_or_default())
+        });
+        let model_counts = computed(move || {
+            self.counts
+                .with(|c| c.as_ref().map(|c| c.models.clone()).unwrap_or_default())
+        });
+        let agent_draft = signal(String::new());
+        let model_draft = signal(String::new());
+        let agent_input = element_ref();
+        let model_input = element_ref();
+        crate::controls::remember_focus(agent_input);
+        crate::controls::remember_focus(model_input);
+        let classification_section = view()
+            .test_id("editor-metadata-classification")
+            .min_w(px(0.))
+            .flex_col()
+            .gap_2()
+            .child(self.section_heading(self.badges.classification_label))
+            .child(
+                row()
+                    .items_start()
+                    .gap_3()
+                    .child(self.lane().child(classification_picker(PickerProps {
+                        dimension: ClassificationDimension::Agent,
+                        id_prefix: "editor-meta-agent",
+                        design,
+                        language: self.language,
+                        selected: d.agents,
+                        draft_input: agent_draft,
+                        mode: None,
+                        library_counts: Some(LibraryCounts::Reactive(agent_counts)),
+                        disabled: frozen,
+                        composing: self.composing,
+                        input_ref: agent_input,
+                        on_change: None,
+                    })))
+                    .child(self.lane().child(classification_picker(PickerProps {
+                        dimension: ClassificationDimension::Model,
+                        id_prefix: "editor-meta-model",
+                        design,
+                        language: self.language,
+                        selected: d.models,
+                        draft_input: model_draft,
+                        mode: None,
+                        library_counts: Some(LibraryCounts::Reactive(model_counts)),
+                        disabled: frozen,
+                        composing: self.composing,
+                        input_ref: model_input,
+                        on_change: None,
+                    }))),
+            );
         let tags_section = view()
             .test_id("editor-metadata-tags")
             .min_w(px(0.))
@@ -190,6 +247,8 @@ impl Form {
             .child(flags_section)
             .child(self.divider())
             .child(details_section)
+            .child(self.divider())
+            .child(classification_section)
             .child(self.divider())
             .child(tags_section)
             .child(self.divider())
@@ -317,10 +376,7 @@ impl Form {
         let entry = signal(String::new());
         let append = move || {
             entry.with_untracked(|s| {
-                let s = s.trim();
-                if !s.is_empty() && !values.with_untracked(|all| all.iter().any(|item| item == s)) {
-                    values.update(|all| all.push(s.to_owned()));
-                }
+                add_exact_tag(values, s);
             });
             entry.set(String::new());
         };

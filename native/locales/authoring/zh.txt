@@ -25,6 +25,7 @@ folder=文件夹
 root=无文件夹
 tags=标签
 tag_conflict=标签已在别处更改。请重新打开提示词，核对后再替换。
+classification_conflict=目标 Agent 或模型已在别处更改。请重新打开提示词，核对后再替换。
 source=来源
 notes=备注
 kind=提示词类型
