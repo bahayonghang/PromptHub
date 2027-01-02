@@ -36,25 +36,16 @@ build: _graph
         command.extend(["--target-dir", "target"])
     sys.exit(subprocess.run(command).returncode)
 
-# Install both Release binaries into a new private prefix outside the checkout.
+# Install or replace the local PromptHub desktop and helper, or stage into a new external OUTPUT prefix.
 [positional-arguments]
 [script("python", "-B", "-X", "utf8")]
 install output="": build
-    import os, shutil, sys, tempfile
-    from pathlib import Path
+    import subprocess, sys
 
+    command = [sys.executable, "-B", "-X", "utf8", "scripts/install_desktop.py"]
     if sys.argv[1]:
-        prefix = Path(sys.argv[1]).resolve()
-        if prefix.is_relative_to(Path.cwd()):
-            sys.exit("Choose a new installation directory outside the checkout.")
-        prefix.mkdir()
-    else:
-        prefix = Path(tempfile.mkdtemp(prefix="prompthub-"))
-    dest = prefix / "bin"
-    dest.mkdir()
-    for name in ("prompthub-native", "prompthub-helper"):
-        shutil.copy2(Path("target/release") / (name + (".exe" if os.name == "nt" else "")), dest)
-    print("Installed PromptHub desktop and helper in:", dest)
+        command.extend(["--output", sys.argv[1]])
+    sys.exit(subprocess.run(command).returncode)
 
 # Format all Rust packages.
 fmt:

@@ -46,7 +46,7 @@ Use rustup, just and Python 3.12+ with SQLite FTS5 from the repository root. The
 | `just help` | List commands. |
 | `just dev` | Build Release and open the installed library. |
 | `just build` | Build the desktop and matching helper under `target/release/`. |
-| `just install [OUTPUT]` | Install both binaries into a new external prefix under `bin/`. Omit the path to allocate a private prefix. Does not replace a system installation. |
+| `just install [OUTPUT]` | Without `OUTPUT`, install or replace the local PromptHub desktop, helper and launcher (Windows user install or `%LOCALAPPDATA%\PromptHub`; macOS `PromptHub.app`). Pass `OUTPUT` to export an isolated copy under `<OUTPUT>/bin/` without touching the local installation. |
 | `just fmt` | Format all Rust packages. |
 | `just check` | Check release dependencies, instructions, formatting and Clippy. |
 | `just test` | Run core, helper, desktop and package verifier Rust tests. |

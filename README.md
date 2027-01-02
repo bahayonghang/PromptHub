@@ -25,7 +25,7 @@ PromptHub 是本地优先的 Rust 桌面应用。NSH 和 GPUI Fast 负责界面�
 | `just help` | 查看命令 |
 | `just dev` | 编译并启动 Release，打开当前安装使用的库 |
 | `just build` | 构建桌面与匹配的 helper，输出到 `target/release/` |
-| `just install [OUTPUT]` | 安装到仓库外新目录的 `bin/`；省略路径时生成独立安装目录，不覆盖系统安装 |
+| `just install [OUTPUT]` | 省略路径时替换或安装本机 PromptHub 桌面与配套 helper（Windows 安装到已注册目录或 `%LOCALAPPDATA%\PromptHub`，macOS 安装到 `PromptHub.app`）；指定 `OUTPUT` 时仅导出到仓库外新目录的 `bin/`，不修改系统安装 |
 | `just fmt` | 格式化整个工作区 |
 | `just check` | 检查依赖图、仓库规则、格式和 Clippy |
 | `just test` | 运行 core、helper、桌面及包验证器的 Rust 测试 |
