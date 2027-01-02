@@ -2,6 +2,7 @@
 
 #[cfg(target_os = "linux")]
 mod appimage;
+mod classification_badges;
 mod controls;
 mod copy;
 mod dashboard;

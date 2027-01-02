@@ -2,6 +2,7 @@ use super::*;
 use nsh_core::keymap::{Key, Keystroke};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+mod badges;
 mod cards;
 mod dpi;
 mod list;

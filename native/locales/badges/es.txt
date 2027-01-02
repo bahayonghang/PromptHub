@@ -1,0 +1,6 @@
+agent_label=Agente de destino
+model_label=Modelo de destino
+agents_label=Agentes de destino
+models_label=Modelos de destino
+classification_label=Clasificación
+overflow_label={n} insignias de clasificación más

@@ -24,6 +24,22 @@ pub struct Palette {
     pub line: u32,
 }
 
+/// Paint tokens for a dual-semantic Classification Badge or overflow badge.
+/// High-contrast and monochrome reading modes drop badge fills (`fill: None`)
+/// in favor of crisp `1px` `edge()` borders.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BadgeColors {
+    pub fill: Option<u32>,
+    pub ink: u32,
+    pub border: u32,
+}
+
+impl BadgeColors {
+    pub fn bg(self) -> Rgba {
+        self.fill.map_or_else(|| rgba(0), rgb)
+    }
+}
+
 impl Palette {
     #[cfg(windows)]
     pub fn native_glass(self) -> bool {
@@ -154,6 +170,82 @@ impl Palette {
             0xff99a4
         } else {
             0xb12018
+        }
+    }
+
+    /// Target Agent Classification Badge colors: restrained low-saturation
+    /// accent wash with high-contrast ink and fine border, or dropped fill +
+    /// 1px `edge()` border in high-contrast / monochrome reading modes.
+    pub fn agent_badge(self) -> BadgeColors {
+        if self.high_contrast() {
+            return BadgeColors {
+                fill: None,
+                ink: self.ink,
+                border: self.edge(),
+            };
+        }
+        let dark = self.sheet < self.ink;
+        let fill = Self::composite(self.sheet, self.accent, if dark { 14 } else { 11 });
+        let border = Self::composite(self.sheet, self.accent, if dark { 28 } else { 24 });
+        let ink = match self {
+            LIGHT | DARK => self.accent,
+            _ => self.panel_caption(self.accent),
+        };
+        BadgeColors {
+            fill: Some(fill),
+            ink,
+            border,
+        }
+    }
+
+    /// Target Model Classification Badge colors: distinct low-saturation
+    /// secondary/output wash on Native Glass, and a distinct neutral-well +
+    /// fine-border wash on theme families where `output()` aliases `accent`.
+    pub fn model_badge(self) -> BadgeColors {
+        if self.high_contrast() {
+            return BadgeColors {
+                fill: None,
+                ink: self.ink,
+                border: self.edge(),
+            };
+        }
+        let dark = self.sheet < self.ink;
+        if self.output() != self.accent {
+            let output = self.output();
+            return BadgeColors {
+                fill: Some(Self::composite(
+                    self.sheet,
+                    output,
+                    if dark { 14 } else { 11 },
+                )),
+                ink: output,
+                border: Self::composite(self.sheet, output, if dark { 28 } else { 24 }),
+            };
+        }
+        // Non-Native-Glass families (PromptHub, Claude, Catppuccin) alias
+        // `output()` to `accent`; derive a distinct neutral-well wash with
+        // a fine border so Agent and Model badges never collapse to identical fills.
+        BadgeColors {
+            fill: Some(self.well()),
+            ink: self.ink,
+            border: Self::composite(self.sheet, self.edge(), if dark { 38 } else { 32 }),
+        }
+    }
+
+    /// Neutral `+N` overflow Classification Badge colors, subordinate to Agent
+    /// and Model badges while preserving >= 4.5:1 text contrast everywhere.
+    pub fn overflow_badge(self) -> BadgeColors {
+        if self.high_contrast() {
+            return BadgeColors {
+                fill: None,
+                ink: self.ink,
+                border: self.edge(),
+            };
+        }
+        BadgeColors {
+            fill: Some(self.control()),
+            ink: self.muted,
+            border: self.line,
         }
     }
 
@@ -1139,6 +1231,134 @@ mod tests {
             }
             assert!(ratio(palette.edge(), paper) >= 3.);
             assert!(ratio(palette.focus(), paper) >= 3.);
+        }
+    }
+
+    #[test]
+    fn classification_badges_enforce_contrast_and_distinct_fills_across_all_themes_and_backdrops() {
+        use crate::window::Material;
+
+        let paint = |base: u32, fill: Rgba| u32::from(rgb(base).blend(rgba(u32::from(fill)))) >> 8;
+        let ratio = |ink: u32, paper: u32| {
+            let a = luminance(ink);
+            let b = luminance(paper);
+            (a.max(b) + 0.05) / (a.min(b) + 0.05)
+        };
+        let acrylic_light = [0xa0a0a0, 0xffffff, 0x80a0c0, 0xc09090];
+        let acrylic_dark = [0x181818, 0x666666, 0x604050, 0x305860];
+        let mica_light = [0xc8c8c8, 0xffffff, 0xb8ccd8, 0xd8c4c4];
+        let mica_dark = [0x181818, 0x454545, 0x3c2e36, 0x263c42];
+        let extreme = [
+            0xffffff, 0, 0xff0055, 0x00ffaa, 0x120023, 0xfcf8df, 0x0044ff, 0xffee00,
+        ];
+
+        let mut settings = Settings::default();
+        for family in ["airy-glass", "prompthub", "catppuccin", "claude"] {
+            settings.theme_family = Some(family.into());
+            let variants: &[&str] = if family == "catppuccin" {
+                &["frappe", "macchiato", "mocha"]
+            } else {
+                &["mocha"]
+            };
+            for &variant in variants {
+                settings.catppuccin_dark_variant = Some(variant.into());
+                for (accent, _, _) in ACCENTS {
+                    settings.accent_color = Some(accent.into());
+                    for dark in [false, true] {
+                        let p = Appearance::from_settings(&settings).palette(dark);
+                        assert!(!p.high_contrast());
+                        let agent = p.agent_badge();
+                        let model = p.model_badge();
+                        let overflow = p.overflow_badge();
+
+                        let af = agent.fill.expect("normal agent badge fill");
+                        let mf = model.fill.expect("normal model badge fill");
+                        let of = overflow.fill.expect("normal overflow badge fill");
+
+                        // Agent and Model badges must never collapse to identical fills,
+                        // including non-Native-Glass families where output() aliases accent.
+                        assert_ne!(
+                            af, mf,
+                            "{family}/{variant}/{accent}/dark={dark}: identical agent/model fill #{af:06x}"
+                        );
+                        assert!(
+                            Palette::channel_gap(af, mf) >= 8,
+                            "{family}/{variant}/{accent}/dark={dark}: agent #{af:06x} too close to model #{mf:06x}"
+                        );
+                        assert_ne!(af, p.sheet, "{family}/{variant}/{accent}: agent == sheet");
+                        assert_ne!(mf, p.sheet, "{family}/{variant}/{accent}: model == sheet");
+                        assert_ne!(
+                            of, p.sheet,
+                            "{family}/{variant}/{accent}: overflow == sheet"
+                        );
+
+                        // Verify >= 4.5:1 text contrast across Acrylic, Mica, Mica Alt, and Solid
+                        // reading-surface composite envelopes plus opaque fallbacks.
+                        let envelopes: [(Material, &[u32]); 4] = [
+                            (
+                                Material::Acrylic,
+                                if dark { &acrylic_dark } else { &acrylic_light },
+                            ),
+                            (Material::Mica, if dark { &mica_dark } else { &mica_light }),
+                            (
+                                Material::MicaAlt,
+                                if dark { &mica_dark } else { &mica_light },
+                            ),
+                            (Material::Solid, &extreme),
+                        ];
+                        for (material, pixels) in envelopes {
+                            let tint = material.reading(p);
+                            for &pixel in pixels {
+                                let surface = paint(pixel, tint);
+                                for (kind, badge) in
+                                    [("agent", agent), ("model", model), ("overflow", overflow)]
+                                {
+                                    let paper = paint(surface, badge.bg());
+                                    let c = ratio(badge.ink, paper);
+                                    assert!(
+                                        c >= 4.5,
+                                        "{family}/{variant}/{accent}/dark={dark} {material:?} {kind}: #{:06x} on #{paper:06x} = {c:.2}:1",
+                                        badge.ink
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // High-contrast and monochrome reading modes drop badge fills and use 1px edge() borders.
+        let hc_palettes = [
+            Palette::monochrome(false),
+            Palette::monochrome(true),
+            Palette {
+                sheet: 0x000000,
+                rail: 0x000000,
+                ink: 0xffff00,
+                muted: 0xffff00,
+                accent: 0xffff00,
+                line: 0xffff00,
+            },
+        ];
+        for hc in hc_palettes {
+            assert!(hc.high_contrast());
+            for (kind, badge) in [
+                ("agent", hc.agent_badge()),
+                ("model", hc.model_badge()),
+                ("overflow", hc.overflow_badge()),
+            ] {
+                assert_eq!(badge.fill, None, "HC {kind} must drop fill");
+                assert_eq!(u32::from(badge.bg()), 0, "HC {kind} bg must be transparent");
+                assert_eq!(badge.border, hc.edge(), "HC {kind} border must be edge()");
+                assert_eq!(badge.ink, hc.ink, "HC {kind} ink must be palette.ink");
+                let paper = paint(hc.sheet, badge.bg());
+                assert!(ratio(badge.ink, paper) >= 4.5, "HC {kind} text contrast");
+                assert!(
+                    ratio(badge.border, paper) >= 3.0,
+                    "HC {kind} border contrast"
+                );
+            }
         }
     }
 }

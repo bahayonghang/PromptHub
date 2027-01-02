@@ -1,5 +1,8 @@
 use super::{ListView, Row};
-use crate::workbench::rail::{Icon, tooltip};
+use crate::{
+    classification_badges,
+    workbench::rail::{Icon, tooltip},
+};
 use nsh_core::prelude::*;
 
 impl ListView {
@@ -51,53 +54,164 @@ impl ListView {
             }
         });
         let title = row.title.clone();
-        let mut heading = view().flex_row().items_center().gap_1().child(
-            text(title.clone())
-                .test_id(&format!("prompt-heading-{}", row.id))
-                .min_w(px(0.))
-                .flex_1()
-                .truncate()
-                .text_base()
-                .font_weight(FontWeight::SEMIBOLD),
-        );
-        // A long title can consume its own line, never the status marks.
-        for (shown, name, label, icon) in [
-            (row.locked, "locked", words.locked, Icon::Locked),
-            (
-                row.private && !row.locked,
-                "private",
-                words.private,
-                Icon::Private,
-            ),
-            (row.pinned, "pinned", words.pinned, Icon::Pinned),
-        ] {
-            if shown {
-                heading = heading.child(
-                    view()
-                        .test_id(&format!("prompt-{name}-{}", row.id))
-                        .flex_none()
-                        .tooltip(tooltip(label, colors))
-                        .child(icon.small(colors.muted)),
-                );
+        let badge_summary =
+            classification_badges::summary_text(&row.agents, &row.models, self.badge_words);
+        let has_badges = badge_summary.is_some();
+        let badges_on_summary = self.badges_on_summary;
+        let heading: AnyElement = if has_badges {
+            let row_id = row.id.clone();
+            let title = title.clone();
+            let agents = row.agents.clone();
+            let models = row.models.clone();
+            let summary_text = badge_summary.clone().unwrap_or_default();
+            let locked = row.locked;
+            let private = row.private;
+            let pinned = row.pinned;
+            let badge_words = self.badge_words;
+            dynamic(move || {
+                let inline = !badges_on_summary.get();
+                let mut row_head = view()
+                    .flex_row()
+                    .items_center()
+                    .gap_1()
+                    .min_w(px(0.))
+                    .child(
+                        text(title.clone())
+                            .test_id(&format!("prompt-heading-{row_id}"))
+                            .min_w(px(0.))
+                            .map(|t| {
+                                if inline {
+                                    t.flex_shrink(1.)
+                                } else {
+                                    t.flex_1()
+                                }
+                            })
+                            .truncate()
+                            .text_base()
+                            .font_weight(FontWeight::SEMIBOLD),
+                    );
+                for (shown, name, label, icon) in [
+                    (locked, "locked", words.locked, Icon::Locked),
+                    (private && !locked, "private", words.private, Icon::Private),
+                    (pinned, "pinned", words.pinned, Icon::Pinned),
+                ] {
+                    if shown {
+                        row_head = row_head.child(
+                            view()
+                                .test_id(&format!("prompt-{name}-{row_id}"))
+                                .flex_none()
+                                .tooltip(tooltip(label, colors))
+                                .child(icon.small(colors.muted)),
+                        );
+                    }
+                }
+                if inline {
+                    let selection = classification_badges::select_list_badges(&agents, &models);
+                    row_head = row_head.child(classification_badges::compact_strip(
+                        row_id.as_str(),
+                        &selection,
+                        SharedString::from(summary_text.clone()),
+                        colors,
+                        badge_words,
+                        112. * scale,
+                    ));
+                }
+                row_head
+            })
+            .into_element()
+        } else {
+            let mut row_head = view().flex_row().items_center().gap_1().child(
+                text(title.clone())
+                    .test_id(&format!("prompt-heading-{}", row.id))
+                    .min_w(px(0.))
+                    .flex_1()
+                    .truncate()
+                    .text_base()
+                    .font_weight(FontWeight::SEMIBOLD),
+            );
+            // A long title can consume its own line, never the status marks.
+            for (shown, name, label, icon) in [
+                (row.locked, "locked", words.locked, Icon::Locked),
+                (
+                    row.private && !row.locked,
+                    "private",
+                    words.private,
+                    Icon::Private,
+                ),
+                (row.pinned, "pinned", words.pinned, Icon::Pinned),
+            ] {
+                if shown {
+                    row_head = row_head.child(
+                        view()
+                            .test_id(&format!("prompt-{name}-{}", row.id))
+                            .flex_none()
+                            .tooltip(tooltip(label, colors))
+                            .child(icon.small(colors.muted)),
+                    );
+                }
             }
-        }
+            row_head.into_element()
+        };
+        let summary_line: AnyElement = if has_badges {
+            let row_id = row.id.clone();
+            let agents = row.agents.clone();
+            let models = row.models.clone();
+            let summary_text = badge_summary.clone().unwrap_or_default();
+            let badge_words = self.badge_words;
+            dynamic(move || {
+                let on_summary = badges_on_summary.get();
+                let summary_text_view = text(move || visible_subtitle.get())
+                    .test_id(&format!("prompt-summary-{row_id}"))
+                    .text_sm()
+                    .text_color(rgb(colors.muted))
+                    .min_w(px(0.))
+                    .truncate();
+                if on_summary {
+                    let selection = classification_badges::select_list_badges(&agents, &models);
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .min_w(px(0.))
+                        .child(classification_badges::compact_strip(
+                            row_id.as_str(),
+                            &selection,
+                            SharedString::from(summary_text.clone()),
+                            colors,
+                            badge_words,
+                            96. * scale,
+                        ))
+                        .child(summary_text_view.flex_1())
+                        .into_element()
+                } else {
+                    summary_text_view.into_element()
+                }
+            })
+            .into_element()
+        } else {
+            text(move || visible_subtitle.get())
+                .test_id(&format!("prompt-summary-{}", row.id))
+                .text_sm()
+                .text_color(rgb(colors.muted))
+                .truncate()
+                .into_element()
+        };
+        let reading_badges = badge_summary;
         // The adapter folds labels and groups inside the selectable body.
         // Expose both columns as cells so their names and bounds survive.
         let reading = view()
             .test_id(&format!("prompt-reading-{}", row.id))
             .accessible(true)
             .role(AccessibilityRole::Cell)
-            .label(move || format!("{title} · {}", accessible_subtitle.get()))
+            .label(move || match &reading_badges {
+                Some(badges) => format!("{title} · {} · {badges}", accessible_subtitle.get()),
+                None => format!("{title} · {}", accessible_subtitle.get()),
+            })
             .flex_col()
+            .min_w(px(0.))
             .max_w(px(640. * scale))
             .child(heading)
-            .child(
-                text(move || visible_subtitle.get())
-                    .test_id(&format!("prompt-summary-{}", row.id))
-                    .text_sm()
-                    .text_color(rgb(colors.muted))
-                    .truncate(),
-            );
+            .child(summary_line);
         let count = self.usage_count(row, usage).flex_none().w(px(80. * scale));
         let main = main.child(view().flex_1().min_w(px(0.)).child(reading));
         let cell = frame

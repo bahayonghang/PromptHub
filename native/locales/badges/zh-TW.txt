@@ -1,0 +1,6 @@
+agent_label=目標 Agent
+model_label=目標模型
+agents_label=目標 Agent
+models_label=目標模型
+classification_label=分類
+overflow_label=另有 {n} 項分類徽章

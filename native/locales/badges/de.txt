@@ -1,0 +1,6 @@
+agent_label=Ziel-Agent
+model_label=Zielmodell
+agents_label=Ziel-Agents
+models_label=Zielmodelle
+classification_label=Klassifizierung
+overflow_label={n} weitere Klassifizierungs-Badges

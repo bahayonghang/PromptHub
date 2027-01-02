@@ -17,6 +17,7 @@ use prompthub_core::models::{PromptListItem, PromptPage, PromptType};
 use prompthub_native::locale::LibraryText;
 
 use crate::{
+    classification_badges::{self, BadgeWords},
     controls::{dialog_button, track_focus},
     design::{Design, overlay},
     library::Session,
@@ -72,6 +73,8 @@ struct Row {
     kind: PromptType,
     definition: Option<SharedString>,
     tags: Vec<String>,
+    agents: Vec<String>,
+    models: Vec<String>,
     updated: SharedString,
     deleted_at: Option<SharedString>,
     revision: i64,
@@ -97,6 +100,8 @@ impl From<&PromptListItem> for Row {
             kind: item.prompt_type,
             definition: item.type_definition_id.clone().map(Into::into),
             tags: item.tags.clone(),
+            agents: item.agents.clone(),
+            models: item.models.clone(),
             updated: item.updated_at.clone().into(),
             deleted_at: item.deleted_at.clone().map(Into::into),
             revision: item.current_version,
@@ -288,7 +293,9 @@ struct ListView {
     clicks: Stored<BodyClicks>,
     design: Design,
     geometry: Geometry,
+    badges_on_summary: Memo<bool>,
     words: &'static ListText,
+    badge_words: &'static BadgeWords,
     library: &'static LibraryText,
     in_trash: bool,
 }
@@ -317,8 +324,26 @@ pub fn content(
     let mode = session.layout;
     let width = session.pane_width;
     let available = signal(viewport.get().height);
+    let has_badges = page
+        .items
+        .iter()
+        .any(|item| !item.agents.is_empty() || !item.models.is_empty());
     let geometry = computed(move || {
-        Geometry::new(mode.get(), design, width.get()).fit(design, available.get())
+        Geometry::new(mode.get(), design, width.get(), has_badges).fit(design, available.get())
+    });
+    let badges_on_summary = computed(move || {
+        let pane = width.get();
+        if pane <= 0. {
+            return false;
+        }
+        let stacked = pane < 400. * design.scale;
+        let reading_budget = if stacked {
+            (pane - 48.).max(0.)
+        } else {
+            (pane - 40. - 80. * design.scale - 2. * actions::BUTTON - 32.)
+                .clamp(0., 640. * design.scale)
+        };
+        reading_budget < 460. * design.scale
     });
     let zoom_focus = stored(zoom && session.row_focused_since_scroll.get());
     let list = element_ref();
@@ -328,6 +353,7 @@ pub fn content(
     let visible = session.viewable;
     let session = stored(session);
     let words = ListText::for_tag(language);
+    let badge_words = BadgeWords::for_tag(language);
     let library = LibraryText::for_tag(language);
     // The projection and its owner outlive the particular cell arrangement.
     // Selection is sampled only on reflow, never a reason to rebuild the list.
@@ -379,7 +405,9 @@ pub fn content(
             cursor,
             design,
             geometry,
+            badges_on_summary,
             words,
+            badge_words,
             library,
             in_trash,
         };
@@ -878,7 +906,10 @@ impl ListView {
                 batch: batch.get_untracked(),
             })
         };
-        let main = view()
+        let badge_tooltip =
+            classification_badges::summary_text(&row.agents, &row.models, self.badge_words)
+                .map(SharedString::from);
+        let mut main = view()
             .test_id(&format!("{prefix}-{}", row.id))
             .element_ref(&target)
             .on_focus(move || {
@@ -1021,6 +1052,9 @@ impl ListView {
                         }))
                 })
             }));
+        if let Some(tip) = badge_tooltip {
+            main = main.tooltip(crate::workbench::rail::tooltip(tip, colors));
+        }
         let frame = self
             .cell_frame(index, row, chosen)
             .on_context_menu(move |event: &ContextMenuEvent| self.open_menu_pointer(index, event));
@@ -1075,13 +1109,17 @@ fn info(
     definition: Option<AnyElement>,
     close: impl Fn() + Copy + 'static,
 ) -> Dialog {
-    let colors = owner.design.get().colors;
+    let design = owner.design;
+    let colors = design.get().colors;
     let host = owner.host;
-    let words = ListText::for_tag(owner.language.get());
+    let language = owner.language.get();
+    let words = ListText::for_tag(language);
+    let badge_words = BadgeWords::for_tag(language);
     let body = element_ref();
     let mut metadata = view()
         .flex_col()
         .flex_none()
+        .gap_2()
         .rounded(px(6.))
         .bg(rgb(colors.well()))
         .p_3()
@@ -1089,6 +1127,26 @@ fn info(
         .child(text(row.metadata(words, usage)).tabular_nums());
     if let Some(definition) = definition {
         metadata = metadata.child(definition);
+    }
+    if let Some(badges) = classification_badges::full_group(
+        &format!("prompt-info-badges-{}", row.id),
+        &row.agents,
+        &row.models,
+        design,
+        badge_words,
+    ) {
+        metadata = metadata.child(
+            view()
+                .flex_col()
+                .gap_1()
+                .pt_1()
+                .child(
+                    text(badge_words.classification_label)
+                        .text_xs()
+                        .text_color(move || rgb(design.get().colors.muted)),
+                )
+                .child(badges),
+        );
     }
     let fields = scroll()
         .element_ref(&body)

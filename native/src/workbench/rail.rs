@@ -79,6 +79,8 @@ pub(crate) enum Icon {
     References,
     Media,
     ChevronRight,
+    Agent,
+    Model,
     Destination(Location),
 }
 
@@ -144,6 +146,8 @@ impl Icon {
             Self::References => line::link(),
             Self::Media => line::image(),
             Self::ChevronRight => line::chevron_right(),
+            Self::Agent => line::terminal(),
+            Self::Model => line::cpu(),
         }
     }
 
@@ -165,6 +169,10 @@ impl Icon {
 
     pub(crate) fn small(self, ink: u32) -> impl IntoElement {
         self.mark(ink, 16., LineVariant::Outline)
+    }
+
+    pub(crate) fn badge(self, ink: u32) -> impl IntoElement {
+        self.mark(ink, 12., LineVariant::Outline)
     }
 
     pub(crate) fn favorite(ink: u32, starred: bool) -> impl IntoElement {
